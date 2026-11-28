@@ -4,10 +4,11 @@ export type ToastTone = "positive" | "negative" | "neutral";
 
 interface ToastBase {
   id: string;
-  /** 같은 key의 토스트는 새로 쌓지 않고 내용을 갱신합니다. */
-  key: string;
+  /** 같은 key가 지정된 토스트는 새로 쌓지 않고 내용을 갱신합니다. */
+  key?: string;
   durationMs: number;
   createdAt: number;
+  exiting?: boolean;
 }
 
 export interface StatusToast extends ToastBase {
@@ -26,7 +27,7 @@ export interface MessageToast extends ToastBase {
 
 export type ToastItem = StatusToast | MessageToast;
 
-export const MAX_VISIBLE_TOASTS = 3;
+export const MAX_VISIBLE_TOASTS = 5;
 
 export const toastsAtom = atom<ToastItem[]>([]);
 

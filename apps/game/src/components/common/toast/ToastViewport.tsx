@@ -1,16 +1,57 @@
 import { useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type ToastItem, toastsAtom } from "@/atoms/toastAtom";
 
 import * as styles from "./ToastViewport.css";
 
+const EXIT_FALLBACK_MS = 220;
+
 export function ToastViewport() {
   const toasts = useAtomValue(toastsAtom);
+  const itemRefs = useRef(new Map<string, HTMLDivElement>());
+  const prevTopsRef = useRef(new Map<string, number>());
+
+  useLayoutEffect(() => {
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const nextTops = new Map<string, number>();
+
+    for (const toast of toasts) {
+      const el = itemRefs.current.get(toast.id);
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      nextTops.set(toast.id, rect.top);
+
+      if (reducedMotion) continue;
+      const prevTop = prevTopsRef.current.get(toast.id);
+      if (prevTop === undefined) continue;
+      const deltaY = prevTop - rect.top;
+      if (Math.abs(deltaY) < 0.5) continue;
+
+      el.style.transition = "none";
+      el.style.transform = `translateY(${deltaY}px)`;
+      el.getBoundingClientRect();
+      el.style.transition = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+      el.style.transform = "";
+    }
+
+    prevTopsRef.current = nextTops;
+  }, [toasts]);
+
   return (
     <section className={styles.viewport} aria-label="알림">
       {toasts.map((toast) => (
-        <ToastCard key={toast.id} toast={toast} />
+        <div
+          key={toast.id}
+          ref={(el) => {
+            if (el) itemRefs.current.set(toast.id, el);
+            else itemRefs.current.delete(toast.id);
+          }}
+        >
+          <ToastCard toast={toast} />
+        </div>
       ))}
     </section>
   );
@@ -19,45 +60,72 @@ export function ToastViewport() {
 function ToastCard({ toast }: { toast: ToastItem }) {
   const setToasts = useSetAtom(toastsAtom);
   const [paused, setPaused] = useState(false);
-  const dismissRef = useRef(() =>
+
+  const startExitRef = useRef(() =>
+    setToasts((list) =>
+      list.map((item) =>
+        item.id === toast.id ? { ...item, exiting: true } : item,
+      ),
+    ),
+  );
+  const removeRef = useRef(() =>
     setToasts((list) => list.filter((item) => item.id !== toast.id)),
   );
 
   useEffect(() => {
-    if (paused) return;
-    const timer = window.setTimeout(() => dismissRef.current(), toast.durationMs);
+    if (paused || toast.exiting) return;
+    const timer = window.setTimeout(
+      () => startExitRef.current(),
+      toast.durationMs,
+    );
     return () => window.clearTimeout(timer);
-  }, [paused, toast.durationMs]);
+  }, [paused, toast.durationMs, toast.exiting]);
+
+  useEffect(() => {
+    if (!toast.exiting) return;
+    const timer = window.setTimeout(
+      () => removeRef.current(),
+      EXIT_FALLBACK_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [toast.exiting]);
+
+  const cardClass = styles.card({
+    state: toast.exiting ? "exiting" : "entering",
+  });
 
   const pauseHandlers = {
     onMouseEnter: () => setPaused(true),
     onMouseLeave: () => setPaused(false),
     onFocus: () => setPaused(true),
     onBlur: () => setPaused(false),
+    onAnimationEnd: () => {
+      if (toast.exiting) removeRef.current();
+    },
   };
 
   if (toast.kind === "message") {
     return (
-      <div className={styles.card} role="status" {...pauseHandlers}>
+      <div className={cardClass} role="status" {...pauseHandlers}>
         <button
           type="button"
           className={styles.messageButton}
           onClick={() => {
-            dismissRef.current();
+            startExitRef.current();
             toast.onOpen();
           }}
         >
           <span className={styles.speaker}>{toast.speakerName}</span>
           <span className={styles.preview}>{toast.preview}</span>
         </button>
-        <CloseButton onClick={() => dismissRef.current()} />
+        <CloseButton onClick={() => startExitRef.current()} />
       </div>
     );
   }
 
   return (
     <div
-      className={styles.card}
+      className={cardClass}
       role={toast.tone === "negative" ? "alert" : "status"}
       {...pauseHandlers}
     >
@@ -68,14 +136,14 @@ function ToastCard({ toast }: { toast: ToastItem }) {
           type="button"
           className={styles.actionButton}
           onClick={() => {
-            dismissRef.current();
+            startExitRef.current();
             toast.action?.onClick();
           }}
         >
           {toast.action.label}
         </button>
       )}
-      <CloseButton onClick={() => dismissRef.current()} />
+      <CloseButton onClick={() => startExitRef.current()} />
     </div>
   );
 }

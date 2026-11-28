@@ -4,8 +4,13 @@ import { recipe } from "@vanilla-extract/recipes";
 import { vars } from "@/styles/theme.css";
 
 const enter = keyframes({
-  from: { opacity: 0, transform: "translateY(-8px)" },
-  to: { opacity: 1, transform: "translateY(0)" },
+  from: { opacity: 0, transform: "translateY(-14px) scale(0.96)" },
+  to: { opacity: 1, transform: "translateY(0) scale(1)" },
+});
+
+const exit = keyframes({
+  from: { opacity: 1, transform: "translateY(0) scale(1)" },
+  to: { opacity: 0, transform: "translateY(-10px) scale(0.96)" },
 });
 
 export const viewport = style({
@@ -21,21 +26,42 @@ export const viewport = style({
   pointerEvents: "none",
 });
 
-export const card = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  padding: "10px 12px",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.strong}`,
-  backgroundColor: vars.surface.high,
-  boxShadow: "0 12px 28px rgba(0, 0, 0, 0.48)",
-  pointerEvents: "auto",
-  animation: `${enter} 0.18s ease-out`,
-  "@media": {
-    "(prefers-reduced-motion: reduce)": {
-      animation: "none",
+export const card = recipe({
+  base: {
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    padding: "10px 12px",
+    borderRadius: vars.radius.control,
+    border: `1px solid ${vars.border.strong}`,
+    backgroundColor: vars.surface.high,
+    boxShadow: "0 12px 28px rgba(0, 0, 0, 0.48)",
+  },
+  variants: {
+    state: {
+      entering: {
+        pointerEvents: "auto",
+        animation: `${enter} 0.22s cubic-bezier(0.22, 1, 0.36, 1) both`,
+        "@media": {
+          "(prefers-reduced-motion: reduce)": {
+            animation: "none",
+          },
+        },
+      },
+      exiting: {
+        pointerEvents: "none",
+        animation: `${exit} 0.18s ease-in forwards`,
+        "@media": {
+          "(prefers-reduced-motion: reduce)": {
+            animation: "none",
+            opacity: 0,
+          },
+        },
+      },
     },
+  },
+  defaultVariants: {
+    state: "entering",
   },
 });
 

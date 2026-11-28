@@ -28,16 +28,23 @@ let sequence = 0;
 const nextId = () => `toast-${Date.now()}-${++sequence}`;
 
 export function upsertToast(list: ToastItem[], toast: ToastItem): ToastItem[] {
-  const existing = list.findIndex((item) => item.key === toast.key);
-  if (existing >= 0) {
-    const next = [...list];
-    next[existing] = toast;
-    return next;
+  if (toast.key) {
+    const existing = list.findIndex((item) => item.key === toast.key);
+    if (existing >= 0) {
+      const next = [...list];
+      next[existing] = { ...toast, exiting: false };
+      return next;
+    }
   }
-  const next = [...list, toast];
-  return next.length > MAX_VISIBLE_TOASTS
-    ? next.slice(next.length - MAX_VISIBLE_TOASTS)
-    : next;
+  const next: ToastItem[] = [{ ...toast, exiting: false }, ...list];
+  let activeCount = 0;
+  return next.map((item) => {
+    if (item.exiting) return item;
+    activeCount += 1;
+    return activeCount > MAX_VISIBLE_TOASTS
+      ? { ...item, exiting: true }
+      : item;
+  });
 }
 
 export function useToast() {
@@ -48,7 +55,7 @@ export function useToast() {
       const toast: StatusToast = {
         kind: "status",
         id,
-        key: options?.key ?? `${tone}:${message}`,
+        key: options?.key,
         tone,
         message,
         action: options?.action,
@@ -81,7 +88,9 @@ export function useToast() {
         return id;
       },
       dismiss: (id: string) =>
-        setToasts((list) => list.filter((item) => item.id !== id)),
+        setToasts((list) =>
+          list.map((item) => (item.id === id ? { ...item, exiting: true } : item)),
+        ),
     };
   }, [setToasts]);
 }

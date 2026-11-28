@@ -92,14 +92,14 @@ function GameLayout() {
     return (
       <BaseScreen
         title="데이터 동기화 중"
-        description="선택한 개체의 탐사 상태를 확인합니다."
+        description="선택한 생존자의 탐사 상태를 확인합니다."
       />
     );
   }
   if (!result && character.error && !character.data) {
     return (
       <BaseScreen
-        title="개체 정보를 불러오지 못했습니다"
+        title="생존자 정보를 불러오지 못했습니다"
         description={character.error.message}
       >
         <button
