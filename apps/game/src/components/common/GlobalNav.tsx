@@ -131,12 +131,7 @@ export default function GlobalNav({
                   <span className={styles.unreadDot} aria-label="새 임무 연락" />
                 )}
               </span>
-              <span className={styles.navLabel}>
-                <span className={styles.navIndex}>
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                {label}
-              </span>
+              <span className={styles.navLabel}>{label}</span>
             </div>
           </Link>
         );

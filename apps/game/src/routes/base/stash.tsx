@@ -5,12 +5,16 @@ import { useAtomValue } from "jotai";
 import choPortrait from "@/assets/cho-portrait.png";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
-import * as styles from "@/components/lobby/BaseScreen.css";
+import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import CharacterCollection from "@/components/lobby/CharacterCollection";
 import { LoadoutEditor } from "@/components/lobby/LoadoutEditor";
-import { characterSelectionKey } from "@/utils/hooks/useCharacterCollection";
+import {
+  characterSelectionKey,
+  useCharacterRoster,
+} from "@/utils/hooks/useCharacterCollection";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useGetStash } from "@/utils/hooks/useGetStash";
+import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { inventoryMutationKey } from "@/utils/inventoryCache";
 
 export const Route = createFileRoute("/base/stash")({ component: StashScreen });
@@ -22,32 +26,36 @@ function StashScreen() {
   const isSavingInventory =
     useIsMutating({ mutationKey: inventoryMutationKey(userId) }) > 0;
   const characterQuery = useGetCharacter();
+  const rosterQuery = useCharacterRoster();
   const stashQuery = useGetStash();
   const stash = stashQuery.data ?? [];
+  const totalCharacters = rosterQuery.data?.characters.length ?? 0;
+  const totalStashItems = stash.reduce((acc, item) => acc + item.quantity, 0);
   const error = stashQuery.error ?? characterQuery.error;
+  useQueryErrorToast(error, {
+    key: "base-stash-error",
+    onRetry: stashQuery.isError ? () => void stashQuery.refetch() : undefined,
+  });
 
   return (
     <BaseScreen
       title="거점"
-      description="조 시설과장이 서류철을 덮고 다가와 출격 전 정비 사항부터 짚어주려 한다."
       portraitSrc={choPortrait}
+      headerExtra={
+        <>
+          <span className={baseStyles.headerChip}>
+            <span className={baseStyles.headerChipLabel}>총 인원</span>
+            {totalCharacters}명
+          </span>
+          <span className={baseStyles.headerChip}>
+            <span className={baseStyles.headerChipLabel}>창고</span>
+            {totalStashItems.toLocaleString()}개
+          </span>
+        </>
+      }
     >
       <CharacterCollection disabled={isSavingInventory || isSelecting} />
       {stashQuery.isLoading && <p>창고를 불러오는 중입니다.</p>}
-      {error && (
-        <p className={styles.banner({ tone: "negative" })} role="alert">
-          {error.message}
-        </p>
-      )}
-      {stashQuery.isError && (
-        <button
-          type="button"
-          className={styles.smallAction}
-          onClick={() => void stashQuery.refetch()}
-        >
-          다시 불러오기
-        </button>
-      )}
       <LoadoutEditor
         characterData={characterQuery.data}
         isLoading={characterQuery.isLoading}

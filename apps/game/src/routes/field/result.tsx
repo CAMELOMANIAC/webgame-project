@@ -35,13 +35,11 @@ export const Route = createFileRoute("/field/result")({
 const results = {
   EXTRACTED: {
     title: "탈출 성공",
-    description: "가방의 물품을 거점 창고로 옮겼습니다.",
     itemSectionTitle: "회수 전리품",
     emptyItemsLabel: "회수한 물품 없음",
   },
   DEAD: {
     title: "탐사 실패",
-    description: "탐사 중 쓰러져 장착 장비와 가방의 물품을 잃었습니다.",
     itemSectionTitle: "소실 장비·물품",
     emptyItemsLabel: "소실된 물품 없음",
   },
@@ -49,7 +47,6 @@ const results = {
   RaidEndStatus,
   {
     title: string;
-    description: string;
     itemSectionTitle: string;
     emptyItemsLabel: string;
   }
@@ -102,7 +99,7 @@ function RaidResultRoute() {
   }
 
   const isDead = result === "DEAD";
-  const { title, description, itemSectionTitle, emptyItemsLabel } =
+  const { title, itemSectionTitle, emptyItemsLabel } =
     results[result];
   const matchedSummary = summary?.status === result ? summary : null;
   const items = isDead
@@ -162,7 +159,6 @@ function RaidResultRoute() {
             >
               {title}
             </h1>
-            <p className={styles.description}>{description}</p>
           </div>
 
           <div className={styles.summaryGrid}>

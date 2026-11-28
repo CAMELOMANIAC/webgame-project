@@ -31,10 +31,7 @@ function BaseHome() {
   };
 
   return (
-    <BaseScreen
-      title="임시 대피 구역"
-      description="선택한 개체의 배치 상태와 거점 시설을 확인합니다."
-    >
+    <BaseScreen title="임시 대피 구역">
       <div className={styles.mainGrid}>
         <CharacterCard
           character={character}
@@ -52,10 +49,6 @@ function BaseHome() {
             </div>
             <div className={styles.facilityCardContent}>
               <h2 className={styles.facilityTitle}>거점</h2>
-              <span className={styles.facilityRole}>조 시설과장</span>
-            </div>
-            <div className={styles.facilityFooter}>
-              <span className={styles.linkCode} aria-hidden="true">→</span>
             </div>
           </Link>
 
@@ -69,10 +62,6 @@ function BaseHome() {
             </div>
             <div className={styles.facilityCardContent}>
               <h2 className={styles.facilityTitle}>연구소</h2>
-              <span className={styles.facilityRole}>윤 책임연구원</span>
-            </div>
-            <div className={styles.facilityFooter}>
-              <span className={styles.linkCode} aria-hidden="true">→</span>
             </div>
           </Link>
 
@@ -86,19 +75,12 @@ function BaseHome() {
             </div>
             <div className={styles.facilityCardContent}>
               <h2 className={styles.facilityTitle}>거래소</h2>
-              <span className={styles.facilityRole}>최 사장</span>
-            </div>
-            <div className={styles.facilityFooter}>
-              <span className={styles.linkCode} aria-hidden="true">→</span>
             </div>
           </Link>
 
           <Link to="/base/quest" className={styles.facilityCard}>
             <div className={styles.facilityCardContent}>
               <h2 className={styles.facilityTitle}>임무</h2>
-            </div>
-            <div className={styles.facilityFooter}>
-              <span className={styles.linkCode} aria-hidden="true">→</span>
             </div>
           </Link>
         </div>

@@ -17,18 +17,13 @@ import {
   useMarket,
   usePlaceMarketBid,
 } from "@/utils/hooks/useMarket";
+import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 
 import * as styles from "./market.css";
 
 type MarketTab = "AUCTIONS" | "SELL" | "MY_TRADES";
 type CategoryFilter = "ALL" | ItemKind;
-
-const ITEM_KIND_LABELS: Record<ItemKind, string> = {
-  EQUIPMENT: "장비",
-  CONSUMABLE: "소모품",
-  MATERIAL: "재료",
-};
 
 const CATEGORY_FILTERS: { id: CategoryFilter; label: string }[] = [
   { id: "ALL", label: "전체" },
@@ -70,6 +65,10 @@ export const Route = createFileRoute("/base/market")({
 
 function MarketScreen() {
   const marketQuery = useMarket();
+  useQueryErrorToast(marketQuery.error, {
+    key: "market-query-error",
+    onRetry: () => void marketQuery.refetch(),
+  });
   const createListingMutation = useCreateMarketListing();
   const bidMutation = usePlaceMarketBid();
   const cancelMutation = useCancelMarketListing();
@@ -119,11 +118,6 @@ function MarketScreen() {
       void marketQuery.refetch();
     }
   }, [hasExpiredActive, marketQuery]);
-
-  const activeMyCount = useMemo(
-    () => myListings.filter((item) => item.status === "ACTIVE").length,
-    [myListings],
-  );
 
   const normalizedQuery = searchText.trim().toLowerCase();
 
@@ -276,40 +270,15 @@ function MarketScreen() {
   return (
     <BaseScreen
       title="거래소"
-      description="최 사장이 반가운 기색으로 손짓하며 매대 앞으로 이쪽을 불러 물건을 보여주려 한다."
       portraitSrc={choiPortrait}
+      headerExtra={
+        <span className={baseStyles.headerChip}>
+          <span className={baseStyles.headerChipLabel}>보유 크레딧</span>
+          {credits.toLocaleString()} CR
+        </span>
+      }
     >
       <div className={styles.layout}>
-        <div className={styles.telemetryGrid}>
-          <div className={styles.telemetryCell}>
-            <span className={styles.telemetryLabel}>보유 크레딧</span>
-            <span
-              className={styles.telemetryValue({
-                tone: credits > 0 ? "positive" : "default",
-              })}
-            >
-              {credits.toLocaleString()} CR
-            </span>
-          </div>
-          <div className={styles.telemetryCell}>
-            <span className={styles.telemetryLabel}>진행 중 경매</span>
-            <span className={styles.telemetryValue()}>
-              {listings.length.toLocaleString()}
-            </span>
-          </div>
-          <div className={styles.telemetryCell}>
-            <span className={styles.telemetryLabel}>내 거래</span>
-            <span className={styles.telemetryValue()}>
-              {activeMyCount.toLocaleString()}
-            </span>
-          </div>
-        </div>
-
-        {marketQuery.error && (
-          <p className={baseStyles.banner({ tone: "negative" })} role="alert">
-            {marketQuery.error.message}
-          </p>
-        )}
 
 
         <div className={styles.toolbar}>
@@ -411,21 +380,6 @@ function MarketScreen() {
                         {listing.quantity > 1 && (
                           <span className={styles.qtyPill}>
                             ×{listing.quantity}
-                          </span>
-                        )}
-                        <span className={styles.badge()}>
-                          {ITEM_KIND_LABELS[listing.itemKind]}
-                        </span>
-                        <span
-                          className={styles.badge({
-                            tone: listing.isNpcSeller ? "neutral" : "positive",
-                          })}
-                        >
-                          {listing.isMine ? "내 매물" : listing.sellerLabel}
-                        </span>
-                        {listing.isHighestBidder && (
-                          <span className={styles.badge({ tone: "positive" })}>
-                            최고 입찰중
                           </span>
                         )}
                       </div>
@@ -543,9 +497,6 @@ function MarketScreen() {
                     <div className={styles.itemInfo}>
                       <div className={styles.itemTitleRow}>
                         <span className={styles.itemName}>{item.name}</span>
-                        <span className={styles.badge()}>
-                          {ITEM_KIND_LABELS[item.itemKind]}
-                        </span>
                         {npcGuaranteed && (
                           <span className={styles.badge({ tone: "positive" })}>
                             최 사장 매입 보장
@@ -690,11 +641,13 @@ function MarketScreen() {
                         <span className={styles.badge()}>
                           {listing.isMine ? "출품" : "입찰"}
                         </span>
-                        <span
-                          className={styles.badge({ tone: statusInfo.tone })}
-                        >
-                          {statusInfo.label}
-                        </span>
+                        {listing.status === "ACTIVE" && (
+                          <span
+                            className={styles.badge({ tone: statusInfo.tone })}
+                          >
+                            {statusInfo.label}
+                          </span>
+                        )}
                       </div>
                       <span className={styles.itemMeta}>
                         시작가 {listing.startingBid.toLocaleString()} CR · 입찰{" "}

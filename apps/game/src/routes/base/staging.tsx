@@ -43,6 +43,7 @@ import {
   useGetCharacter,
 } from "@/utils/hooks/useGetCharacter";
 import { type StashItemResponse, useGetStash } from "@/utils/hooks/useGetStash";
+import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
 import { useRaidSession } from "@/utils/hooks/useRaidSession";
 import { useResultToast } from "@/utils/hooks/useResultToast";
@@ -269,6 +270,12 @@ function ExpeditionStagingScreen() {
     setStep1Error(null);
     select.reset();
   });
+  useQueryErrorToast(stashQuery.error, {
+    key: "staging-stash-error",
+    fallbackMessage: "창고를 불러오지 못했습니다.",
+    enabled: step === 2 && stashQuery.isError && !canEditLoadout,
+    onRetry: () => void stashQuery.refetch(),
+  });
 
   return (
     <div className={`${page} ${baseStyles.scrollPage}`}>
@@ -287,28 +294,9 @@ function ExpeditionStagingScreen() {
             >
               <span className={styles.backArrow}>←</span>
             </button>
-            <div>
-              <span className={styles.telemetryCode}>
-                SHELTER // EXPEDITION STAGING
-              </span>
-              <h1 className={styles.title}>원정 탐사 준비</h1>
-            </div>
-          </div>
-          <div className={styles.stepBadge}>
-            <span className={styles.stepNumber}>0{step}</span>
-            <span className={styles.stepTotal}>/ 03</span>
+            <h1 className={styles.title}>원정 탐사 준비</h1>
           </div>
         </header>
-
-        <div className={styles.headerArea}>
-          <p className={styles.stepDescription}>
-            {step === 1
-              ? "1단계: 이번 탐사에 투입할 생존자를 선택하세요."
-              : step === 2
-                ? "2단계: 배치할 생존자의 무기를 장착하고 공용 창고에서 물품을 보급하세요."
-                : "3단계: 도시 진입 지점을 선택하세요."}
-          </p>
-        </div>
 
         {/* STEP 1: 배치 생존자 선택 (Character Selection) */}
         {step === 1 && (
@@ -335,28 +323,6 @@ function ExpeditionStagingScreen() {
         {step === 2 && character && (
           <div className={styles.contentArea}>
             {stashQuery.isLoading && <p>창고를 불러오는 중입니다.</p>}
-            {stashQuery.isError && !canEditLoadout && (
-              <div className={baseStyles.banner({ tone: "negative" })} role="alert">
-                창고를 불러오지 못했습니다.
-                <button
-                  type="button"
-                  className={baseStyles.smallAction}
-                  onClick={() => void stashQuery.refetch()}
-                >
-                  다시 불러오기
-                </button>
-              </div>
-            )}
-
-            {effectiveCharacterData?.raw.equipment.every(
-              (slot) => slot.weaponMaster === null,
-            ) && (
-              <p className={baseStyles.banner({ tone: "positive" })}>
-                현재 비무장 상태입니다. 이대로 진입해도 일반 건물에서 비무장 복구
-                이벤트(구호함 · 예비 보급 락커)가 발동해 기본 장비를 회수할 수
-                있습니다.
-              </p>
-            )}
             <LoadoutEditor
               characterData={effectiveCharacterData}
               isLoading={characterQuery.isLoading}
@@ -512,16 +478,13 @@ function ExpeditionStagingScreen() {
                     aria-label="진입 지점 선택"
                   >
                     {entryDetails.map(
-                      (
-                        {
-                          nodeId,
-                          districtName,
-                          travelMinutes,
-                          fatigueCost,
-                          materialNames,
-                        },
-                        entryIndex,
-                      ) => {
+                      ({
+                        nodeId,
+                        districtName,
+                        travelMinutes,
+                        fatigueCost,
+                        materialNames,
+                      }) => {
                         const isSelected = effectiveStartNodeId === nodeId;
                         return (
                           <button
@@ -536,8 +499,8 @@ function ExpeditionStagingScreen() {
                             onClick={() => setSelectedStartNodeId(nodeId)}
                           >
                             <div className={styles.entryHeader}>
-                              <span className={styles.entryCode}>
-                                {String(entryIndex + 1).padStart(2, "0")} · {districtName}
+                              <span className={styles.entryName}>
+                                {districtName} 진입점
                               </span>
                               {nodeId === defaultStartNodeId && (
                                 <span className={styles.entryBadge}>
@@ -545,9 +508,6 @@ function ExpeditionStagingScreen() {
                                 </span>
                               )}
                             </div>
-                            <span className={styles.entryName}>
-                              {districtName} 진입점
-                            </span>
                             <span className={styles.entryMeta}>
                               탈출구까지 +{formatRaidTime(travelMinutes)} · -
                               {fatigueCost} ENG

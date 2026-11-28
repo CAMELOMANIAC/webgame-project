@@ -15,26 +15,43 @@ export const lobbyContainer = style({
   containerName: lobbyContainerName,
   color: vars.text.primary,
   margin: "0 auto",
-  padding: "20px 16px 92px",
+  padding: "0 16px 92px",
 });
 
 export const headerArea = style({
-  position: "relative",
+  position: "sticky",
+  top: 0,
+  zIndex: 10,
   overflow: "hidden",
   marginBottom: "20px",
+  paddingTop: "20px",
   paddingBottom: "16px",
+  backgroundColor: "rgba(9, 9, 11, 0.92)",
+  backdropFilter: "blur(12px)",
   borderBottom: `1px solid ${vars.border.subtle}`,
+  transition: "padding 0.2s ease",
+});
+
+export const headerAreaScrolled = style({
+  paddingTop: "10px",
+  paddingBottom: "10px",
 });
 
 export const headerContent = recipe({
   base: {
     position: "relative",
     zIndex: 1,
+    minHeight: 0,
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "center",
+    transition: "min-height 0.2s ease, padding-right 0.2s ease",
   },
   variants: {
     withPortrait: {
       true: {
         paddingRight: "136px",
+        minHeight: "80px",
       },
       false: {},
     },
@@ -44,19 +61,35 @@ export const headerContent = recipe({
   },
 });
 
-export const headerPortraitWrap = style({
-  position: "absolute",
-  top: 0,
-  right: 0,
-  bottom: 0,
-  width: "148px",
-  zIndex: 0,
-  pointerEvents: "none",
-  overflow: "hidden",
-  WebkitMaskImage:
-    "linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.85) 45%, rgba(0, 0, 0, 1) 100%)",
-  maskImage:
-    "linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.85) 45%, rgba(0, 0, 0, 1) 100%)",
+export const headerPortraitWrap = recipe({
+  base: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    width: "148px",
+    zIndex: 0,
+    pointerEvents: "none",
+    overflow: "hidden",
+    WebkitMaskImage:
+      "linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.85) 45%, rgba(0, 0, 0, 1) 100%)",
+    maskImage:
+      "linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.85) 45%, rgba(0, 0, 0, 1) 100%)",
+    transition: "opacity 0.2s ease",
+  },
+  variants: {
+    hidden: {
+      true: {
+        opacity: 0,
+      },
+      false: {
+        opacity: 1,
+      },
+    },
+  },
+  defaultVariants: {
+    hidden: false,
+  },
 });
 
 export const headerPortraitImage = style({
@@ -90,6 +123,41 @@ export const mainTitle = style({
   color: vars.text.primary,
   letterSpacing: "-0.02em",
   margin: "0 0 6px",
+  transition: "font-size 0.2s ease, margin 0.2s ease",
+});
+
+export const mainTitleCompact = style({
+  fontSize: "17px",
+  margin: "0 0 4px",
+});
+
+export const headerChipRow = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "6px",
+  marginTop: "2px",
+});
+
+export const headerChip = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  padding: "4px 9px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.subtle}`,
+  backgroundColor: vars.surface.mid,
+  fontFamily: vars.font.mono,
+  fontSize: "12px",
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+  color: vars.text.primary,
+});
+
+export const headerChipLabel = style({
+  fontSize: "11px",
+  fontWeight: 500,
+  color: vars.text.muted,
 });
 
 export const leadText = style({
@@ -176,14 +244,6 @@ export const facilityRole = style({
   color: vars.text.secondary,
 });
 
-export const facilityFooter = style({
-  position: "relative",
-  zIndex: 1,
-  display: "flex",
-  justifyContent: "flex-end",
-  marginTop: "12px",
-});
-
 export const missionLink = style({
   display: "flex",
   alignItems: "center",
@@ -199,41 +259,6 @@ export const missionLink = style({
   ":hover": {
     background: vars.surface.high,
     borderColor: vars.border.strong,
-  },
-});
-
-export const linkCode = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  color: vars.text.muted,
-});
-
-export const banner = recipe({
-  base: {
-    marginBottom: "16px",
-    padding: "10px 12px",
-    borderRadius: "6px",
-    fontSize: "12px",
-    lineHeight: 1.5,
-  },
-  variants: {
-    tone: {
-      positive: {
-        color: vars.color.positive,
-        background: "rgba(133, 173, 255, 0.1)",
-        border: "1px solid rgba(255, 255, 255, 0.12)",
-      },
-      negative: {
-        color: vars.color.negative,
-        background: "rgba(255, 113, 98, 0.12)",
-        border: "1px solid rgba(255, 255, 255, 0.12)",
-      },
-      neutral: {
-        color: vars.text.secondary,
-        background: vars.surface.mid,
-        border: `1px solid ${vars.border.subtle}`,
-      },
-    },
   },
 });
 

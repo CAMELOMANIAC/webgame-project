@@ -86,13 +86,9 @@ export default function DevelopmentAccountGate({
       <>
         <div className={styles.accountBar}>
           <div className={styles.accountIdentity}>
-            <span className={styles.statusDot} />
-            <span>
-              개발용 계정 ·{" "}
-              <span className={styles.monoCode}>
-                {users.data?.find((user) => user.id === userId)?.nickname ??
-                  userId.slice(0, 8)}
-              </span>
+            <span className={styles.monoCode}>
+              {users.data?.find((user) => user.id === userId)?.nickname ??
+                userId.slice(0, 8)}
             </span>
           </div>
           <button
@@ -111,9 +107,7 @@ export default function DevelopmentAccountGate({
   return (
     <section className={styles.accountPanel}>
       <div className={styles.headerBlock}>
-        <span className={styles.telemetryLabel}>SHELTER // AUTH-GATE</span>
         <h1 className={styles.panelTitle}>생존자 선택</h1>
-        <p className={styles.panelText}>플레이할 개발용 계정을 선택하세요.</p>
       </div>
       {users.isPending && (
         <p className={styles.panelText}>계정을 불러오는 중입니다.</p>
@@ -137,7 +131,6 @@ export default function DevelopmentAccountGate({
             onClick={() => void selectUser(user.id)}
           >
             <span>{user.nickname}</span>
-            <span className={styles.monoCode}>#{user.id.slice(0, 8)}</span>
           </button>
         ))}
       </div>

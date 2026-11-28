@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import yoonPortrait from "@/assets/yoon-portrait.png";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
+import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import { useGeneLab } from "@/utils/hooks/useGeneLab";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useGetStash } from "@/utils/hooks/useGetStash";
@@ -114,14 +115,29 @@ function GeneLabScreen() {
   return (
     <BaseScreen
       title="연구소"
-      description="윤 책임연구원이 단말기에서 시선을 떼고 주위를 한 번 살핀 뒤 이쪽으로 조용히 말을 건네려 한다."
       portraitSrc={yoonPortrait}
+      headerExtra={
+        <>
+          <span className={baseStyles.headerChip}>
+            <span className={baseStyles.headerChipLabel}>CR</span>
+            {credits.toLocaleString()}
+          </span>
+          <span className={baseStyles.headerChip}>
+            <span className={baseStyles.headerChipLabel}>생체 젤</span>
+            {biogelQty}
+          </span>
+          <span className={baseStyles.headerChip}>
+            <span className={baseStyles.headerChipLabel}>앰플</span>
+            {ownedAmpoules.reduce((acc, item) => acc + item.quantity, 0)}
+          </span>
+        </>
+      }
     >
 
       <div className={styles.topBar}>
         <div className={styles.npcMeta}>
           <strong className={styles.npcName}>
-            윤 책임연구원 · {character?.displayName ?? "개체 미선택"}
+            {character?.displayName ?? "생존자 미선택"}
           </strong>
           {character && (
             <div className={styles.statsSummary}>
@@ -132,30 +148,16 @@ function GeneLabScreen() {
             </div>
           )}
         </div>
-        <div className={styles.resourceRow}>
-          <span className={styles.resourceChip}>
-            <span className={styles.resourceMuted}>CR</span>
-            {credits.toLocaleString()}
-          </span>
-          <span className={styles.resourceChip}>
-            <span className={styles.resourceMuted}>생체 젤</span>
-            {biogelQty}
-          </span>
-          <span className={styles.resourceChip}>
-            <span className={styles.resourceMuted}>앰플</span>
-            {ownedAmpoules.reduce((acc, item) => acc + item.quantity, 0)}
-          </span>
-        </div>
       </div>
 
       {!character ? (
-        <p className={styles.npcSubtitle}>선택된 개체가 없습니다.</p>
+        <p className={styles.npcSubtitle}>선택된 생존자가 없습니다.</p>
       ) : slots.length === 0 ? (
         <div className={styles.panel}>
           <p className={styles.npcSubtitle}>
             {initGenes.isPending
               ? "유전자 서열을 분석하는 중입니다..."
-              : "개체 유전자 서열이 아직 초기화되지 않았습니다."}
+              : "생존자 유전자 서열이 아직 초기화되지 않았습니다."}
           </p>
           <button
             type="button"
@@ -247,9 +249,6 @@ function GeneLabScreen() {
 
             {pendingReroll ? (
               <>
-                <p className={styles.npcSubtitle}>
-                  추출된 후보 3종 중 적용할 유전자를 선택하세요.
-                </p>
                 <div className={styles.candidateList}>
                   {pendingReroll.candidateGeneIds.map((candidateId) => {
                     const candidate = getGeneById(candidateId);
@@ -319,7 +318,7 @@ function GeneLabScreen() {
                     value={selectedAmpouleId}
                     onChange={(e) => setSelectedAmpouleId(e.target.value)}
                   >
-                    <option value="">미사용 (현재 개체 고유 + 공통 풀)</option>
+                    <option value="">미사용 (현재 생존자 고유 + 공통 풀)</option>
                     {ownedAmpoules.map((item) => (
                       <option
                         key={item.weaponMaster.id}

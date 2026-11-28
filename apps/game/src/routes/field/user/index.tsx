@@ -4,6 +4,7 @@ import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as styles from "@/components/lobby/BaseScreen.css";
 import CharacterCollection from "@/components/lobby/CharacterCollection";
 import { useGetStash } from "@/utils/hooks/useGetStash";
+import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 
 export const Route = createFileRoute("/field/user/")({
   component: BasePreview,
@@ -11,12 +12,13 @@ export const Route = createFileRoute("/field/user/")({
 
 function BasePreview() {
   const stash = useGetStash();
+  useQueryErrorToast(stash.error, {
+    key: "field-user-stash-error",
+    onRetry: () => void stash.refetch(),
+  });
 
   return (
-    <BaseScreen
-      title="거점 미리보기"
-      description="거점의 보유 개체와 창고를 확인합니다. 정비는 탐사 복귀 후 가능합니다."
-    >
+    <BaseScreen title="거점 미리보기">
       <Link to="/field" className={styles.missionLink}>
         탐사로 돌아가기 →
       </Link>
@@ -24,16 +26,6 @@ function BasePreview() {
       <section className={styles.sectionPanel}>
         <h2 className={styles.sectionHeader}>거점 공용 창고</h2>
         {stash.isLoading && <p>창고를 불러오는 중입니다.</p>}
-        {stash.error && <p role="alert">{stash.error.message}</p>}
-        {stash.isError && (
-          <button
-            type="button"
-            className={styles.smallAction}
-            onClick={() => void stash.refetch()}
-          >
-            다시 불러오기
-          </button>
-        )}
         {stash.isSuccess &&
           (stash.data.length ? (
             <ul className={styles.itemGrid}>
