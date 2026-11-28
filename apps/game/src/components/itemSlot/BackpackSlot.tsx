@@ -83,11 +83,6 @@ const BackpackSlot = ({ item, index }: BackpackProps) => {
       {...attributes}
       {...listeners}
     >
-      {index !== undefined && (
-        <span className={styles.slotIndex}>
-          {String(index + 1).padStart(2, "0")}
-        </span>
-      )}
       {!isEmpty && (
         <ItemSlotContent
           name={item.name}

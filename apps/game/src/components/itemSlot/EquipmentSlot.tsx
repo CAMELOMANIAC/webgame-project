@@ -333,7 +333,6 @@ const EquipmentSlot = ({
       {...attributes}
       {...listeners}
     >
-      <span className={slotStyles.slotIndex}>0{index + 1}</span>
       {!isEmpty && (
         <>
           <ItemSlotContent

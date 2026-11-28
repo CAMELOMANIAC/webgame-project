@@ -173,10 +173,6 @@ const FieldNavTargetSection = () => {
   const lootAction = useLootAction();
   useResultToast(buildingAction.error?.message, buildingAction.reset);
   useResultToast(lootAction.error?.message, lootAction.reset);
-  const [lastBuildingMsg, setLastBuildingMsg] = useState<{
-    buildingId: number;
-    text: string;
-  } | null>(null);
   const [dismissedBuildingKeys, setDismissedBuildingKeys] = useAtom(
     dismissedBuildingKeysAtom,
   );
@@ -461,7 +457,6 @@ const FieldNavTargetSection = () => {
       { characterId: character.id, action, recipeId, choiceId, materialItemIds },
       {
         onSuccess: (res) => {
-          setLastBuildingMsg({ buildingId: activeBuilding.id, text: res.message });
           if (res.battleLog) {
             setPendingBuildingCombat(res.battleLog);
           }
@@ -712,19 +707,6 @@ const FieldNavTargetSection = () => {
                         "선택한 목적지")
                       : (currentLandmark?.name ?? locationName)}
                 </strong>
-                <p
-                  className={styles.statusHint({
-                    positive: atExtraction && !canMove,
-                  })}
-                >
-                  {isMoving
-                    ? "목적지로 이동 중입니다"
-                    : canMove
-                      ? "이동 버튼을 눌러 목적지로 출발하세요"
-                      : atExtraction
-                        ? "탈출 가능한 구역입니다"
-                        : "지도에서 다음 목적지를 선택하세요"}
-                </p>
               </div>
               <div className={styles.headerActions}>
                 <button
@@ -1409,24 +1391,14 @@ const FieldNavTargetSection = () => {
                         ? ` · ${BUILDING_CATEGORY_LABELS[activeBuilding.category]} (${activeBuildingMaxCraftTier >= 2 ? "T1·T2" : "T1"})`
                         : ""}
                     </span>
-                    <div className={styles.headerActions}>
-                      <span className={styles.districtBadge}>
-                        {activeDistrict.name}
-                      </span>
-                    </div>
+                    {activeBuilding.name && (
+                      <div className={styles.headerActions}>
+                        <span className={styles.districtBadge}>
+                          {activeDistrict.name}
+                        </span>
+                      </div>
+                    )}
                   </div>
-
-                  <p className={styles.buildingEventText}>
-                    {isActiveBuildingLockedDown
-                      ? "봉쇄 구역에 포함되어 더 이상 진입·이용할 수 없는 건물입니다."
-                      : activeBuilding.category && isActiveCraftUsed
-                        ? "이미 업그레이드 설비를 사용한 건물입니다."
-                        : lastBuildingMsg?.buildingId === activeBuilding.id
-                          ? lastBuildingMsg.text
-                          : (activeEventState?.text ??
-                              activeIntroEvent?.introText ??
-                              "")}
-                  </p>
                 </div>
 
               {!isActiveBuildingLockedDown &&

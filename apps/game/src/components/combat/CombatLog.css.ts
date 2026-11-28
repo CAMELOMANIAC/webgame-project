@@ -325,7 +325,7 @@ export const actionLogText = style({
   alignItems: "stretch",
   gap: "2px",
   paddingRight: "8px",
-  paddingLeft: "34px",
+  paddingLeft: "8px",
   overflow: "hidden",
 });
 

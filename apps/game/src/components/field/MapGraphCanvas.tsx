@@ -6,6 +6,7 @@ import {
   type EnemyNoiseSignal,
   getBuildingDistrict,
   isBuildingLockedDown,
+  isHighRiskDistrict,
   LOCKDOWN_WARNING_MINUTES,
   MAP_DISTRICTS,
   type MapBuilding,
@@ -16,7 +17,7 @@ import {
   resolveBuildingMaxCraftTier,
 } from "@webgame/types";
 import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from "jotai";
-import { Application, Container, Graphics, Sprite, Text, TextStyle, Ticker } from "pixi.js";
+import { Application, Container, Graphics, Matrix, Sprite, Text, TextStyle, Ticker } from "pixi.js";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import compass from "@/assets/compass.svg";
@@ -53,7 +54,7 @@ import type { NavigateRaidParams, NavigateRaidResponse } from "@/utils/hooks/use
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
 import { findShortestPath } from "@/utils/pathfinding";
 import { createNoiseRipple } from "@/utils/pixiNoiseRipple";
-import { getFogOfWarTexture, loadCompassTexture } from "@/utils/pixiTextures";
+import { getDiagonalHatchTexture, getFogOfWarTexture, loadCompassTexture } from "@/utils/pixiTextures";
 import { Easings, runTween, type TweenHandle } from "@/utils/pixiTween";
 import { OUTRO_ZOOM_SECONDS } from "@/utils/raidOutro";
 import { readApiResponse } from "@/utils/request";
@@ -766,6 +767,27 @@ const MapGraphCanvas = ({ isCombat = false, navigateRaid, triggerCombat }: MapGr
 
         // --- 1.15 Districts (14개 지적도 권역 폴리곤 및 지명 라벨) ---
         const districtsContainer = new Container();
+        const palette = getComputedStyle(host);
+
+        const highRiskDistrictGraphics = new Graphics();
+        const highRiskColor =
+          palette.getPropertyValue(vars.color.negative.slice(4, -1)).trim() || "#ff7162";
+        const hatchTexture = getDiagonalHatchTexture();
+        const hatchMatrix = new Matrix().scale(0.25, 0.25);
+        for (const district of MAP_DISTRICTS) {
+          if (!isHighRiskDistrict(district.kind) || district.hull.length < 3) continue;
+          const flatHull = district.hull.flatMap((p) => [p.x, p.y]);
+          highRiskDistrictGraphics.poly(flatHull, true);
+        }
+        highRiskDistrictGraphics.fill({
+          texture: hatchTexture,
+          color: highRiskColor,
+          alpha: 0.14,
+          textureSpace: "global",
+          matrix: hatchMatrix,
+        });
+        districtsContainer.addChild(highRiskDistrictGraphics);
+
         const districtHighlightGraphics = new Graphics();
         districtsContainer.addChild(districtHighlightGraphics);
         districtHighlightGraphicsRef.current = districtHighlightGraphics;
@@ -774,7 +796,6 @@ const MapGraphCanvas = ({ isCombat = false, navigateRaid, triggerCombat }: MapGr
         const dashedDistrictGraphics = new Graphics();
         const dashedEdges: Parameters<typeof drawDistrictDashes>[1] = [];
         const drawnDistrictEdges = new Set<string>();
-        const palette = getComputedStyle(host);
         const districtDashColor = palette.getPropertyValue(vars.text.secondary.slice(4, -1)).trim();
         for (const district of MAP_DISTRICTS) {
           const [first, ...rest] = district.hull;

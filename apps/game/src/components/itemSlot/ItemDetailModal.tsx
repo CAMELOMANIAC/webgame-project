@@ -138,7 +138,6 @@ export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps)
   const synergySummary = mergedWeapon
     ? formatSynergySummary(mergedWeapon.effect)
     : null;
-  const description = item?.weaponData?.description ?? catalog?.description;
   const itemSource = resolveItemSource(catalog?.id ?? item?.masterId ?? item?.id);
   const itemImageSrc = item
     ? resolveItemImageSrc(item.masterId ?? catalog?.id, item.name)
@@ -289,8 +288,6 @@ export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps)
               <span className={styles.synergyText}>{synergySummary}</span>
             </div>
           )}
-
-          {description && <p className={styles.description}>{description}</p>}
 
           {itemSource && (
             <div className={styles.sourceBox}>

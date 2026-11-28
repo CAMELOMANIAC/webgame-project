@@ -319,9 +319,6 @@ const CombatLog = () => {
                       })
                     }
                   >
-                    <span className={styles.enemyWeaponSlotIndex}>
-                      0{slotIndex + 1}
-                    </span>
                     <span>{weapon.name}</span>
                   </button>
                 );
@@ -436,10 +433,6 @@ const CombatLog = () => {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: 12 }}
               >
-                <div
-                  className={styles.actionLogPortrait}
-                  aria-hidden="true"
-                />
                 <div className={styles.actionLogText}>
                   <div className={styles.actionLogHeader}>
                     <span className={styles.actionLogTitle}>{title}</span>

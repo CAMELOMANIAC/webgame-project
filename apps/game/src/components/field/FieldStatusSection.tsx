@@ -77,11 +77,6 @@ const FieldStatusSection = ({ discardMode = false }: FieldStatusSectionProps) =>
         >
           <div className={styles.cellHeader}>
             <p className={styles.widgetLabel}>ENG</p>
-            <span
-              className={styles.metricDot({
-                tone: isExhausted ? "negative" : "positive",
-              })}
-            />
           </div>
           <p
             className={styles.capacityText({
@@ -97,7 +92,6 @@ const FieldStatusSection = ({ discardMode = false }: FieldStatusSectionProps) =>
         >
           <div className={styles.cellHeader}>
             <p className={styles.widgetLabel}>WGT</p>
-            <span className={styles.metricDot({ tone: "neutral" })} />
           </div>
           <p className={styles.capacityText()}>
             <RollingNumber value={displayWeight} /> /{" "}

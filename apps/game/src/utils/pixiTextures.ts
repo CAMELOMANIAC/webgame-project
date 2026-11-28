@@ -2,6 +2,7 @@ import { Texture } from "pixi.js";
 
 let compassTexturePromise: Promise<Texture> | null = null;
 let fogOfWarTexture: Texture | null = null;
+let diagonalHatchTexture: Texture | null = null;
 const dotTextureCache = new Map<string, Texture>();
 
 /**
@@ -133,4 +134,37 @@ export function getGlowingDotTexture(options: GlowingDotOptions): {
   const texture = Texture.from(canvas);
   dotTextureCache.set(key, texture);
   return { texture, logicalSize };
+}
+
+/**
+ * 45도 대각선 빗금 패턴 타일 텍스처를 오프스크린 캔버스에 1회 구워
+ * 반복 타일링(addressMode = "repeat")이 가능한 Pixi Texture로 반환합니다.
+ */
+export function getDiagonalHatchTexture(): Texture {
+  if (diagonalHatchTexture) {
+    return diagonalHatchTexture;
+  }
+
+  const size = 64;
+  const step = 32;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let offset = -size; offset < size * 2; offset += step) {
+      ctx.moveTo(offset, 0);
+      ctx.lineTo(offset - size, size);
+    }
+    ctx.stroke();
+  }
+
+  const texture = Texture.from(canvas);
+  texture.source.style.addressMode = "repeat";
+  diagonalHatchTexture = texture;
+  return diagonalHatchTexture;
 }
