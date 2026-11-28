@@ -1471,7 +1471,7 @@ function recordBattleOutcome(
         ? "WIN"
         : "LOSS");
   exp.combatRecords.push({
-    enemyName: battleLog.encounter?.name ?? "미확인 개체",
+    enemyName: battleLog.encounter?.name ?? "미확인 대상",
     enemyKind: battleLog.encounter?.kind === "GHOST" ? "GHOST" : "NPC",
     ...(battleLog.encounter?.faction
       ? { faction: battleLog.encounter.faction }
@@ -1902,7 +1902,7 @@ export async function executeRaidBuildingAction(
             action: "INVESTIGATE",
             encounterTriggered: true,
             battleLog,
-            message: "건물 내부에서 적대 NPC/변이 개체와 조우했습니다!",
+            message: "건물 내부에서 적과 조우했습니다!",
           };
           return {
             payload,
@@ -1951,7 +1951,7 @@ export async function executeRaidBuildingAction(
             action: "SEARCH",
             encounterTriggered: true,
             battleLog,
-            message: "건물 내부에서 적대 NPC/변이 개체와 조우했습니다!",
+            message: "건물 내부에서 적과 조우했습니다!",
           };
           return {
             payload,

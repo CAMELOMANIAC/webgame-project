@@ -53,27 +53,32 @@ test("SF 적 아키타입 카탈로그는 1~6슬롯 유효 장비와 드랍 테�
   }
 });
 
-test("시간 경과와 구역 위험도에 따라 0~3티어 적 스케일링이 적용된다", () => {
-  // 0~90분은 구역과 무관하게 약체(0티어)만 등장
+test("시간 경과와 구역 위험도(+30분 보정)에 따라 0~5티어 적 스케일링이 점진적으로 적용된다", () => {
+  // 일반 구역(RESIDENTIAL/COMMERCIAL): 60분 간격 0~5티어
   assert.equal(resolveEnemyTier(0, "RESIDENTIAL"), 0);
-  assert.equal(resolveEnemyTier(90, "COMMERCIAL"), 0);
-  assert.equal(resolveEnemyTier(10, "INDUSTRIAL"), 0);
-  assert.equal(resolveEnemyTier(90, "MEDICAL"), 0);
-  assert.equal(resolveEnemyTier(90, "INFRA"), 0);
-  assert.equal(resolveEnemyTier(91, "RESIDENTIAL"), 1);
+  assert.equal(resolveEnemyTier(60, "COMMERCIAL"), 0);
+  assert.equal(resolveEnemyTier(61, "RESIDENTIAL"), 1);
   assert.equal(resolveEnemyTier(120, "COMMERCIAL"), 1);
   assert.equal(resolveEnemyTier(121, "RESIDENTIAL"), 2);
-  assert.equal(resolveEnemyTier(240, "COMMERCIAL"), 2);
-  assert.equal(resolveEnemyTier(241, "RESIDENTIAL"), 3);
+  assert.equal(resolveEnemyTier(180, "COMMERCIAL"), 2);
+  assert.equal(resolveEnemyTier(181, "RESIDENTIAL"), 3);
+  assert.equal(resolveEnemyTier(240, "COMMERCIAL"), 3);
+  assert.equal(resolveEnemyTier(241, "RESIDENTIAL"), 4);
+  assert.equal(resolveEnemyTier(300, "COMMERCIAL"), 4);
+  assert.equal(resolveEnemyTier(301, "RESIDENTIAL"), 5);
 
-  // 산업·의료·기반 구역은 약체 구간이 끝나면 최소 2티어 보정
+  // 산업·의료·기반 구역은 +30분 보정 (91분 2단계 직행 대신 한 박자 빠르게 상승)
+  assert.equal(resolveEnemyTier(0, "INDUSTRIAL"), 0);
+  assert.equal(resolveEnemyTier(30, "MEDICAL"), 0);
+  assert.equal(resolveEnemyTier(31, "INFRA"), 1);
+  assert.equal(resolveEnemyTier(90, "INDUSTRIAL"), 1);
   assert.equal(resolveEnemyTier(91, "INDUSTRIAL"), 2);
-  assert.equal(resolveEnemyTier(100, "MEDICAL"), 2);
-  assert.equal(resolveEnemyTier(100, "INFRA"), 2);
-  assert.equal(resolveEnemyTier(250, "INFRA"), 3);
+  assert.equal(resolveEnemyTier(151, "MEDICAL"), 3);
+  assert.equal(resolveEnemyTier(211, "INFRA"), 4);
+  assert.equal(resolveEnemyTier(271, "INFRA"), 5);
 });
 
-test("순찰 NPC는 전 구역 8기가 추적되며 경과 시간에 따라 0->1->2->3티어로 강해진다", () => {
+test("순찰 NPC는 전 구역 8기가 추적되며 경과 시간에 따라 0->5티어 및 연속 보간으로 강해진다", () => {
   const patrols = patrolsForRaid("raid-test-01", 0);
   assert.equal(patrols.length, gameRules.ghost.patrolTrackedCount);
   assert.equal(patrols.length, 8);
@@ -81,17 +86,32 @@ test("순찰 NPC는 전 구역 8기가 추적되며 경과 시간에 따라 0->1
   assert.ok(patrols.some((patrol) => patrol.id === "patrol-07"));
   assert.ok(patrols.some((patrol) => patrol.id === "patrol-08"));
 
-  const weak = resolvePatrolArchetype("patrol-01", 30);
-  const early = resolvePatrolArchetype("patrol-01", 100);
-  const mid = resolvePatrolArchetype("patrol-01", 150);
-  const late = resolvePatrolArchetype("patrol-01", 260);
-  assert.equal(weak.tier, 0);
-  assert.equal(early.tier, 1);
-  assert.equal(mid.tier, 2);
-  assert.equal(late.tier, 3);
-  assert.ok(weak.hp < early.hp && early.hp < mid.hp && mid.hp < late.hp);
-  // 산업 구역 순찰도 약체 구간에는 0티어
+  const t0a = resolvePatrolArchetype("patrol-01", 10);
+  const t0b = resolvePatrolArchetype("patrol-01", 55);
+  const t1 = resolvePatrolArchetype("patrol-01", 90);
+  const t2 = resolvePatrolArchetype("patrol-01", 150);
+  const t3 = resolvePatrolArchetype("patrol-01", 210);
+  const t4 = resolvePatrolArchetype("patrol-01", 270);
+  const t5 = resolvePatrolArchetype("patrol-01", 330);
+  assert.equal(t0a.tier, 0);
+  assert.equal(t0b.tier, 0);
+  assert.equal(t1.tier, 1);
+  assert.equal(t2.tier, 2);
+  assert.equal(t3.tier, 3);
+  assert.equal(t4.tier, 4);
+  assert.equal(t5.tier, 5);
+  // 같은 티어 안에서도 시간에 따라 HP가 연속 보간되어 증가한다.
+  assert.ok(t0a.hp < t0b.hp);
+  assert.ok(
+    t0b.hp < t1.hp &&
+      t1.hp < t2.hp &&
+      t2.hp < t3.hp &&
+      t3.hp < t4.hp &&
+      t4.hp < t5.hp,
+  );
+  // 산업 구역 순찰도 초반(30분 이하)에는 0티어, 90분에는 1티어(+30분=120분)로 완만하게 상승
   assert.equal(resolvePatrolArchetype("patrol-03", 30).tier, 0);
+  assert.equal(resolvePatrolArchetype("patrol-03", 90).tier, 1);
 });
 
 test("스토리 건물 이벤트의 encounterEnemyId는 모두 유효한 SF 아키타입을 가리킨다", () => {
@@ -233,13 +253,13 @@ test("약체(0티어) 적은 보호막이 없고 단검 하나로 모두 이길 
   }
 });
 
-test("후반 3티어 적은 복수 슬롯 시너지·소환을 실제로 발동한다", () => {
+test("후반 5티어 적은 복수 슬롯 시너지·소환을 실제로 발동한다", () => {
   const lateBoss = selectEnemyArchetype({
-    timeMinutes: 260,
+    timeMinutes: 310,
     districtKind: "INFRA",
     seed: 0,
   });
-  assert.equal(lateBoss.tier, 3);
+  assert.equal(lateBoss.tier, 5);
   const weapons = resolveEnemyArchetypeWeapons(lateBoss);
   const equippedCount = weapons.filter(Boolean).length;
   assert.ok(equippedCount >= 5);

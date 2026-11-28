@@ -69,7 +69,7 @@ const routeById = new Map(routes.map((route) => [route.id, route]));
 
 /**
  * 순찰 ID와 현재 탐사 경과 시간(분)에 맞는 SF 적대 아키타입을 결정합니다.
- * 시간이 경과할수록 파밍을 마친 플레이어 고스트처럼 0 -> 1 -> 2 -> 3티어 장비로 강해집니다.
+ * 시간이 경과할수록 파밍을 마친 플레이어 고스트처럼 0 -> 1 -> 2 -> 3 -> 4 -> 5티어로 점진적으로 강해집니다.
  */
 export function resolvePatrolArchetype(
   patrolId: string,
