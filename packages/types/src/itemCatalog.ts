@@ -1247,7 +1247,7 @@ export const GENE_AMPOULES: readonly CatalogWeaponMaster[] = [
     weight: 1,
     value: 260,
     description:
-      "고스트 잔상에서 추출한 강도윤 계통 유전자 샘플. 거점 연구실에서 다른 개체에게 이식할 수 있습니다.",
+      "고스트 잔상에서 추출한 강도윤 계통 유전자 샘플. 거점 연구실에서 다른 생존자에게 이식할 수 있습니다.",
     iconKey: "HEAL",
     tags: ["BIO"],
     effect: { type: "MATERIAL" },
@@ -1261,7 +1261,7 @@ export const GENE_AMPOULES: readonly CatalogWeaponMaster[] = [
     weight: 1,
     value: 260,
     description:
-      "고스트 잔상에서 추출한 서해린 계통 유전자 샘플. 거점 연구실에서 다른 개체에게 이식할 수 있습니다.",
+      "고스트 잔상에서 추출한 서해린 계통 유전자 샘플. 거점 연구실에서 다른 생존자에게 이식할 수 있습니다.",
     iconKey: "HEAL",
     tags: ["BIO"],
     effect: { type: "MATERIAL" },
@@ -1275,7 +1275,7 @@ export const GENE_AMPOULES: readonly CatalogWeaponMaster[] = [
     weight: 1,
     value: 260,
     description:
-      "고스트 잔상에서 추출한 한지원 계통 유전자 샘플. 거점 연구실에서 다른 개체에게 이식할 수 있습니다.",
+      "고스트 잔상에서 추출한 한지원 계통 유전자 샘플. 거점 연구실에서 다른 생존자에게 이식할 수 있습니다.",
     iconKey: "HEAL",
     tags: ["BIO"],
     effect: { type: "MATERIAL" },

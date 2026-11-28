@@ -92,9 +92,6 @@ export function MissionJournal() {
     <div className={`${page} ${baseStyles.scrollPage}`}>
       <div className={styles.journalContainer}>
         <header className={baseStyles.headerArea}>
-          <div className={styles.headerTopRow}>
-            <span className={baseStyles.subTitle}>SHELTER // COMM-ARCHIVE</span>
-          </div>
           <div className={styles.headerTitleRow}>
             <h1 className={baseStyles.mainTitle}>임무 통신</h1>
             {unreadContactCount > 0 && (
@@ -103,9 +100,6 @@ export function MissionJournal() {
               </span>
             )}
           </div>
-          <p className={baseStyles.leadText}>
-            거점 담당자와의 통신 및 진행 중인 임무 요약을 확인합니다.
-          </p>
         </header>
 
         {resultPending && (
@@ -242,16 +236,16 @@ export function MissionJournal() {
                       {STATUS_LABELS[mission.status]}
                     </span>
                   </div>
-                  <p className={styles.recordBody}>
-                    {mission.briefing ||
-                      mission.lastMessagePreview ||
-                      `${mission.targetLabel} (#${mission.targetNodeId})`}
-                  </p>
+                  {(mission.briefing || mission.lastMessagePreview) && (
+                    <p className={styles.recordBody}>
+                      {mission.briefing || mission.lastMessagePreview}
+                    </p>
+                  )}
                   <div className={styles.missionMetaList}>
                     <span>
-                      TARGET //{" "}
+                      목표{" "}
                       <span className={styles.missionMetaStrong}>
-                        {mission.targetLabel} (#{mission.targetNodeId})
+                        {mission.targetLabel}
                       </span>
                     </span>
                     <span>

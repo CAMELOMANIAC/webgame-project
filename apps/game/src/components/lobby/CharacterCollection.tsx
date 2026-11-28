@@ -8,6 +8,7 @@ import {
   useCharacterCollectionActions,
   useCharacterRoster,
 } from "@/utils/hooks/useCharacterCollection";
+import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 
 import defaultSurvivorPortrait from "../../assets/survivor-portrait-tranparent.png";
@@ -15,7 +16,7 @@ import * as styles from "./CharacterCollection.css";
 
 export default function CharacterCollection({
   readOnly = false,
-  title = "보유 개체",
+  title = "탐사 가능 인원",
   commitMode = "immediate",
   disabled = false,
   selectedCharacterId,
@@ -58,7 +59,10 @@ export default function CharacterCollection({
           (entry) => entry.params.characterId === character.id,
         ),
     );
-  const error = roster.error;
+  useQueryErrorToast(roster.error, {
+    key: "character-roster-error",
+    onRetry: () => void roster.refetch(),
+  });
   useResultToast(readOnly ? null : select.error?.message, select.reset);
   const Card = readOnly ? "div" : "button";
   return (
@@ -70,20 +74,6 @@ export default function CharacterCollection({
       </div>
       {roster.isPending && (
         <p className={styles.description}>목록을 불러오는 중입니다.</p>
-      )}
-      {error && (
-        <p className={styles.alert} role="alert">
-          {error.message}
-        </p>
-      )}
-      {roster.isError && (
-        <button
-          type="button"
-          className={styles.variantButton}
-          onClick={() => void roster.refetch()}
-        >
-          다시 불러오기
-        </button>
       )}
       <div
         className={styles.list}

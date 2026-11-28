@@ -35,16 +35,6 @@ export const description = style({
   lineHeight: 1.5,
 });
 
-export const alert = style({
-  margin: 0,
-  padding: "8px 10px",
-  borderRadius: vars.radius.control,
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  backgroundColor: vars.color.negativeBg,
-  color: vars.color.negative,
-  fontSize: "12px",
-});
-
 export const list = style({
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr)",

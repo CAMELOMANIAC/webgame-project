@@ -45,7 +45,7 @@ export function CharacterCard({
               <img src={portraitSrc} alt="" className={styles.portraitImage({ dead: liveHp <= 0 })} />
             </div>
             <div className={styles.cardContent}>
-              <h2 className={styles.characterName}>{character.displayName || "미확인 개체"}</h2>
+              <h2 className={styles.characterName}>{character.displayName || "미확인 생존자"}</h2>
               {/* 체력만 숫자로 크게 표현 */}
               <div className={styles.hpNumber}>
                 <RollingNumber value={liveHp} />
@@ -62,12 +62,9 @@ export function CharacterCard({
             </div>
           </>
         ) : (
-          <>
-            <div className={styles.topRow}>
-              <h2 className={styles.characterName}>선택되지 않음</h2>
-            </div>
-            <p className={styles.emptySubtext}>클릭하여 원정에 투입할 생존자를 선택하세요.</p>
-          </>
+          <div className={styles.topRow}>
+            <h2 className={styles.characterName}>선택되지 않음</h2>
+          </div>
         )}
       </div>
 

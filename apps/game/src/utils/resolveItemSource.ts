@@ -74,7 +74,7 @@ export function resolveItemSource(itemId: string | undefined): string | null {
   }
 
   if (itemId === "hanlim-control-baton") {
-    return "기업 제식 · 순찰 개체 드롭";
+    return "기업 제식 · 순찰 요원 드롭";
   }
 
   if (CRAFTING_MATERIALS.some((mat) => mat.id === itemId)) {

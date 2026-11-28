@@ -188,7 +188,7 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
         fatigueCost: 0,
         outcomes: [
           {
-            text: "경고음을 등진 채 비상구 외벽을 타고 빠르게 빠져나왔습니다. 단말기에는 '미확인 개체 접촉 회피' 기록 한 줄만 남습니다.",
+            text: "경고음을 등진 채 비상구 외벽을 타고 빠르게 빠져나왔습니다. 단말기에는 '미확인 대상 접촉 회피' 기록 한 줄만 남습니다.",
             timeCostMinutes: 5,
             fatigueDelta: 8,
           },
@@ -203,7 +203,7 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
         fatigueCost: 0,
         outcomes: [
           {
-            text: "신호를 전송하자 단말기가 '비표준 개체 위치 등록 완료'를 띄웁니다. 시신의 인식표가 말소되는 대신 비상 드롭 포드로 부품과 식량이 투하되었습니다.",
+            text: "신호를 전송하자 단말기가 '비표준 인원 위치 등록 완료'를 띄웁니다. 시신의 인식표가 말소되는 대신 비상 드롭 포드로 부품과 식량이 투하되었습니다.",
             timeCostMinutes: 5,
             rewardItemIds: ["mat-battery", "mat-titanium", "food-combat-ration"],
           },
@@ -635,7 +635,7 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
     imageKey: "office_building",
     oncePerRaid: true,
     introText:
-      "유리 로비 2층 난간 너머에서 광학 조준경의 희미한 반사광이 스쳤습니다. 상업지구를 점거한 무장 개체가 엘리베이터 앞 보급 케이스를 미끼로 삼아 진입자를 감시하고 있습니다.",
+      "유리 로비 2층 난간 너머에서 광학 조준경의 희미한 반사광이 스쳤습니다. 상업지구를 점거한 무장 세력이 엘리베이터 앞 보급 케이스를 미끼로 삼아 진입자를 감시하고 있습니다.",
     choices: [
       {
         id: "rush-ambush",
@@ -645,7 +645,7 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
         fatigueCost: 8,
         outcomes: [
           {
-            text: "안내 데스크 뒤를 돌아 에스컬레이터로 뛰어오르자 상층부의 적대 개체가 즉시 응사해 왔습니다.",
+            text: "안내 데스크 뒤를 돌아 에스컬레이터로 뛰어오르자 상층부의 적대 세력이 즉시 응사해 왔습니다.",
             timeCostMinutes: 10,
             triggerDistrictEncounter: true,
             rewardItemIds: ["mat-lens", "mat-battery"],
@@ -1308,7 +1308,7 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
             rewardItemIds: ["mat-solenoid", "mat-core", "mat-battery"],
           },
           {
-            text: "갑작스러운 아크 방전 경보가 울리자 변전실 구석의 자동 보안 제어 개체가 즉시 가동하며 공격해 옵니다.",
+            text: "갑작스러운 아크 방전 경보가 울리자 변전실 구석의 자동 보안 제어 장치가 즉시 가동하며 공격해 옵니다.",
             timeCostMinutes: 15,
             encounterEnemyId: "npc-inf-architect",
           },

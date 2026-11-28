@@ -2,6 +2,7 @@ import type { DialogueEntry, DialoguePace } from "@webgame/types";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import {
   useAdvanceQuestDialogue,
   useMarkQuestDialogueRead,
@@ -32,6 +33,12 @@ export function QuestChat({ questId }: { questId: string }) {
   const dialogue = useQuestDialogue(questId);
   const advance = useAdvanceQuestDialogue(questId);
   const markRead = useMarkQuestDialogueRead(questId);
+  useQueryErrorToast(dialogue.error, {
+    key: `quest-dialogue-error:${questId}`,
+    fallbackMessage: "임무 통신을 불러오지 못했습니다.",
+    enabled: dialogue.isError,
+    onRetry: () => void dialogue.refetch(),
+  });
   const reduceMotion = useReducedMotion();
   const data = dialogue.data;
   const transcript = useMemo(() => data?.transcript ?? [], [data]);
@@ -76,25 +83,7 @@ export function QuestChat({ questId }: { questId: string }) {
   }, [allShown, data, markReadMutate]);
 
   if (dialogue.isPending) return <p className={styles.statusLine}>임무 통신을 불러오는 중입니다.</p>;
-  if (dialogue.isError) {
-    return (
-      <div className={styles.errorBox} role="alert">
-        <p className={styles.errorText}>
-          {dialogue.error instanceof Error
-            ? dialogue.error.message
-            : "임무 통신을 불러오지 못했습니다."}
-        </p>
-        <button
-          type="button"
-          className={styles.retryButton}
-          onClick={() => void dialogue.refetch()}
-        >
-          다시 불러오기
-        </button>
-      </div>
-    );
-  }
-  if (!data) return null;
+  if (dialogue.isError || !data) return null;
 
   const pending = data.pending;
   const choices = pending.kind === "CHOICE" || pending.kind === "BASE_ONLY" ? pending.choices : [];
