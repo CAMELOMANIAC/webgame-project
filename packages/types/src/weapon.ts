@@ -50,7 +50,7 @@ export const defaultWeapon: Weapon = {
   weight: 5,
   value: 100,
   use: defaultUseWeapon,
-  attackType: "MELEE",
+  tags: ["MELEE"],
 };
 
 export const defaultWeapon2: Weapon = {
@@ -64,7 +64,7 @@ export const defaultWeapon2: Weapon = {
   weight: 3,
   value: 50,
   use: defaultUseWeapon,
-  attackType: "MELEE",
+  tags: ["MELEE"],
 };
 
 export const healingWeapon: Weapon = {
@@ -79,7 +79,7 @@ export const healingWeapon: Weapon = {
   value: 150,
   isTriggered: false,
   effect: { type: "HEAL", amount: 50, hpThreshold: 0.5, oncePerBattle: true },
-  attackType: "MELEE",
+  tags: ["BIO"],
   use: (actor, _target, thisWeapon, timestamp) => {
     if (actor.hp < actor.maxHp * 0.5 && !thisWeapon.isTriggered) {
       thisWeapon.isTriggered = true;
@@ -113,7 +113,7 @@ export const sniperRifle: Weapon = {
   strategy: "WEAKEST",
   effect: { shieldPierce: 1, critChanceBonus: 0.35 },
   use: defaultUseWeapon,
-  attackType: "RANGED",
+  tags: ["RANGED", "FIREARM"],
 };
 
 export const giantSlayer: Weapon = {
@@ -129,7 +129,7 @@ export const giantSlayer: Weapon = {
   strategy: "STRONGEST",
   effect: { shieldPierce: 0.5, critChanceBonus: 0.2 },
   use: defaultUseWeapon,
-  attackType: "MELEE",
+  tags: ["MELEE", "BLUNT"],
 };
 
 export const dagger: Weapon = {
@@ -143,7 +143,7 @@ export const dagger: Weapon = {
   weight: 2,
   value: 40,
   use: defaultUseWeapon,
-  attackType: "MELEE",
+  tags: ["MELEE", "BLADE"],
 };
 
 export const greatsword: Weapon = {
@@ -157,7 +157,7 @@ export const greatsword: Weapon = {
   weight: 20,
   value: 350,
   use: defaultUseWeapon,
-  attackType: "MELEE",
+  tags: ["MELEE", "BLADE"],
 };
 
 export const staff: Weapon = {
@@ -171,5 +171,5 @@ export const staff: Weapon = {
   weight: 8,
   value: 250,
   use: defaultUseWeapon,
-  attackType: "RANGED",
+  tags: ["RANGED"],
 };

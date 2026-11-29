@@ -14,7 +14,6 @@ interface InventoryWeapon {
   id: string;
   name: string;
   iconKey: string;
-  attackType: "MELEE" | "RANGED";
   weight: number;
   value: number;
   damage: number;
@@ -104,6 +103,15 @@ export function findNextAvailableBackpackSlotIndex(
   return slotIndex;
 }
 
+/**
+ * 아이템 효과가 소모품인지 판별한다.
+ */
+export function isConsumableWeaponEffect(effect: unknown): boolean {
+  if (!effect || typeof effect !== "object") return false;
+  const record = effect as { itemKind?: unknown; consumable?: unknown };
+  return record.itemKind === "CONSUMABLE" || Boolean(record.consumable);
+}
+
 // 화면의 슬롯 교환에서도 여러 개짜리 묶음을 장착하며 수량이 사라지지 않게 한다.
 export function swapEquipmentBackpack<
   T extends { id: string; effect?: unknown },
@@ -120,6 +128,11 @@ export function swapEquipmentBackpack<
     !equipped ||
     !carried ||
     (!equipped.weaponMaster && !carried.weaponMaster)
+  )
+    return false;
+  if (
+    carried.weaponMaster &&
+    isConsumableWeaponEffect(carried.weaponMaster.effect)
   )
     return false;
   if (carried.weaponMaster && carried.quantity > 1) {

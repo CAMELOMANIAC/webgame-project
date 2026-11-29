@@ -31,8 +31,8 @@ async function main() {
         castTicks: 0,
         weight: 2,
         value: 1,
-        attackType: "RANGED",
         iconKey: "RIFLE",
+        effect: { itemKind: "EQUIPMENT", tags: ["RANGED"] },
       })
       .returning();
     if (!weapon) throw new Error("Failed to create preview weapon");

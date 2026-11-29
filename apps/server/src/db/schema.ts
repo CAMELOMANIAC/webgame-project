@@ -30,7 +30,6 @@ import type {
 } from "../logic/questDialogue";
 import type { PendingRetreat } from "../logic/retreat";
 
-export const attackTypeEnum = pgEnum("AttackType", ["MELEE", "RANGED"]);
 export const raidStatusEnum = pgEnum("RaidStatus", [
   "ACTIVE",
   "EXTRACTED",
@@ -56,7 +55,6 @@ export const marketListingStatusEnum = pgEnum("MarketListingStatus", [
   "CANCELLED",
 ]);
 
-export type AttackType = (typeof attackTypeEnum.enumValues)[number];
 export type RaidStatus = (typeof raidStatusEnum.enumValues)[number];
 export type QuestStatus = (typeof questStatusEnum.enumValues)[number];
 export type MarketListingStatusDb =
@@ -171,7 +169,6 @@ export const weaponMasters = pgTable("WeaponMaster", {
   weight: integer("weight").notNull(),
   value: integer("value").notNull(),
   description: text("description"),
-  attackType: attackTypeEnum("attackType").notNull().default("MELEE"),
   iconKey: text("iconKey").notNull().default("WEAPON"),
   effect: jsonb("effect").$type<WeaponEffect | null>(),
 });

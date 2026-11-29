@@ -24,9 +24,8 @@ function fixture({ armed = true, enemyArmed = false, hp = 35 } = {}) {
     weight: 1,
     value: 1,
     description: null,
-    attackType: "RANGED" as const,
     iconKey: "RIFLE",
-    effect: null,
+    effect: { tags: ["RANGED"] },
   };
   const character = {
     id: "character",
@@ -198,7 +197,7 @@ test("최대 틱 종료는 승리 보상을 지급하지 않는다", async (t) =
   assert.equal(createItem.mock.callCount(), 0);
 });
 
-test("SF 명칭으로 바꿔도 공격 방식·아이콘·회복 효과는 명시적 데이터를 따른다", () => {
+test("SF 명칭으로 바꿔도 태그·아이콘·회복 효과는 명시적 데이터를 따른다", () => {
   const weapon = toBattleWeapon({
     id: "sf-weapon",
     name: "구호용 주입기",
@@ -209,11 +208,16 @@ test("SF 명칭으로 바꿔도 공격 방식·아이콘·회복 효과는 명�
     weight: 1,
     value: 1,
     description: null,
-    attackType: "RANGED",
     iconKey: "HEAL",
-    effect: { type: "HEAL", amount: 50, hpThreshold: 0.5, oncePerBattle: true },
+    effect: {
+      type: "HEAL",
+      tags: ["RANGED"],
+      amount: 50,
+      hpThreshold: 0.5,
+      oncePerBattle: true,
+    },
   });
-  assert.equal(weapon.attackType, "RANGED");
+  assert.deepEqual(weapon.tags, ["RANGED"]);
   assert.equal(weapon.iconKey, "HEAL");
   assert.equal(weapon.effect?.amount, 50);
 });

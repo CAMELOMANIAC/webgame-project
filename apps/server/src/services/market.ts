@@ -118,7 +118,6 @@ async function ensureCatalogItemsInMarketTx(
       weight: item.weight,
       value: item.value,
       description: item.description,
-      attackType: item.attackType,
       iconKey: item.iconKey,
       effect: item.effect,
     }));
@@ -137,7 +136,6 @@ async function ensureCatalogItemsInMarketTx(
           weight: sql`excluded."weight"`,
           value: sql`excluded."value"`,
           description: sql`excluded."description"`,
-          attackType: sql`excluded."attackType"`,
           iconKey: sql`excluded."iconKey"`,
           effect: sql`excluded."effect"`,
         },
@@ -167,7 +165,6 @@ interface RawListingRow {
     weight: number;
     value: number;
     iconKey: string;
-    attackType: "MELEE" | "RANGED";
     damage: number;
     effect: unknown;
   };
@@ -194,7 +191,6 @@ function toAuctionListingView(
     value,
     iconKey: catalog?.iconKey ?? row.weaponMaster.iconKey,
     itemKind,
-    attackType: catalog?.attackType ?? row.weaponMaster.attackType,
     damage: catalog?.damage ?? row.weaponMaster.damage,
     tags: catalog ? [...catalog.tags] : [...(effect?.tags ?? [])],
     quantity: row.quantity,

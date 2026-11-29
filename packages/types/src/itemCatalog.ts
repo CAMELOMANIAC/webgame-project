@@ -10,6 +10,8 @@ import type {
 import type { CraftTag } from "./craftTags";
 
 export const WEAPON_TAG_LABELS: Record<WeaponTag, string> = {
+  MELEE: "근접",
+  RANGED: "원거리",
   BLADE: "도검",
   FIREARM: "총기",
   BLUNT: "타격",
@@ -30,7 +32,6 @@ export interface CatalogWeaponMaster {
   weight: number;
   value: number;
   description: string;
-  attackType: "MELEE" | "RANGED";
   iconKey: string;
   strategy?: TargetingStrategy;
   tags: WeaponTag[];
@@ -55,21 +56,26 @@ function makeEquipment(
 }
 
 function makeMaterial(
-  input: Omit<CatalogWeaponMaster, "effect" | "attackType" | "iconKey" | "castTicks"> & {
-    attackType?: "MELEE" | "RANGED";
+  input: Omit<CatalogWeaponMaster, "effect" | "iconKey" | "castTicks"> & {
     iconKey?: string;
     castTicks?: number;
     effect: Omit<WeaponEffect, "itemKind" | "tags">;
   },
 ): CatalogWeaponMaster {
+  const tags: WeaponTag[] =
+    input.damage > 0 &&
+    !input.tags.includes("MELEE") &&
+    !input.tags.includes("RANGED")
+      ? ["MELEE", ...input.tags]
+      : [...input.tags];
   return {
     ...input,
+    tags,
     castTicks: input.castTicks ?? 0,
-    attackType: input.attackType ?? "MELEE",
     iconKey: input.iconKey ?? "MATERIAL",
     effect: {
       ...input.effect,
-      tags: [...input.tags],
+      tags: [...tags],
       itemKind: "MATERIAL",
     },
   };
@@ -96,7 +102,6 @@ function makeConsumable(input: {
     weight: input.weight,
     value: input.value,
     description: input.description,
-    attackType: "MELEE",
     iconKey: input.iconKey ?? (input.consumable.category === "FOOD" ? "FOOD" : "MEDICAL"),
     tags,
     effect: {
@@ -121,9 +126,8 @@ export const BASE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 5,
     value: 100,
     description: "균형 잡힌 표준 도검.",
-    attackType: "MELEE",
     iconKey: "SWORD",
-    tags: ["BLADE"],
+    tags: ["MELEE", "BLADE"],
   }),
   makeEquipment({
     id: "wpn_dagger",
@@ -136,9 +140,8 @@ export const BASE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 3,
     value: 50,
     description: "가볍고 빠르게 휘두를 수 있는 보조 단검.",
-    attackType: "MELEE",
     iconKey: "DAGGER",
-    tags: ["BLADE"],
+    tags: ["MELEE", "BLADE"],
   }),
   makeEquipment({
     id: "wpn_lifesaver",
@@ -151,9 +154,8 @@ export const BASE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 110,
     description: "체력이 절반 이하로 떨어지면 응급 회복을 발동합니다.",
-    attackType: "MELEE",
     iconKey: "HEAL",
-    tags: ["BIO"],
+    tags: ["MELEE", "BIO"],
     effect: {
       type: "HEAL",
       amount: 50,
@@ -173,10 +175,9 @@ export const BASE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     value: 180,
     description:
       "긴 조준을 거쳐 원거리에서 방어막을 100% 관통하는 치명적인 일격(치명타 +35%)을 가합니다.",
-    attackType: "RANGED",
     iconKey: "RIFLE",
     strategy: "WEAKEST",
-    tags: ["FIREARM"],
+    tags: ["RANGED", "FIREARM"],
     effect: {
       shieldPierce: 1,
       critChanceBonus: 0.35,
@@ -194,10 +195,9 @@ export const BASE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     value: 150,
     description:
       "체력이 높은 대상을 우선 노려 방어막을 50% 관통하며 치명타(+20%)로 내려찍는 육중한 파쇄 해머입니다.",
-    attackType: "MELEE",
     iconKey: "AXE",
     strategy: "STRONGEST",
-    tags: ["BLUNT"],
+    tags: ["MELEE", "BLUNT"],
     effect: {
       shieldPierce: 0.5,
       critChanceBonus: 0.2,
@@ -217,9 +217,8 @@ export const CORPORATE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 3,
     value: 95,
     description: "기업 구호 부서에서 지급하는 경량 카빈.",
-    attackType: "RANGED",
     iconKey: "RIFLE",
-    tags: ["FIREARM"],
+    tags: ["RANGED", "FIREARM"],
   }),
   makeEquipment({
     id: "hanlim-control-baton",
@@ -232,9 +231,8 @@ export const CORPORATE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 75,
     description: "타격과 동시에 소량의 보호막을 전개하는 기업 제식 충격봉.",
-    attackType: "MELEE",
     iconKey: "STAFF",
-    tags: ["BLUNT", "TECH"],
+    tags: ["MELEE", "BLUNT", "TECH"],
     effect: {
       type: "SHIELD",
       shieldGain: 4,
@@ -314,9 +312,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     weight: 1,
     value: 32,
     description: "정밀 조준용 다중 코팅 렌즈. 다음 슬롯의 치명타 확률을 높입니다.",
-    attackType: "RANGED",
     iconKey: "TARGET",
-    tags: ["TECH", "FIREARM"],
+    tags: ["RANGED", "TECH", "FIREARM"],
     craftTags: ["OPTIC"],
     effect: { type: "SYNERGY", target: "NEXT", critChanceBonus: 0.15 },
   }),
@@ -329,8 +326,7 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     weight: 1,
     value: 38,
     description: "신호 지연 단축용 고속 스위치. 양옆 슬롯의 쿨다운을 줄입니다.",
-    attackType: "RANGED",
-    tags: ["TECH"],
+    tags: ["RANGED", "TECH"],
     craftTags: ["CONDUCT", "OPTIC"],
     effect: { type: "SYNERGY", target: "ADJACENT", hasteTicks: 1 },
   }),
@@ -409,8 +405,7 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     weight: 1,
     value: 48,
     description: "화학적 부식을 유지하는 특수 용액. 투척 피해 후 모든 [BLADE] 장비를 강화합니다.",
-    attackType: "RANGED",
-    tags: ["CHEM", "BIO"],
+    tags: ["RANGED", "CHEM", "BIO"],
     craftTags: ["PHARMA", "BIO"],
     effect: {
       type: "SYNERGY",
@@ -474,8 +469,7 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 80,
     description: "고출력 순환용 정제 연료. 투척 화염 피해와 함께 모든 [TECH] 슬롯을 강화합니다.",
-    attackType: "RANGED",
-    tags: ["CHEM"],
+    tags: ["RANGED", "CHEM"],
     craftTags: ["HIGH_OUTPUT", "IGNITE"],
     effect: {
       type: "SYNERGY",
@@ -517,9 +511,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 190,
     description: "다음 슬롯의 쿨다운을 단축시키는 경량 단검.",
-    attackType: "MELEE",
     iconKey: "DAGGER",
-    tags: ["BLADE"],
+    tags: ["MELEE", "BLADE"],
     effect: { type: "SYNERGY", target: "NEXT", hasteTicks: 1 },
   }),
   makeEquipment({
@@ -532,9 +525,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 1,
     value: 420,
     description: "빠른 연타마다 다음 슬롯을 크게 가속합니다.",
-    attackType: "MELEE",
     iconKey: "DAGGER",
-    tags: ["BLADE", "TECH"],
+    tags: ["MELEE", "BLADE", "TECH"],
     effect: { type: "SYNERGY", target: "NEXT", hasteTicks: 3 },
   }),
   makeEquipment({
@@ -547,9 +539,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 440,
     description: "모든 [BLADE] 슬롯을 강화하고 장착된 [BLADE] 수만큼 위력이 증가합니다.",
-    attackType: "MELEE",
     iconKey: "DAGGER",
-    tags: ["BLADE"],
+    tags: ["MELEE", "BLADE"],
     effect: {
       type: "SYNERGY",
       target: "TAG",
@@ -570,9 +561,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 3,
     value: 210,
     description: "다음 슬롯의 치명타 확률을 높입니다.",
-    attackType: "RANGED",
     iconKey: "RIFLE",
-    tags: ["FIREARM", "TECH"],
+    tags: ["RANGED", "FIREARM", "TECH"],
     effect: { type: "SYNERGY", target: "NEXT", critChanceBonus: 0.25 },
   }),
   makeEquipment({
@@ -585,9 +575,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 3,
     value: 490,
     description: "모든 [FIREARM] 장비에 피해와 치명타 보너스를 부여합니다.",
-    attackType: "RANGED",
     iconKey: "RIFLE",
-    tags: ["FIREARM", "TECH"],
+    tags: ["RANGED", "FIREARM", "TECH"],
     effect: {
       type: "SYNERGY",
       target: "TAG",
@@ -606,9 +595,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 3,
     value: 470,
     description: "가장자리 끝 슬롯(01, 06)을 가속하고 강화합니다.",
-    attackType: "RANGED",
     iconKey: "RIFLE",
-    tags: ["FIREARM"],
+    tags: ["RANGED", "FIREARM"],
     effect: {
       type: "SYNERGY",
       target: "EDGES",
@@ -628,9 +616,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 180,
     description: "보호막과 스태미나를 확보하고 이전 슬롯을 가속합니다.",
-    attackType: "MELEE",
     iconKey: "STAFF",
-    tags: ["BLUNT", "TECH"],
+    tags: ["MELEE", "BLUNT", "TECH"],
     effect: {
       type: "SYNERGY",
       target: "PREV",
@@ -649,9 +636,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 430,
     description: "보호막 전개와 스태미나 대량 보충을 하며 양옆 슬롯을 가속합니다.",
-    attackType: "MELEE",
     iconKey: "STAFF",
-    tags: ["BLUNT", "TECH", "CHEM"],
+    tags: ["MELEE", "BLUNT", "TECH", "CHEM"],
     effect: {
       type: "SYNERGY",
       target: "ADJACENT",
@@ -670,9 +656,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 4,
     value: 460,
     description: "보호막([ARMOR]당 추가)과 스태미나를 확보하며 모든 [BLUNT] 무기의 치명타를 높입니다.",
-    attackType: "MELEE",
     iconKey: "AXE",
-    tags: ["BLUNT", "ARMOR"],
+    tags: ["MELEE", "BLUNT", "ARMOR"],
     effect: {
       type: "SYNERGY",
       target: "TAG",
@@ -695,9 +680,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 200,
     description: "양옆 슬롯의 재사용 대기를 줄이는 보조 코일.",
-    attackType: "RANGED",
     iconKey: "STAFF",
-    tags: ["TECH"],
+    tags: ["RANGED", "TECH"],
     effect: { type: "SYNERGY", target: "ADJACENT", hasteTicks: 2 },
   }),
   makeEquipment({
@@ -710,9 +694,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 550,
     description: "인접한 양옆 장비를 강력하게 가속·증폭하고 보호막 보너스를 부여합니다.",
-    attackType: "RANGED",
     iconKey: "STAFF",
-    tags: ["TECH", "ARMOR"],
+    tags: ["RANGED", "TECH", "ARMOR"],
     effect: {
       type: "SYNERGY",
       target: "ADJACENT",
@@ -731,9 +714,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 3,
     value: 560,
     description: "끝 슬롯(01, 06)의 순환·치명타를 극대화하고 장착된 [TECH] 수에 비례해 피해를 줍니다.",
-    attackType: "RANGED",
     iconKey: "STAFF",
-    tags: ["TECH"],
+    tags: ["RANGED", "TECH"],
     effect: {
       type: "SYNERGY",
       target: "EDGES",
@@ -754,9 +736,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 240,
     description: "체력과 스태미나를 함께 회복하는 지속형 주입기.",
-    attackType: "MELEE",
     iconKey: "HEAL",
-    tags: ["BIO"],
+    tags: ["MELEE", "BIO"],
     effect: {
       type: "HEAL",
       amount: 35,
@@ -775,9 +756,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 520,
     description: "회복·보호막 부여와 동시에 모든 장착 슬롯을 가속합니다.",
-    attackType: "MELEE",
     iconKey: "HEAL",
-    tags: ["BIO", "ARMOR"],
+    tags: ["MELEE", "BIO", "ARMOR"],
     effect: {
       type: "HEAL",
       amount: 45,
@@ -799,9 +779,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 510,
     description: "자가 회복 후 다음 슬롯을 강하게 가속·강화합니다.",
-    attackType: "MELEE",
     iconKey: "HEAL",
-    tags: ["BIO", "CHEM"],
+    tags: ["MELEE", "BIO", "CHEM"],
     effect: {
       type: "HEAL",
       amount: 20,
@@ -824,9 +803,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 4,
     value: 225,
     description: "2회 타격마다 보호막을 얻고 다음 슬롯을 강화합니다.",
-    attackType: "MELEE",
     iconKey: "SWORD",
-    tags: ["BLADE", "ARMOR"],
+    tags: ["MELEE", "BLADE", "ARMOR"],
     effect: {
       type: "SYNERGY",
       target: "NEXT",
@@ -845,9 +823,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 4,
     value: 540,
     description: "2회 발동마다 보호막을 얻고 양옆 슬롯을 가속·강화합니다.",
-    attackType: "MELEE",
     iconKey: "SWORD",
-    tags: ["BLADE", "TECH"],
+    tags: ["MELEE", "BLADE", "TECH"],
     effect: {
       type: "SYNERGY",
       target: "ADJACENT",
@@ -867,9 +844,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 4,
     value: 500,
     description: "매 공격마다 모든 [BLADE] 무기를 가속·강화하고 보호막 보너스를 부여합니다.",
-    attackType: "MELEE",
     iconKey: "SWORD",
-    tags: ["BLADE", "ARMOR"],
+    tags: ["MELEE", "BLADE", "ARMOR"],
     effect: {
       type: "SYNERGY",
       target: "TAG",
@@ -1013,9 +989,8 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     value: 360,
     description:
       "부식성 연무를 뿜어 다음 슬롯을 1틱 가속하고 피해량(+5)과 치명타율(+12%)을 높입니다. 화학 장비 수만큼 자신의 피해도 증가합니다.",
-    attackType: "RANGED",
     iconKey: "RIFLE",
-    tags: ["CHEM", "FIREARM"],
+    tags: ["RANGED", "CHEM", "FIREARM"],
     effect: {
       type: "SYNERGY",
       target: "NEXT",
@@ -1040,9 +1015,8 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     value: 400,
     description:
       "즉시 보호막(+12, 방호 장비당 +4)을 전개하고 양끝 슬롯의 다음 발동에 추가 보호막(+6)을 부여합니다.",
-    attackType: "MELEE",
     iconKey: "AXE",
-    tags: ["ARMOR", "TECH"],
+    tags: ["MELEE", "ARMOR", "TECH"],
     effect: {
       type: "SYNERGY",
       target: "EDGES",
@@ -1066,10 +1040,9 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     value: 350,
     description:
       "가장 체력이 높은 적을 지져 양옆 슬롯을 1틱 가속·치명타 +10% 강화하고, 기술 장비 수에 비례해 스태미나를 회복합니다.",
-    attackType: "RANGED",
     iconKey: "STAFF",
     strategy: "STRONGEST",
-    tags: ["TECH", "CHEM"],
+    tags: ["RANGED", "TECH", "CHEM"],
     effect: {
       type: "SYNERGY",
       target: "ADJACENT",
@@ -1094,9 +1067,8 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     value: 370,
     description:
       "체력이 75% 이하일 때 체력(+14, 생체당 +3)·보호막(+6)·스태미나(+6)를 채우고 양옆 슬롯을 1틱 가속·보호막(+5) 강화합니다.",
-    attackType: "MELEE",
     iconKey: "HEAL",
-    tags: ["BIO", "ARMOR"],
+    tags: ["MELEE", "BIO", "ARMOR"],
     effect: {
       type: "HEAL",
       amount: 14,
@@ -1125,10 +1097,9 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     value: 480,
     description:
       "체력이 약한 적을 우선 베며 도검 장비 수만큼 피해를 보태고, 모든 화학 장비의 피해량(+6)과 치명타율(+15%)을 끌어올립니다.",
-    attackType: "MELEE",
     iconKey: "SWORD",
     strategy: "WEAKEST",
-    tags: ["BLADE", "CHEM"],
+    tags: ["MELEE", "BLADE", "CHEM"],
     effect: {
       type: "SYNERGY",
       target: "TAG",
@@ -1153,9 +1124,8 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     value: 450,
     description:
       "쿨다운마다 원거리 로케트 배송 드론을 계속 배치합니다. 동시에 최대 2기까지 유지됩니다.",
-    attackType: "MELEE",
     iconKey: "STAFF",
-    tags: ["TECH"],
+    tags: ["MELEE", "TECH"],
     effect: {
       type: "SUMMON",
       summon: {
@@ -1164,8 +1134,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
         hp: 18,
         damage: 5,
         cooldownTicks: 3,
-        attackType: "RANGED",
-        tags: ["TECH"],
+        tags: ["RANGED", "TECH"],
         count: 1,
         maxActive: 2,
       },
@@ -1183,9 +1152,8 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     value: 500,
     description:
       "배고픈 나노 개미떼 3기를 한꺼번에 풀어놓습니다. 모두 소멸하면 쿨다운 후 다시 3기를 소환합니다.",
-    attackType: "MELEE",
     iconKey: "DAGGER",
-    tags: ["BIO", "CHEM"],
+    tags: ["MELEE", "BIO", "CHEM"],
     effect: {
       type: "SUMMON",
       summon: {
@@ -1194,8 +1162,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
         hp: 12,
         damage: 4,
         cooldownTicks: 2,
-        attackType: "MELEE",
-        tags: ["BIO", "CHEM"],
+        tags: ["MELEE", "BIO", "CHEM"],
         count: 3,
         maxActive: 3,
         respawnOnlyWhenEmpty: true,
@@ -1214,9 +1181,8 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     value: 540,
     description:
       "역대 최고의 친구를 전개합니다. 포탑이 살아있을 때 재사용하면 체력을 25 회복하고 보호막을 보충합니다.",
-    attackType: "MELEE",
     iconKey: "AXE",
-    tags: ["TECH", "ARMOR"],
+    tags: ["MELEE", "TECH", "ARMOR"],
     effect: {
       type: "SUMMON",
       summon: {
@@ -1225,8 +1191,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
         hp: 55,
         damage: 11,
         cooldownTicks: 4,
-        attackType: "RANGED",
-        tags: ["TECH", "ARMOR"],
+        tags: ["RANGED", "TECH", "ARMOR"],
         count: 1,
         maxActive: 1,
         shieldOnSummon: 15,
@@ -1418,15 +1383,27 @@ export function resolveCatalogWeaponData<T extends WeaponData>(weapon: T): T {
     !weapon.effect?.staminaRestore &&
     !weapon.effect?.perTag;
 
+  const baseTags = weapon.tags ?? weapon.effect?.tags;
+  const catalogRangeTags = catalog.tags.filter(
+    (t) => t === "MELEE" || t === "RANGED",
+  );
+  const resolvedTags = baseTags
+    ? Array.from(
+        new Set(
+          baseTags.some((t) => t === "MELEE" || t === "RANGED")
+            ? baseTags
+            : [...catalogRangeTags, ...baseTags],
+        ),
+      )
+    : [...catalog.tags];
+
   const mergedEffect: WeaponEffect = isLegacyZeroMaterial
     ? { ...catalog.effect, tags: [...catalog.tags] }
     : {
         ...catalog.effect,
         ...(weapon.effect ?? {}),
-        tags: weapon.effect?.tags ?? [...catalog.tags],
+        tags: resolvedTags,
       };
-
-  const resolvedTags = weapon.tags ?? weapon.effect?.tags ?? [...catalog.tags];
 
   return {
     ...weapon,

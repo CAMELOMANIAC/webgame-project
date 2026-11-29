@@ -29,7 +29,6 @@ async function main() {
       weight: item.weight,
       value: item.value,
       description: item.description,
-      attackType: item.attackType,
       iconKey: item.iconKey,
       effect: item.effect,
     }),

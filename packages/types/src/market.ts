@@ -67,7 +67,6 @@ export interface MarketAuctionListing {
   value: number;
   iconKey: string;
   itemKind: ItemKind;
-  attackType: "MELEE" | "RANGED";
   damage: number;
   tags: WeaponTag[];
   quantity: number;

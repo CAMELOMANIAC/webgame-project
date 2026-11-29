@@ -7,9 +7,9 @@ const SPECIAL_EFFECT_BY_ID: Readonly<Record<string, AttackEffectKind>> = {
   wpn_sniper: "SNIPE",
 };
 
-/** 연출 결정 순서: 장비 ID → 태그 → attackType */
+/** 연출 결정 순서: 장비 ID → 태그 */
 export const resolveAttackEffect = (
-  weapon: Pick<WeaponData, "id" | "tags" | "attackType"> | null | undefined,
+  weapon: Pick<WeaponData, "id" | "tags"> | null | undefined,
 ): AttackEffectKind => {
   if (!weapon) return "SLASH";
 
@@ -21,5 +21,5 @@ export const resolveAttackEffect = (
   if (tags.includes("BLUNT")) return "BLUNT";
   if (tags.includes("BLADE")) return "SLASH";
 
-  return weapon.attackType === "RANGED" ? "BURST" : "SLASH";
+  return tags.includes("RANGED") ? "BURST" : "SLASH";
 };

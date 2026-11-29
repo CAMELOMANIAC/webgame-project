@@ -14,7 +14,21 @@ const WeaponSchema = z.object({
   weight: z.number().nonnegative(),
   value: z.number().nonnegative(),
   strategy: z.enum(["WEAKEST", "STRONGEST", "RANDOM"]).optional(),
-  attackType: z.enum(["MELEE", "RANGED"]).optional(),
+  tags: z
+    .array(
+      z.enum([
+        "MELEE",
+        "RANGED",
+        "BLADE",
+        "FIREARM",
+        "BLUNT",
+        "TECH",
+        "BIO",
+        "CHEM",
+        "ARMOR",
+      ]),
+    )
+    .optional(),
   effect: z
     .object({
       type: z.literal("HEAL"),

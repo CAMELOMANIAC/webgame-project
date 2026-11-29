@@ -72,7 +72,6 @@ function capturePlayers(players: SimCombatant[]): PlayerState[] {
             cooldownTicks: weapon.cooldownTicks,
             castTicks: weapon.castTicks,
             weight: weapon.weight,
-            attackType: weapon.attackType,
             tags: getWeaponTags(weapon),
           }
         : null,
@@ -189,12 +188,12 @@ function resolveSynergyTargets(
       break;
     case "ALL_MELEE":
       candidates = weapons
-        .map((w, idx) => (w?.attackType === "MELEE" ? idx : -1))
+        .map((w, idx) => (w && getWeaponTags(w).includes("MELEE") ? idx : -1))
         .filter((idx) => idx >= 0);
       break;
     case "ALL_RANGED":
       candidates = weapons
-        .map((w, idx) => (w?.attackType === "RANGED" ? idx : -1))
+        .map((w, idx) => (w && getWeaponTags(w).includes("RANGED") ? idx : -1))
         .filter((idx) => idx >= 0);
       break;
     case "ALL_OTHER":
@@ -263,13 +262,13 @@ export function simulateBattle(
       if (buff) {
         if (
           weapon.damage > 0 &&
-          weapon.attackType === "MELEE" &&
+          tags.includes("MELEE") &&
           buff.meleeDamageBonus
         ) {
           damage += buff.meleeDamageBonus;
         }
         if (
-          weapon.attackType === "RANGED" &&
+          tags.includes("RANGED") &&
           buff.rangedCooldownReductionTicks
         ) {
           cooldownTicks = Math.max(
@@ -286,10 +285,10 @@ export function simulateBattle(
         }
       }
       if (damage > 0) {
-        if (weapon.attackType === "MELEE" && genePassives.meleeDamageBonus) {
+        if (tags.includes("MELEE") && genePassives.meleeDamageBonus) {
           damage += genePassives.meleeDamageBonus;
         }
-        if (weapon.attackType === "RANGED" && genePassives.rangedDamageBonus) {
+        if (tags.includes("RANGED") && genePassives.rangedDamageBonus) {
           damage += genePassives.rangedDamageBonus;
         }
       }
@@ -676,7 +675,6 @@ export function simulateBattle(
                 castTicks: 0,
                 weight: 0,
                 value: 0,
-                attackType: summonDef.attackType,
                 strategy: summonDef.strategy,
                 tags: summonDef.tags,
                 currentCooldown: 0,

@@ -38,6 +38,8 @@ export interface ConsumableEffect {
 }
 
 export type WeaponTag =
+  | "MELEE"
+  | "RANGED"
   | "BLADE"
   | "FIREARM"
   | "BLUNT"
@@ -72,7 +74,6 @@ export interface SummonDefinition {
   hp: number;
   damage: number;
   cooldownTicks: number;
-  attackType: "MELEE" | "RANGED";
   tags?: WeaponTag[];
   count?: number;
   maxActive?: number;
@@ -121,7 +122,6 @@ export interface WeaponData extends Item {
   strategy?: TargetingStrategy;
   tags?: WeaponTag[];
   effect?: WeaponEffect;
-  attackType?: "MELEE" | "RANGED";
 }
 
 export interface Weapon extends WeaponData {
@@ -133,7 +133,6 @@ export interface Weapon extends WeaponData {
     weapon: Weapon,
     timestamp: number,
   ) => BattleEvent[];
-  attackType?: "MELEE" | "RANGED";
 }
 
 export type WeaponSlots = [
@@ -184,7 +183,6 @@ export interface PlayerState {
     cooldownTicks: number;
     castTicks: number;
     weight: number;
-    attackType?: "MELEE" | "RANGED";
     tags?: WeaponTag[];
   } | null>;
 }

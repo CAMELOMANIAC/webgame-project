@@ -52,6 +52,8 @@ export interface BattleSettlementOptions {
 }
 
 const WeaponTagSchema = z.enum([
+  "MELEE",
+  "RANGED",
   "BLADE",
   "FIREARM",
   "BLUNT",
@@ -75,7 +77,6 @@ const WeaponEffectSchema = z
         hp: z.number().int().positive(),
         damage: z.number().int().nonnegative(),
         cooldownTicks: z.number().int().positive(),
-        attackType: z.enum(["MELEE", "RANGED"]),
         tags: z.array(WeaponTagSchema).optional(),
         count: z.number().int().positive().optional(),
         maxActive: z.number().int().positive().optional(),
@@ -531,7 +532,7 @@ export function aggregateSummaryItems(
     quantity: number;
     weaponMaster: Pick<
       WeaponMaster,
-      "id" | "name" | "value" | "iconKey" | "damage" | "staminaCost" | "cooldownTicks" | "castTicks" | "weight" | "attackType"
+      "id" | "name" | "value" | "iconKey" | "damage" | "staminaCost" | "cooldownTicks" | "castTicks" | "weight"
     > & { effect?: unknown };
   }[],
 ): RaidSummaryItem[] {
@@ -665,7 +666,6 @@ export async function applyBattleSettlement(
             weight: catalogReward.weight,
             value: catalogReward.value,
             description: catalogReward.description,
-            attackType: catalogReward.attackType,
             iconKey: catalogReward.iconKey,
             effect: catalogReward.effect,
           })

@@ -1571,7 +1571,6 @@ async function ensureCatalogItemsInTransaction(
       weight: item.weight,
       value: item.value,
       description: item.description,
-      attackType: item.attackType,
       iconKey: item.iconKey,
       effect: item.effect,
     }));
@@ -1590,7 +1589,6 @@ async function ensureCatalogItemsInTransaction(
           weight: sql`excluded."weight"`,
           value: sql`excluded."value"`,
           description: sql`excluded."description"`,
-          attackType: sql`excluded."attackType"`,
           iconKey: sql`excluded."iconKey"`,
           effect: sql`excluded."effect"`,
         },
@@ -1827,6 +1825,7 @@ export async function executeRaidBuildingAction(
         );
         const archetype = selectEnemyArchetype({
           timeMinutes: nextTime,
+          districtId: district.id,
           districtKind: district.kind,
           buildingCategory: building.category,
         });
@@ -2159,6 +2158,7 @@ export async function executeRaidBuildingAction(
               : undefined) ??
             selectEnemyArchetype({
               timeMinutes: eventEndTime,
+              districtId: district.id,
               districtKind: district.kind,
               buildingCategory: building.category,
             });
