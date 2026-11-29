@@ -19,7 +19,8 @@ interface StatusOptions {
 interface MessageOptions {
   key: string;
   speakerName: string;
-  preview: string;
+  portraitSrc?: string;
+  preview?: string;
   onOpen: () => void;
   durationMs?: number;
 }
@@ -79,6 +80,7 @@ export function useToast() {
           id,
           key: options.key,
           speakerName: options.speakerName,
+          portraitSrc: options.portraitSrc,
           preview: options.preview,
           onOpen: options.onOpen,
           durationMs: options.durationMs ?? 6000,

@@ -9,11 +9,19 @@ import {
   WEAPON_TAG_LABELS,
   type WeaponData,
 } from "@webgame/types";
-import { useEffect, useId, useRef } from "react";
-import { RiCloseLine } from "react-icons/ri";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  RiArrowLeftSLine,
+  RiArrowRightSLine,
+  RiCloseLine,
+} from "react-icons/ri";
 
 import { resolveItemImageSrc } from "@/assets/items";
-import { resolveItemSource } from "@/utils/resolveItemSource";
+import {
+  resolveItemCraftTargets,
+  resolveItemRecipe,
+  resolveItemSource,
+} from "@/utils/resolveItemSource";
 
 import * as styles from "./ItemDetailModal.css";
 
@@ -51,7 +59,19 @@ const closedByAttrs = {
 
 export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const [drilldownStack, setDrilldownStack] = useState<InspectedItem[]>([]);
+
+  const activeItem = drilldownStack[drilldownStack.length - 1] ?? item;
+
+  useEffect(() => {
+    setDrilldownStack([]);
+  }, [item]);
+
+  useEffect(() => {
+    contentRef.current?.scrollTo({ top: 0 });
+  }, [activeItem]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -109,26 +129,35 @@ export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps)
     onClose();
   };
 
-  const catalog = item
-    ? ((item.masterId ? getCatalogItemById(item.masterId) : undefined) ??
-      getCatalogItemByName(item.name))
+  const catalog = activeItem
+    ? ((activeItem.masterId
+        ? getCatalogItemById(activeItem.masterId)
+        : undefined) ?? getCatalogItemByName(activeItem.name))
     : undefined;
 
-  const mergedWeapon: WeaponData | undefined = item
+  const mergedWeapon: WeaponData | undefined = activeItem
     ? resolveCatalogWeaponData({
-        id: item.masterId ?? catalog?.id ?? item.id,
-        name: item.name,
-        iconKey: item.iconKey ?? catalog?.iconKey,
-        weight: item.weaponData?.weight ?? item.weight ?? catalog?.weight ?? 0,
-        value: item.weaponData?.value ?? item.value ?? catalog?.value ?? 0,
-        damage: item.weaponData?.damage ?? catalog?.damage ?? 0,
-        staminaCost: item.weaponData?.staminaCost ?? catalog?.staminaCost ?? 0,
+        id: activeItem.masterId ?? catalog?.id ?? activeItem.id,
+        name: activeItem.name,
+        iconKey: activeItem.iconKey ?? catalog?.iconKey,
+        weight:
+          activeItem.weaponData?.weight ??
+          activeItem.weight ??
+          catalog?.weight ??
+          0,
+        value:
+          activeItem.weaponData?.value ??
+          activeItem.value ??
+          catalog?.value ??
+          0,
+        damage: activeItem.weaponData?.damage ?? catalog?.damage ?? 0,
+        staminaCost:
+          activeItem.weaponData?.staminaCost ?? catalog?.staminaCost ?? 0,
         cooldownTicks:
-          item.weaponData?.cooldownTicks ?? catalog?.cooldownTicks ?? 0,
-        castTicks: item.weaponData?.castTicks ?? catalog?.castTicks ?? 0,
-        attackType: item.weaponData?.attackType ?? catalog?.attackType,
-        tags: item.weaponData?.tags ?? catalog?.tags,
-        effect: item.weaponData?.effect ?? catalog?.effect,
+          activeItem.weaponData?.cooldownTicks ?? catalog?.cooldownTicks ?? 0,
+        castTicks: activeItem.weaponData?.castTicks ?? catalog?.castTicks ?? 0,
+        tags: activeItem.weaponData?.tags ?? catalog?.tags,
+        effect: activeItem.weaponData?.effect ?? catalog?.effect,
       })
     : undefined;
 
@@ -138,11 +167,40 @@ export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps)
   const synergySummary = mergedWeapon
     ? formatSynergySummary(mergedWeapon.effect)
     : null;
-  const itemSource = resolveItemSource(catalog?.id ?? item?.masterId ?? item?.id);
-  const itemImageSrc = item
-    ? resolveItemImageSrc(item.masterId ?? catalog?.id, item.name)
+  const resolvedItemId = catalog?.id ?? activeItem?.masterId ?? activeItem?.id;
+  const itemRecipe = resolveItemRecipe(resolvedItemId);
+  const itemSource = itemRecipe ? null : resolveItemSource(resolvedItemId);
+  const craftTargets = activeItem
+    ? resolveItemCraftTargets({
+        id: resolvedItemId,
+        name: activeItem.name,
+        craftTags,
+      })
+    : [];
+  const pushDrilldownItem = (targetCatalog: NonNullable<typeof catalog>) => {
+    setDrilldownStack((prev) => [
+      ...prev,
+      {
+        id: targetCatalog.id,
+        masterId: targetCatalog.id,
+        name: targetCatalog.name,
+        iconKey: targetCatalog.iconKey,
+        weight: targetCatalog.weight,
+        value: targetCatalog.value,
+        weaponData: targetCatalog,
+      },
+    ]);
+  };
+  const itemImageSrc = activeItem
+    ? resolveItemImageSrc(activeItem.masterId ?? catalog?.id, activeItem.name)
     : undefined;
-  const quantity = item?.quantity ?? 1;
+  const quantity = activeItem?.quantity ?? 1;
+  const consumableBadgeLabel =
+    itemKind === "CONSUMABLE"
+      ? mergedWeapon?.effect?.consumable?.category === "FOOD"
+        ? "음식"
+        : "치료"
+      : null;
   const showCombatStats =
     itemKind === "EQUIPMENT" ||
     (mergedWeapon !== undefined &&
@@ -156,8 +214,8 @@ export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps)
       onClose={handleNativeClose}
       {...closedByAttrs}
     >
-      {item && mergedWeapon && (
-        <div className={styles.content}>
+      {activeItem && mergedWeapon && (
+        <div ref={contentRef} className={styles.content}>
           <div className={styles.hero}>
             {itemImageSrc && (
               <div className={styles.heroImageWrap} aria-hidden="true">
@@ -171,55 +229,51 @@ export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps)
             )}
             <div className={styles.header}>
               <div className={styles.titleMeta}>
-                <span className={styles.slotMeta}>
-                  {item.slotLabel
-                    ? `${item.slotLabel} · `
-                    : ""}
-                  {itemKind === "CONSUMABLE"
-                    ? mergedWeapon.effect?.consumable?.category === "FOOD"
-                      ? "소모품 · 음식"
-                      : "소모품 · 치료"
-                    : itemKind === "MATERIAL"
-                      ? "재료 / 모듈"
-                      : mergedWeapon.attackType === "RANGED"
-                        ? "장비 · 원거리"
-                        : "장비 · 근접"}
-                </span>
                 <div className={styles.titleRow}>
                   <h2 id={titleId} className={styles.title}>
-                    {item.name}
+                    {activeItem.name}
                   </h2>
                   {quantity > 1 && (
                     <span className={styles.quantityBadge}>×{quantity}</span>
                   )}
                 </div>
               </div>
-              <button
-                type="button"
-                className={styles.closeBtn}
-                aria-label="닫기"
-                autoFocus
-                onClick={() => dialogRef.current?.close()}
-              >
-                <RiCloseLine aria-hidden="true" />
-              </button>
+              <div className={styles.headerActions}>
+                {drilldownStack.length > 0 && (
+                  <button
+                    type="button"
+                    className={styles.backBtn}
+                    aria-label="이전 아이템으로 돌아가기"
+                    onClick={() =>
+                      setDrilldownStack((prev) => prev.slice(0, -1))
+                    }
+                  >
+                    <RiArrowLeftSLine aria-hidden="true" size={14} />
+                    <span>이전</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={styles.closeBtn}
+                  aria-label="닫기"
+                  autoFocus
+                  onClick={() => dialogRef.current?.close()}
+                >
+                  <RiCloseLine aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
-            {tags.length > 0 && (
+            {(consumableBadgeLabel || tags.length > 0) && (
               <div className={styles.tagRow}>
+                {consumableBadgeLabel && (
+                  <span className={styles.tagBadge}>
+                    {consumableBadgeLabel}
+                  </span>
+                )}
                 {tags.map((tag) => (
                   <span key={tag} className={styles.tagBadge}>
                     {WEAPON_TAG_LABELS[tag]}
-                  </span>
-                ))}
-              </div>
-            )}
-            {craftTags.length > 0 && (
-              <div className={styles.tagRow}>
-                <span className={styles.slotMeta}>조합</span>
-                {craftTags.map((tag) => (
-                  <span key={tag} className={styles.tagBadge}>
-                    {CRAFT_TAG_LABELS[tag]}
                   </span>
                 ))}
               </div>
@@ -289,6 +343,42 @@ export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps)
             </div>
           )}
 
+          {itemRecipe && (
+            <div className={styles.sourceBox}>
+              <div className={styles.craftSectionHeader}>
+                <span className={styles.sourceLabel}>조합 레시피</span>
+                <span className={styles.craftTierBadge}>
+                  T{itemRecipe.tier} · {itemRecipe.buildingLabel}
+                </span>
+              </div>
+              <div className={styles.craftFormulaRow}>
+                <button
+                  type="button"
+                  disabled={!itemRecipe.baseCatalog}
+                  className={styles.craftLinkBadge}
+                  onClick={() => {
+                    if (itemRecipe.baseCatalog) {
+                      pushDrilldownItem(itemRecipe.baseCatalog);
+                    }
+                  }}
+                >
+                  <span>{itemRecipe.baseName}</span>
+                </button>
+                {itemRecipe.materialLabels.map((label, index) => (
+                  <span
+                    key={`${itemRecipe.recipeId}-${label}-${index}`}
+                    className={styles.craftMaterialGroup}
+                  >
+                    <span className={styles.craftPlus} aria-hidden="true">
+                      +
+                    </span>
+                    <span className={styles.craftStaticBadge}>{label}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {itemSource && (
             <div className={styles.sourceBox}>
               <span className={styles.sourceLabel}>출처</span>
@@ -296,9 +386,48 @@ export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps)
             </div>
           )}
 
-          {item.actions && item.actions.length > 0 && (
+          {craftTags.length > 0 && (
+            <div className={styles.sourceBox}>
+              <span className={styles.sourceLabel}>조합 태그</span>
+              <div className={styles.craftBadgeRow}>
+                {craftTags.map((tag) => (
+                  <span key={tag} className={styles.craftStaticBadge}>
+                    {CRAFT_TAG_LABELS[tag]}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {craftTargets.length > 0 && (
+            <div className={styles.sourceBox}>
+              <span className={styles.sourceLabel}>조합 가능</span>
+              <div className={styles.craftBadgeRow}>
+                {craftTargets.map((target) => (
+                  <button
+                    key={target.recipeId}
+                    type="button"
+                    disabled={!target.resultCatalog}
+                    className={styles.craftLinkBadge}
+                    onClick={() => {
+                      if (target.resultCatalog) {
+                        pushDrilldownItem(target.resultCatalog);
+                      }
+                    }}
+                  >
+                    <span>{target.resultName}</span>
+                    {target.resultCatalog && (
+                      <RiArrowRightSLine aria-hidden="true" size={12} />
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeItem.actions && activeItem.actions.length > 0 && (
             <div className={styles.actionRow}>
-              {item.actions.map((action) => (
+              {activeItem.actions.map((action) => (
                 <button
                   key={action.label}
                   type="button"

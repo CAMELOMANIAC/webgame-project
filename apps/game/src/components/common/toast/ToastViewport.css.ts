@@ -116,9 +116,8 @@ export const messageButton = style({
   flex: 1,
   minWidth: 0,
   display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-start",
-  gap: "2px",
+  alignItems: "center",
+  gap: "10px",
   padding: "2px 4px",
   margin: "-2px -4px",
   border: "1px solid transparent",
@@ -132,20 +131,41 @@ export const messageButton = style({
   },
 });
 
+export const messagePortrait = style({
+  width: "36px",
+  height: "36px",
+  flexShrink: 0,
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.strong}`,
+  backgroundColor: vars.surface.low,
+  objectFit: "cover",
+});
+
+export const messagePortraitFallback = style({
+  width: "36px",
+  height: "36px",
+  flexShrink: 0,
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.subtle}`,
+  backgroundColor: vars.surface.low,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  fontFamily: vars.font.mono,
+  fontSize: "10px",
+  color: vars.text.muted,
+  letterSpacing: "0.05em",
+});
+
 export const speaker = style({
+  flex: 1,
+  minWidth: 0,
   fontSize: "12px",
   fontWeight: 600,
   color: vars.text.primary,
-});
-
-export const preview = style({
-  width: "100%",
-  fontSize: "12px",
-  lineHeight: 1.45,
-  color: vars.text.secondary,
-  whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
 });
 
 export const actionButton = style({

@@ -115,8 +115,20 @@ function ToastCard({ toast }: { toast: ToastItem }) {
             toast.onOpen();
           }}
         >
-          <span className={styles.speaker}>{toast.speakerName}</span>
-          <span className={styles.preview}>{toast.preview}</span>
+          {toast.portraitSrc ? (
+            <img
+              src={toast.portraitSrc}
+              alt=""
+              className={styles.messagePortrait}
+            />
+          ) : (
+            <div className={styles.messagePortraitFallback} aria-hidden="true">
+              COM
+            </div>
+          )}
+          <span className={styles.speaker}>
+            {toast.speakerName ? `${toast.speakerName}로부터 메시지` : "새 메시지"}
+          </span>
         </button>
         <CloseButton onClick={() => startExitRef.current()} />
       </div>

@@ -1,6 +1,6 @@
 import { style } from "@vanilla-extract/css";
 
-import { cornerBrackets, vars } from "@/styles/theme.css";
+import { vars } from "@/styles/theme.css";
 
 export const accountBar = style({
   display: "flex",
@@ -90,30 +90,27 @@ export const userList = style({
   gap: "8px",
 });
 
-export const userButton = style([
-  cornerBrackets({ tone: "default" }),
-  {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    width: "100%",
-    padding: "14px 16px",
-    border: "1px solid rgba(255, 255, 255, 0.1)",
-    borderRadius: vars.radius.control,
-    backgroundColor: vars.surface.mid,
-    color: vars.text.primary,
-    fontSize: "13px",
-    fontWeight: 600,
-    cursor: "pointer",
-    transition: "background-color 0.15s ease, border-color 0.15s ease",
-    selectors: {
-      "&:hover": {
-        backgroundColor: vars.surface.high,
-        borderColor: vars.text.primary,
-      },
+export const userButton = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  width: "100%",
+  padding: "14px 16px",
+  border: "1px solid rgba(255, 255, 255, 0.1)",
+  borderRadius: vars.radius.control,
+  backgroundColor: vars.surface.mid,
+  color: vars.text.primary,
+  fontSize: "13px",
+  fontWeight: 600,
+  cursor: "pointer",
+  transition: "background-color 0.15s ease, border-color 0.15s ease",
+  selectors: {
+    "&:hover": {
+      backgroundColor: vars.surface.high,
+      borderColor: vars.text.primary,
     },
   },
-]);
+});
 
 export const errorText = style({
   padding: "12px",

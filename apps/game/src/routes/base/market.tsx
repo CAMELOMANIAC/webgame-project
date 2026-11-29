@@ -288,14 +288,14 @@ function MarketScreen() {
               className={styles.modeTab({ active: tab === "AUCTIONS" })}
               onClick={() => setTab("AUCTIONS")}
             >
-              경매장 ({listings.length})
+              입찰 ({listings.length})
             </button>
             <button
               type="button"
               className={styles.modeTab({ active: tab === "SELL" })}
               onClick={() => setTab("SELL")}
             >
-              출품 · 즉시 매각 ({stash.length})
+              매각 ({stash.length})
             </button>
             <button
               type="button"
@@ -470,10 +470,6 @@ function MarketScreen() {
                   sellStartBidMap[item.weaponMasterId] ??
                   String(defaultStartBid);
                 const parsedStartBid = Number.parseInt(startBidStr, 10);
-                const npcGuaranteed =
-                  Number.isFinite(parsedStartBid) &&
-                  parsedStartBid > 0 &&
-                  parsedStartBid <= item.npcAutoBuyUnitPrice * qty;
                 const instantGain = item.instantSellPrice * qty;
                 const imgSrc = resolveItemImageSrc(
                   item.weaponMasterId,
@@ -497,11 +493,6 @@ function MarketScreen() {
                     <div className={styles.itemInfo}>
                       <div className={styles.itemTitleRow}>
                         <span className={styles.itemName}>{item.name}</span>
-                        {npcGuaranteed && (
-                          <span className={styles.badge({ tone: "positive" })}>
-                            최 사장 매입 보장
-                          </span>
-                        )}
                       </div>
                       <span className={styles.itemMeta}>
                         기준가 {item.value} CR · 즉시 매각 {item.instantSellPrice}{" "}
@@ -638,9 +629,6 @@ function MarketScreen() {
                             ×{listing.quantity}
                           </span>
                         )}
-                        <span className={styles.badge()}>
-                          {listing.isMine ? "출품" : "입찰"}
-                        </span>
                         {listing.status === "ACTIVE" && (
                           <span
                             className={styles.badge({ tone: statusInfo.tone })}

@@ -21,7 +21,8 @@ export interface StatusToast extends ToastBase {
 export interface MessageToast extends ToastBase {
   kind: "message";
   speakerName: string;
-  preview: string;
+  portraitSrc?: string;
+  preview?: string;
   onOpen: () => void;
 }
 

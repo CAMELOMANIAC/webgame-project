@@ -42,7 +42,6 @@ export const hero = style({
   position: "relative",
   margin: "-14px -14px 0",
   padding: "14px 14px 12px",
-  minHeight: "112px",
   display: "flex",
   flexDirection: "column",
   justifyContent: "space-between",
@@ -102,13 +101,6 @@ export const titleMeta = style({
   flex: 1,
 });
 
-export const slotMeta = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  color: vars.text.muted,
-  fontVariantNumeric: "tabular-nums",
-});
-
 export const titleRow = style({
   display: "flex",
   alignItems: "center",
@@ -138,6 +130,36 @@ export const quantityBadge = style({
   border: `1px solid ${vars.border.subtle}`,
   backgroundColor: vars.surface.high,
   color: vars.text.secondary,
+});
+
+export const headerActions = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  flexShrink: 0,
+});
+
+export const backBtn = style({
+  height: "28px",
+  padding: "0 8px",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "3px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.subtle}`,
+  backgroundColor: vars.surface.low,
+  color: vars.text.secondary,
+  fontSize: "11px",
+  fontWeight: 600,
+  cursor: "pointer",
+  transition: "border-color 0.15s ease, color 0.15s ease",
+  selectors: {
+    "&:hover, &:focus-visible": {
+      borderColor: vars.text.primary,
+      color: vars.text.primary,
+      outline: "none",
+    },
+  },
 });
 
 export const closeBtn = style({
@@ -264,6 +286,84 @@ export const sourceText = style({
   fontSize: "12px",
   lineHeight: 1.45,
   color: vars.text.primary,
+});
+
+export const craftSectionHeader = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+});
+
+export const craftTierBadge = style({
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  color: vars.text.muted,
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const craftFormulaRow = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "4px",
+  marginTop: "2px",
+});
+
+export const craftMaterialGroup = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+});
+
+export const craftPlus = style({
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  color: vars.text.muted,
+});
+
+export const craftStaticBadge = style({
+  fontSize: "11px",
+  lineHeight: 1.25,
+  padding: "3px 7px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.subtle}`,
+  backgroundColor: vars.surface.mid,
+  color: vars.text.secondary,
+});
+
+export const craftBadgeRow = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "5px",
+  marginTop: "2px",
+});
+
+export const craftLinkBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "3px",
+  fontSize: "11px",
+  fontWeight: 600,
+  lineHeight: 1.25,
+  padding: "3px 7px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.strong}`,
+  backgroundColor: vars.surface.high,
+  color: vars.text.primary,
+  cursor: "pointer",
+  transition: "border-color 0.15s ease, background-color 0.15s ease",
+  selectors: {
+    "&:hover:not(:disabled), &:focus-visible:not(:disabled)": {
+      borderColor: vars.text.primary,
+      backgroundColor: vars.surface.mid,
+      outline: "none",
+    },
+    "&:disabled": {
+      opacity: 0.6,
+      cursor: "default",
+    },
+  },
 });
 
 export const actionRow = style({
