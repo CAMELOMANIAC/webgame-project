@@ -1,4 +1,9 @@
-import type { BattleEvent, BattleLog } from "@webgame/types";
+import {
+  type BattleEvent,
+  type BattleLog,
+  REACTIVE_TRIGGER_LABELS,
+  STATUS_LABELS,
+} from "@webgame/types";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Application, Container, Sprite, Text, TextStyle } from "pixi.js";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -15,6 +20,9 @@ import CanvasEnemyUnit from "@/components/combat/CanvasEnemyUnit";
 import ImpactSparks from "@/components/combat/ImpactSparks";
 import MeleeSlashEffect from "@/components/combat/MeleeSlashEffect";
 import RadarAttackLine from "@/components/combat/RadarAttackLine";
+import TacticalPulseEffect, {
+  type TacticalPulseVariant,
+} from "@/components/combat/TacticalPulseEffect";
 import { type AttackEffectKind, resolveAttackEffect } from "@/utils/attackEffect";
 import {
   type CameraFocus,
@@ -64,7 +72,7 @@ interface FloatingPopup {
   x: number;
   y: number;
   label: string;
-  tone: "damage" | "critical" | "shield" | "heal";
+  tone: "damage" | "critical" | "shield" | "heal" | "status" | "reactive";
   createdAt: number;
 }
 
@@ -562,6 +570,94 @@ export function BattleCanvas({
       });
     });
 
+    const detonateEvents = displayEvents.filter(
+      (e): e is BattleEvent & { type: "DETONATE" } => e.type === "DETONATE",
+    );
+    if (detonateEvents.length > 0) {
+      triggerShake(11);
+      detonateEvents.forEach((e) => {
+        const pos = resolveUnitPosition(e.targetId);
+        newPopups.push({
+          id: `${e.id}-${Date.now()}-${Math.random()}`,
+          x: pos.x,
+          y: pos.y - 42,
+          label: `기폭 -${e.damage}`,
+          tone: "critical",
+          createdAt: Date.now(),
+        });
+      });
+    }
+
+    const interruptEvents = displayEvents.filter(
+      (e): e is BattleEvent & { type: "CAST_CANCEL" } =>
+        e.type === "CAST_CANCEL" && e.reason === "INTERRUPT",
+    );
+    if (interruptEvents.length > 0) {
+      triggerShake(7);
+      interruptEvents.forEach((e) => {
+        const pos = resolveUnitPosition(e.actorId);
+        newPopups.push({
+          id: `${e.id}-${Date.now()}-${Math.random()}`,
+          x: pos.x,
+          y: pos.y - 40,
+          label: "시전방해",
+          tone: "status",
+          createdAt: Date.now(),
+        });
+      });
+    }
+
+    const statusApplyEvents = displayEvents.filter(
+      (e): e is BattleEvent & { type: "STATUS_APPLY" } =>
+        e.type === "STATUS_APPLY",
+    );
+    statusApplyEvents.forEach((e) => {
+      const pos = resolveUnitPosition(e.targetId);
+      const offsetRandX = (Math.random() - 0.5) * 20;
+      newPopups.push({
+        id: `${e.id}-${Date.now()}-${Math.random()}`,
+        x: pos.x + offsetRandX,
+        y: pos.y - 36,
+        label: `${STATUS_LABELS[e.status]} +${e.stacks}`,
+        tone: "status",
+        createdAt: Date.now(),
+      });
+    });
+
+    const overheatTickEvents = displayEvents.filter(
+      (e): e is BattleEvent & { type: "STATUS_TICK" } =>
+        e.type === "STATUS_TICK" &&
+        e.status === "OVERHEAT" &&
+        Boolean(e.amount && e.amount > 0),
+    );
+    overheatTickEvents.forEach((e) => {
+      const pos = resolveUnitPosition(e.targetId);
+      newPopups.push({
+        id: `${e.id}-${Date.now()}-${Math.random()}`,
+        x: pos.x,
+        y: pos.y - 36,
+        label: `과열 -${e.amount}`,
+        tone: "status",
+        createdAt: Date.now(),
+      });
+    });
+
+    const reactiveEvents = displayEvents.filter(
+      (e): e is BattleEvent & { type: "REACTIVE_PROC" } =>
+        e.type === "REACTIVE_PROC",
+    );
+    reactiveEvents.forEach((e) => {
+      const pos = resolveUnitPosition(e.actorId);
+      newPopups.push({
+        id: `${e.id}-${Date.now()}-${Math.random()}`,
+        x: pos.x,
+        y: pos.y - 40,
+        label: `반응 · ${REACTIVE_TRIGGER_LABELS[e.trigger]}`,
+        tone: "reactive",
+        createdAt: Date.now(),
+      });
+    });
+
     if (newPopups.length > 0) {
       setPopups((prev) => [...prev, ...newPopups]);
     }
@@ -890,9 +986,11 @@ export function BattleCanvas({
               const effectKind = resolveAttackEffect(weapon);
 
               const direction = Math.atan2(y2 - y1, x2 - x1);
+              const echoDelay = attack.isEcho ? 0.14 : 0;
 
               if (effectKind === "BURST" || effectKind === "SNIPE") {
-                const hitDelay = effectKind === "SNIPE" ? 0.33 : 0.2;
+                const hitDelay =
+                  (effectKind === "SNIPE" ? 0.33 : 0.2) + echoDelay;
                 return (
                   <Fragment key={attack.id}>
                     <RadarAttackLine points={[x1, y1, x2, y2]} variant={effectKind} />
@@ -901,7 +999,7 @@ export function BattleCanvas({
                       y={y1 + Math.sin(direction) * 14}
                       variant="MUZZLE"
                       direction={direction}
-                      delay={effectKind === "SNIPE" ? 0.25 : 0}
+                      delay={(effectKind === "SNIPE" ? 0.25 : 0) + echoDelay}
                     />
                     <ImpactSparks
                       x={x2}
@@ -919,16 +1017,65 @@ export function BattleCanvas({
                     x={x2}
                     y={y2}
                     variant={effectKind}
-                    delay={MELEE_IMPACT_DELAY_SECONDS}
+                    delay={MELEE_IMPACT_DELAY_SECONDS + echoDelay}
                   />
                   <ImpactSparks
                     x={x2}
                     y={y2}
                     variant={effectKind}
                     direction={direction}
-                    delay={MELEE_IMPACT_DELAY_SECONDS}
+                    delay={MELEE_IMPACT_DELAY_SECONDS + echoDelay}
                   />
                 </Fragment>
+              );
+            })}
+
+            {displayEvents.map((event) => {
+              const resolvePoint = (id: string) =>
+                id === characterId
+                  ? center
+                  : (enemyPixelPositions.get(id) ??
+                    summonPixelPositions.get(id) ??
+                    center);
+
+              let targetId: string | null = null;
+              let variant: TacticalPulseVariant | null = null;
+
+              if (event.type === "DETONATE") {
+                targetId = event.targetId;
+                variant = "DETONATE";
+              } else if (
+                event.type === "CAST_CANCEL" &&
+                event.reason === "INTERRUPT"
+              ) {
+                targetId = event.actorId;
+                variant = "INTERRUPT";
+              } else if (event.type === "STATUS_APPLY") {
+                targetId = event.targetId;
+                variant = event.status;
+              } else if (
+                event.type === "STATUS_TICK" &&
+                event.status === "OVERHEAT" &&
+                event.amount &&
+                event.amount > 0
+              ) {
+                targetId = event.targetId;
+                variant = "OVERHEAT";
+              } else if (event.type === "REACTIVE_PROC") {
+                targetId = event.actorId;
+                variant = "REACTIVE";
+              }
+
+              if (!targetId || !variant) return null;
+              const point = resolvePoint(targetId);
+
+              return (
+                <TacticalPulseEffect
+                  key={`pulse-${event.id}`}
+                  x={point.x}
+                  y={point.y}
+                  variant={variant}
+                />
               );
             })}
           </PixiParentContext.Provider>
@@ -987,7 +1134,11 @@ function CanvasDamagePopup({
 
     const isCritical = tone === "critical";
     const fillColor =
-      tone === "shield" || tone === "heal" ? "#85adff" : "#ffffff";
+      tone === "shield" || tone === "heal" || tone === "reactive"
+        ? "#85adff"
+        : tone === "status"
+          ? "#ff7162"
+          : "#ffffff";
 
     const style = new TextStyle({
       fontFamily: "Inter, sans-serif",
