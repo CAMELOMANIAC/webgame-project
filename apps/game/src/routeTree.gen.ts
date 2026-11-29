@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as FieldIndexRouteImport } from './routes/field/index'
 import { Route as BaseIndexRouteImport } from './routes/base/index'
 import { Route as FieldResultRouteImport } from './routes/field/result'
+import { Route as DevBattleSandboxRouteImport } from './routes/dev/battle-sandbox'
 import { Route as BaseStashRouteImport } from './routes/base/stash'
 import { Route as BaseStagingRouteImport } from './routes/base/staging'
 import { Route as BaseQuestRouteImport } from './routes/base/quest'
@@ -43,6 +44,11 @@ const BaseIndexRoute = BaseIndexRouteImport.update({
 const FieldResultRoute = FieldResultRouteImport.update({
   id: '/field/result',
   path: '/field/result',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevBattleSandboxRoute = DevBattleSandboxRouteImport.update({
+  id: '/dev/battle-sandbox',
+  path: '/dev/battle-sandbox',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BaseStashRoute = BaseStashRouteImport.update({
@@ -109,6 +115,7 @@ export interface FileRoutesByFullPath {
   '/base/quest': typeof BaseQuestRouteWithChildren
   '/base/staging': typeof BaseStagingRoute
   '/base/stash': typeof BaseStashRoute
+  '/dev/battle-sandbox': typeof DevBattleSandboxRoute
   '/field/result': typeof FieldResultRoute
   '/base/': typeof BaseIndexRoute
   '/field/': typeof FieldIndexRoute
@@ -125,6 +132,7 @@ export interface FileRoutesByTo {
   '/base/quarters': typeof BaseQuartersRoute
   '/base/staging': typeof BaseStagingRoute
   '/base/stash': typeof BaseStashRoute
+  '/dev/battle-sandbox': typeof DevBattleSandboxRoute
   '/field/result': typeof FieldResultRoute
   '/base': typeof BaseIndexRoute
   '/field': typeof FieldIndexRoute
@@ -143,6 +151,7 @@ export interface FileRoutesById {
   '/base/quest': typeof BaseQuestRouteWithChildren
   '/base/staging': typeof BaseStagingRoute
   '/base/stash': typeof BaseStashRoute
+  '/dev/battle-sandbox': typeof DevBattleSandboxRoute
   '/field/result': typeof FieldResultRoute
   '/base/': typeof BaseIndexRoute
   '/field/': typeof FieldIndexRoute
@@ -162,6 +171,7 @@ export interface FileRouteTypes {
     | '/base/quest'
     | '/base/staging'
     | '/base/stash'
+    | '/dev/battle-sandbox'
     | '/field/result'
     | '/base/'
     | '/field/'
@@ -178,6 +188,7 @@ export interface FileRouteTypes {
     | '/base/quarters'
     | '/base/staging'
     | '/base/stash'
+    | '/dev/battle-sandbox'
     | '/field/result'
     | '/base'
     | '/field'
@@ -195,6 +206,7 @@ export interface FileRouteTypes {
     | '/base/quest'
     | '/base/staging'
     | '/base/stash'
+    | '/dev/battle-sandbox'
     | '/field/result'
     | '/base/'
     | '/field/'
@@ -213,6 +225,7 @@ export interface RootRouteChildren {
   BaseQuestRoute: typeof BaseQuestRouteWithChildren
   BaseStagingRoute: typeof BaseStagingRoute
   BaseStashRoute: typeof BaseStashRoute
+  DevBattleSandboxRoute: typeof DevBattleSandboxRoute
   FieldResultRoute: typeof FieldResultRoute
   BaseIndexRoute: typeof BaseIndexRoute
   FieldIndexRoute: typeof FieldIndexRoute
@@ -249,6 +262,13 @@ declare module '@tanstack/react-router' {
       path: '/field/result'
       fullPath: '/field/result'
       preLoaderRoute: typeof FieldResultRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dev/battle-sandbox': {
+      id: '/dev/battle-sandbox'
+      path: '/dev/battle-sandbox'
+      fullPath: '/dev/battle-sandbox'
+      preLoaderRoute: typeof DevBattleSandboxRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/base/stash': {
@@ -353,6 +373,7 @@ const rootRouteChildren: RootRouteChildren = {
   BaseQuestRoute: BaseQuestRouteWithChildren,
   BaseStagingRoute: BaseStagingRoute,
   BaseStashRoute: BaseStashRoute,
+  DevBattleSandboxRoute: DevBattleSandboxRoute,
   FieldResultRoute: FieldResultRoute,
   BaseIndexRoute: BaseIndexRoute,
   FieldIndexRoute: FieldIndexRoute,

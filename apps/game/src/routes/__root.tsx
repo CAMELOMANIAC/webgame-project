@@ -36,6 +36,15 @@ type RouterContext = {
 };
 
 function RouteComponent() {
+  const { pathname } = useLocation();
+  if (import.meta.env.DEV && pathname.startsWith("/dev/")) {
+    return (
+      <main className={styles.main}>
+        <Outlet />
+        <ToastViewport />
+      </main>
+    );
+  }
   return (
     <main className={styles.main}>
       <DevelopmentAccountGate>
