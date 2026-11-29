@@ -321,6 +321,10 @@ export function BattleCanvas({
     return ids;
   }, [processedEvents]);
 
+  const selfTeamId = useMemo(() => {
+    return battleLog?.initialState.players.find((p) => p.id === characterId)?.teamId;
+  }, [battleLog, characterId]);
+
   const summonedUnits = useMemo(() => {
     return processedEvents
       .filter((event): event is BattleEvent & { type: "SUMMON" } => event.type === "SUMMON")
@@ -330,18 +334,82 @@ export function BattleCanvas({
   const summonPixelPositions = useMemo(() => {
     const map = new Map<string, { x: number; y: number }>();
     const aliveSummons = summonedUnits.filter((s) => !deadEnemyIds.has(s.id));
-    const total = aliveSummons.length;
-    if (total === 0) return map;
-    const radius = 50;
-    aliveSummons.forEach((summon, idx) => {
-      const angle = -Math.PI / 2 + (idx * Math.PI * 2) / total;
-      map.set(summon.id, {
-        x: center.x + Math.cos(angle) * radius,
-        y: center.y + Math.sin(angle) * radius,
-      });
-    });
+    if (aliveSummons.length === 0) return map;
+
+    // 소환자(summonerId)별로 그룹화
+    const summonsBySummoner = new Map<string, typeof aliveSummons>();
+    for (const summon of aliveSummons) {
+      const isAlly = Boolean(selfTeamId && summon.teamId === selfTeamId);
+      const key = summon.summonerId ?? (isAlly ? "self" : "enemy");
+      const list = summonsBySummoner.get(key) ?? [];
+      list.push(summon);
+      summonsBySummoner.set(key, list);
+    }
+
+    for (const [summonerId, summons] of summonsBySummoner.entries()) {
+      const isAlly = Boolean(
+        (selfTeamId && summons[0]?.teamId === selfTeamId) ||
+          summonerId === characterId ||
+          summonerId === "self",
+      );
+
+      if (isAlly) {
+        // 플레이어/아군 소환수: 플레이어(center) 주변 원형 배치
+        const radius = 50;
+        const total = summons.length;
+        summons.forEach((summon, idx) => {
+          const angle = -Math.PI / 2 + (idx * Math.PI * 2) / total;
+          map.set(summon.id, {
+            x: center.x + Math.cos(angle) * radius,
+            y: center.y + Math.sin(angle) * radius,
+          });
+        });
+      } else {
+        // 적 소환수: 해당 소환자(적) 위치 근처에 배치
+        const origin =
+          enemyPixelPositions.get(summonerId) ??
+          Array.from(enemyPixelPositions.values())[0] ?? {
+            x: center.x,
+            y: center.y - 120,
+          };
+
+        const dx = origin.x - center.x;
+        const dy = origin.y - center.y;
+        const outwardAngle =
+          Math.hypot(dx, dy) > 0 ? Math.atan2(dy, dx) : -Math.PI / 2;
+
+        const total = summons.length;
+        const radius = 40;
+        summons.forEach((summon, idx) => {
+          let angle: number;
+          if (total === 1) {
+            angle = outwardAngle + Math.PI / 2;
+          } else if (total === 2) {
+            angle =
+              idx === 0
+                ? outwardAngle + Math.PI / 2
+                : outwardAngle - Math.PI / 2;
+          } else {
+            angle = outwardAngle + Math.PI / 2 + (idx * Math.PI * 2) / total;
+          }
+
+          map.set(summon.id, {
+            x: origin.x + Math.cos(angle) * radius,
+            y: origin.y + Math.sin(angle) * radius,
+          });
+        });
+      }
+    }
+
     return map;
-  }, [summonedUnits, deadEnemyIds, center]);
+  }, [
+    summonedUnits,
+    deadEnemyIds,
+    selfTeamId,
+    characterId,
+    center,
+    enemyPixelPositions,
+  ]);
 
   // 전투 중에는 플레이어가 항시 살아있는 적을 바라보도록 회전각 계산
   const activeRotation = useMemo(() => {
@@ -579,7 +647,7 @@ export function BattleCanvas({
       if (attack.actorId !== characterId) return false;
       const attacker = battleLog?.initialState.players.find((p) => p.id === characterId);
       const weapon = attacker?.weapons[attack.weaponIndex];
-      return weapon?.attackType !== "RANGED";
+      return !(weapon?.tags ?? []).includes("RANGED");
     });
 
     if (activePlayerMeleeAttack && activePlayerMeleeAttack.id !== lastAttackIdRef.current) {
@@ -632,9 +700,6 @@ export function BattleCanvas({
         return event.targetId;
       }
     }
-    const selfTeamId = battleLog.initialState.players.find(
-      (p) => p.id === characterId,
-    )?.teamId;
     return (
       allUnits.find((u) => u.teamId !== selfTeamId)?.id ??
       allUnits[0]?.id ??
@@ -645,6 +710,7 @@ export function BattleCanvas({
     battleLog,
     summonedUnits,
     characterId,
+    selfTeamId,
     deadEnemyIds,
     selectedCombatantId,
     displayEvents,
@@ -747,6 +813,13 @@ export function BattleCanvas({
                 .map((summon) => {
                   const pos = summonPixelPositions.get(summon.id);
                   if (!pos) return null;
+                  const isAlly = Boolean(selfTeamId && summon.teamId === selfTeamId);
+                  const origin = isAlly
+                    ? center
+                    : (summon.summonerId ? enemyPixelPositions.get(summon.summonerId) : null) ??
+                      Array.from(enemyPixelPositions.values())[0] ??
+                      center;
+
                   const activeAttack = activeAttacks.find(
                     (a) => a.type === "ATTACK" && a.actorId === summon.id,
                   );
@@ -767,8 +840,10 @@ export function BattleCanvas({
                   );
                   const targetPos =
                     (activeAttack?.type === "ATTACK"
-                      ? (enemyPixelPositions.get(activeAttack.targetId) ??
-                        summonPixelPositions.get(activeAttack.targetId))
+                      ? (activeAttack.targetId === characterId
+                          ? center
+                          : (enemyPixelPositions.get(activeAttack.targetId) ??
+                            summonPixelPositions.get(activeAttack.targetId)))
                       : undefined) ?? center;
 
                   return (
@@ -777,14 +852,14 @@ export function BattleCanvas({
                       name={summon.name}
                       x={pos.x}
                       y={pos.y}
-                      spawnX={center.x}
-                      spawnY={center.y}
+                      spawnX={origin.x}
+                      spawnY={origin.y}
                       isAttacking={isAttacking}
                       isDamaged={isSummonDamaged}
                       targetX={targetPos.x}
                       targetY={targetPos.y}
                       activeAttackId={activeAttackId}
-                      tone="ally"
+                      tone={isAlly ? "ally" : "enemy"}
                       isSelected={focusedCombatantId === summon.id}
                       onSelect={() => handleSelectCombatant(summon.id)}
                     />

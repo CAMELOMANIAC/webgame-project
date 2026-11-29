@@ -53,29 +53,29 @@ test("SF 적 아키타입 카탈로그는 1~6슬롯 유효 장비와 드랍 테�
   }
 });
 
-test("시간 경과와 구역 위험도(+30분 보정)에 따라 0~5티어 적 스케일링이 점진적으로 적용된다", () => {
-  // 일반 구역(RESIDENTIAL/COMMERCIAL): 60분 간격 0~5티어
-  assert.equal(resolveEnemyTier(0, "RESIDENTIAL"), 0);
-  assert.equal(resolveEnemyTier(60, "COMMERCIAL"), 0);
-  assert.equal(resolveEnemyTier(61, "RESIDENTIAL"), 1);
-  assert.equal(resolveEnemyTier(120, "COMMERCIAL"), 1);
-  assert.equal(resolveEnemyTier(121, "RESIDENTIAL"), 2);
-  assert.equal(resolveEnemyTier(180, "COMMERCIAL"), 2);
-  assert.equal(resolveEnemyTier(181, "RESIDENTIAL"), 3);
-  assert.equal(resolveEnemyTier(240, "COMMERCIAL"), 3);
-  assert.equal(resolveEnemyTier(241, "RESIDENTIAL"), 4);
-  assert.equal(resolveEnemyTier(300, "COMMERCIAL"), 4);
-  assert.equal(resolveEnemyTier(301, "RESIDENTIAL"), 5);
+test("시간 경과와 개별 고위험 구역(+30분 보정)에 따라 0~5티어 적 스케일링이 점진적으로 적용된다", () => {
+  // 일반 구역(비고위험 구역 ID): 60분 간격 0~5티어
+  assert.equal(resolveEnemyTier(0, "dist-res-w1"), 0);
+  assert.equal(resolveEnemyTier(60, "dist-com-c"), 0);
+  assert.equal(resolveEnemyTier(61, "dist-log-sw"), 1);
+  assert.equal(resolveEnemyTier(120, "dist-med-s"), 1);
+  assert.equal(resolveEnemyTier(121, "dist-res-w1"), 2);
+  assert.equal(resolveEnemyTier(180, "dist-com-c"), 2);
+  assert.equal(resolveEnemyTier(181, "dist-res-w1"), 3);
+  assert.equal(resolveEnemyTier(240, "dist-com-c"), 3);
+  assert.equal(resolveEnemyTier(241, "dist-res-w1"), 4);
+  assert.equal(resolveEnemyTier(300, "dist-com-c"), 4);
+  assert.equal(resolveEnemyTier(301, "dist-res-w1"), 5);
 
-  // 산업·의료·기반 구역은 +30분 보정 (91분 2단계 직행 대신 한 박자 빠르게 상승)
-  assert.equal(resolveEnemyTier(0, "INDUSTRIAL"), 0);
-  assert.equal(resolveEnemyTier(30, "MEDICAL"), 0);
-  assert.equal(resolveEnemyTier(31, "INFRA"), 1);
-  assert.equal(resolveEnemyTier(90, "INDUSTRIAL"), 1);
-  assert.equal(resolveEnemyTier(91, "INDUSTRIAL"), 2);
-  assert.equal(resolveEnemyTier(151, "MEDICAL"), 3);
-  assert.equal(resolveEnemyTier(211, "INFRA"), 4);
-  assert.equal(resolveEnemyTier(271, "INFRA"), 5);
+  // 지정 고위험 구역(dist-inf-c, dist-ind-ne, dist-med-se)은 +30분 보정 적용
+  assert.equal(resolveEnemyTier(0, "dist-ind-ne"), 0);
+  assert.equal(resolveEnemyTier(30, "dist-med-se"), 0);
+  assert.equal(resolveEnemyTier(31, "dist-inf-c"), 1);
+  assert.equal(resolveEnemyTier(90, "dist-ind-ne"), 1);
+  assert.equal(resolveEnemyTier(91, "dist-ind-ne"), 2);
+  assert.equal(resolveEnemyTier(151, "dist-med-se"), 3);
+  assert.equal(resolveEnemyTier(211, "dist-inf-c"), 4);
+  assert.equal(resolveEnemyTier(271, "dist-inf-c"), 5);
 });
 
 test("순찰 NPC는 전 구역 8기가 추적되며 경과 시간에 따라 0->5티어 및 연속 보간으로 강해진다", () => {
@@ -109,9 +109,10 @@ test("순찰 NPC는 전 구역 8기가 추적되며 경과 시간에 따라 0->5
       t3.hp < t4.hp &&
       t4.hp < t5.hp,
   );
-  // 산업 구역 순찰도 초반(30분 이하)에는 0티어, 90분에는 1티어(+30분=120분)로 완만하게 상승
-  assert.equal(resolvePatrolArchetype("patrol-03", 30).tier, 0);
-  assert.equal(resolvePatrolArchetype("patrol-03", 90).tier, 1);
+  // 고위험 구역 순찰(patrol-05: dist-ind-ne)도 초반(30분 이하)에는 0티어, 90분에는 1티어(+30분=120분)로 완만하게 상승
+  assert.equal(resolvePatrolArchetype("patrol-05", 30).tier, 0);
+  assert.equal(resolvePatrolArchetype("patrol-05", 90).tier, 1);
+  assert.equal(resolvePatrolArchetype("patrol-05", 91).tier, 2);
 });
 
 test("스토리 건물 이벤트의 encounterEnemyId는 모두 유효한 SF 아키타입을 가리킨다", () => {

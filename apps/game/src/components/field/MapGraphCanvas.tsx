@@ -775,7 +775,7 @@ const MapGraphCanvas = ({ isCombat = false, navigateRaid, triggerCombat }: MapGr
         const hatchTexture = getDiagonalHatchTexture();
         const hatchMatrix = new Matrix().scale(0.25, 0.25);
         for (const district of MAP_DISTRICTS) {
-          if (!isHighRiskDistrict(district.kind) || district.hull.length < 3) continue;
+          if (!isHighRiskDistrict(district.id) || district.hull.length < 3) continue;
           const flatHull = district.hull.flatMap((p) => [p.x, p.y]);
           highRiskDistrictGraphics.poly(flatHull, true);
         }

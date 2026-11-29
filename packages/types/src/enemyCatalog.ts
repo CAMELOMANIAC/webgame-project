@@ -38,18 +38,19 @@ export const ENEMY_TIER_TIME_THRESHOLDS = {
   midLateStartMinutes: 241,
   /** 5티어(후반, T2 2개) 시작 시각(분) */
   lateStartMinutes: 301,
-  /** 산업·의료·기반 구역에 적용되는 경과 시간 보정(분) */
+  /** 고위험 구역에 적용되는 경과 시간 보정(분) */
   highRiskTimeOffsetMinutes: 30,
 } as const;
 
-export const HIGH_RISK_DISTRICTS: readonly DistrictKind[] = [
-  "INDUSTRIAL",
-  "MEDICAL",
-  "INFRA",
+/** 고위험 구역으로 지정된 개별 구역 ID 목록 (중앙 변전·통신, 동부 외곽공업, 남동 성모의료산업) */
+export const HIGH_RISK_DISTRICT_IDS: readonly string[] = [
+  "dist-inf-c",
+  "dist-ind-ne",
+  "dist-med-se",
 ];
 
-export function isHighRiskDistrict(kind: DistrictKind): boolean {
-  return HIGH_RISK_DISTRICTS.includes(kind);
+export function isHighRiskDistrict(districtId: string): boolean {
+  return HIGH_RISK_DISTRICT_IDS.includes(districtId);
 }
 
 interface TierStatBand {
@@ -128,14 +129,14 @@ const TIER_STAT_BANDS: Record<EnemyTier, TierStatBand> = {
 
 /**
  * 구역 위험도에 따른 유효 경과 시간(분)을 계산합니다.
- * - 산업/의료/기반 구역은 일반 구역보다 30분 빠르게 스케일링됩니다.
+ * - 고위험 구역(HIGH_RISK_DISTRICT_IDS)은 일반 구역보다 30분 빠르게 스케일링됩니다.
  */
 export function resolveEffectiveEnemyMinutes(
   timeMinutes: number,
-  districtKind?: DistrictKind,
+  districtId?: string,
 ): number {
   const safeMinutes = Math.max(0, Number.isFinite(timeMinutes) ? timeMinutes : 0);
-  if (districtKind && HIGH_RISK_DISTRICTS.includes(districtKind)) {
+  if (districtId && isHighRiskDistrict(districtId)) {
     return safeMinutes + ENEMY_TIER_TIME_THRESHOLDS.highRiskTimeOffsetMinutes;
   }
   return safeMinutes;
@@ -149,15 +150,15 @@ export function resolveEffectiveEnemyMinutes(
  * - 181~240분: 3티어 (중반, 4슬롯, T1 1~2개)
  * - 241~300분: 4티어 (중후반, 4~5슬롯, T2 1개)
  * - 301분+: 5티어 (후반, 5슬롯, T2 2개)
- * - 산업/의료/기반 구역은 경과 시간 +30분 보정을 적용합니다.
+ * - 고위험 구역(HIGH_RISK_DISTRICT_IDS)은 경과 시간 +30분 보정을 적용합니다.
  */
 export function resolveEnemyTier(
   timeMinutes: number,
-  districtKind?: DistrictKind,
+  districtId?: string,
 ): EnemyTier {
   const effectiveMinutes = resolveEffectiveEnemyMinutes(
     timeMinutes,
-    districtKind,
+    districtId,
   );
   if (effectiveMinutes <= ENEMY_TIER_TIME_THRESHOLDS.weakEndMinutes) return 0;
   if (effectiveMinutes < ENEMY_TIER_TIME_THRESHOLDS.earlyMidStartMinutes) {
@@ -178,12 +179,12 @@ export function resolveEnemyTier(
 export function scaleEnemyArchetypeForTime(
   archetype: EnemyArchetype,
   timeMinutes: number,
-  districtKind?: DistrictKind,
+  districtId?: string,
 ): EnemyArchetype {
   const band = TIER_STAT_BANDS[archetype.tier];
   const effectiveMinutes = resolveEffectiveEnemyMinutes(
     timeMinutes,
-    districtKind,
+    districtId,
   );
   const span = Math.max(1, band.endMinutes - band.startMinutes);
   const progress = Math.max(
@@ -752,7 +753,6 @@ export function resolveEnemyArchetypeWeapons(
       castTicks: item.castTicks,
       weight: item.weight,
       value: item.value,
-      attackType: item.attackType,
       iconKey: item.iconKey,
       strategy: item.strategy,
       tags: [...item.tags],
@@ -765,6 +765,7 @@ export function resolveEnemyArchetypeWeapons(
 
 export interface SelectEnemyArchetypeOptions {
   timeMinutes: number;
+  districtId?: string;
   districtKind?: DistrictKind;
   buildingCategory?: BuildingCategory;
   patrolOnly?: boolean;
@@ -778,7 +779,7 @@ export interface SelectEnemyArchetypeOptions {
 export function selectEnemyArchetype(
   options: SelectEnemyArchetypeOptions,
 ): EnemyArchetype {
-  const tier = resolveEnemyTier(options.timeMinutes, options.districtKind);
+  const tier = resolveEnemyTier(options.timeMinutes, options.districtId);
   const basePool = options.patrolOnly
     ? ENEMY_ARCHETYPES.filter((a) => a.isPatrolEligible)
     : ENEMY_ARCHETYPES;
@@ -809,7 +810,7 @@ export function selectEnemyArchetype(
   return scaleEnemyArchetypeForTime(
     selected,
     options.timeMinutes,
-    options.districtKind,
+    options.districtId,
   );
 }
 

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type DistrictKind,
   type EnemyArchetype,
+  getNodeDistrict,
   selectEnemyArchetype,
 } from "@webgame/types";
 import { hasRoad, pathTravelVisits } from "./roadDistances";
@@ -79,6 +80,7 @@ export function resolvePatrolArchetype(
   const hash = createHash("sha256").update(patrolId).digest().readUInt32BE(0);
   return selectEnemyArchetype({
     timeMinutes,
+    districtId: route ? getNodeDistrict(route.entryNodeId).id : undefined,
     districtKind: route?.districtKind,
     patrolOnly: true,
     seed: hash,

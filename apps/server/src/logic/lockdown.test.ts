@@ -32,8 +32,8 @@ describe("중앙 단일 탈출구 및 점진적 외곽 건물 봉쇄 규칙", ()
     const lockedAt0 = buildings.filter((b) => isBuildingLockedDown(b, 0, seed));
     assert.equal(lockedAt0.length, 0);
 
-    const lockedAt60 = buildings.filter((b) =>
-      isBuildingLockedDown(b, 60, seed),
+    const lockedAt120 = buildings.filter((b) =>
+      isBuildingLockedDown(b, 120, seed),
     );
     const lockedAt180 = buildings.filter((b) =>
       isBuildingLockedDown(b, 180, seed),
@@ -42,21 +42,34 @@ describe("중앙 단일 탈출구 및 점진적 외곽 건물 봉쇄 규칙", ()
       isBuildingLockedDown(b, 360, seed),
     );
 
-    assert.ok(lockedAt60.length > 0, "초반(60분)부터 외곽 건물이 점진적으로 봉쇄 시작");
+    assert.ok(lockedAt120.length > 0, "2시간(120분) 무렵부터 외곽 건물이 점진적으로 봉쇄 시작");
     assert.ok(
-      lockedAt60.length < lockedAt180.length &&
+      lockedAt120.length < lockedAt180.length &&
         lockedAt180.length < lockedAt360.length,
       "시간이 지날수록 봉쇄 건물 수가 단조 증가",
     );
 
-    // 외곽 점찍기 확인: 60분 시점에 봉쇄된 건물들의 평균 거리는 아직 남아있는 건물들보다 더 외곽이어야 함
+    // 3:00(180분) 시점 외곽 건물(dNorm > 0.5) 봉쇄율이 지나치게 높지 않아야 함 (~20% 수준)
+    const outerBuildings = buildings.filter(
+      (b) => getBuildingNormalizedDistance(b) > 0.5,
+    );
+    const outerLockedAt180 = outerBuildings.filter((b) =>
+      isBuildingLockedDown(b, 180, seed),
+    );
+    const outerRateAt180 = outerLockedAt180.length / outerBuildings.length;
+    assert.ok(
+      outerRateAt180 > 0.05 && outerRateAt180 < 0.35,
+      `3:00 외곽 봉쇄율은 5%~35% 범위여야 함 (실제: ${(outerRateAt180 * 100).toFixed(1)}%)`,
+    );
+
+    // 외곽 점찍기 확인: 120분 시점에 봉쇄된 건물들의 평균 거리는 아직 남아있는 건물들보다 더 외곽이어야 함
     const avgLockedDist =
-      lockedAt60.reduce((acc, b) => acc + getBuildingNormalizedDistance(b), 0) /
-      lockedAt60.length;
-    const openAt60 = buildings.filter((b) => !isBuildingLockedDown(b, 60, seed));
+      lockedAt120.reduce((acc, b) => acc + getBuildingNormalizedDistance(b), 0) /
+      lockedAt120.length;
+    const openAt120 = buildings.filter((b) => !isBuildingLockedDown(b, 120, seed));
     const avgOpenDist =
-      openAt60.reduce((acc, b) => acc + getBuildingNormalizedDistance(b), 0) /
-      openAt60.length;
+      openAt120.reduce((acc, b) => acc + getBuildingNormalizedDistance(b), 0) /
+      openAt120.length;
     assert.ok(avgLockedDist > avgOpenDist);
   });
 
