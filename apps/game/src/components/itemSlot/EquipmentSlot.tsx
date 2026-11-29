@@ -2,6 +2,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
   type BattleEvent,
+  formatSlotModifierLabel,
   getCatalogItemById,
   isConsumableWeaponEffect,
   type Item,
@@ -212,6 +213,9 @@ const EquipmentSlot = ({
         parts.push(`+${Math.round(targetSynergy.critChanceBonus * 100)}%CRIT`);
       }
       if (targetSynergy.shieldBonus) parts.push(`+${targetSynergy.shieldBonus}SHD`);
+      if (targetSynergy.modifier) {
+        parts.push(formatSlotModifierLabel(targetSynergy.modifier));
+      }
       synergySummary = parts.length > 0 ? parts.join(" ") : "BUFF";
     } else if (sourceSynergy) {
       synergyRole = "source";

@@ -1,7 +1,11 @@
 import {
   type BattleEvent,
+  formatSlotModifierLabel,
   getCatalogItemById,
   getCatalogItemByName,
+  REACTIVE_TRIGGER_LABELS,
+  STATUS_LABELS,
+  type StatusId,
 } from "@webgame/types";
 import { useAtom, useAtomValue } from "jotai";
 import { AnimatePresence, motion } from "motion/react";
@@ -34,7 +38,11 @@ const PLAYBACK_SPEED_OPTIONS: readonly {
   { value: 2, label: "2x", ariaLabel: "2배속 재생" },
 ];
 
-const CombatLog = () => {
+interface CombatLogProps {
+  characterId?: string;
+}
+
+const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
   const processedEvents = useAtomValue(processedEventsAtom);
   const displayEvents = useAtomValue(displayEventsAtom);
   const currentTime = useAtomValue(currentTimeAtom);
@@ -43,7 +51,7 @@ const CombatLog = () => {
   const selectedCombatantId = useAtomValue(selectedCombatantIdAtom);
   const { onInspectSlot } = useSlotInteraction();
   const { data: characterData } = useGetCharacter();
-  const characterId = characterData?.raw.id;
+  const characterId = characterIdProp ?? characterData?.raw.id;
   const selfPlayer = battle?.initialState.players.find(
     (player) => player.id === characterId,
   );
@@ -77,6 +85,8 @@ const CombatLog = () => {
       let isDead = combatant.hp <= 0;
       const castingSlots = new Set<number>();
 
+      const statuses: Partial<Record<StatusId, number>> = {};
+
       for (const event of processedEvents) {
         if (event.type === "SHIELD" && event.targetId === combatant.id) {
           shield = event.currentShield;
@@ -87,6 +97,16 @@ const CombatLog = () => {
         }
         if (event.type === "HEAL" && event.targetId === combatant.id) {
           hp = event.remainingHp;
+        }
+        if (event.type === "STATUS_APPLY" && event.targetId === combatant.id) {
+          statuses[event.status] = event.totalStacks;
+        }
+        if (event.type === "STATUS_TICK" && event.targetId === combatant.id) {
+          if (event.remainingStacks > 0) {
+            statuses[event.status] = event.remainingStacks;
+          } else {
+            delete statuses[event.status];
+          }
         }
         if (event.type === "DEATH" && event.playerId === combatant.id) {
           hp = 0;
@@ -102,6 +122,10 @@ const CombatLog = () => {
           castingSlots.delete(event.weaponIndex);
         }
       }
+
+      const activeStatuses = (Object.entries(statuses) as [StatusId, number][]).filter(
+        ([, count]) => count > 0,
+      );
 
       const activeAttackSlot = displayEvents.find(
         (e): e is BattleEvent & { type: "ATTACK" } =>
@@ -127,6 +151,7 @@ const CombatLog = () => {
         hp,
         maxHp: combatant.maxHp,
         shield,
+        activeStatuses,
         isDead,
         isAlly,
         equippedWeapons,
@@ -190,6 +215,11 @@ const CombatLog = () => {
         event.type !== "HEAL" &&
         event.type !== "SUMMON" &&
         event.type !== "SYNERGY" &&
+        event.type !== "STATUS_APPLY" &&
+        event.type !== "DETONATE" &&
+        event.type !== "REACTIVE_PROC" &&
+        !(event.type === "STATUS_TICK" && event.amount && event.amount > 0) &&
+        !(event.type === "CAST_CANCEL" && event.reason === "INTERRUPT") &&
         !(event.type === "DAMAGE" && event.isOverload)
       ) {
         return [];
@@ -201,7 +231,8 @@ const CombatLog = () => {
             event.damageBonus ||
             event.critChanceBonus ||
             event.shieldBonus ||
-            event.staminaRestore,
+            event.staminaRestore ||
+            event.modifier,
         );
         if (!hasEffect) {
           return [];
@@ -270,6 +301,11 @@ const CombatLog = () => {
               <span className={styles.enemyName}>{activeUnit.name}</span>
             </div>
             <div className={styles.enemyVitals}>
+              {activeUnit.activeStatuses.map(([statusId, count]) => (
+                <span key={statusId} className={styles.enemyStatusChip}>
+                  {STATUS_LABELS[statusId]} {count}
+                </span>
+              ))}
               {activeUnit.shield > 0 && (
                 <span className={styles.enemyShieldText}>
                   SHD +{activeUnit.shield}
@@ -338,7 +374,9 @@ const CombatLog = () => {
                   ? event.summonerId
                   : event.type === "SHIELD" ||
                       event.type === "HEAL" ||
-                      event.type === "DAMAGE"
+                      event.type === "DAMAGE" ||
+                      event.type === "STATUS_APPLY" ||
+                      event.type === "STATUS_TICK"
                     ? event.targetId
                     : null;
             const actorPlayer = participantId
@@ -362,22 +400,32 @@ const CombatLog = () => {
 
             const title =
               event.type === "ATTACK"
-                ? (actorPlayer?.weapons?.[event.weaponIndex]?.name ?? "공격")
-                : event.type === "DAMAGE" && event.isOverload
-                  ? "과부하 피해"
-                  : event.type === "SYNERGY"
-                    ? (actorPlayer?.weapons?.[event.sourceSlotIndex]?.name ??
-                      "장비 발동")
-                    : event.type === "SHIELD"
-                      ? (event.weaponIndex !== undefined
-                          ? (actorPlayer?.weapons?.[event.weaponIndex]?.name ??
-                            "보호막")
-                          : "보호막")
-                      : event.type === "HEAL"
-                        ? "회복"
-                        : event.type === "SUMMON"
-                          ? `소환 · ${event.combatant.name}`
-                          : "전투";
+                ? `${actorPlayer?.weapons?.[event.weaponIndex]?.name ?? "공격"}${event.isEcho ? " · 연쇄" : ""}`
+                : event.type === "CAST_CANCEL"
+                  ? `${actorPlayer?.weapons?.[event.weaponIndex]?.name ?? "시전"} 중단`
+                  : event.type === "STATUS_APPLY"
+                    ? `${STATUS_LABELS[event.status]} 부여`
+                    : event.type === "STATUS_TICK"
+                      ? `${STATUS_LABELS[event.status]} 지속 피해`
+                      : event.type === "DETONATE"
+                        ? `${actorPlayer?.weapons?.[event.weaponIndex]?.name ?? "기폭"} · 기폭`
+                        : event.type === "REACTIVE_PROC"
+                          ? `${actorPlayer?.weapons?.[event.weaponIndex]?.name ?? "반응"} · ${REACTIVE_TRIGGER_LABELS[event.trigger]}`
+                          : event.type === "DAMAGE" && event.isOverload
+                            ? "과부하 피해"
+                            : event.type === "SYNERGY"
+                              ? (actorPlayer?.weapons?.[event.sourceSlotIndex]?.name ??
+                                "장비 발동")
+                              : event.type === "SHIELD"
+                                ? (event.weaponIndex !== undefined
+                                    ? (actorPlayer?.weapons?.[event.weaponIndex]?.name ??
+                                      "보호막")
+                                    : "보호막")
+                                : event.type === "HEAL"
+                                  ? "회복"
+                                  : event.type === "SUMMON"
+                                    ? `소환 · ${event.combatant.name}`
+                                    : "전투";
 
             const synergyParts: string[] = [];
             if (event.type === "SYNERGY") {
@@ -392,6 +440,9 @@ const CombatLog = () => {
               if (event.staminaRestore) {
                 synergyParts.push(`기력 +${event.staminaRestore}`);
               }
+              if (event.modifier) {
+                synergyParts.push(formatSlotModifierLabel(event.modifier));
+              }
             }
 
             const amountText =
@@ -399,13 +450,25 @@ const CombatLog = () => {
                 ? damageAmount !== null
                   ? `-${damageAmount}`
                   : ""
-                : event.type === "DAMAGE"
-                  ? `-${event.amount}`
-                  : event.type === "SYNERGY"
-                    ? synergyParts.join(" · ")
-                    : event.type === "SUMMON"
-                      ? ""
-                      : `+${event.amount}`;
+                : event.type === "CAST_CANCEL"
+                  ? "시전방해"
+                  : event.type === "STATUS_APPLY"
+                    ? `+${event.stacks} (${event.totalStacks})`
+                    : event.type === "STATUS_TICK"
+                      ? event.amount
+                        ? `-${event.amount}`
+                        : ""
+                      : event.type === "DETONATE"
+                        ? `-${event.damage} (×${event.consumedStacks})`
+                        : event.type === "REACTIVE_PROC"
+                          ? "반응"
+                          : event.type === "DAMAGE"
+                            ? `-${event.amount}`
+                            : event.type === "SYNERGY"
+                              ? synergyParts.join(" · ")
+                              : event.type === "SUMMON"
+                                ? ""
+                                : `+${event.amount}`;
 
             const amountTone:
               | "damage"
@@ -416,7 +479,9 @@ const CombatLog = () => {
                 ? damageAmount !== null && damageAmount > 0
                   ? "damage"
                   : "neutral"
-                : event.type === "DAMAGE"
+                : event.type === "DAMAGE" ||
+                    event.type === "DETONATE" ||
+                    event.type === "STATUS_TICK"
                   ? "damage"
                   : event.type === "HEAL"
                     ? "heal"

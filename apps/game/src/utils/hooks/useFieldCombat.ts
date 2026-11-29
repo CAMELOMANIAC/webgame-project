@@ -113,6 +113,8 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
           const queuedAction = queuedDecisionRef.current;
           queuedDecisionRef.current = null;
           decision.mutate(queuedAction);
+        } else if (action !== "OPEN") {
+          setRetreatPending(false);
         }
         return;
       }
@@ -179,7 +181,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
   }, [atRetreatCheckpoint, retreatExpired, retreatOutcome, retreatWindow]);
 
   useEffect(() => {
-    if (!atRetreatCheckpoint || sendingDecision || retreatOutcome || retreatPending) return;
+    if (!atRetreatCheckpoint || sendingDecision || retreatOutcome || (retreatOpened && retreatPending)) return;
     if (!retreatOpened) {
       const timer = setTimeout(
         () => sendDecision("OPEN"),

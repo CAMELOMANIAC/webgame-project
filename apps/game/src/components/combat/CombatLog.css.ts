@@ -179,6 +179,18 @@ export const enemyShieldText = style({
   color: vars.color.positive,
 });
 
+export const enemyStatusChip = style({
+  fontFamily: vars.font.mono,
+  fontVariantNumeric: "tabular-nums",
+  fontSize: "10px",
+  fontWeight: 700,
+  padding: "1px 4px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.color.negative}`,
+  color: vars.color.negative,
+  whiteSpace: "nowrap",
+});
+
 export const enemyHpText = recipe({
   base: {},
   variants: {
