@@ -49,16 +49,14 @@ test("실제 DB: 임무 수락·회수·탈출·보고는 재시도해도 지원
   ]);
   assert.equal(accepts[0]?.mission.status, "ACTIVE");
   const supply = async () => {
-    const item = await db.query.stashItems.findFirst({
+    return db.query.stashItems.findFirst({
       where: and(
         eq(stashItems.userId, user.id),
         eq(stashItems.weaponMasterId, firstMission.supplyWeaponId),
       ),
     });
-    if (!item) throw new Error("Supply item not found");
-    return item;
   };
-  assert.equal((await supply()).quantity, 1);
+  assert.equal((await supply())?.quantity ?? 0, 0);
   await assert.rejects(
     () => reportFirstMission(db, user.id),
     /Recover the record/,
@@ -106,7 +104,7 @@ test("실제 DB: 임무 수락·회수·탈출·보고는 재시도해도 지원
   assert.equal(reports[0]?.missions[0]?.status, "COMPLETE");
   assert.equal(reports[0]?.mission.tier, 2);
   assert.equal(reports[0]?.mission.status, "OFFERED");
-  assert.equal((await supply()).quantity, 1);
+  assert.equal((await supply())?.quantity, 1);
   const reward = await db.query.stashItems.findFirst({
     where: and(
       eq(stashItems.userId, user.id),
@@ -116,7 +114,7 @@ test("실제 DB: 임무 수락·회수·탈출·보고는 재시도해도 지원
   assert.equal(reward?.quantity, 1);
   assert.equal((await journalView(db, user.id)).records.length, 1);
   await acceptFirstMission(db, user.id);
-  assert.equal((await supply()).quantity, 1);
+  assert.equal((await supply())?.quantity, 1);
   assert.equal(
     (
       await db.query.questProgresses.findMany({

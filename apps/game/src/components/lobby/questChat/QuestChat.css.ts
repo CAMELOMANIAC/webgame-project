@@ -1,7 +1,7 @@
 import { keyframes, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import { cornerBrackets, vars } from "@/styles/theme.css";
+import { vars } from "@/styles/theme.css";
 
 const appear = keyframes({
   from: { opacity: 0, transform: "translateY(4px)" },
@@ -131,40 +131,36 @@ export const choiceList = style({
   borderTop: `1px solid ${vars.border.subtle}`,
 });
 
-export const choiceButton = style([
-  cornerBrackets({ tone: "default" }),
-  {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: "2px",
-    width: "100%",
-    padding: "10px 12px",
-    borderRadius: vars.radius.control,
-    border: `1px solid ${vars.border.strong}`,
-    background: vars.surface.high,
-    color: vars.text.primary,
-    fontSize: "13px",
-    fontWeight: 500,
-    textAlign: "left",
-    cursor: "pointer",
-    selectors: {
-      "&:hover:not(:disabled)": { borderColor: vars.text.primary },
-      "&:focus-visible": {
-        outline: `2px solid ${vars.text.primary}`,
-        outlineOffset: "2px",
-      },
-      // 조건 미충족 선택지는 딤드: 브래킷·호버 반응 없이 흐리게 표시한다.
-      "&:disabled": {
-        cursor: "not-allowed",
-        color: vars.text.disabled,
-        borderColor: vars.border.subtle,
-        background: vars.surface.low,
-      },
-      "&:disabled::before, &:disabled::after": { display: "none" },
+export const choiceButton = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-start",
+  gap: "2px",
+  width: "100%",
+  padding: "10px 12px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.strong}`,
+  background: vars.surface.high,
+  color: vars.text.primary,
+  fontSize: "13px",
+  fontWeight: 500,
+  textAlign: "left",
+  cursor: "pointer",
+  selectors: {
+    "&:hover:not(:disabled)": { borderColor: vars.text.primary },
+    "&:focus-visible": {
+      outline: `2px solid ${vars.text.primary}`,
+      outlineOffset: "2px",
+    },
+    // 조건 미충족 선택지는 딤드: 호버 반응 없이 흐리게 표시한다.
+    "&:disabled": {
+      cursor: "not-allowed",
+      color: vars.text.disabled,
+      borderColor: vars.border.subtle,
+      background: vars.surface.low,
     },
   },
-]);
+});
 
 export const choiceCondition = style({
   fontFamily: vars.font.mono,

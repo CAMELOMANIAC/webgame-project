@@ -1,3 +1,4 @@
+import type { AdvanceQuestDialogueRequest } from "@webgame/types";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -70,7 +71,12 @@ export function registerQuestRoutes(app: FastifyInstance, db: Database) {
     "/user/:userId/quests/:questId/dialogue/advance",
     async (request, reply) => {
       try {
-        const input = AdvanceSchema.parse(request.body);
+        const parsed = AdvanceSchema.parse(request.body);
+        const input: AdvanceQuestDialogueRequest = {
+          requestId: parsed.requestId,
+          expectedSeq: parsed.expectedSeq,
+          choiceId: parsed.choiceId,
+        };
         const result = await advanceQuestDialogue(
           db,
           request.params.userId,
@@ -80,7 +86,7 @@ export function registerQuestRoutes(app: FastifyInstance, db: Database) {
         // 확정된 선택지와 요청이 어긋나면 409와 함께 서버의 최신 대화를 돌려준다.
         if (!result.ok)
           return reply.status(409).send({
-            error: result.message,
+            error: "message" in result ? result.message : "요청을 처리할 수 없습니다.",
             dialogue: result.dialogue,
             journal: result.journal,
           });

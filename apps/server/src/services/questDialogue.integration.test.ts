@@ -7,7 +7,6 @@ import { and, eq } from "drizzle-orm";
 import {
   characters,
   characterWeapons,
-  questDeliveries,
   questProgresses,
   stashItems,
   weaponMasters,
@@ -23,6 +22,7 @@ import {
   markQuestDialogueRead,
   reportFirstMission,
 } from "./quests";
+import { finishMissionRaid, recoverMissionRecord } from "./questDialogue";
 import { extractRaid, navigateRaid, startRaid } from "./raid";
 
 function command(raid: { id: string; version: number }) {
@@ -119,13 +119,13 @@ test("실제 DB: 대화 진행은 같은 요청 재시도·중복 클릭·오래
       }),
     /different action/,
   );
-  assert.equal(await stashQuantity(db, user.id, firstMission.supplyWeaponId), 1);
+  assert.equal(await stashQuantity(db, user.id, firstMission.supplyWeaponId), 0);
   const view = await getQuestDialogue(db, user.id, firstMission.id);
   assert.ok(view.transcript.some((entry) => entry.speaker.kind === "PLAYER"));
   assert.equal((await journalView(db, user.id)).activeObjectives[0]?.targetNodeId, firstMission.targetNodeId);
 });
 
-test("실제 DB: 탐사 중 수락한 임무의 지급품은 탐사가 끝난 뒤 한 번만 지급되고, 회수·탈출은 새 연락으로 남는다", async (t) => {
+test("실제 DB: 탐사 중 회수한 임무는 탈출 후 보고 시 보상이 지급되며, 실패 후 재회수 시 유실 및 간략 로그만 남긴다", async (t) => {
   const fixture = await integrationFixture(t);
   const { db, user, character } = fixture;
   await strongCharacter(fixture);
@@ -134,7 +134,6 @@ test("실제 DB: 탐사 중 수락한 임무의 지급품은 탐사가 끝난 �
   const accepted = await acceptThroughDialogue(db, user.id, firstMission.id);
   assert.equal(accepted.status, "ACTIVE");
   assert.equal(await stashQuantity(db, user.id, firstMission.supplyWeaponId), 0);
-  assert.ok(accepted.transcript.some((entry) => entry.text.startsWith("[지급 예정]")));
 
   const path = pathToNode(firstMission.targetNodeId);
   const result = await navigateRaid(db, user.id, character.id, { ...command(raid), path });
@@ -143,18 +142,27 @@ test("실제 DB: 탐사 중 수락한 임무의 지급품은 탐사가 끝난 �
   assert.equal(recovered.mission.status, "RECOVERED");
   assert.ok((recovered.missions[0]?.unread ?? 0) > 0);
 
-  const back = await navigateRaid(db, user.id, character.id, {
-    ...command({ id: raid.id, version: result.raid.version }),
-    path: [...path].reverse(),
-  });
-  await extractRaid(db, user.id, character.id, command({ id: raid.id, version: back.raid.version }));
-  assert.equal(await stashQuantity(db, user.id, firstMission.supplyWeaponId), 1);
-  const deliveries = await db.query.questDeliveries.findMany({
-    where: eq(questDeliveries.userId, user.id),
-  });
-  assert.equal(deliveries.length, 1);
-  assert.ok(deliveries[0]?.deliveredAt);
+  // 탐사 중 사망 시 유실 로그가 남고 ACTIVE로 복귀한다.
+  await db.transaction((tx) => finishMissionRaid(tx, user.id, raid.id, "DEAD"));
+  const afterDeath = await getQuestDialogue(db, user.id, firstMission.id);
+  assert.equal(afterDeath.status, "ACTIVE");
+  assert.ok(afterDeath.transcript.some((entry) => entry.text.startsWith("[임무 중단]")));
+  const recoveryLineCountBefore = afterDeath.transcript.filter((entry) =>
+    entry.text.includes("신호가 잡혔습니다"),
+  ).length;
+  assert.equal(recoveryLineCountBefore, 1);
 
+  // 재회수 시 동일한 NPC 대사 대신 간략 시스템 로그만 남긴다.
+  await db.transaction((tx) => recoverMissionRecord(tx, user.id, raid.id, firstMission.id));
+  const reRecovered = await getQuestDialogue(db, user.id, firstMission.id);
+  assert.equal(reRecovered.status, "RECOVERED");
+  assert.ok(reRecovered.transcript.some((entry) => entry.text.startsWith("[재회수 완료]")));
+  assert.equal(
+    reRecovered.transcript.filter((entry) => entry.text.includes("신호가 잡혔습니다")).length,
+    1,
+  );
+
+  await db.transaction((tx) => finishMissionRaid(tx, user.id, raid.id, "EXTRACTED"));
   const ready = await getQuestDialogue(db, user.id, firstMission.id);
   assert.equal(ready.status, "READY");
   assert.equal(ready.pending.kind, "CHOICE");
@@ -166,6 +174,7 @@ test("실제 DB: 탐사 중 수락한 임무의 지급품은 탐사가 끝난 �
   assert.equal(done.missions[0]?.status, "COMPLETE");
   assert.equal(done.mission.id, MISSION_CHAIN[1]!.id);
   assert.equal(await stashQuantity(db, user.id, firstMission.supplyWeaponId), 1);
+  assert.equal(await stashQuantity(db, user.id, firstMission.rewardWeaponId), 1);
 });
 
 test("실제 DB: 거점 전용 보고 선택지는 탐사 중에 진행되지 않는다", async (t) => {

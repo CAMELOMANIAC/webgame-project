@@ -294,10 +294,7 @@ export function buildLinearMission(
             {
               id: "accept",
               label: ACCEPT_LABEL,
-              effects: [
-                { type: "ACCEPT_OBJECTIVE", objectiveId },
-                { type: "GRANT_ITEMS", items: seed.supplyItems },
-              ],
+              effects: [{ type: "ACCEPT_OBJECTIVE", objectiveId }],
               next: "await",
             },
           ],
@@ -318,7 +315,7 @@ export function buildLinearMission(
               id: "report",
               label: REPORT_LABEL,
               effects: [
-                { type: "GRANT_ITEMS", items: seed.rewardItems },
+                { type: "GRANT_ITEMS", items: [...seed.rewardItems, ...seed.supplyItems] },
                 { type: "GRANT_CREDITS", amount: seed.rewardCredits },
                 { type: "RAISE_STORY_TIER", tier: seed.grantsStoryTier },
               ],

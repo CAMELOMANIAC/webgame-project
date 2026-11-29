@@ -56,7 +56,7 @@ export function resolveMissionContactId(
   return mission.issuerName?.trim() || mission.id;
 }
 
-function resolvePortrait(contactId: string, name: string): string | undefined {
+export function resolvePortrait(contactId: string, name: string): string | undefined {
   return CONTACT_PORTRAITS[contactId] ?? CONTACT_PORTRAITS[name];
 }
 

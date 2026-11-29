@@ -53,15 +53,14 @@
 → offer-final
 
 [노드] offer-ask-supply (LINES, availability: ANYWHERE)
-플레이어 [즉시]: 지급 장비는 무엇입니까?
-조 시설과장 [보통]: 구호 부서 표준 화기인 기업 구호용 카빈 1정을 배정해 두었습니다.
-조 시설과장 [보통]: 거점 창고로 바로 불출되며, 이미 외부 탐사 중이시라면 복귀 즉시 수령하실 수 있습니다.
+플레이어 [즉시]: 임무를 마치면 어떤 보상을 받을 수 있습니까?
+조 시설과장 [보통]: 임무를 완료하고 복귀하시면 구호 부서 표준 화기인 기업 구호용 카빈 1정을 비롯해 구호 보급품과 정산 크레딧을 지급해 드립니다.
 → offer-final
 
 [노드] offer-final (CHOICE, availability: ANYWHERE)
 조 시설과장 [보통]: 기록 중계 시설에서 데이터를 확보한 뒤 중앙 탈출 지점을 통해 거점으로 복귀해 주십시오. 임무를 수락하시겠습니까?
 - 선택지 "임무를 수락한다. (기록 중계 시설 #26)"
-  → 효과: ACCEPT_OBJECTIVE(obj-relay-26), GRANT_ITEMS(hanlim-relief-carbine ×1)
+  → 효과: ACCEPT_OBJECTIVE(obj-relay-26)
   → await
 
 [노드] await (AWAIT_OBJECTIVE)
@@ -89,9 +88,9 @@ onReady → report-1
 → report-finish
 
 [노드] report-finish (LINES, availability: BASE_ONLY)
-조 시설과장 [보통]: 수고하셨습니다. 약정된 구호 보급품과 정산 크레딧을 창고로 지급했습니다.
-시스템 [즉시]: [보상 지급] 고압 충격봉 ×1 · 외상 응급 처치 키트 ×1 · 따뜻한 전투식량 ×1 · 200 CR
-→ 효과: GRANT_ITEMS(eq-pub-t1 ×1, med-trauma-kit ×1, food-combat-ration ×1), GRANT_CREDITS(200), DISCLOSE(records: [return-observation])
+조 시설과장 [보통]: 수고하셨습니다. 약정된 구호 장비와 보급품, 정산 크레딧을 창고로 지급했습니다.
+시스템 [즉시]: [보상 지급] 기업 구호용 카빈 ×1 · 고압 충격봉 ×1 · 외상 응급 처치 키트 ×1 · 따뜻한 전투식량 ×1 · 200 CR
+→ 효과: GRANT_ITEMS(hanlim-relief-carbine ×1, eq-pub-t1 ×1, med-trauma-kit ×1, food-combat-ration ×1), GRANT_CREDITS(200), DISCLOSE(records: [return-observation])
 → end-complete
 
 [노드] end-complete (END: COMPLETE)
@@ -130,13 +129,13 @@ onReady → report-1
 [노드] offer-ask-enemy (LINES, availability: ANYWHERE)
 플레이어 [즉시]: 상가 쪽이면 폭력배들이 자리를 잡고 있을 텐데.
 최 사장 [보통]: 맞아, 충격봉 든 상가 패거리들이 배급창구 앞을 막고 통행세를 뜯고 있어.
-최 사장 [보통]: 그래서 맨손으로 가라는 소리는 안 해. 비상용 붕대랑 에너지 바를 먼저 챙겨 줄게.
+최 사장 [보통]: 무사히 챙겨 나오면 약속한 보상에 비상용 붕대랑 에너지 바도 얹어 줄게.
 → offer-final
 
 [노드] offer-final (CHOICE, availability: ANYWHERE)
 최 사장 [보통]: 상가 비상 배급창구(#73) 단말기에서 출고 대장만 뽑아 오면 배터리랑 현금으로 두둑하게 쳐줄게. 어때, 해 볼래?
 - 선택지 "의뢰를 수락한다. (상가 비상 배급창구 #73)"
-  → 효과: ACCEPT_OBJECTIVE(obj-ration-73), GRANT_ITEMS(med-bandage ×2, food-energy-bar ×1)
+  → 효과: ACCEPT_OBJECTIVE(obj-ration-73)
   → await
 
 [노드] await (AWAIT_OBJECTIVE)
@@ -154,23 +153,23 @@ onReady → report-1
 최 사장 [보통]: 고생했어! 대장 파일 이리 넘겨줘. 약속한 리튬 배터리랑 음료, 크레딧은 바로 챙겨 놓았어.
 최 사장 [보통, 0.4초 쉼]: 혹시 오면서 단말기에서 뜯어온 고속 릴레이 칩 있으면 하나만 같이 넘기지 않을래? 시세보다 후하게 90 크레딧 더 얹어 줄게.
 - 선택지 "출고 대장만 넘기고 기본 보상을 받는다."
-  → 효과: GRANT_ITEMS(mat-battery ×2, food-ion-drink ×2), GRANT_CREDITS(250), DISCLOSE(records: [ration-discrepancy-log])
+  → 효과: GRANT_ITEMS(mat-battery ×2, food-ion-drink ×2, med-bandage ×2, food-energy-bar ×1), GRANT_CREDITS(250), DISCLOSE(records: [ration-discrepancy-log])
   → report-normal
 - 선택지 "출고 대장과 함께 고속 릴레이 칩 1개를 넘긴다. (+90 CR)"
   [조건: HAS_ITEM(mat-relay ×1) / 조건 문구: "조건: 창고에 고속 릴레이 칩 1개 보유"]
-  → 효과: CONSUME_ITEMS(mat-relay ×1), GRANT_ITEMS(mat-battery ×2, food-ion-drink ×2), GRANT_CREDITS(340), SET_FLAG(choi-chip-bonus = true), DISCLOSE(records: [ration-discrepancy-log])
+  → 효과: CONSUME_ITEMS(mat-relay ×1), GRANT_ITEMS(mat-battery ×2, food-ion-drink ×2, med-bandage ×2, food-energy-bar ×1), GRANT_CREDITS(340), SET_FLAG(choi-chip-bonus = true), DISCLOSE(records: [ration-discrepancy-log])
   → report-bonus
 
 [노드] report-normal (LINES, availability: BASE_ONLY)
 플레이어 [즉시]: 대장 데이터만 넘기겠습니다.
 최 사장 [보통]: 그래, 깔끔하네. 그런데 이 중복 수령 서명들은 아무리 봐도 전산 오류 수준이 아니야. 연구실 윤 박사 쪽에도 사본 하나가 흘러 들어갈 거다.
-시스템 [즉시]: [보상 지급] 리튬 배터리 ×2 · 전해질 이온 음료 ×2 · 250 CR
+시스템 [즉시]: [보상 지급] 리튬 배터리 ×2 · 전해질 이온 음료 ×2 · 압박 붕대 ×2 · 고열량 에너지 바 ×1 · 250 CR
 → end-complete
 
 [노드] report-bonus (LINES, availability: BASE_ONLY)
 플레이어 [즉시]: 마침 여분 릴레이 칩이 있습니다. 같이 정산하시죠.
 최 사장 [빠르게]: 역시 일 처리는 확실하다니까! 칩 값까지 340 크레딧 꽉 채워 넣었어. 다음에 큰 건수 들어오면 너부터 찾을게.
-시스템 [즉시]: [소모] 고속 릴레이 칩 ×1 / [보상 지급] 리튬 배터리 ×2 · 전해질 이온 음료 ×2 · 340 CR
+시스템 [즉시]: [소모] 고속 릴레이 칩 ×1 / [보상 지급] 리튬 배터리 ×2 · 전해질 이온 음료 ×2 · 압박 붕대 ×2 · 고열량 에너지 바 ×1 · 340 CR
 → end-complete
 
 [노드] end-complete (END: COMPLETE)
@@ -209,13 +208,13 @@ onReady → report-1
 [노드] offer-ask-ward (LINES, availability: ANYWHERE)
 플레이어 [즉시]: 남부 응급 병동 내부 상황은 어떻습니까?
 윤 책임연구원 [보통]: 봉쇄 직전 비인가 생체 처치를 받은 피험체들이 격리실을 부수고 배회 중입니다.
-윤 책임연구원 [보통]: 응급 생체 팩으로 자체 회복을 반복하는 개체들이니 지혈대와 생체 젤을 먼저 지급해 드리겠습니다.
+윤 책임연구원 [보통]: 응급 생체 팩으로 자체 회복을 반복하는 개체들이니 화력을 집중해 제압하셔야 합니다. 복귀하시면 지혈대와 생체 젤을 포함해 보상을 지급하겠습니다.
 → offer-final
 
 [노드] offer-final (CHOICE, availability: ANYWHERE)
 윤 책임연구원 [보통]: 남부 응급 병동(#741) 원무 단말기에서 생체 이송 내역 원본을 회수해 주십시오. 맡아주실 수 있겠습니까?
 - 선택지 "임무를 수락한다. (남부 응급 병동 #741)"
-  → 효과: ACCEPT_OBJECTIVE(obj-ward-741), GRANT_ITEMS(med-tourniquet ×1, mat-biogel ×1)
+  → 효과: ACCEPT_OBJECTIVE(obj-ward-741)
   → await
 
 [노드] await (AWAIT_OBJECTIVE)
@@ -233,24 +232,24 @@ onReady → report-1
 윤 책임연구원 [보통]: 복귀하셨군요. 방금 조 과장 쪽에서도 원무 로그 회수 건으로 정식 인계 요청을 걸어왔습니다.
 윤 책임연구원 [느리게, 0.6초 쉼]: 조 과장에게 원본을 넘기면 상부 보안 규정에 따라 대조 표본 명단이 봉인될 겁니다. 원본을 제 연구실로 넘기시겠습니까, 아니면 운영부 조 과장에게 공식 보고하시겠습니까?
 - 선택지 "윤 책임연구원에게 원본을 넘기고 분석을 맡긴다."
-  → 효과: SET_FLAG(ward-manifest-to = yun), GRANT_ITEMS(eq-med-t1 ×1, mat-nanosuture ×1), GRANT_CREDITS(300), DISCLOSE(records: [medical-transfer-manifest])
+  → 효과: SET_FLAG(ward-manifest-to = yun), GRANT_ITEMS(eq-med-t1 ×1, mat-nanosuture ×1, med-tourniquet ×1, mat-biogel ×1), GRANT_CREDITS(300), DISCLOSE(records: [medical-transfer-manifest])
   → report-to-yun
 - 선택지 "조 시설과장에게 공식 절차대로 원본을 보고한다."
-  → 효과: SET_FLAG(ward-manifest-to = jo), GRANT_ITEMS(eq-med-t1 ×1, mat-nanosuture ×1), GRANT_CREDITS(300), DISCLOSE(records: [medical-transfer-manifest])
+  → 효과: SET_FLAG(ward-manifest-to = jo), GRANT_ITEMS(eq-med-t1 ×1, mat-nanosuture ×1, med-tourniquet ×1, mat-biogel ×1), GRANT_CREDITS(300), DISCLOSE(records: [medical-transfer-manifest])
   → report-to-jo
 
 [노드] report-to-yun (LINES, availability: BASE_ONLY)
 플레이어 [즉시]: 운영부에는 복구 불가 본만 넘기고, 원본은 연구실에서 분석해 주십시오.
 윤 책임연구원 [보통]: 현명한 판단입니다. 이 명단에 적힌 사람들은 병에 걸린 게 아니라… 이미 거점에 있는 생존자와 똑같은 생체 번호를 가진 두 번째 개체들입니다.
 윤 책임연구원 [보통, 0.4초 쉼]: 약속한 임상 장비와 보상을 창고로 넣어 두었습니다.
-시스템 [즉시]: [보상 지급] 생체 자극 주입기 ×1 · 나노 봉합사 ×1 · 300 CR
+시스템 [즉시]: [보상 지급] 생체 자극 주입기 ×1 · 나노 봉합사 ×1 · 지혈대 ×1 · 멸균 생체 젤 ×1 · 300 CR
 → end-complete
 
 [노드] report-to-jo (LINES, availability: BASE_ONLY)
 플레이어 [즉시]: 거점 규정대로 조 과장님께 원본 로그를 정식 인계하겠습니다.
 조 시설과장 [보통]: 협조에 감사드립니다. 미확인 생체 기록이 유출되면 거점 내부에 불필요한 동요만 일어납니다.
 윤 책임연구원 [느리게, 0.7초 쉼]: …원본은 운영부로 넘어갔지만, 회수 당시 추출된 요약 메타데이터는 기록실에 남겨 두었습니다. 보상은 약정대로 지급합니다.
-시스템 [즉시]: [보상 지급] 생체 자극 주입기 ×1 · 나노 봉합사 ×1 · 300 CR
+시스템 [즉시]: [보상 지급] 생체 자극 주입기 ×1 · 나노 봉합사 ×1 · 지혈대 ×1 · 멸균 생체 젤 ×1 · 300 CR
 → end-complete
 
 [노드] end-complete (END: COMPLETE)
@@ -296,7 +295,7 @@ onReady → report-1
 [노드] offer-decision (CHOICE, availability: ANYWHERE)
 최 사장 [보통]: 누가 이 도시 구호랑 격리 봉쇄를 동시에 지시하는지, 적하목록 결재란에 진짜 책임자 서명이 찍혀 있을 거야. 조 과장 몰래 빼 올 거지?
 - 선택지 "비밀리에 물류센터 봉쇄 중계점의 적하목록을 회수한다. (#91)"
-  → 효과: ACCEPT_OBJECTIVE(obj-logistics-91), GRANT_ITEMS(med-bandage ×2, food-ion-drink ×1), SET_FLAG(tier4-route = choi), LOCK_QUEST(hanlim-tier4-official-audit)
+  → 효과: ACCEPT_OBJECTIVE(obj-logistics-91), SET_FLAG(tier4-route = choi), LOCK_QUEST(hanlim-tier4-official-audit)
   → await
 - 선택지 "비공식 반출 시도를 거절하고 조 시설과장에게 알린다. (공식 감사 전환)"
   → 효과: SET_FLAG(tier4-route = jo), UNLOCK_QUEST(hanlim-tier4-official-audit)
@@ -322,13 +321,13 @@ onReady → report-1
 최 사장 [보통]: 무사히 빠져나왔구나! 이 결재 서명 하나면 본사 보급선 움직이는 건 손바닥 안이야.
 최 사장 [보통, 0.3초 쉼]: 약속한 중장갑 방화문짝이랑 생체 젤, 그리고 380 크레딧 여기 있어.
 - 선택지 "적하목록 사본을 넘기고 보상을 수령한다."
-  → 효과: GRANT_ITEMS(eq-reactive-plate ×1, mat-biogel ×2), GRANT_CREDITS(380), DISCLOSE(records: [single-executive-directive], contacts: [executive-contact])
+  → 효과: GRANT_ITEMS(eq-reactive-plate ×1, mat-biogel ×2, med-bandage ×2, food-ion-drink ×1), GRANT_CREDITS(380), DISCLOSE(records: [single-executive-directive], contacts: [executive-contact])
   → report-finish
 
 [노드] report-finish (LINES, availability: BASE_ONLY)
 플레이어 [즉시]: 결재선 정보는 연구실 아카이브에도 남겨 두겠습니다.
 최 사장 [보통]: 그래, 어차피 숨길 수 있는 수준도 아니니까. 이제 위에서 내려오는 지시가 누구 입에서 나오는지 똑똑히 보일 거다.
-시스템 [즉시]: [보상 지급] 떼어온 방화문짝 ×1 · 멸균 생체 젤 ×2 · 380 CR
+시스템 [즉시]: [보상 지급] 떼어온 방화문짝 ×1 · 멸균 생체 젤 ×2 · 압박 붕대 ×2 · 전해질 이온 음료 ×1 · 380 CR
 → end-complete
 
 [노드] end-complete (END: COMPLETE)
@@ -360,10 +359,10 @@ onReady → report-1
 [노드] offer-2 (CHOICE, availability: ANYWHERE)
 조 시설과장 [보통]: 현재 본사 결재 원부가 경유한 물류 거점은 두 곳입니다. 북측의 중앙 보급 집하장(#305)과 중부의 서포 물류 중계창(#842) 중 어느 시설로 출동하시겠습니까?
 - 선택지 "중앙 보급 집하장으로 출동한다. (#305 · 과격한 노조원 점거)"
-  → 효과: ACCEPT_OBJECTIVE(obj-depot-305), GRANT_ITEMS(med-trauma-kit ×1, food-ion-drink ×1), SET_FLAG(tier4-audit-target = depot305)
+  → 효과: ACCEPT_OBJECTIVE(obj-depot-305), SET_FLAG(tier4-audit-target = depot305)
   → await
 - 선택지 "서포 물류 중계창으로 출동한다. (#842 · 탈주한 통제요원 점거)"
-  → 효과: ACCEPT_OBJECTIVE(obj-depot-842), GRANT_ITEMS(med-trauma-kit ×1, food-ion-drink ×1), SET_FLAG(tier4-audit-target = depot842)
+  → 효과: ACCEPT_OBJECTIVE(obj-depot-842), SET_FLAG(tier4-audit-target = depot842)
   → await
 
 [노드] await (AWAIT_OBJECTIVE)
@@ -381,13 +380,13 @@ onReady → report-1
 조 시설과장 [느리게, 0.5초 쉼]: 회수해 주신 결재 원부를 정밀 대조했습니다. 구호와 격리가 부서 간 혼선이 아니라, 동일한 최상위 경영 책임자의 단일 지휘 아래 동시에 내려오고 있었습니다.
 조 시설과장 [보통]: 운영부 관리자라 해도 이 사실까지 은폐할 수는 없습니다. 감사 보고서를 공식 아카이브에 등록하고 특별 감사 보상을 지급하겠습니다.
 - 선택지 "감사 보고서를 등록하고 보상을 수령한다."
-  → 효과: GRANT_ITEMS(eq-reactive-plate ×1, mat-ceramic ×2), GRANT_CREDITS(380), DISCLOSE(records: [single-executive-directive], contacts: [executive-contact])
+  → 효과: GRANT_ITEMS(eq-reactive-plate ×1, mat-ceramic ×2, med-trauma-kit ×1, food-ion-drink ×1), GRANT_CREDITS(380), DISCLOSE(records: [single-executive-directive], contacts: [executive-contact])
   → report-finish
 
 [노드] report-finish (LINES, availability: BASE_ONLY)
 플레이어 [즉시]: 원칙대로 기록을 공개해 주셔서 다행입니다.
 조 시설과장 [보통]: 질서를 지키려면 지휘 계통의 정당성부터 투명해야 합니다. 다음 외곽 검문소 건도 곧 연락드리겠습니다.
-시스템 [즉시]: [보상 지급] 떼어온 방화문짝 ×1 · 방열 세라믹 판 ×2 · 380 CR
+시스템 [즉시]: [보상 지급] 떼어온 방화문짝 ×1 · 방열 세라믹 판 ×2 · 외상 응급 처치 키트 ×1 · 전해질 이온 음료 ×1 · 380 CR
 → end-complete
 
 [노드] end-complete (END: COMPLETE)
@@ -435,19 +434,19 @@ onReady → report-1
 조 시설과장 [보통]: 물류단지 외곽 검문소(#90)에서 동일한 생체 인식 번호를 가진 인원의 출입 경보가 같은 시각에 중복 기록되고 있습니다. 현장 검문소 블랙박스를 회수해 주십시오.
 - 선택지 "검문소 주변에 교전 징후가 있습니까?" → offer-ask-patrol
 - 선택지 "임무를 수락한다. (물류단지 외곽 검문소 #90)"
-  → 효과: ACCEPT_OBJECTIVE(obj-border-90), GRANT_ITEMS(med-trauma-kit ×1, food-combat-ration ×1)
+  → 효과: ACCEPT_OBJECTIVE(obj-border-90)
   → await
 
 [노드] offer-ask-patrol (LINES, availability: ANYWHERE)
 플레이어 [즉시]: 검문소 주변에 교전 징후가 있습니까?
 조 시설과장 [보통]: 검문소 통로마다 이미 1차 장비 개조를 마친 무장 잔상 개체들이 순찰하듯 머물고 있습니다.
-조 시설과장 [보통]: 장기전에 대비해 외상 응급 처치 키트와 전투식량을 지급해 두었습니다.
+조 시설과장 [보통]: 장기전에 대비해 탄약과 회복 물자를 충분히 챙겨 출동하십시오.
 → offer-accept-only
 
 [노드] offer-accept-only (CHOICE, availability: ANYWHERE)
 조 시설과장 [보통]: 물류단지 외곽 검문소(#90)의 중복 경보 로그를 회수해 주시겠습니까?
 - 선택지 "임무를 수락한다. (물류단지 외곽 검문소 #90)"
-  → 효과: ACCEPT_OBJECTIVE(obj-border-90), GRANT_ITEMS(med-trauma-kit ×1, food-combat-ration ×1)
+  → 효과: ACCEPT_OBJECTIVE(obj-border-90)
   → await
 
 [노드] await (AWAIT_OBJECTIVE)
@@ -465,12 +464,12 @@ onReady → report-1
 조 시설과장 [느리게, 0.7초 쉼]: 로그를 확인했습니다. 시스템은 후순위 출입 기록을 '미등록 개체 오류'로 자동 덮어쓰고 있었군요.
 윤 책임연구원 [보통]: 오류가 아닙니다, 조 과장님. 생존자들이 겪는 중첩 현상이 본사 최고 결재권자에게도 똑같이 일어나고 있다는 뜻입니다.
 - 선택지 "회수한 검문소 블랙박스를 인계하고 보상을 받는다."
-  → 효과: GRANT_ITEMS(mat-titanium ×2, mat-core ×1), GRANT_CREDITS(450), DISCLOSE(records: [duplicate-gate-alarm])
+  → 효과: GRANT_ITEMS(mat-titanium ×2, mat-core ×1, med-trauma-kit ×1, food-combat-ration ×1), GRANT_CREDITS(450), DISCLOSE(records: [duplicate-gate-alarm])
   → report-finish
 
 [노드] report-finish (LINES, availability: BASE_ONLY)
-조 시설과장 [보통]: …우선 약정된 특수 자재와 450 크레딧을 지급했습니다. 중앙 변전소 관측망 대조는 윤 책임연구원이 이어서 브리핑할 겁니다.
-시스템 [즉시]: [보상 지급] 경량 티타늄 프레임 ×2 · 차폐 동력 코어 ×1 · 450 CR
+조 시설과장 [보통]: …우선 약정된 특수 자재와 보급품, 450 크레딧을 지급했습니다. 중앙 변전소 관측망 대조는 윤 책임연구원이 이어서 브리핑할 겁니다.
+시스템 [즉시]: [보상 지급] 경량 티타늄 프레임 ×2 · 차폐 동력 코어 ×1 · 외상 응급 처치 키트 ×1 · 따뜻한 전투식량 ×1 · 450 CR
 → end-complete
 
 [노드] end-complete (END: COMPLETE)
@@ -514,13 +513,13 @@ onReady → report-1
 [노드] offer-ask-drone (LINES, availability: ANYWHERE)
 플레이어 [즉시]: 변전소 방어 체계는 어느 정도입니까?
 윤 책임연구원 [보통]: 식별 코드가 깨진 자율 드론 통제체가 모든 접근자를 침입자로 간주해 공격 드론을 전개하고 있습니다.
-윤 책임연구원 [보통]: 화력을 집중할 수 있는 장비를 챙기시고, 지급해 드리는 처치 키트를 활용하십시오.
+윤 책임연구원 [보통]: 화력을 집중할 수 있는 장비와 응급 물자를 충분히 챙겨 가십시오.
 → offer-final
 
 [노드] offer-final (CHOICE, availability: ANYWHERE)
 윤 책임연구원 [보통]: 중앙 전력 변전소(#609)에서 중첩 관측 로그 원본을 회수해 주십시오. 준비되셨습니까?
 - 선택지 "임무를 수락한다. (중앙 전력 변전소 #609)"
-  → 효과: ACCEPT_OBJECTIVE(obj-substation-609), GRANT_ITEMS(med-trauma-kit ×1, mat-biogel ×1)
+  → 효과: ACCEPT_OBJECTIVE(obj-substation-609)
   → await
 
 [노드] await (AWAIT_OBJECTIVE)
@@ -539,34 +538,34 @@ onReady → report-1
 윤 책임연구원 [보통]: 무사히 돌아오셨군요. 변전소 로그의 기초 대조본은 이미 아카이브에 등록되어 복수 경영 책임자의 존재가 확인되었습니다.
 윤 책임연구원 [느리게, 0.6초 쉼]: 하지만 관리자 인증 키가 담긴 원본 드라이브는 하나뿐입니다. 조 과장의 운영부, 제 연구실, 최 사장의 거래소 중 누구에게 이 원본 키를 맡기시겠습니까?
 - 선택지 "조 시설과장에게 인계한다. (구호·통제 질서 유지 및 보안 등급 편입)"
-  → 효과: SET_FLAG(ending = jo), GRANT_ITEMS(eq-arc-emitter ×1, gene-ampoule-haerin ×1, mat-core ×1), GRANT_CREDITS(550), DISCLOSE(records: [divergent-owner-audit, ending-jo-protocol], contacts: [executive-contact-b])
+  → 효과: SET_FLAG(ending = jo), GRANT_ITEMS(eq-arc-emitter ×1, gene-ampoule-haerin ×1, mat-core ×1, med-trauma-kit ×1, mat-biogel ×1), GRANT_CREDITS(550), DISCLOSE(records: [divergent-owner-audit, ending-jo-protocol], contacts: [executive-contact-b])
   → ending-jo
 - 선택지 "윤 책임연구원에게 맡긴다. (중첩 관측망 역추적 및 독자 생체 연구)"
-  → 효과: SET_FLAG(ending = yun), GRANT_ITEMS(eq-arc-emitter ×1, gene-ampoule-haerin ×1, mat-nanosuture ×2), GRANT_CREDITS(550), DISCLOSE(records: [divergent-owner-audit, ending-yun-divergence], contacts: [executive-contact-b])
+  → 효과: SET_FLAG(ending = yun), GRANT_ITEMS(eq-arc-emitter ×1, gene-ampoule-haerin ×1, mat-nanosuture ×2, med-trauma-kit ×1, mat-biogel ×1), GRANT_CREDITS(550), DISCLOSE(records: [divergent-owner-audit, ending-yun-divergence], contacts: [executive-contact-b])
   → ending-yun
 - 선택지 "최 사장에게 넘긴다. (이중 결재선 공백을 이용한 비공식 보급망 장악)"
-  → 효과: SET_FLAG(ending = choi), GRANT_ITEMS(eq-arc-emitter ×1, gene-ampoule-haerin ×1), GRANT_CREDITS(700), DISCLOSE(records: [divergent-owner-audit, ending-choi-arbitrage], contacts: [executive-contact-b])
+  → 효과: SET_FLAG(ending = choi), GRANT_ITEMS(eq-arc-emitter ×1, gene-ampoule-haerin ×1, med-trauma-kit ×1, mat-biogel ×1), GRANT_CREDITS(700), DISCLOSE(records: [divergent-owner-audit, ending-choi-arbitrage], contacts: [executive-contact-b])
   → ending-choi
 
 [노드] ending-jo (LINES, availability: BASE_ONLY)
 플레이어 [즉시]: 거점이 무너지면 생존자들도 버틸 수 없습니다. 운영부에서 질서를 유지하는 데 써 주십시오.
 조 시설과장 [보통]: 어려운 결단을 내려 주셨습니다. 상부 결재선이 둘로 갈라진 이상, 거점 현장 운영부가 중심을 잡아야 도시가 유지됩니다.
 조 시설과장 [보통, 0.4초 쉼]: 당신을 거점 특별 보안 인력으로 등록하고, 비축해 둔 차폐 동력 코어와 정식 보상을 지급했습니다.
-시스템 [즉시]: [보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 차폐 동력 코어 ×1 · 550 CR
+시스템 [즉시]: [보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 차폐 동력 코어 ×1 · 외상 응급 처치 키트 ×1 · 멸균 생체 젤 ×1 · 550 CR
 → end-complete
 
 [노드] ending-yun (LINES, availability: BASE_ONLY)
 플레이어 [즉시]: 운영부에 넘기면 또 봉인될 겁니다. 연구실에서 끝까지 파형을 추적해 주십시오.
 윤 책임연구원 [보통]: 고맙습니다. 인증 키가 있으면 기업이 생존자들을 표본으로 삼던 관측망을 역으로 이용해, 중첩의 경계를 찾아낼 수 있습니다.
 윤 책임연구원 [보통, 0.4초 쉼]: 연구실 비축분 나노 봉합사와 유전자 앰플, 개조 장비를 창고로 보냈습니다.
-시스템 [즉시]: [보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 나노 봉합사 ×2 · 550 CR
+시스템 [즉시]: [보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 나노 봉합사 ×2 · 외상 응급 처치 키트 ×1 · 멸균 생체 젤 ×1 · 550 CR
 → end-complete
 
 [노드] ending-choi (LINES, availability: BASE_ONLY)
 플레이어 [즉시]: 기업이나 연구실이나 믿을 수 없습니다. 실질적인 보급선과 현금으로 바꾸겠습니다.
 최 사장 [빠르게]: 하하, 역시 마지막엔 장사꾼 계산이 제일 정확한 법이지! 위에 앉은 사장님이 두 명이면, 양쪽 결재 도장으로 물자를 두 배로 빼낼 수 있다는 소리잖아.
 최 사장 [보통, 0.4초 쉼]: 약정 보상에 내 특별 사례금 150 크레딧을 더 얹어 700 크레딧으로 입금했어. 앞으로도 거점 물자는 내가 책임진다!
-시스템 [즉시]: [보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 700 CR
+시스템 [즉시]: [보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 외상 응급 처치 키트 ×1 · 멸균 생체 젤 ×1 · 700 CR
 → end-complete
 
 [노드] end-complete (END: COMPLETE)

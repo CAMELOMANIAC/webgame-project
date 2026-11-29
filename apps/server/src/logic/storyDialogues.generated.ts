@@ -92,21 +92,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
           "lines": [
             {
               "speaker": "player",
-              "text": "지급 장비는 무엇입니까?",
+              "text": "임무를 마치면 어떤 보상을 받을 수 있습니까?",
               "pace": "INSTANT"
             },
             {
               "speaker": {
                 "contactId": "relief-contact"
               },
-              "text": "구호 부서 표준 화기인 기업 구호용 카빈 1정을 배정해 두었습니다.",
-              "pace": "NORMAL"
-            },
-            {
-              "speaker": {
-                "contactId": "relief-contact"
-              },
-              "text": "거점 창고로 바로 불출되며, 이미 외부 탐사 중이시라면 복귀 즉시 수령하실 수 있습니다.",
+              "text": "임무를 완료하고 복귀하시면 구호 부서 표준 화기인 기업 구호용 카빈 1정을 비롯해 구호 보급품과 정산 크레딧을 지급해 드립니다.",
               "pace": "NORMAL"
             }
           ],
@@ -132,15 +125,6 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                 {
                   "type": "ACCEPT_OBJECTIVE",
                   "objectiveId": "obj-relay-26"
-                },
-                {
-                  "type": "GRANT_ITEMS",
-                  "items": [
-                    {
-                      "weaponId": "hanlim-relief-carbine",
-                      "quantity": 1
-                    }
-                  ]
                 }
               ],
               "next": "await"
@@ -252,12 +236,12 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
               "speaker": {
                 "contactId": "relief-contact"
               },
-              "text": "수고하셨습니다. 약정된 구호 보급품과 정산 크레딧을 창고로 지급했습니다.",
+              "text": "수고하셨습니다. 약정된 구호 장비와 보급품, 정산 크레딧을 창고로 지급했습니다.",
               "pace": "NORMAL"
             },
             {
               "speaker": "system",
-              "text": "[보상 지급] 고압 충격봉 ×1 · 외상 응급 처치 키트 ×1 · 따뜻한 전투식량 ×1 · 200 CR",
+              "text": "[보상 지급] 기업 구호용 카빈 ×1 · 고압 충격봉 ×1 · 외상 응급 처치 키트 ×1 · 따뜻한 전투식량 ×1 · 200 CR",
               "pace": "INSTANT"
             }
           ],
@@ -266,6 +250,10 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
             {
               "type": "GRANT_ITEMS",
               "items": [
+                {
+                  "weaponId": "hanlim-relief-carbine",
+                  "quantity": 1
+                },
                 {
                   "weaponId": "eq-pub-t1",
                   "quantity": 1
@@ -413,7 +401,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
               "speaker": {
                 "contactId": "market-contact"
               },
-              "text": "그래서 맨손으로 가라는 소리는 안 해. 비상용 붕대랑 에너지 바를 먼저 챙겨 줄게.",
+              "text": "무사히 챙겨 나오면 약속한 보상에 비상용 붕대랑 에너지 바도 얹어 줄게.",
               "pace": "NORMAL"
             }
           ],
@@ -439,19 +427,6 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                 {
                   "type": "ACCEPT_OBJECTIVE",
                   "objectiveId": "obj-ration-73"
-                },
-                {
-                  "type": "GRANT_ITEMS",
-                  "items": [
-                    {
-                      "weaponId": "med-bandage",
-                      "quantity": 2
-                    },
-                    {
-                      "weaponId": "food-energy-bar",
-                      "quantity": 1
-                    }
-                  ]
                 }
               ],
               "next": "await"
@@ -530,6 +505,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                     {
                       "weaponId": "food-ion-drink",
                       "quantity": 2
+                    },
+                    {
+                      "weaponId": "med-bandage",
+                      "quantity": 2
+                    },
+                    {
+                      "weaponId": "food-energy-bar",
+                      "quantity": 1
                     }
                   ]
                 },
@@ -576,6 +559,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                     {
                       "weaponId": "food-ion-drink",
                       "quantity": 2
+                    },
+                    {
+                      "weaponId": "med-bandage",
+                      "quantity": 2
+                    },
+                    {
+                      "weaponId": "food-energy-bar",
+                      "quantity": 1
                     }
                   ]
                 },
@@ -619,7 +610,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
             },
             {
               "speaker": "system",
-              "text": "[보상 지급] 리튬 배터리 ×2 · 전해질 이온 음료 ×2 · 250 CR",
+              "text": "[보상 지급] 리튬 배터리 ×2 · 전해질 이온 음료 ×2 · 압박 붕대 ×2 · 고열량 에너지 바 ×1 · 250 CR",
               "pace": "INSTANT"
             }
           ],
@@ -643,7 +634,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
             },
             {
               "speaker": "system",
-              "text": "[소모] 고속 릴레이 칩 ×1 / [보상 지급] 리튬 배터리 ×2 · 전해질 이온 음료 ×2 · 340 CR",
+              "text": "[소모] 고속 릴레이 칩 ×1 / [보상 지급] 리튬 배터리 ×2 · 전해질 이온 음료 ×2 · 압박 붕대 ×2 · 고열량 에너지 바 ×1 · 340 CR",
               "pace": "INSTANT"
             }
           ],
@@ -769,7 +760,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
               "speaker": {
                 "contactId": "lab-contact"
               },
-              "text": "응급 생체 팩으로 자체 회복을 반복하는 개체들이니 지혈대와 생체 젤을 먼저 지급해 드리겠습니다.",
+              "text": "응급 생체 팩으로 자체 회복을 반복하는 개체들이니 화력을 집중해 제압하셔야 합니다. 복귀하시면 지혈대와 생체 젤을 포함해 보상을 지급하겠습니다.",
               "pace": "NORMAL"
             }
           ],
@@ -795,19 +786,6 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                 {
                   "type": "ACCEPT_OBJECTIVE",
                   "objectiveId": "obj-ward-741"
-                },
-                {
-                  "type": "GRANT_ITEMS",
-                  "items": [
-                    {
-                      "weaponId": "med-tourniquet",
-                      "quantity": 1
-                    },
-                    {
-                      "weaponId": "mat-biogel",
-                      "quantity": 1
-                    }
-                  ]
                 }
               ],
               "next": "await"
@@ -891,6 +869,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                     {
                       "weaponId": "mat-nanosuture",
                       "quantity": 1
+                    },
+                    {
+                      "weaponId": "med-tourniquet",
+                      "quantity": 1
+                    },
+                    {
+                      "weaponId": "mat-biogel",
+                      "quantity": 1
                     }
                   ]
                 },
@@ -926,6 +912,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                     },
                     {
                       "weaponId": "mat-nanosuture",
+                      "quantity": 1
+                    },
+                    {
+                      "weaponId": "med-tourniquet",
+                      "quantity": 1
+                    },
+                    {
+                      "weaponId": "mat-biogel",
                       "quantity": 1
                     }
                   ]
@@ -973,7 +967,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
             },
             {
               "speaker": "system",
-              "text": "[보상 지급] 생체 자극 주입기 ×1 · 나노 봉합사 ×1 · 300 CR",
+              "text": "[보상 지급] 생체 자극 주입기 ×1 · 나노 봉합사 ×1 · 지혈대 ×1 · 멸균 생체 젤 ×1 · 300 CR",
               "pace": "INSTANT"
             }
           ],
@@ -1005,7 +999,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
             },
             {
               "speaker": "system",
-              "text": "[보상 지급] 생체 자극 주입기 ×1 · 나노 봉합사 ×1 · 300 CR",
+              "text": "[보상 지급] 생체 자극 주입기 ×1 · 나노 봉합사 ×1 · 지혈대 ×1 · 멸균 생체 젤 ×1 · 300 CR",
               "pace": "INSTANT"
             }
           ],
@@ -1134,19 +1128,6 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                   "objectiveId": "obj-logistics-91"
                 },
                 {
-                  "type": "GRANT_ITEMS",
-                  "items": [
-                    {
-                      "weaponId": "med-bandage",
-                      "quantity": 2
-                    },
-                    {
-                      "weaponId": "food-ion-drink",
-                      "quantity": 1
-                    }
-                  ]
-                },
-                {
                   "type": "SET_FLAG",
                   "key": "tier4-route",
                   "value": "choi"
@@ -1273,6 +1254,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                     {
                       "weaponId": "mat-biogel",
                       "quantity": 2
+                    },
+                    {
+                      "weaponId": "med-bandage",
+                      "quantity": 2
+                    },
+                    {
+                      "weaponId": "food-ion-drink",
+                      "quantity": 1
                     }
                   ]
                 },
@@ -1313,7 +1302,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
             },
             {
               "speaker": "system",
-              "text": "[보상 지급] 떼어온 방화문짝 ×1 · 멸균 생체 젤 ×2 · 380 CR",
+              "text": "[보상 지급] 떼어온 방화문짝 ×1 · 멸균 생체 젤 ×2 · 압박 붕대 ×2 · 전해질 이온 음료 ×1 · 380 CR",
               "pace": "INSTANT"
             }
           ],
@@ -1404,19 +1393,6 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                   "objectiveId": "obj-depot-305"
                 },
                 {
-                  "type": "GRANT_ITEMS",
-                  "items": [
-                    {
-                      "weaponId": "med-trauma-kit",
-                      "quantity": 1
-                    },
-                    {
-                      "weaponId": "food-ion-drink",
-                      "quantity": 1
-                    }
-                  ]
-                },
-                {
                   "type": "SET_FLAG",
                   "key": "tier4-audit-target",
                   "value": "depot305"
@@ -1431,19 +1407,6 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                 {
                   "type": "ACCEPT_OBJECTIVE",
                   "objectiveId": "obj-depot-842"
-                },
-                {
-                  "type": "GRANT_ITEMS",
-                  "items": [
-                    {
-                      "weaponId": "med-trauma-kit",
-                      "quantity": 1
-                    },
-                    {
-                      "weaponId": "food-ion-drink",
-                      "quantity": 1
-                    }
-                  ]
                 },
                 {
                   "type": "SET_FLAG",
@@ -1527,6 +1490,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                     {
                       "weaponId": "mat-ceramic",
                       "quantity": 2
+                    },
+                    {
+                      "weaponId": "med-trauma-kit",
+                      "quantity": 1
+                    },
+                    {
+                      "weaponId": "food-ion-drink",
+                      "quantity": 1
                     }
                   ]
                 },
@@ -1567,7 +1538,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
             },
             {
               "speaker": "system",
-              "text": "[보상 지급] 떼어온 방화문짝 ×1 · 방열 세라믹 판 ×2 · 380 CR",
+              "text": "[보상 지급] 떼어온 방화문짝 ×1 · 방열 세라믹 판 ×2 · 외상 응급 처치 키트 ×1 · 전해질 이온 음료 ×1 · 380 CR",
               "pace": "INSTANT"
             }
           ],
@@ -1742,19 +1713,6 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                 {
                   "type": "ACCEPT_OBJECTIVE",
                   "objectiveId": "obj-border-90"
-                },
-                {
-                  "type": "GRANT_ITEMS",
-                  "items": [
-                    {
-                      "weaponId": "med-trauma-kit",
-                      "quantity": 1
-                    },
-                    {
-                      "weaponId": "food-combat-ration",
-                      "quantity": 1
-                    }
-                  ]
                 }
               ],
               "next": "await"
@@ -1781,7 +1739,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
               "speaker": {
                 "contactId": "relief-contact"
               },
-              "text": "장기전에 대비해 외상 응급 처치 키트와 전투식량을 지급해 두었습니다.",
+              "text": "장기전에 대비해 탄약과 회복 물자를 충분히 챙겨 출동하십시오.",
               "pace": "NORMAL"
             }
           ],
@@ -1807,19 +1765,6 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                 {
                   "type": "ACCEPT_OBJECTIVE",
                   "objectiveId": "obj-border-90"
-                },
-                {
-                  "type": "GRANT_ITEMS",
-                  "items": [
-                    {
-                      "weaponId": "med-trauma-kit",
-                      "quantity": 1
-                    },
-                    {
-                      "weaponId": "food-combat-ration",
-                      "quantity": 1
-                    }
-                  ]
                 }
               ],
               "next": "await"
@@ -1898,6 +1843,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                     {
                       "weaponId": "mat-core",
                       "quantity": 1
+                    },
+                    {
+                      "weaponId": "med-trauma-kit",
+                      "quantity": 1
+                    },
+                    {
+                      "weaponId": "food-combat-ration",
+                      "quantity": 1
                     }
                   ]
                 },
@@ -1926,12 +1879,12 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
               "speaker": {
                 "contactId": "relief-contact"
               },
-              "text": "…우선 약정된 특수 자재와 450 크레딧을 지급했습니다. 중앙 변전소 관측망 대조는 윤 책임연구원이 이어서 브리핑할 겁니다.",
+              "text": "…우선 약정된 특수 자재와 보급품, 450 크레딧을 지급했습니다. 중앙 변전소 관측망 대조는 윤 책임연구원이 이어서 브리핑할 겁니다.",
               "pace": "NORMAL"
             },
             {
               "speaker": "system",
-              "text": "[보상 지급] 경량 티타늄 프레임 ×2 · 차폐 동력 코어 ×1 · 450 CR",
+              "text": "[보상 지급] 경량 티타늄 프레임 ×2 · 차폐 동력 코어 ×1 · 외상 응급 처치 키트 ×1 · 따뜻한 전투식량 ×1 · 450 CR",
               "pace": "INSTANT"
             }
           ],
@@ -2056,7 +2009,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
               "speaker": {
                 "contactId": "lab-contact"
               },
-              "text": "화력을 집중할 수 있는 장비를 챙기시고, 지급해 드리는 처치 키트를 활용하십시오.",
+              "text": "화력을 집중할 수 있는 장비와 응급 물자를 충분히 챙겨 가십시오.",
               "pace": "NORMAL"
             }
           ],
@@ -2082,19 +2035,6 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                 {
                   "type": "ACCEPT_OBJECTIVE",
                   "objectiveId": "obj-substation-609"
-                },
-                {
-                  "type": "GRANT_ITEMS",
-                  "items": [
-                    {
-                      "weaponId": "med-trauma-kit",
-                      "quantity": 1
-                    },
-                    {
-                      "weaponId": "mat-biogel",
-                      "quantity": 1
-                    }
-                  ]
                 }
               ],
               "next": "await"
@@ -2190,6 +2130,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                     {
                       "weaponId": "mat-core",
                       "quantity": 1
+                    },
+                    {
+                      "weaponId": "med-trauma-kit",
+                      "quantity": 1
+                    },
+                    {
+                      "weaponId": "mat-biogel",
+                      "quantity": 1
                     }
                   ]
                 },
@@ -2233,6 +2181,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                     {
                       "weaponId": "mat-nanosuture",
                       "quantity": 2
+                    },
+                    {
+                      "weaponId": "med-trauma-kit",
+                      "quantity": 1
+                    },
+                    {
+                      "weaponId": "mat-biogel",
+                      "quantity": 1
                     }
                   ]
                 },
@@ -2271,6 +2227,14 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
                     },
                     {
                       "weaponId": "gene-ampoule-haerin",
+                      "quantity": 1
+                    },
+                    {
+                      "weaponId": "med-trauma-kit",
+                      "quantity": 1
+                    },
+                    {
+                      "weaponId": "mat-biogel",
                       "quantity": 1
                     }
                   ]
@@ -2321,7 +2285,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
             },
             {
               "speaker": "system",
-              "text": "[보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 차폐 동력 코어 ×1 · 550 CR",
+              "text": "[보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 차폐 동력 코어 ×1 · 외상 응급 처치 키트 ×1 · 멸균 생체 젤 ×1 · 550 CR",
               "pace": "INSTANT"
             }
           ],
@@ -2353,7 +2317,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
             },
             {
               "speaker": "system",
-              "text": "[보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 나노 봉합사 ×2 · 550 CR",
+              "text": "[보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 나노 봉합사 ×2 · 외상 응급 처치 키트 ×1 · 멸균 생체 젤 ×1 · 550 CR",
               "pace": "INSTANT"
             }
           ],
@@ -2385,7 +2349,7 @@ export const STORY_MANUSCRIPT_MISSIONS: readonly ManuscriptMission[] = [
             },
             {
               "speaker": "system",
-              "text": "[보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 700 CR",
+              "text": "[보상 지급] 고압 전기파리채 ×1 · 서해린 유전자 앰플 ×1 · 외상 응급 처치 키트 ×1 · 멸균 생체 젤 ×1 · 700 CR",
               "pace": "INSTANT"
             }
           ],

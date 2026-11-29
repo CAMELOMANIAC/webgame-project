@@ -80,7 +80,6 @@ export async function ensureMissionItems(tx: Tx, itemIds: readonly string[]) {
         weight: item.weight,
         value: item.value,
         description: item.description,
-        attackType: item.attackType,
         iconKey: item.iconKey,
         effect: item.effect,
       })),
@@ -726,7 +725,11 @@ export async function advanceDialogueInTx(
   await persist(tx, userId, w);
   return result.ok
     ? { ok: true, dialogue: dialogueView(w, context) }
-    : { ok: false, message: result.message, dialogue: dialogueView(w, context) };
+    : {
+        ok: false,
+        message: "message" in result ? result.message : "요청을 처리할 수 없습니다.",
+        dialogue: dialogueView(w, context),
+      };
 }
 
 export async function markDialogueReadInTx(tx: Tx, userId: string, questId: string, seq: number) {
@@ -753,7 +756,12 @@ export async function performDefaultChoice(
   const choice = node.choices.find((item) => enabled.has(item.id) && predicate(item));
   if (!choice) return false;
   const result = await performChoice(tx, userId, w, choice.id, context);
-  if (!result.ok) throw new InventoryError(result.message, 409);
+  if (!result.ok) {
+    throw new InventoryError(
+      "message" in result ? result.message : "요청을 처리할 수 없습니다.",
+      409,
+    );
+  }
   await persist(tx, userId, w);
   return true;
 }
@@ -812,11 +820,26 @@ export async function recoverMissionRecord(
   normalizeLegacy(w);
   const node = getNode(def.dialogue, w.row.dialogueNodeId!);
   w.row.dialogueSeq += 1;
-  if (node.kind === "AWAIT_OBJECTIVE")
-    for (const line of node.recoveredLines ?? []) pushLine(w, line, "RAID");
-  const recoveredLines = node.kind === "AWAIT_OBJECTIVE" ? (node.recoveredLines ?? []) : [];
-  if (recoveredLines.length === 0)
-    pushSystem(w, `[기록 확보] ${objectiveOf(def, w.row).targetLabel}`, "RAID");
+  const alreadyRecoveredBefore = w.row.transcript.some(
+    (entry) =>
+      entry.speaker.kind === "SYSTEM" &&
+      (entry.text.startsWith("[회수 완료]") ||
+        entry.text.startsWith("[기록 확보]") ||
+        entry.text.startsWith("[임무 중단]")),
+  );
+  if (alreadyRecoveredBefore) {
+    pushSystem(
+      w,
+      `[재회수 완료] ${objectiveOf(def, w.row).targetLabel} 기록을 다시 확보했습니다.`,
+      "RAID",
+    );
+  } else {
+    if (node.kind === "AWAIT_OBJECTIVE")
+      for (const line of node.recoveredLines ?? []) pushLine(w, line, "RAID");
+    const recoveredLines = node.kind === "AWAIT_OBJECTIVE" ? (node.recoveredLines ?? []) : [];
+    if (recoveredLines.length === 0)
+      pushSystem(w, `[기록 확보] ${objectiveOf(def, w.row).targetLabel}`, "RAID");
+  }
   await persist(tx, userId, w);
 }
 
@@ -850,6 +873,20 @@ export async function finishMissionRaid(
       const w: Working = { def, row, dirty: false };
       normalizeLegacy(w);
       await continueIfReady(tx, userId, w, base);
+      await persist(tx, userId, w);
+    }
+  } else {
+    for (const row of moved) {
+      const def = getMissionDefinitionById(row.questId);
+      if (!def) continue;
+      const w: Working = { def, row, dirty: false };
+      normalizeLegacy(w);
+      w.row.dialogueSeq += 1;
+      pushSystem(
+        w,
+        `[임무 중단] 복귀에 실패하여 회수한 기록(${objectiveOf(def, w.row).targetLabel})이 유실되었습니다. 다시 확보해야 합니다.`,
+        "BASE",
+      );
       await persist(tx, userId, w);
     }
   }
