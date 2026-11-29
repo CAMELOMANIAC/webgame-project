@@ -51,10 +51,12 @@ import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useInventoryDrag } from "@/utils/hooks/useInventoryDrag";
 import { useLootAction } from "@/utils/hooks/useLootAction";
 import { useRaidNoise } from "@/utils/hooks/useRaidNoise";
+import { useResultToast } from "@/utils/hooks/useResultToast";
 import {
   resolveInspectedSlotDetails,
   type SlotInspectTarget,
 } from "@/utils/hooks/useSlotInteraction";
+import { CONSUMABLE_EQUIP_ERROR_MESSAGE } from "@/utils/loadoutDraft";
 import { OUTRO_HUD_FADE_SECONDS } from "@/utils/raidOutro";
 
 import * as styles from "./index.css";
@@ -83,11 +85,19 @@ function RouteComponent() {
 
   useRaidNoise();
 
+  const [dragError, setDragError] = useState<string | null>(null);
+  useResultToast(dragError, () => setDragError(null));
+
   const { isCombat, setIsCombat, battleLog, navigateRaid, triggerCombat, retreatGauge,
     retreatReady, retreatExpired, retreatWindow, retreatPending, chooseRetreat, continueCombat } =
     useFieldCombat(characterData);
-  const { handleDragStart, handleDragEnd, moveSlots } =
-    useInventoryDrag(characterData);
+  const { handleDragStart, handleDragEnd, moveSlots } = useInventoryDrag(
+    characterData,
+    {
+      onRejectedConsumableEquip: () =>
+        setDragError(CONSUMABLE_EQUIP_ERROR_MESSAGE),
+    },
+  );
   const lootAction = useLootAction();
   const raidConsumable = useRaidConsumable({ onEncounter: triggerCombat });
   const [activeId, setActiveId] = useAtom(activeDragIdAtom);

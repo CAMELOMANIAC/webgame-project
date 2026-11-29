@@ -1,8 +1,14 @@
-import type { RecoveredStashDelta } from "@webgame/types";
+import {
+  isConsumableWeaponEffect,
+  type RecoveredStashDelta,
+} from "@webgame/types";
 
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import type { StashItemResponse } from "@/utils/hooks/useGetStash";
 import { buildCharacterDataFromRaw } from "@/utils/hooks/useInventoryDrag";
+
+export const CONSUMABLE_EQUIP_ERROR_MESSAGE =
+  "소모품은 장비 슬롯에 장착할 수 없습니다.";
 
 type WeaponMasterData = StashItemResponse["weaponMaster"];
 
@@ -164,6 +170,9 @@ export function moveStashToEquipmentDraft(
   );
   if (!stashItem) {
     return { ok: false, error: "창고에 해당 물품이 없습니다." };
+  }
+  if (isConsumableWeaponEffect(stashItem.weaponMaster.effect)) {
+    return { ok: false, error: CONSUMABLE_EQUIP_ERROR_MESSAGE };
   }
 
   const targetEquip = newRaw.equipment[equipSlotIndex];

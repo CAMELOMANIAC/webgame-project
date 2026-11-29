@@ -45,7 +45,7 @@ export interface GeneActiveEffect {
   damage: number;
   cooldownTicks: number;
   castTicks: number;
-  attackType: "MELEE" | "RANGED";
+  tags?: WeaponTag[];
   effect?: WeaponEffect;
 }
 
@@ -231,7 +231,6 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
       damage: 0,
       cooldownTicks: 6,
       castTicks: 0,
-      attackType: "MELEE",
       effect: {
         type: "HEAL",
         tags: ["BIO"],
@@ -254,8 +253,8 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
       damage: 10,
       cooldownTicks: 26,
       castTicks: 0,
-      attackType: "RANGED",
-      effect: { tags: ["TECH"] },
+      tags: ["RANGED", "TECH"],
+      effect: { tags: ["RANGED", "TECH"] },
     },
   },
   {
@@ -270,7 +269,6 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
       damage: 0,
       cooldownTicks: 30,
       castTicks: 0,
-      attackType: "MELEE",
       effect: {
         type: "HEAL",
         tags: ["BIO"],
@@ -303,7 +301,6 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
       damage: 8,
       cooldownTicks: 28,
       castTicks: 0,
-      attackType: "MELEE",
       effect: {
         type: "SHIELD",
         tags: ["ARMOR", "TECH"],
@@ -336,8 +333,8 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
       damage: 14,
       cooldownTicks: 28,
       castTicks: 0,
-      attackType: "RANGED",
-      effect: { tags: ["FIREARM"] },
+      tags: ["RANGED", "FIREARM"],
+      effect: { tags: ["RANGED", "FIREARM"] },
     },
   },
   {
@@ -354,7 +351,6 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
       damage: 0,
       cooldownTicks: 8,
       castTicks: 0,
-      attackType: "MELEE",
       effect: {
         type: "SHIELD",
         tags: ["ARMOR"],
@@ -388,8 +384,8 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
       damage: 15,
       cooldownTicks: 30,
       castTicks: 0,
-      attackType: "MELEE",
-      effect: { tags: ["BLUNT", "TECH"], staminaRestore: 8 },
+      tags: ["MELEE", "BLUNT", "TECH"],
+      effect: { tags: ["MELEE", "BLUNT", "TECH"], staminaRestore: 8 },
     },
   },
   {
@@ -406,18 +402,17 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
       damage: 0,
       cooldownTicks: 34,
       castTicks: 0,
-      attackType: "RANGED",
+      tags: ["RANGED", "TECH"],
       effect: {
         type: "SUMMON",
-        tags: ["TECH"],
+        tags: ["RANGED", "TECH"],
         summon: {
           id: "summon-haerin-drone",
           name: "회수 드론",
           hp: 32,
           damage: 9,
           cooldownTicks: 22,
-          attackType: "RANGED",
-          tags: ["TECH"],
+          tags: ["RANGED", "TECH"],
           count: 1,
           maxActive: 1,
           respawnOnlyWhenEmpty: true,
@@ -450,7 +445,6 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
       damage: 0,
       cooldownTicks: 32,
       castTicks: 0,
-      attackType: "MELEE",
       effect: {
         type: "HEAL",
         tags: ["BIO"],
@@ -475,7 +469,7 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
       damage: 12,
       cooldownTicks: 30,
       castTicks: 0,
-      attackType: "RANGED",
+      tags: ["RANGED"],
       effect: {
         type: "HEAL",
         tags: ["CHEM", "BIO"],
@@ -709,7 +703,7 @@ export function resolveGeneActiveWeapons(
       castTicks: gene.active.castTicks,
       weight: 0,
       value: 0,
-      attackType: gene.active.attackType,
+      tags: gene.active.tags,
       effect: gene.active.effect,
     });
   }

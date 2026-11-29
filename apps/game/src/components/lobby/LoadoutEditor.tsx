@@ -58,6 +58,7 @@ import {
   useUnequipOtherEquipment,
 } from "@/utils/hooks/useUnequipEquipment";
 import {
+  CONSUMABLE_EQUIP_ERROR_MESSAGE,
   moveSlotToStashDraft,
   moveStashToBackpackDraft,
   moveStashToEquipmentDraft,
@@ -229,6 +230,10 @@ export function LoadoutEditor({
         return;
       }
       syncMutation.mutate({ characterId: updated.raw.id, data: updated });
+    },
+    onRejectedConsumableEquip: () => {
+      clearErrors();
+      setLocalError(CONSUMABLE_EQUIP_ERROR_MESSAGE);
     },
   });
 

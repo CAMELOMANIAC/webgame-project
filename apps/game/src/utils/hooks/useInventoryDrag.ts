@@ -7,6 +7,7 @@ import { arrayMove } from "@dnd-kit/sortable";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   calculateBackpackSlotCount,
+  isConsumableWeaponEffect,
   swapEquipmentBackpack,
 } from "@webgame/types";
 import { useAtomValue, useSetAtom } from "jotai";
@@ -164,6 +165,7 @@ export function useInventoryDrag(
     deferCacheWrite?: boolean;
     ignoreCombatLock?: boolean;
     onCommitted?: (updated: CharacterData) => void;
+    onRejectedConsumableEquip?: () => void;
   },
 ) {
   const queryClient = useQueryClient();
@@ -190,6 +192,21 @@ export function useInventoryDrag(
 
   const moveSlots = (activeIdStr: string, overIdStr: string): boolean => {
     if (isLocked || !characterData || activeIdStr === overIdStr) return false;
+
+    const activeInv = characterData.raw.inventory.find(
+      (inv) => inv.id === activeIdStr,
+    );
+    const isOverEquip = characterData.raw.equipment.some(
+      (eq) => eq.id === overIdStr,
+    );
+    if (
+      activeInv &&
+      isOverEquip &&
+      isConsumableWeaponEffect(activeInv.weaponMaster?.effect)
+    ) {
+      options?.onRejectedConsumableEquip?.();
+      return false;
+    }
 
     let updatedData: CharacterData | undefined;
 

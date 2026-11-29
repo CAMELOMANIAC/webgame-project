@@ -128,6 +128,8 @@ export const quantityBadge = style({
 
 export const dragging = style({ opacity: 0.25, cursor: "grabbing" });
 
+export const dimmed = style({ cursor: "not-allowed" });
+
 export const staticSlot = style({
   cursor: "default",
   touchAction: "pan-y",

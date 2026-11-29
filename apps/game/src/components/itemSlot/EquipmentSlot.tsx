@@ -1,6 +1,12 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { type BattleEvent, type Item, resolveCatalogWeaponData } from "@webgame/types";
+import {
+  type BattleEvent,
+  getCatalogItemById,
+  isConsumableWeaponEffect,
+  type Item,
+  resolveCatalogWeaponData,
+} from "@webgame/types";
 import { useAtomValue } from "jotai";
 import {
   animate,
@@ -18,7 +24,7 @@ import {
   flattenedTimelineAtom,
   processedEventsAtom,
 } from "@/atoms/globalAtom";
-import { isCombatAtom } from "@/atoms/raidAtom";
+import { activeDragIdAtom, isCombatAtom } from "@/atoms/raidAtom";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
 
@@ -104,6 +110,7 @@ const EquipmentSlot = ({
   characterData,
 }: EquipmentSlotProps) => {
   const isCombat = useAtomValue(isCombatAtom);
+  const activeDragId = useAtomValue(activeDragIdAtom);
   const currentTime = useAtomValue(currentTimeAtom);
   const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
   const timeline = useAtomValue(flattenedTimelineAtom);
@@ -137,8 +144,22 @@ const EquipmentSlot = ({
     disabled: isCombat ? true : isEmpty ? { draggable: true } : false,
   });
 
+  const activeDragIdStr = activeDragId ? String(activeDragId) : null;
+  const isDraggingConsumable = (() => {
+    if (!activeDragIdStr || isCombat) return false;
+    if (activeDragIdStr.startsWith("stash:")) {
+      const masterId = activeDragIdStr.slice("stash:".length);
+      return isConsumableWeaponEffect(getCatalogItemById(masterId)?.effect);
+    }
+    const draggedInv = characterData?.raw.inventory.find(
+      (inv) => inv.id === activeDragIdStr,
+    );
+    return isConsumableWeaponEffect(draggedInv?.weaponMaster?.effect);
+  })();
+
   const isSortingEquipment = activeIndex >= 0 && overIndex >= 0;
-  const isExternalOver = isOver && activeIndex === -1 && !isCombat;
+  const isExternalOver =
+    isOver && activeIndex === -1 && !isCombat && !isDraggingConsumable;
 
   const style = {
     transform: isSortingEquipment
@@ -146,7 +167,7 @@ const EquipmentSlot = ({
       : undefined,
     transition: isSortingEquipment ? transition : undefined,
     zIndex: isDragging ? 1 : undefined,
-    opacity: isDragging ? 0.25 : 1,
+    opacity: isDragging ? 0.25 : isDraggingConsumable ? 0.35 : 1,
   };
 
   let isCasting = false;
@@ -308,7 +329,7 @@ const EquipmentSlot = ({
     <motion.div
       ref={setNodeRef}
       style={style}
-      className={slotStyles.slot({ state: slotState })}
+      className={`${slotStyles.slot({ state: slotState })} ${isDraggingConsumable ? slotStyles.dimmed : ""}`}
       animate={
         isAttacking
           ? {
