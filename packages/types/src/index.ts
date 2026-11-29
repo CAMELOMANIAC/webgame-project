@@ -83,6 +83,42 @@ export interface SummonDefinition {
   healOnReactivate?: number;
 }
 
+export type StatusId = "CORROSION" | "OVERHEAT" | "JAM";
+
+export interface StatusApplication {
+  status: StatusId;
+  stacks: number;
+}
+
+export interface DetonateEffect {
+  statuses?: StatusId[];
+  damagePerStack: number;
+}
+
+export type ReactiveTriggerEvent =
+  | "ADJACENT_USE"
+  | "ALLY_CRIT"
+  | "SHIELD_BREAK"
+  | "SUMMON_DEATH";
+
+export interface ReactiveTriggerEffect {
+  on: ReactiveTriggerEvent;
+  every?: number;
+  damage?: number;
+  hasteTarget?: SynergyTargetRule;
+  hasteTicks?: number;
+  selfHasteTicks?: number;
+  staminaRestore?: number;
+  shieldGain?: number;
+}
+
+export type SlotModifier =
+  | { kind: "ECHO"; powerRatio?: number }
+  | { kind: "INSTANT_CAST" }
+  | { kind: "FREE_STAMINA" }
+  | { kind: "SHIELD_PIERCE"; ratio: number }
+  | { kind: "INTERRUPT"; bonusDamage?: number };
+
 export interface WeaponEffect {
   type?: "HEAL" | "SYNERGY" | "MATERIAL" | "SHIELD" | "CONSUMABLE" | "SUMMON";
   itemKind?: ItemKind;
@@ -102,6 +138,10 @@ export interface WeaponEffect {
   shieldPierce?: number;
   staminaRestore?: number;
   triggerEveryNHits?: number;
+  grantModifier?: SlotModifier;
+  applyStatus?: StatusApplication;
+  detonate?: DetonateEffect;
+  reactive?: ReactiveTriggerEffect;
   perTag?: {
     tag: WeaponTag;
     damageBonus?: number;
@@ -235,7 +275,13 @@ export interface User {
 }
 
 export type BattleEvent = { id: string; timestamp: number } & (
-  | { type: "ATTACK"; actorId: string; targetId: string; weaponIndex: number }
+  | {
+      type: "ATTACK";
+      actorId: string;
+      targetId: string;
+      weaponIndex: number;
+      isEcho?: boolean;
+    }
   | {
       type: "DAMAGE";
       targetId: string;
@@ -280,12 +326,44 @@ export type BattleEvent = { id: string; timestamp: number } & (
       critChanceBonus?: number;
       shieldBonus?: number;
       staminaRestore?: number;
+      modifier?: SlotModifier;
     }
   | {
       type: "SUMMON";
       summonerId: string;
       weaponIndex: number;
       combatant: PlayerState;
+    }
+  | {
+      type: "STATUS_APPLY";
+      targetId: string;
+      status: StatusId;
+      stacks: number;
+      totalStacks: number;
+      sourceId?: string;
+      weaponIndex?: number;
+    }
+  | {
+      type: "STATUS_TICK";
+      targetId: string;
+      status: StatusId;
+      amount?: number;
+      remainingStacks: number;
+      remainingHp: number;
+    }
+  | {
+      type: "DETONATE";
+      actorId: string;
+      targetId: string;
+      weaponIndex: number;
+      consumedStacks: number;
+      damage: number;
+    }
+  | {
+      type: "REACTIVE_PROC";
+      actorId: string;
+      weaponIndex: number;
+      trigger: ReactiveTriggerEvent;
     }
   | { type: "DEATH"; playerId: string }
   | { type: "BATTLE_END"; winnerTeamId: string | null; reason: BattleEndReason }

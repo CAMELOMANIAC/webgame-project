@@ -422,19 +422,12 @@ for (const retreat of [true, false]) {
     const opening = await fightRaidMonster(db, user.id, character.id, command(raid), monster.level);
     assert.ok(opening.retreat);
     const { battleId, iv, ciphertext } = opening.retreat;
-    const decide = (action: "OPEN" | "RETREAT" | "CONTINUE") =>
+    const decide = (action: "OPEN" | "RETREAT" | "CONTINUE" | "EXPIRE") =>
       decideRaidBattle(db, user.id, character.id, raid.id, battleId, action);
     assert.equal((await snapshot()).character.hp, 100);
     assert.equal(opening.result.reason, "RETREAT_PENDING");
     assert.equal((await decide("OPEN")).remainingMs, 5_000);
-    assert.equal((await decide("CONTINUE")).resolution, undefined);
-    if (!retreat) {
-      const saved = await db.query.raidSessions.findFirst({ where: eq(raidSessions.id, raid.id) });
-      assert.ok(saved?.pendingRetreat);
-      await db.update(raidSessions).set({
-        pendingRetreat: { ...saved.pendingRetreat, deadline: Date.now() - 1 },
-      }).where(eq(raidSessions.id, raid.id));
-    }
+    assert.equal((await decide("EXPIRE")).resolution, undefined);
     const first = await decide(retreat ? "RETREAT" : "CONTINUE");
     const resolution = first.resolution;
     assert.ok(resolution);

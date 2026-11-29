@@ -1,6 +1,9 @@
 import type {
   ConsumableEffect,
   ItemKind,
+  ReactiveTriggerEvent,
+  SlotModifier,
+  StatusId,
   SynergyTargetRule,
   TargetingStrategy,
   WeaponData,
@@ -277,10 +280,16 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 8,
     weight: 1,
     value: 16,
-    description: "점화 및 열원 공급 장치. 점화 피해와 다음 슬롯 피해 보너스를 부여합니다.",
+    description:
+      "점화 및 열원 공급 장치. 적에게 과열(+2)을 부여하고 다음 슬롯 피해를 강화합니다.",
     tags: ["CHEM"],
     craftTags: ["IGNITE"],
-    effect: { type: "SYNERGY", target: "NEXT", damageBonus: 3 },
+    effect: {
+      type: "SYNERGY",
+      target: "NEXT",
+      damageBonus: 3,
+      applyStatus: { status: "OVERHEAT", stacks: 2 },
+    },
   }),
   makeMaterial({
     id: "mat-electrolyte",
@@ -524,10 +533,16 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 1,
     value: 420,
-    description: "빠른 연타마다 다음 슬롯을 크게 가속합니다.",
+    description:
+      "빠른 연타마다 다음 슬롯을 가속하고 다음 공격에 60% 위력의 추가 타격(이중 발동)을 부여합니다.",
     iconKey: "DAGGER",
     tags: ["MELEE", "BLADE", "TECH"],
-    effect: { type: "SYNERGY", target: "NEXT", hasteTicks: 3 },
+    effect: {
+      type: "SYNERGY",
+      target: "NEXT",
+      hasteTicks: 3,
+      grantModifier: { kind: "ECHO", powerRatio: 0.6 },
+    },
   }),
   makeEquipment({
     id: "eq-log-t2b",
@@ -574,7 +589,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 3,
     value: 490,
-    description: "모든 [FIREARM] 장비에 피해와 치명타 보너스를 부여합니다.",
+    description:
+      "모든 [FIREARM] 장비에 피해·치명타와 다음 공격 방어막 50% 관통을 부여합니다.",
     iconKey: "RIFLE",
     tags: ["RANGED", "FIREARM", "TECH"],
     effect: {
@@ -583,6 +599,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       targetTag: "FIREARM",
       damageBonus: 10,
       critChanceBonus: 0.35,
+      grantModifier: { kind: "SHIELD_PIERCE", ratio: 0.5 },
     },
   }),
   makeEquipment({
@@ -594,7 +611,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 3,
     value: 470,
-    description: "가장자리 끝 슬롯(01, 06)을 가속하고 강화합니다.",
+    description:
+      "가장자리 끝 슬롯(01, 06)을 가속·강화하며 아군 치명타 적중 시 끝 슬롯을 1틱 추가 가속합니다.",
     iconKey: "RIFLE",
     tags: ["RANGED", "FIREARM"],
     effect: {
@@ -602,6 +620,11 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       target: "EDGES",
       hasteTicks: 2,
       damageBonus: 8,
+      reactive: {
+        on: "ALLY_CRIT",
+        hasteTarget: "EDGES",
+        hasteTicks: 1,
+      },
     },
   }),
 
@@ -615,7 +638,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 2,
     value: 180,
-    description: "보호막과 스태미나를 확보하고 이전 슬롯을 가속합니다.",
+    description:
+      "적에게 재밍(+1)을 걸어 쿨다운을 지연시키고 보호막·스태미나를 확보하며 이전 슬롯을 가속합니다.",
     iconKey: "STAFF",
     tags: ["MELEE", "BLUNT", "TECH"],
     effect: {
@@ -624,6 +648,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 1,
       staminaRestore: 8,
       shieldGain: 6,
+      applyStatus: { status: "JAM", stacks: 1 },
     },
   }),
   makeEquipment({
@@ -635,7 +660,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 2,
     value: 430,
-    description: "보호막 전개와 스태미나 대량 보충을 하며 양옆 슬롯을 가속합니다.",
+    description:
+      "보호막 전개와 스태미나 대량 보충을 하며 양옆 슬롯을 가속하고 다음 발동의 스태미나 소모를 면제합니다.",
     iconKey: "STAFF",
     tags: ["MELEE", "BLUNT", "TECH", "CHEM"],
     effect: {
@@ -644,6 +670,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 2,
       staminaRestore: 16,
       shieldGain: 10,
+      grantModifier: { kind: "FREE_STAMINA" },
     },
   }),
   makeEquipment({
@@ -693,7 +720,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 2,
     value: 550,
-    description: "인접한 양옆 장비를 강력하게 가속·증폭하고 보호막 보너스를 부여합니다.",
+    description:
+      "인접 양옆 장비를 가속·증폭하며, 인접 슬롯이 2회 발동할 때마다 자동 공명 방전(피해 10 + 인접 가속 1t)을 일으킵니다.",
     iconKey: "STAFF",
     tags: ["RANGED", "TECH", "ARMOR"],
     effect: {
@@ -702,6 +730,13 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 3,
       damageBonus: 8,
       shieldBonus: 8,
+      reactive: {
+        on: "ADJACENT_USE",
+        every: 2,
+        damage: 10,
+        hasteTarget: "ADJACENT",
+        hasteTicks: 1,
+      },
     },
   }),
   makeEquipment({
@@ -713,7 +748,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 3,
     value: 560,
-    description: "끝 슬롯(01, 06)의 순환·치명타를 극대화하고 장착된 [TECH] 수에 비례해 피해를 줍니다.",
+    description:
+      "끝 슬롯(01, 06)의 순환·치명타를 극대화하고 다음 시전을 즉시 발동시키며 [TECH] 수에 비례해 피해를 줍니다.",
     iconKey: "STAFF",
     tags: ["RANGED", "TECH"],
     effect: {
@@ -721,6 +757,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       target: "EDGES",
       hasteTicks: 4,
       critChanceBonus: 0.5,
+      grantModifier: { kind: "INSTANT_CAST" },
       perTag: { tag: "TECH", damageBonus: 3 },
     },
   }),
@@ -778,7 +815,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 2,
     value: 510,
-    description: "자가 회복 후 다음 슬롯을 강하게 가속·강화합니다.",
+    description:
+      "자가 회복과 적 과열(+2) 부여 후 다음 슬롯을 강하게 가속·강화합니다.",
     iconKey: "HEAL",
     tags: ["MELEE", "BIO", "CHEM"],
     effect: {
@@ -789,6 +827,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       target: "NEXT",
       damageBonus: 14,
       hasteTicks: 2,
+      applyStatus: { status: "OVERHEAT", stacks: 2 },
     },
   }),
 
@@ -822,7 +861,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 4,
     value: 540,
-    description: "2회 발동마다 보호막을 얻고 양옆 슬롯을 가속·강화합니다.",
+    description:
+      "2회 발동마다 보호막을 얻고 양옆 슬롯을 가속·강화하며 다음 공격에 50% 위력의 추가 타격을 부여합니다.",
     iconKey: "SWORD",
     tags: ["MELEE", "BLADE", "TECH"],
     effect: {
@@ -832,6 +872,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 2,
       shieldGain: 10,
       triggerEveryNHits: 2,
+      grantModifier: { kind: "ECHO", powerRatio: 0.5 },
     },
   }),
   makeEquipment({
@@ -988,7 +1029,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 3,
     value: 360,
     description:
-      "부식성 연무를 뿜어 다음 슬롯을 1틱 가속하고 피해량(+5)과 치명타율(+12%)을 높입니다. 화학 장비 수만큼 자신의 피해도 증가합니다.",
+      "부식성 연무를 뿜어 적에게 부식(+3)을 쌓고 다음 슬롯을 가속·강화합니다. 화학 장비 수만큼 자신의 피해도 증가합니다.",
     iconKey: "RIFLE",
     tags: ["RANGED", "CHEM", "FIREARM"],
     effect: {
@@ -997,6 +1038,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       damageBonus: 5,
       critChanceBonus: 0.12,
       hasteTicks: 1,
+      applyStatus: { status: "CORROSION", stacks: 3 },
       perTag: {
         tag: "CHEM",
         damageBonus: 2,
@@ -1014,7 +1056,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 6,
     value: 400,
     description:
-      "즉시 보호막(+12, 방호 장비당 +4)을 전개하고 양끝 슬롯의 다음 발동에 추가 보호막(+6)을 부여합니다.",
+      "보호막(+12, 방호당 +4)을 전개하고 양끝 슬롯에 보호막 보너스를 주며, 내 보호막이 파괴되면 반격 피해(14)와 기력(+12)을 얻습니다.",
     iconKey: "AXE",
     tags: ["MELEE", "ARMOR", "TECH"],
     effect: {
@@ -1022,6 +1064,11 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       target: "EDGES",
       shieldGain: 12,
       shieldBonus: 6,
+      reactive: {
+        on: "SHIELD_BREAK",
+        damage: 14,
+        staminaRestore: 12,
+      },
       perTag: {
         tag: "ARMOR",
         shieldGain: 4,
@@ -1039,7 +1086,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 350,
     description:
-      "가장 체력이 높은 적을 지져 양옆 슬롯을 1틱 가속·치명타 +10% 강화하고, 기술 장비 수에 비례해 스태미나를 회복합니다.",
+      "가장 체력이 높은 적을 지져 양옆 슬롯을 가속·강화하고 시전 방해(+8 피해)를 부여하며, 기술 장비 수에 비례해 스태미나를 회복합니다.",
     iconKey: "STAFF",
     strategy: "STRONGEST",
     tags: ["RANGED", "TECH", "CHEM"],
@@ -1049,6 +1096,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 1,
       critChanceBonus: 0.1,
       staminaRestore: 5,
+      grantModifier: { kind: "INTERRUPT", bonusDamage: 8 },
       perTag: {
         tag: "TECH",
         staminaRestore: 2,
@@ -1096,7 +1144,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 4,
     value: 480,
     description:
-      "체력이 약한 적을 우선 베며 도검 장비 수만큼 피해를 보태고, 모든 화학 장비의 피해량(+6)과 치명타율(+15%)을 끌어올립니다.",
+      "적중 시 적의 부식·과열 스택을 모두 기폭(스택당 5 피해)하고, 모든 화학 장비의 피해(+6)와 치명타(+15%)를 끌어올립니다.",
     iconKey: "SWORD",
     strategy: "WEAKEST",
     tags: ["MELEE", "BLADE", "CHEM"],
@@ -1106,6 +1154,10 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       targetTag: "CHEM",
       damageBonus: 6,
       critChanceBonus: 0.15,
+      detonate: {
+        statuses: ["CORROSION", "OVERHEAT"],
+        damagePerStack: 5,
+      },
       perTag: {
         tag: "BLADE",
         damageBonus: 2,
@@ -1151,11 +1203,16 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 500,
     description:
-      "배고픈 나노 개미떼 3기를 한꺼번에 풀어놓습니다. 모두 소멸하면 쿨다운 후 다시 3기를 소환합니다.",
+      "배고픈 나노 개미떼 3기를 한꺼번에 풀어놓습니다. 소환수가 파괴될 때마다 쿨다운을 2틱 줄이고 기력(+8)을 회복합니다.",
     iconKey: "DAGGER",
     tags: ["MELEE", "BIO", "CHEM"],
     effect: {
       type: "SUMMON",
+      reactive: {
+        on: "SUMMON_DEATH",
+        selfHasteTicks: 2,
+        staminaRestore: 8,
+      },
       summon: {
         id: "summon-nano-swarm",
         name: "배고픈 나노 개미떼",
@@ -1432,6 +1489,38 @@ const TARGET_LABELS: Record<SynergyTargetRule, string> = {
   TAG: "TAG",
 };
 
+export const STATUS_LABELS: Record<StatusId, string> = {
+  CORROSION: "부식",
+  OVERHEAT: "과열",
+  JAM: "재밍",
+};
+
+export const REACTIVE_TRIGGER_LABELS: Record<ReactiveTriggerEvent, string> = {
+  ADJACENT_USE: "인접발동",
+  ALLY_CRIT: "치명타시",
+  SHIELD_BREAK: "보호막파괴",
+  SUMMON_DEATH: "소환수파괴",
+};
+
+export function formatSlotModifierLabel(modifier: SlotModifier): string {
+  switch (modifier.kind) {
+    case "ECHO": {
+      const pct = Math.round((modifier.powerRatio ?? 0.6) * 100);
+      return `2연타(${pct}%)`;
+    }
+    case "INSTANT_CAST":
+      return "즉시시전";
+    case "FREE_STAMINA":
+      return "무소모";
+    case "SHIELD_PIERCE":
+      return `관통 ${Math.round(modifier.ratio * 100)}%`;
+    case "INTERRUPT":
+      return modifier.bonusDamage
+        ? `시전방해(+${modifier.bonusDamage})`
+        : "시전방해";
+  }
+}
+
 export function formatSynergySummary(
   effect: WeaponEffect | WeaponData["effect"] | null | undefined,
 ): string | null {
@@ -1466,9 +1555,36 @@ export function formatSynergySummary(
     if (effect.critChanceBonus)
       parts.push(`${label} +${Math.round(effect.critChanceBonus * 100)}%CRIT`);
     if (effect.shieldBonus) parts.push(`${label} +${effect.shieldBonus}SHD`);
+    if (effect.grantModifier) {
+      parts.push(`${label} ${formatSlotModifierLabel(effect.grantModifier)}`);
+    }
   }
   if (effect.staminaRestore) parts.push(`ENG +${effect.staminaRestore}`);
   if (effect.type === "HEAL" && effect.amount) parts.push(`HP +${effect.amount}`);
+  if (effect.applyStatus) {
+    parts.push(
+      `${STATUS_LABELS[effect.applyStatus.status]} +${effect.applyStatus.stacks}`,
+    );
+  }
+  if (effect.detonate) {
+    parts.push(`기폭 ×${effect.detonate.damagePerStack}`);
+  }
+  if (effect.reactive) {
+    const r = effect.reactive;
+    const triggerLabel =
+      r.every && r.every > 1
+        ? `${REACTIVE_TRIGGER_LABELS[r.on]} ${r.every}회`
+        : REACTIVE_TRIGGER_LABELS[r.on];
+    const rParts: string[] = [];
+    if (r.damage) rParts.push(`${r.damage}DMG`);
+    if (r.hasteTicks) rParts.push(`-${r.hasteTicks}t`);
+    if (r.selfHasteTicks) rParts.push(`자신 -${r.selfHasteTicks}t`);
+    if (r.staminaRestore) rParts.push(`+${r.staminaRestore}ENG`);
+    if (r.shieldGain) rParts.push(`+${r.shieldGain}SHD`);
+    parts.push(
+      rParts.length > 0 ? `${triggerLabel}→${rParts.join("/")}` : triggerLabel,
+    );
+  }
   if (effect.perTag) {
     const perTagParts: string[] = [];
     if (effect.perTag.damageBonus)

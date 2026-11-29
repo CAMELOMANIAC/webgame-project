@@ -1271,7 +1271,7 @@ export async function decideRaidBattle(
         pending.deadline = now + retreatChoiceMs;
         await tx.update(raidSessions).set({ pendingRetreat: pending }).where(eq(raidSessions.id, raid.id));
       }
-      if (action !== "RETREAT" || !pending.ready)
+      if ((action !== "RETREAT" && action !== "CONTINUE") || !pending.ready)
         return { remainingMs: Math.max(0, pending.deadline - now), windowMs: retreatChoiceMs };
     }
     const retreated = action === "RETREAT" && now < pending.deadline;

@@ -1054,4 +1054,547 @@ test("방어막 관통(shieldPierce) 무기는 보호막을 우회해 체력에 
   assert.equal(dmg.remainingHp, 70);
 });
 
+test("SlotModifier ECHO는 대상 슬롯의 다음 공격에 추가 타격(isEcho)을 발생시킨다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            id: "granter",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SYNERGY",
+              target: "NEXT",
+              grantModifier: { kind: "ECHO", powerRatio: 0.6 },
+            },
+          }),
+          weapon({
+            id: "striker",
+            damage: 20,
+            staminaCost: 0,
+            cooldownTicks: 10,
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.5, maxTicks: 2 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const synergy = events.find((e) => e.type === "SYNERGY");
+  assert.ok(synergy && synergy.type === "SYNERGY");
+  assert.deepEqual(synergy.modifier, { kind: "ECHO", powerRatio: 0.6 });
+
+  const slot1Attacks = events.filter(
+    (e) => e.type === "ATTACK" && e.weaponIndex === 1,
+  );
+  assert.equal(slot1Attacks.length, 2);
+  assert.equal(slot1Attacks[0]?.type === "ATTACK" && slot1Attacks[0].isEcho, undefined);
+  assert.equal(slot1Attacks[1]?.type === "ATTACK" && slot1Attacks[1].isEcho, true);
+  // 5 (slot0) + 20 (slot1) + 12 (echo 60%) = 37
+  assert.equal(log.finalState.players[1]?.hp, 163);
+});
+
+test("SlotModifier INSTANT_CAST는 다음 슬롯의 캐스팅 선딜을 건너뛰고 즉시 발동시킨다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SYNERGY",
+              target: "NEXT",
+              grantModifier: { kind: "INSTANT_CAST" },
+            },
+          }),
+          weapon({
+            damage: 30,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            castTicks: 4,
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 100, maxHp: 100 }),
+    ],
+    { random: () => 0.5, maxTicks: 2 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const castStarts = events.filter((e) => e.type === "CAST_START");
+  const slot1Attack = events.find(
+    (e) => e.type === "ATTACK" && e.weaponIndex === 1,
+  );
+  assert.equal(castStarts.length, 0);
+  assert.ok(slot1Attack);
+  assert.equal(slot1Attack.timestamp, 2);
+  assert.equal(log.finalState.players[1]?.hp, 70);
+});
+
+test("SlotModifier FREE_STAMINA는 대상 슬롯의 다음 발동 스태미나 소모를 면제한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        stamina: 5,
+        maxStamina: 100,
+        staminaRegen: 0,
+        weapons: [
+          weapon({
+            damage: 0,
+            staminaCost: 5,
+            cooldownTicks: 10,
+            effect: {
+              type: "SYNERGY",
+              target: "NEXT",
+              grantModifier: { kind: "FREE_STAMINA" },
+            },
+          }),
+          weapon({
+            damage: 25,
+            staminaCost: 40,
+            cooldownTicks: 10,
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 100, maxHp: 100 }),
+    ],
+    { random: () => 0.5, maxTicks: 2 },
+  );
+
+  assert.equal(log.finalState.players[0]?.stamina, 0);
+  assert.equal(log.finalState.players[1]?.hp, 75);
+});
+
+test("SlotModifier SHIELD_PIERCE는 대상 슬롯의 다음 공격에 방어막 관통을 부여한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SYNERGY",
+              target: "NEXT",
+              grantModifier: { kind: "SHIELD_PIERCE", ratio: 0.5 },
+            },
+          }),
+          weapon({
+            damage: 20,
+            staminaCost: 0,
+            cooldownTicks: 10,
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [
+          weapon({
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: { type: "SHIELD", shieldGain: 30 },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.5, maxTicks: 2 },
+  );
+
+  const dmg = log.timeline
+    .flatMap((entry) => entry.events)
+    .find((e) => e.type === "DAMAGE" && e.targetId === "e");
+  assert.ok(dmg && dmg.type === "DAMAGE");
+  assert.equal(dmg.absorbedShield, 10);
+  assert.equal(dmg.remainingHp, 90);
+});
+
+test("SlotModifier INTERRUPT는 캐스팅 중인 적의 시전을 취소하고 추가 피해를 입힌다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SYNERGY",
+              target: "NEXT",
+              grantModifier: { kind: "INTERRUPT", bonusDamage: 8 },
+            },
+          }),
+          weapon({
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 10,
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [
+          weapon({
+            damage: 50,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            castTicks: 3,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.5, maxTicks: 2 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const cancel = events.find(
+    (e) => e.type === "CAST_CANCEL" && e.actorId === "e",
+  );
+  assert.ok(cancel && cancel.type === "CAST_CANCEL");
+  assert.equal(cancel.reason, "INTERRUPT");
+  // 10 + 8 (interrupt bonus) = 18
+  assert.equal(log.finalState.players[1]?.hp, 82);
+});
+
+test("상태이상 CORROSION은 피격 시 스택당 +2 추가 피해를 주고 1 감쇠한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: { applyStatus: { status: "CORROSION", stacks: 3 } },
+          }),
+          weapon({
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 10,
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 100, maxHp: 100 }),
+    ],
+    { random: () => 0.5, maxTicks: 2 },
+  );
+
+  // T1: 10dmg + CORROSION(3) / T2: 10 + 3*2 = 16dmg (CORROSION -> 2)
+  assert.equal(log.finalState.players[1]?.hp, 74);
+});
+
+test("상태이상 OVERHEAT는 2틱마다 스택당 2 피해를 주고 1 감쇠한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { applyStatus: { status: "OVERHEAT", stacks: 3 } },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 100, maxHp: 100 }),
+    ],
+    { random: () => 0.5, maxTicks: 4 },
+  );
+
+  // T1: 5dmg + OVERHEAT(3) / T2: 6 burn (2) / T4: 4 burn (1) -> total 15
+  assert.equal(log.finalState.players[1]?.hp, 85);
+});
+
+test("상태이상 JAM은 대상의 무기 쿨다운 감소를 지연시킨다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { applyStatus: { status: "JAM", stacks: 2 } },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [
+          weapon({ damage: 5, staminaCost: 0, cooldownTicks: 2 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.5, maxTicks: 4 },
+  );
+
+  // e attacks at T1 (cooldown=2). T1 p applies JAM 2.
+  // T2: JAM 2->1 (cd stays 2), T3: JAM 1->0 (cd stays 2), T4: cd 2->1 (no 2nd attack yet)
+  const enemyAttacks = log.timeline
+    .flatMap((entry) => entry.events)
+    .filter((e) => e.type === "ATTACK" && e.actorId === "e");
+  assert.equal(enemyAttacks.length, 1);
+});
+
+test("DETONATE는 대상의 부식·과열 스택을 모두 소모해 폭발 피해를 입힌다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: { applyStatus: { status: "CORROSION", stacks: 3 } },
+          }),
+          weapon({
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              detonate: { statuses: ["CORROSION", "OVERHEAT"], damagePerStack: 5 },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 100, maxHp: 100 }),
+    ],
+    { random: () => 0.5, maxTicks: 2 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const detonate = events.find((e) => e.type === "DETONATE");
+  assert.ok(detonate && detonate.type === "DETONATE");
+  // T1: 5dmg + CORROSION(3)
+  // T2: hit 10 + 3*2 = 16 (CORROSION 3->2), then detonate remaining 2 * 5 = 10
+  assert.equal(detonate.consumedStacks, 2);
+  assert.equal(detonate.damage, 10);
+  assert.equal(log.finalState.players[1]?.hp, 69);
+});
+
+test("반응형 트리거 ADJACENT_USE는 인접 슬롯이 N회 발동할 때마다 자동 반응한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({ damage: 5, staminaCost: 0, cooldownTicks: 10 }),
+          weapon({
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: {
+              reactive: {
+                on: "ADJACENT_USE",
+                every: 2,
+                damage: 15,
+              },
+            },
+          }),
+          weapon({ damage: 5, staminaCost: 0, cooldownTicks: 10 }),
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 100, maxHp: 100 }),
+    ],
+    { random: () => 0.5, maxTicks: 2 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const proc = events.find(
+    (e) => e.type === "REACTIVE_PROC" && e.trigger === "ADJACENT_USE",
+  );
+  assert.ok(proc);
+  // T1 slot0 (5) -> counter 1, T2 slot2 (5) -> counter 2 -> proc 15dmg => total 25
+  assert.equal(log.finalState.players[1]?.hp, 75);
+});
+
+test("반응형 트리거 SHIELD_BREAK는 보호막 파괴 시 반격 피해와 기력을 부여한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 100,
+        maxHp: 100,
+        stamina: 50,
+        maxStamina: 100,
+        weapons: [
+          weapon({
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SHIELD",
+              shieldGain: 10,
+              reactive: {
+                on: "SHIELD_BREAK",
+                damage: 14,
+                staminaRestore: 12,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [
+          weapon({ damage: 15, staminaCost: 0, cooldownTicks: 10 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.5, maxTicks: 1 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const proc = events.find(
+    (e) => e.type === "REACTIVE_PROC" && e.trigger === "SHIELD_BREAK",
+  );
+  assert.ok(proc);
+  assert.equal(log.finalState.players[0]?.stamina, 62);
+  assert.equal(log.finalState.players[1]?.hp, 86);
+});
+
+test("반응형 트리거 SUMMON_DEATH는 소환수 파괴 시 소환 슬롯 쿨다운을 줄이고 기력을 회복한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 100,
+        maxHp: 100,
+        stamina: 50,
+        maxStamina: 100,
+        weapons: [
+          weapon({
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SUMMON",
+              reactive: {
+                on: "SUMMON_DEATH",
+                selfHasteTicks: 2,
+                staminaRestore: 8,
+              },
+              summon: {
+                id: "fragile-bug",
+                name: "나노 개미",
+                hp: 5,
+                damage: 1,
+                cooldownTicks: 5,
+                count: 1,
+                maxActive: 1,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [
+          weapon({
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 1,
+            strategy: "WEAKEST",
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.5, maxTicks: 3 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const proc = events.find(
+    (e) => e.type === "REACTIVE_PROC" && e.trigger === "SUMMON_DEATH",
+  );
+  assert.ok(proc);
+  assert.equal(log.finalState.players[0]?.stamina, 58);
+});
+
+
+
 

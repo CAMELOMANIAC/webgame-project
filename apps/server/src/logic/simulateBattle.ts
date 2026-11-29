@@ -7,7 +7,10 @@ import {
   FATIGUE_RULES,
   getWeaponTags,
   type PlayerState,
+  type ReactiveTriggerEvent,
   resolveGeneActiveWeapons,
+  type SlotModifier,
+  type StatusId,
   type SynergyTargetRule,
   type WeaponData,
   type WeaponTag,
@@ -29,13 +32,56 @@ interface SimWeapon extends WeaponData {
   castingTicksRemaining: number;
   isTriggered: boolean;
   activationCount: number;
+  reactiveCounter: number;
   pendingDamageBonus: number;
   pendingCritBonus: number;
   pendingShieldBonus: number;
+  pendingModifiers: SlotModifier[];
+}
+
+function upsertSlotModifier(
+  modifiers: SlotModifier[],
+  next: SlotModifier,
+): void {
+  const existingIdx = modifiers.findIndex((m) => m.kind === next.kind);
+  if (existingIdx < 0) {
+    modifiers.push(next);
+    return;
+  }
+  const prev = modifiers[existingIdx]!;
+  if (prev.kind === "ECHO" && next.kind === "ECHO") {
+    modifiers[existingIdx] = {
+      kind: "ECHO",
+      powerRatio: Math.max(prev.powerRatio ?? 0.6, next.powerRatio ?? 0.6),
+    };
+  } else if (prev.kind === "SHIELD_PIERCE" && next.kind === "SHIELD_PIERCE") {
+    modifiers[existingIdx] = {
+      kind: "SHIELD_PIERCE",
+      ratio: Math.max(prev.ratio, next.ratio),
+    };
+  } else if (prev.kind === "INTERRUPT" && next.kind === "INTERRUPT") {
+    modifiers[existingIdx] = {
+      kind: "INTERRUPT",
+      bonusDamage: Math.max(prev.bonusDamage ?? 0, next.bonusDamage ?? 0),
+    };
+  } else {
+    modifiers[existingIdx] = next;
+  }
+}
+
+function consumeSlotModifier<K extends SlotModifier["kind"]>(
+  modifiers: SlotModifier[],
+  kind: K,
+): Extract<SlotModifier, { kind: K }> | undefined {
+  const idx = modifiers.findIndex((m) => m.kind === kind);
+  if (idx < 0) return undefined;
+  const [removed] = modifiers.splice(idx, 1);
+  return removed as Extract<SlotModifier, { kind: K }>;
 }
 
 interface SimCombatant extends Omit<BattleCombatant, "weapons"> {
   shield: number;
+  statuses: Partial<Record<StatusId, number>>;
   weapons: Array<SimWeapon | null>;
   geneCritChanceBonus?: number;
   isSummon?: boolean;
@@ -111,7 +157,9 @@ function canUseEffect(
     Boolean(effect?.target) ||
     Boolean(effect?.staminaRestore) ||
     Boolean(effect?.perTag) ||
-    Boolean(effect?.summon);
+    Boolean(effect?.summon) ||
+    Boolean(effect?.applyStatus) ||
+    Boolean(effect?.detonate);
   if (!hasAction) return false;
   if (effect?.oncePerBattle && weapon.isTriggered) return false;
   if (
@@ -322,9 +370,11 @@ export function simulateBattle(
         castingTicksRemaining: 0,
         isTriggered: false,
         activationCount: 0,
+        reactiveCounter: 0,
         pendingDamageBonus: 0,
         pendingCritBonus: 0,
         pendingShieldBonus: 0,
+        pendingModifiers: [],
       };
     };
     const equippedWeapons = player.weapons.map((weapon) =>
@@ -338,6 +388,7 @@ export function simulateBattle(
       hp,
       maxHp,
       shield: genePassives.startingShield,
+      statuses: {},
       geneCritChanceBonus: genePassives.critChanceBonus,
       weapons: [...equippedWeapons, ...geneActiveWeapons],
       currentWeaponIndex: player.currentWeaponIndex ?? 0,
@@ -356,6 +407,10 @@ export function simulateBattle(
     currentTick++;
     const events: BattleEvent[] = [];
     const pendingSummons: SimCombatant[] = [];
+    let reactiveDepth = 0;
+    const MAX_REACTIVE_DEPTH = 3;
+    const sustainMultiplier =
+      currentTick < 30 ? 1 : Math.max(0, 1 - (currentTick - 30) * 0.04);
     const emit = (event: BattleEvent) => events.push(event);
     const changeStamina = (actor: SimCombatant, stamina: number) => {
       if (actor.stamina === stamina) return;
@@ -367,6 +422,272 @@ export function simulateBattle(
         currentStamina: stamina,
         timestamp: currentTick,
       });
+    };
+
+    const handleUnitDeath = (unit: SimCombatant) => {
+      emit({
+        id: generateId(),
+        type: "DEATH",
+        playerId: unit.id,
+        timestamp: currentTick,
+      });
+      unit.weapons.forEach((w, idx) => {
+        if (w && w.castingTicksRemaining > 0) {
+          emit({
+            id: generateId(),
+            type: "CAST_CANCEL",
+            actorId: unit.id,
+            weaponIndex: idx,
+            reason: "DEATH",
+            timestamp: currentTick,
+          });
+          w.castingTicksRemaining = 0;
+        }
+      });
+      for (const dependent of [...simPlayers, ...pendingSummons]) {
+        if (dependent.summonerId === unit.id && dependent.hp > 0) {
+          dependent.hp = 0;
+          dependent.shield = 0;
+          emit({
+            id: generateId(),
+            type: "DEATH",
+            playerId: dependent.id,
+            timestamp: currentTick,
+          });
+          dependent.weapons.forEach((w, idx) => {
+            if (w && w.castingTicksRemaining > 0) {
+              emit({
+                id: generateId(),
+                type: "CAST_CANCEL",
+                actorId: dependent.id,
+                weaponIndex: idx,
+                reason: "DEATH",
+                timestamp: currentTick,
+              });
+              w.castingTicksRemaining = 0;
+            }
+          });
+        }
+      }
+      if (unit.isSummon && unit.summonerId) {
+        const summoner = simPlayers.find(
+          (p) => p.id === unit.summonerId && p.hp > 0,
+        );
+        if (summoner) {
+          dispatchReactive(summoner, "SUMMON_DEATH");
+        }
+      }
+    };
+
+    const applyStatus = (
+      target: SimCombatant,
+      status: StatusId,
+      stacks: number,
+      sourceId?: string,
+      weaponIndex?: number,
+    ) => {
+      if (stacks <= 0 || target.hp <= 0) return;
+      const totalStacks = (target.statuses[status] ?? 0) + stacks;
+      target.statuses[status] = totalStacks;
+      emit({
+        id: generateId(),
+        type: "STATUS_APPLY",
+        targetId: target.id,
+        status,
+        stacks,
+        totalStacks,
+        ...(sourceId ? { sourceId } : {}),
+        ...(weaponIndex !== undefined ? { weaponIndex } : {}),
+        timestamp: currentTick,
+      });
+    };
+
+    const applyDirectDamage = (
+      target: SimCombatant,
+      amount: number,
+      options: {
+        shieldPierce?: number;
+        isCritical?: boolean;
+        attacker?: SimCombatant;
+      } = {},
+    ) => {
+      if (amount <= 0 || target.hp <= 0) return;
+      const clampedPierce = Math.max(0, Math.min(1, options.shieldPierce ?? 0));
+      const previousShield = target.shield;
+      const shieldableAmount = Math.floor(amount * (1 - clampedPierce));
+      const absorbedShield = Math.min(target.shield, shieldableAmount);
+      target.shield -= absorbedShield;
+      const hpDamage = amount - absorbedShield;
+      const previousHp = target.hp;
+      target.hp = Math.max(0, target.hp - hpDamage);
+      const tracksRetreat = retreat?.playerId === target.id;
+      const wasReady = retreatGauge >= 100;
+      if (tracksRetreat) {
+        retreatDamage += previousHp - target.hp;
+        retreatGauge = Math.min(
+          100,
+          (retreatDamage * retreat.multiplier * 100) / (target.maxHp * 0.4),
+        );
+      }
+      const damageEventId = generateId();
+      emit({
+        id: damageEventId,
+        type: "DAMAGE",
+        targetId: target.id,
+        amount,
+        remainingHp: target.hp,
+        isCritical: options.isCritical ?? false,
+        ...(absorbedShield > 0 ? { absorbedShield } : {}),
+        ...(target.shield > 0 || absorbedShield > 0
+          ? { remainingShield: target.shield }
+          : {}),
+        ...(tracksRetreat && { retreatGauge }),
+        timestamp: currentTick,
+      });
+      if (
+        tracksRetreat &&
+        !wasReady &&
+        retreatGauge >= 100 &&
+        target.hp > 0
+      ) {
+        retreat.onReady(damageEventId, capturePlayers(simPlayers));
+      }
+      if (target.hp <= 0) {
+        handleUnitDeath(target);
+      } else if (previousShield > 0 && target.shield === 0) {
+        dispatchReactive(target, "SHIELD_BREAK", {
+          attacker: options.attacker,
+        });
+      }
+    };
+
+    const dispatchReactive = (
+      owner: SimCombatant,
+      trigger: ReactiveTriggerEvent,
+      context?: { sourceSlotIndex?: number; attacker?: SimCombatant },
+    ) => {
+      if (
+        owner.hp <= 0 ||
+        aliveTeams(simPlayers).size <= 1 ||
+        reactiveDepth >= MAX_REACTIVE_DEPTH
+      ) {
+        return;
+      }
+      for (let idx = 0; idx < owner.weapons.length; idx++) {
+        if (owner.hp <= 0 || aliveTeams(simPlayers).size <= 1) break;
+        const w = owner.weapons[idx];
+        const reactive = w?.effect?.reactive;
+        if (!w || !reactive || reactive.on !== trigger) continue;
+        if (trigger === "ADJACENT_USE") {
+          if (
+            context?.sourceSlotIndex === undefined ||
+            !resolveSynergyTargets(owner.weapons, idx, "ADJACENT").includes(
+              context.sourceSlotIndex,
+            )
+          ) {
+            continue;
+          }
+        }
+        w.reactiveCounter += 1;
+        const every = reactive.every ?? 1;
+        if (w.reactiveCounter % every !== 0) continue;
+
+        reactiveDepth += 1;
+        try {
+          emit({
+            id: generateId(),
+            type: "REACTIVE_PROC",
+            actorId: owner.id,
+            weaponIndex: idx,
+            trigger,
+            timestamp: currentTick,
+          });
+          if (reactive.selfHasteTicks && reactive.selfHasteTicks > 0) {
+            w.currentCooldown = Math.max(
+              0,
+              w.currentCooldown - reactive.selfHasteTicks,
+            );
+          }
+          if (reactive.staminaRestore && reactive.staminaRestore > 0) {
+            changeStamina(
+              owner,
+              Math.min(owner.maxStamina, owner.stamina + reactive.staminaRestore),
+            );
+          }
+          if (reactive.shieldGain && reactive.shieldGain > 0) {
+            const gain = Math.floor(reactive.shieldGain * sustainMultiplier);
+            if (gain > 0) {
+              owner.shield += gain;
+              emit({
+                id: generateId(),
+                type: "SHIELD",
+                targetId: owner.id,
+                amount: gain,
+                currentShield: owner.shield,
+                weaponIndex: idx,
+                timestamp: currentTick,
+              });
+            }
+          }
+          if (
+            reactive.hasteTarget &&
+            reactive.hasteTicks &&
+            reactive.hasteTicks > 0
+          ) {
+            const targets = resolveSynergyTargets(
+              owner.weapons,
+              idx,
+              reactive.hasteTarget,
+            );
+            for (const targetIdx of targets) {
+              const targetWeapon = owner.weapons[targetIdx];
+              if (!targetWeapon) continue;
+              targetWeapon.currentCooldown = Math.max(
+                0,
+                targetWeapon.currentCooldown - reactive.hasteTicks,
+              );
+              if (targetWeapon.castingTicksRemaining > 0) {
+                targetWeapon.castingTicksRemaining = Math.max(
+                  1,
+                  targetWeapon.castingTicksRemaining - reactive.hasteTicks,
+                );
+              }
+            }
+            if (targets.length > 0) {
+              emit({
+                id: generateId(),
+                type: "SYNERGY",
+                actorId: owner.id,
+                sourceSlotIndex: idx,
+                targetSlotIndices: targets,
+                hasteTicks: reactive.hasteTicks,
+                timestamp: currentTick,
+              });
+            }
+          }
+          if (reactive.damage && reactive.damage > 0) {
+            const target =
+              context?.attacker &&
+              context.attacker.hp > 0 &&
+              context.attacker.teamId !== owner.teamId
+                ? context.attacker
+                : findTarget(owner, w, simPlayers, random);
+            if (target) {
+              emit({
+                id: generateId(),
+                type: "ATTACK",
+                actorId: owner.id,
+                targetId: target.id,
+                weaponIndex: idx,
+                timestamp: currentTick,
+              });
+              applyDirectDamage(target, reactive.damage, { attacker: owner });
+            }
+          }
+        } finally {
+          reactiveDepth -= 1;
+        }
+      }
     };
 
     const useWeapon = (
@@ -396,9 +717,6 @@ export function simulateBattle(
       const perTagShield = (perTagRule?.shieldGain ?? 0) * perTagCount;
       const perTagHeal = (perTagRule?.healAmount ?? 0) * perTagCount;
       const perTagStamina = (perTagRule?.staminaRestore ?? 0) * perTagCount;
-
-      const sustainMultiplier =
-        currentTick < 30 ? 1 : Math.max(0, 1 - (currentTick - 30) * 0.04);
 
       const selfShieldGain = effectTriggered
         ? (eff?.shieldGain ?? 0) + perTagShield
@@ -441,11 +759,91 @@ export function simulateBattle(
         });
       }
 
+      const executeAttackHit = (
+        target: SimCombatant,
+        hitDamage: number,
+        critChance: number,
+        shieldPierce: number,
+        isEcho: boolean,
+      ) => {
+        const isCritical = random() < critChance;
+        let amount = isCritical ? Math.floor(hitDamage * 1.5) : hitDamage;
+        const corrosion = target.statuses.CORROSION ?? 0;
+        if (corrosion > 0) {
+          amount += corrosion * 2;
+          const nextCorrosion = corrosion - 1;
+          if (nextCorrosion > 0) {
+            target.statuses.CORROSION = nextCorrosion;
+          } else {
+            delete target.statuses.CORROSION;
+          }
+          emit({
+            id: generateId(),
+            type: "STATUS_TICK",
+            targetId: target.id,
+            status: "CORROSION",
+            remainingStacks: nextCorrosion,
+            remainingHp: target.hp,
+            timestamp: currentTick,
+          });
+        }
+        emit({
+          id: generateId(),
+          type: "ATTACK",
+          actorId: actor.id,
+          targetId: target.id,
+          weaponIndex,
+          ...(isEcho ? { isEcho: true } : {}),
+          timestamp: currentTick,
+        });
+        applyDirectDamage(target, amount, {
+          shieldPierce,
+          isCritical,
+          attacker: actor,
+        });
+        if (isCritical && aliveTeams(simPlayers).size > 1) {
+          dispatchReactive(actor, "ALLY_CRIT", { sourceSlotIndex: weaponIndex });
+        }
+      };
+
       const baseDamage = weapon.damage + perTagDamage;
       if (baseDamage > 0) {
         const target = findTarget(actor, weapon, simPlayers, random);
         if (target) {
-          const totalDamage = baseDamage + weapon.pendingDamageBonus;
+          const pierceMod = consumeSlotModifier(
+            weapon.pendingModifiers,
+            "SHIELD_PIERCE",
+          );
+          const interruptMod = consumeSlotModifier(
+            weapon.pendingModifiers,
+            "INTERRUPT",
+          );
+          const echoMod = consumeSlotModifier(weapon.pendingModifiers, "ECHO");
+
+          let interruptBonusDamage = 0;
+          if (interruptMod) {
+            let interrupted = false;
+            target.weapons.forEach((w, idx) => {
+              if (w && w.castingTicksRemaining > 0) {
+                w.castingTicksRemaining = 0;
+                interrupted = true;
+                emit({
+                  id: generateId(),
+                  type: "CAST_CANCEL",
+                  actorId: target.id,
+                  weaponIndex: idx,
+                  reason: "INTERRUPT",
+                  timestamp: currentTick,
+                });
+              }
+            });
+            if (interrupted && interruptMod.bonusDamage) {
+              interruptBonusDamage = interruptMod.bonusDamage;
+            }
+          }
+
+          const totalDamage =
+            baseDamage + weapon.pendingDamageBonus + interruptBonusDamage;
           const foodCritBonus =
             (actor.fatigue ?? 1) > 0
               ? (actor.activeFoodBuff?.critChanceBonus ?? 0)
@@ -462,104 +860,83 @@ export function simulateBattle(
           weapon.pendingDamageBonus = 0;
           weapon.pendingCritBonus = 0;
 
-          const isCritical = random() < critChance;
-          const amount = isCritical
-            ? Math.floor(totalDamage * 1.5)
-            : totalDamage;
           const shieldPierce = Math.max(
-            0,
-            Math.min(1, eff?.shieldPierce ?? 0),
+            eff?.shieldPierce ?? 0,
+            pierceMod?.ratio ?? 0,
           );
-          const shieldableAmount = Math.floor(amount * (1 - shieldPierce));
-          const absorbedShield = Math.min(target.shield, shieldableAmount);
-          target.shield -= absorbedShield;
-          const hpDamage = amount - absorbedShield;
-          const previousHp = target.hp;
-          target.hp = Math.max(0, target.hp - hpDamage);
-          const tracksRetreat = retreat?.playerId === target.id;
-          const wasReady = retreatGauge >= 100;
-          if (tracksRetreat) {
-            retreatDamage += previousHp - target.hp;
-            retreatGauge = Math.min(
-              100,
-              (retreatDamage * retreat.multiplier * 100) / (target.maxHp * 0.4),
+
+          executeAttackHit(target, totalDamage, critChance, shieldPierce, false);
+
+          if (eff?.applyStatus && target.hp > 0) {
+            applyStatus(
+              target,
+              eff.applyStatus.status,
+              eff.applyStatus.stacks,
+              actor.id,
+              weaponIndex,
             );
           }
-          emit({
-            id: generateId(),
-            type: "ATTACK",
-            actorId: actor.id,
-            targetId: target.id,
-            weaponIndex,
-            timestamp: currentTick,
-          });
-          const damageEventId = generateId();
-          emit({
-            id: damageEventId,
-            type: "DAMAGE",
-            targetId: target.id,
-            amount,
-            remainingHp: target.hp,
-            isCritical,
-            ...(absorbedShield > 0 ? { absorbedShield } : {}),
-            ...(target.shield > 0 || absorbedShield > 0
-              ? { remainingShield: target.shield }
-              : {}),
-            ...(tracksRetreat && { retreatGauge }),
-            timestamp: currentTick,
-          });
-          if (
-            tracksRetreat &&
-            !wasReady &&
-            retreatGauge >= 100 &&
-            target.hp > 0
-          ) {
-            retreat.onReady(damageEventId, capturePlayers(simPlayers));
+
+          if (eff?.detonate && target.hp > 0) {
+            const detonateStatuses: StatusId[] = eff.detonate.statuses ?? [
+              "CORROSION",
+              "OVERHEAT",
+            ];
+            let consumedStacks = 0;
+            const cleared: StatusId[] = [];
+            for (const statusId of detonateStatuses) {
+              const s = target.statuses[statusId] ?? 0;
+              if (s > 0) {
+                consumedStacks += s;
+                delete target.statuses[statusId];
+                cleared.push(statusId);
+              }
+            }
+            if (consumedStacks > 0) {
+              const detonateDamage =
+                consumedStacks * eff.detonate.damagePerStack;
+              emit({
+                id: generateId(),
+                type: "DETONATE",
+                actorId: actor.id,
+                targetId: target.id,
+                weaponIndex,
+                consumedStacks,
+                damage: detonateDamage,
+                timestamp: currentTick,
+              });
+              applyDirectDamage(target, detonateDamage, { attacker: actor });
+              for (const statusId of cleared) {
+                emit({
+                  id: generateId(),
+                  type: "STATUS_TICK",
+                  targetId: target.id,
+                  status: statusId,
+                  remainingStacks: 0,
+                  remainingHp: target.hp,
+                  timestamp: currentTick,
+                });
+              }
+            }
           }
-          if (target.hp <= 0) {
-            emit({
-              id: generateId(),
-              type: "DEATH",
-              playerId: target.id,
-              timestamp: currentTick,
-            });
-            target.weapons.forEach((w, idx) => {
-              if (w && w.castingTicksRemaining > 0) {
-                emit({
-                  id: generateId(),
-                  type: "CAST_CANCEL",
-                  actorId: target.id,
-                  weaponIndex: idx,
-                  reason: "DEATH",
-                  timestamp: currentTick,
-                });
-                w.castingTicksRemaining = 0;
-              }
-            });
-            for (const dependent of [...simPlayers, ...pendingSummons]) {
-              if (dependent.summonerId === target.id && dependent.hp > 0) {
-                dependent.hp = 0;
-                dependent.shield = 0;
-                emit({
-                  id: generateId(),
-                  type: "DEATH",
-                  playerId: dependent.id,
-                  timestamp: currentTick,
-                });
-                dependent.weapons.forEach((w, idx) => {
-                  if (w && w.castingTicksRemaining > 0) {
-                    emit({
-                      id: generateId(),
-                      type: "CAST_CANCEL",
-                      actorId: dependent.id,
-                      weaponIndex: idx,
-                      reason: "DEATH",
-                      timestamp: currentTick,
-                    });
-                    w.castingTicksRemaining = 0;
-                  }
-                });
-              }
+
+          if (echoMod && aliveTeams(simPlayers).size > 1) {
+            const echoTarget =
+              target.hp > 0
+                ? target
+                : findTarget(actor, weapon, simPlayers, random);
+            if (echoTarget) {
+              const echoDamage = Math.max(
+                1,
+                Math.round(totalDamage * (echoMod.powerRatio ?? 0.6)),
+              );
+              executeAttackHit(
+                echoTarget,
+                echoDamage,
+                critChance,
+                shieldPierce,
+                true,
+              );
             }
           }
         }
@@ -606,6 +983,12 @@ export function simulateBattle(
             if (eff.shieldBonus && eff.shieldBonus > 0) {
               targetWeapon.pendingShieldBonus += eff.shieldBonus;
             }
+            if (eff.grantModifier) {
+              upsertSlotModifier(
+                targetWeapon.pendingModifiers,
+                eff.grantModifier,
+              );
+            }
           }
         }
         if (staminaRestore > 0 || targetSlotIndices.length > 0) {
@@ -622,6 +1005,9 @@ export function simulateBattle(
               : {}),
             ...(eff.shieldBonus ? { shieldBonus: eff.shieldBonus } : {}),
             ...(staminaRestore > 0 ? { staminaRestore } : {}),
+            ...(eff.grantModifier && targetSlotIndices.length > 0
+              ? { modifier: eff.grantModifier }
+              : {}),
             timestamp: currentTick,
           });
         }
@@ -655,6 +1041,7 @@ export function simulateBattle(
             hp: summonDef.hp,
             maxHp: summonDef.hp,
             shield: summonShield,
+            statuses: {},
             stamina: 100,
             maxStamina: 100,
             staminaRegen: 10,
@@ -681,9 +1068,11 @@ export function simulateBattle(
                 castingTicksRemaining: 0,
                 isTriggered: false,
                 activationCount: 0,
+                reactiveCounter: 0,
                 pendingDamageBonus: 0,
                 pendingCritBonus: 0,
                 pendingShieldBonus: 0,
+                pendingModifiers: [],
               },
             ],
           };
@@ -749,13 +1138,42 @@ export function simulateBattle(
         duration: effectiveCooldown,
         timestamp: currentTick,
       });
+
+      if (actor.hp > 0 && aliveTeams(simPlayers).size > 1) {
+        dispatchReactive(actor, "ADJACENT_USE", { sourceSlotIndex: weaponIndex });
+      }
     };
 
     for (const actor of simPlayers) {
       if (actor.hp <= 0 || aliveTeams(simPlayers).size <= 1) continue;
-      for (const weapon of actor.weapons) {
-        if (weapon && weapon.castingTicksRemaining === 0) {
-          weapon.currentCooldown = Math.max(0, weapon.currentCooldown - 1);
+      const jamStacks = actor.statuses.JAM ?? 0;
+      const hasCoolingWeapon = actor.weapons.some(
+        (weapon) =>
+          weapon &&
+          weapon.castingTicksRemaining === 0 &&
+          weapon.currentCooldown > 0,
+      );
+      if (jamStacks > 0 && hasCoolingWeapon) {
+        const nextJam = jamStacks - 1;
+        if (nextJam > 0) {
+          actor.statuses.JAM = nextJam;
+        } else {
+          delete actor.statuses.JAM;
+        }
+        emit({
+          id: generateId(),
+          type: "STATUS_TICK",
+          targetId: actor.id,
+          status: "JAM",
+          remainingStacks: nextJam,
+          remainingHp: actor.hp,
+          timestamp: currentTick,
+        });
+      } else {
+        for (const weapon of actor.weapons) {
+          if (weapon && weapon.castingTicksRemaining === 0) {
+            weapon.currentCooldown = Math.max(0, weapon.currentCooldown - 1);
+          }
         }
       }
       changeStamina(
@@ -792,12 +1210,27 @@ export function simulateBattle(
           !canUseEffect(actor, weapon, [...simPlayers, ...pendingSummons])
         )
           continue;
-        if (actor.stamina < weapon.staminaCost) {
+        const hasFreeStamina = weapon.pendingModifiers.some(
+          (m) => m.kind === "FREE_STAMINA",
+        );
+        const effectiveStaminaCost = hasFreeStamina ? 0 : weapon.staminaCost;
+        if (actor.stamina < effectiveStaminaCost) {
           actor.currentWeaponIndex = weaponIndex;
           break;
         }
-        changeStamina(actor, actor.stamina - weapon.staminaCost);
-        if (weapon.castTicks > 0) {
+        if (hasFreeStamina) {
+          consumeSlotModifier(weapon.pendingModifiers, "FREE_STAMINA");
+        }
+        if (effectiveStaminaCost > 0) {
+          changeStamina(actor, actor.stamina - effectiveStaminaCost);
+        }
+        const hasInstantCast =
+          weapon.castTicks > 0 &&
+          weapon.pendingModifiers.some((m) => m.kind === "INSTANT_CAST");
+        if (hasInstantCast) {
+          consumeSlotModifier(weapon.pendingModifiers, "INSTANT_CAST");
+          useWeapon(actor, weaponIndex, weapon);
+        } else if (weapon.castTicks > 0) {
           weapon.castingTicksRemaining = weapon.castTicks;
           actor.currentWeaponIndex = (weaponIndex + 1) % actor.weapons.length;
           emit({
@@ -816,6 +1249,31 @@ export function simulateBattle(
     }
     if (pendingSummons.length > 0) {
       simPlayers.push(...pendingSummons);
+    }
+    if (currentTick % 2 === 0 && aliveTeams(simPlayers).size > 1) {
+      for (const unit of simPlayers) {
+        if (unit.hp <= 0 || aliveTeams(simPlayers).size <= 1) continue;
+        const overheatStacks = unit.statuses.OVERHEAT ?? 0;
+        if (overheatStacks <= 0) continue;
+        const burnDamage = overheatStacks * 2;
+        const nextStacks = overheatStacks - 1;
+        if (nextStacks > 0) {
+          unit.statuses.OVERHEAT = nextStacks;
+        } else {
+          delete unit.statuses.OVERHEAT;
+        }
+        applyDirectDamage(unit, burnDamage);
+        emit({
+          id: generateId(),
+          type: "STATUS_TICK",
+          targetId: unit.id,
+          status: "OVERHEAT",
+          amount: burnDamage,
+          remainingStacks: nextStacks,
+          remainingHp: unit.hp,
+          timestamp: currentTick,
+        });
+      }
     }
     if (
       currentTick >= 40 &&

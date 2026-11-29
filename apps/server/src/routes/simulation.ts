@@ -1,11 +1,120 @@
-import type { BattleCombatant } from "@webgame/types";
+import {
+  type BattleCombatant,
+  resolveCatalogWeaponData,
+  type WeaponData,
+} from "@webgame/types";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { simulateBattle } from "../logic/simulateBattle";
 
+const WeaponTagSchema = z.enum([
+  "MELEE",
+  "RANGED",
+  "BLADE",
+  "FIREARM",
+  "BLUNT",
+  "TECH",
+  "BIO",
+  "CHEM",
+  "ARMOR",
+]);
+
+const SynergyTargetRuleSchema = z.enum([
+  "NEXT",
+  "PREV",
+  "ADJACENT",
+  "EDGES",
+  "ALL_MELEE",
+  "ALL_RANGED",
+  "ALL_OTHER",
+  "TAG",
+]);
+
+const StatusIdSchema = z.enum(["CORROSION", "OVERHEAT", "JAM"]);
+
+const SlotModifierSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("ECHO"), powerRatio: z.number().positive().optional() }),
+  z.object({ kind: z.literal("INSTANT_CAST") }),
+  z.object({ kind: z.literal("FREE_STAMINA") }),
+  z.object({ kind: z.literal("SHIELD_PIERCE"), ratio: z.number().min(0).max(1) }),
+  z.object({ kind: z.literal("INTERRUPT"), bonusDamage: z.number().nonnegative().optional() }),
+]);
+
+const WeaponEffectSchema = z.object({
+  type: z
+    .enum(["HEAL", "SYNERGY", "MATERIAL", "SHIELD", "CONSUMABLE", "SUMMON"])
+    .optional(),
+  itemKind: z.enum(["EQUIPMENT", "MATERIAL", "CONSUMABLE"]).optional(),
+  tags: z.array(WeaponTagSchema).optional(),
+  summon: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      hp: z.number().int().positive(),
+      damage: z.number().int().nonnegative(),
+      cooldownTicks: z.number().int().positive(),
+      tags: z.array(WeaponTagSchema).optional(),
+      count: z.number().int().positive().optional(),
+      maxActive: z.number().int().positive().optional(),
+      strategy: z.enum(["WEAKEST", "STRONGEST", "RANDOM"]).optional(),
+      shieldOnSummon: z.number().int().nonnegative().optional(),
+      respawnOnlyWhenEmpty: z.boolean().optional(),
+      healOnReactivate: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+  amount: z.number().int().positive().optional(),
+  hpThreshold: z.number().positive().max(1).optional(),
+  oncePerBattle: z.boolean().optional(),
+  shieldGain: z.number().int().nonnegative().optional(),
+  target: SynergyTargetRuleSchema.optional(),
+  targetTag: WeaponTagSchema.optional(),
+  hasteTicks: z.number().int().nonnegative().optional(),
+  damageBonus: z.number().int().nonnegative().optional(),
+  critChanceBonus: z.number().min(0).max(1).optional(),
+  shieldBonus: z.number().int().nonnegative().optional(),
+  shieldPierce: z.number().min(0).max(1).optional(),
+  staminaRestore: z.number().int().nonnegative().optional(),
+  triggerEveryNHits: z.number().int().positive().optional(),
+  grantModifier: SlotModifierSchema.optional(),
+  applyStatus: z
+    .object({
+      status: StatusIdSchema,
+      stacks: z.number().int().positive(),
+    })
+    .optional(),
+  detonate: z
+    .object({
+      statuses: z.array(StatusIdSchema).optional(),
+      damagePerStack: z.number().int().positive(),
+    })
+    .optional(),
+  reactive: z
+    .object({
+      on: z.enum(["ADJACENT_USE", "ALLY_CRIT", "SHIELD_BREAK", "SUMMON_DEATH"]),
+      every: z.number().int().positive().optional(),
+      damage: z.number().int().nonnegative().optional(),
+      hasteTarget: SynergyTargetRuleSchema.optional(),
+      hasteTicks: z.number().int().nonnegative().optional(),
+      selfHasteTicks: z.number().int().nonnegative().optional(),
+      staminaRestore: z.number().int().nonnegative().optional(),
+      shieldGain: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+  perTag: z
+    .object({
+      tag: WeaponTagSchema,
+      damageBonus: z.number().int().nonnegative().optional(),
+      shieldGain: z.number().int().nonnegative().optional(),
+      healAmount: z.number().int().nonnegative().optional(),
+      staminaRestore: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+});
+
 // 요청 데이터 스키마 정의
 const WeaponSchema = z.object({
   id: z.string(),
+  masterId: z.string().optional(),
   name: z.string(),
   damage: z.number().int().nonnegative(),
   staminaCost: z.number().int().nonnegative(),
@@ -14,29 +123,8 @@ const WeaponSchema = z.object({
   weight: z.number().nonnegative(),
   value: z.number().nonnegative(),
   strategy: z.enum(["WEAKEST", "STRONGEST", "RANDOM"]).optional(),
-  tags: z
-    .array(
-      z.enum([
-        "MELEE",
-        "RANGED",
-        "BLADE",
-        "FIREARM",
-        "BLUNT",
-        "TECH",
-        "BIO",
-        "CHEM",
-        "ARMOR",
-      ]),
-    )
-    .optional(),
-  effect: z
-    .object({
-      type: z.literal("HEAL"),
-      amount: z.number().int().positive(),
-      hpThreshold: z.number().positive().max(1),
-      oncePerBattle: z.boolean(),
-    })
-    .optional(),
+  tags: z.array(WeaponTagSchema).optional(),
+  effect: WeaponEffectSchema.optional(),
 });
 
 const UserSchema = z
@@ -85,7 +173,13 @@ export function registerSimulationRoutes(fastify: FastifyInstance) {
   fastify.post("/battle/simulate", async (request, reply) => {
     try {
       const body = SimulateSchema.parse(request.body);
-      const result = simulateBattle(body.players as BattleCombatant[]);
+      const players: BattleCombatant[] = body.players.map((player) => ({
+        ...player,
+        weapons: player.weapons.map((weapon) =>
+          weapon ? resolveCatalogWeaponData(weapon as WeaponData) : null,
+        ) as BattleCombatant["weapons"],
+      }));
+      const result = simulateBattle(players);
       return result;
     } catch (error) {
       fastify.log.error(error);
