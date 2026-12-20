@@ -7,7 +7,13 @@ import type {
 import { useAtomValue, useSetAtom } from "jotai";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import { enemyNoiseSignalsAtom, raidNoiseState, unacknowledgedRaidResultsAtom } from "@/atoms/raidAtom";
+import {
+  enemyNoiseSignalsAtom,
+  pendingInitialScanRaidIdAtom,
+  playerRotationAtom,
+  raidNoiseState,
+  unacknowledgedRaidResultsAtom,
+} from "@/atoms/raidAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
 import { beginRaidOutro } from "../raidOutro";
@@ -58,6 +64,8 @@ export const useRaidSession = () => {
   const userId = useAtomValue(selectedUserIdAtom);
   const setRaidResults = useSetAtom(unacknowledgedRaidResultsAtom);
   const setNoiseSignals = useSetAtom(enemyNoiseSignalsAtom);
+  const setPendingInitialScanRaidId = useSetAtom(pendingInitialScanRaidIdAtom);
+  const setPlayerRotation = useSetAtom(playerRotationAtom);
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["character", userId] });
     void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
@@ -84,6 +92,8 @@ export const useRaidSession = () => {
     onSuccess: (result, input) => {
       const characterId = typeof input === "string" ? input : input.characterId;
       setNoiseSignals(raidNoiseState(result.raid.id, result));
+      setPendingInitialScanRaidId(result.raid.id);
+      setPlayerRotation(0);
       queryClient.setQueryData(
         characterKey(userId, characterId),
         (old: CharacterData | undefined) =>

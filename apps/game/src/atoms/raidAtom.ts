@@ -6,6 +6,8 @@ import type {
 import { atom } from "jotai";
 import { atomWithStorage, createJSONStorage } from "jotai/utils";
 
+import type { CameraSnapshot3D } from "@/utils/map3d/cameraController";
+
 // 현재 전투(전투 애니메이션 재생) 중인지 여부
 export const isCombatAtom = atom<boolean>(false);
 
@@ -24,6 +26,8 @@ export const unacknowledgedRaidResultsAtom =
 export interface RaidOutro {
   focus: { x: number; y: number };
   phase: "fadeHud" | "hold" | "zoomOut" | "settled";
+  /** 종료 직전 3D 카메라 스냅샷 (자연스러운 아웃트로 전환용) */
+  startCamera?: CameraSnapshot3D;
 }
 export const raidOutroAtom = atom<RaidOutro | null>(null);
 
@@ -109,4 +113,7 @@ export const pendingBuildingCombatAtom = atom<BattleLog | null>(null);
 
 // "그냥 넘어간다"/"빠져나간다"로 닫은 건물 카드 키 (raidId:buildingId)
 export const dismissedBuildingKeysAtom = atom<Record<string, true>>({});
+
+// 레이드 시작 직후 첫 진입 시 1회성 초기 스캔 펄스를 발동할 레이드 ID
+export const pendingInitialScanRaidIdAtom = atom<string | null>(null);
 

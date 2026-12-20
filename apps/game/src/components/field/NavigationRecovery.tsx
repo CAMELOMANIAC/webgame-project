@@ -16,6 +16,7 @@ import {
   isNavigatingAtom,
   playerCoordsAtom,
   raidNoiseState,
+  targetBuildingIdAtom,
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
@@ -46,6 +47,7 @@ export default function NavigationRecovery({
   const setNoiseSignals = useSetAtom(enemyNoiseSignalsAtom);
   const setCoords = useSetAtom(playerCoordsAtom);
   const setTarget = useSetAtom(targetNodeIdAtom);
+  const setTargetBuilding = useSetAtom(targetBuildingIdAtom);
   const setDirty = useSetAtom(isInventoryDirtyAtom);
   const queryClient = useQueryClient();
   const characterId = character?.raw.id;
@@ -102,17 +104,23 @@ export default function NavigationRecovery({
     const node = mapData.nodes[nodeId];
     setCoords(building ? getBuildingCenter(building) :
       node ? { x: node.x, y: node.y } : null);
-    setTarget(null);
     setDirty(false);
     void queryClient.invalidateQueries({ queryKey: ["journal", userId] });
     if (result.battleLog) {
+      const originalTargetNodeId =
+        params?.path[params.path.length - 1] ?? null;
+      const originalTargetBuildingId = params?.destinationBuildingId ?? null;
+      setTarget(originalTargetNodeId);
+      setTargetBuilding(originalTargetBuildingId);
       triggerCombat(result.battleLog);
     } else {
+      setTarget(null);
+      setTargetBuilding(null);
       setNoiseSignals(raidNoiseState(result.raid.id, result));
       clearRequest();
       void queryClient.invalidateQueries({ queryKey: ["character", userId] });
     }
-  }, [clearRequest, key, queryClient, requestId, setCoords, setDirty, setNode, setNoiseSignals, setTarget, triggerCombat, userId]);
+  }, [clearRequest, key, params, queryClient, requestId, setCoords, setDirty, setNode, setNoiseSignals, setTarget, setTargetBuilding, triggerCombat, userId]);
 
   const lookupStatus = lookup.data?.status;
   const result = lookup.data?.result;
@@ -154,6 +162,7 @@ export default function NavigationRecovery({
             setDirty(false);
             setCoords(null);
             setTarget(null);
+            setTargetBuilding(null);
             clearRequest();
             navigation.reset();
           } else if (retryMove) {
