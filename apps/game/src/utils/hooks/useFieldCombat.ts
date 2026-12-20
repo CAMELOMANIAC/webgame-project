@@ -25,6 +25,7 @@ import {
   pendingBuildingCombatAtom,
   playerCoordsAtom,
   shortestPathAtom,
+  targetBuildingIdAtom,
   targetNodeIdAtom,
   unacknowledgedRaidResultsAtom,
 } from "@/atoms/raidAtom";
@@ -56,6 +57,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
   const setCurrentNodeId = useSetAtom(currentNodeIdAtom);
   const setIsNavigating = useSetAtom(isNavigatingAtom);
   const setTargetNodeId = useSetAtom(targetNodeIdAtom);
+  const setTargetBuildingId = useSetAtom(targetBuildingIdAtom);
   const setShortestPath = useSetAtom(shortestPathAtom);
   const setPlayerCoords = useSetAtom(playerCoordsAtom);
   const setRaidResults = useSetAtom(unacknowledgedRaidResultsAtom);
@@ -310,6 +312,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
         setCurrentNodeId(0);
         setIsNavigating(false);
         setTargetNodeId(null);
+        setTargetBuildingId(null);
         setShortestPath([]);
         setPlayerCoords(null);
       } else {
@@ -358,6 +361,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     setCurrentNodeId,
     setIsNavigating,
     setTargetNodeId,
+    setTargetBuildingId,
     setShortestPath,
     setPlayerCoords,
   ]);

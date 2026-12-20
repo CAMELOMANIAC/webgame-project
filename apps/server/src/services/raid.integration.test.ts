@@ -18,6 +18,7 @@ import {
 } from "../db";
 import { gameRules } from "../logic/rules";
 import { integrationFixture } from "../testing/integrationFixture";
+import { pathToNode } from "../testing/mapRoute";
 import { decideRaidBattle, executeRaidBuildingAction, extractRaid, fightRaidMonster, getRaidNavigationResult, navigateRaid, startRaid } from "./raid";
 
 function command(raid: { id: string; version: number }) {
@@ -456,18 +457,30 @@ test("실제 DB: 건물 진입 시 확정된 이벤트는 건물 안에서 장�
     .where(eq(characters.id, character.id));
   const entryNodeId = 37;
   const { raid } = await startRaid(db, user.id, character.id, undefined, entryNodeId);
-  const building = (mapData.buildings as unknown as MapBuilding[]).find(
+  const discoveredIds = new Set(raid.exploration?.discoveredBuildingIds ?? []);
+  const discoveredBuilding = (mapData.buildings as unknown as MapBuilding[]).find(
     (b) =>
-      b.roadNodeId === entryNodeId &&
+      discoveredIds.has(b.id) &&
       !b.category &&
       !isBuildingLockedDown(b, raid.time, raid.id),
   );
-  if (!building) throw new Error("Test map needs a normal building on node 37");
+  if (!discoveredBuilding)
+    throw new Error("Test map needs a discovered normal building near node 37");
+  const buildingNodeId = discoveredBuilding.roadNodeId;
+  const pathToBuilding = pathToNode(buildingNodeId, entryNodeId);
+  const atBuildingNode =
+    pathToBuilding.length > 1
+      ? await navigateRaid(db, user.id, character.id, {
+          ...command(raid),
+          path: pathToBuilding,
+        })
+      : { raid };
+  const building = discoveredBuilding;
 
   // 비무장 상태로 진입하면 교환 이벤트가 확정된다.
   const entered = await navigateRaid(db, user.id, character.id, {
-    ...command(raid),
-    path: [entryNodeId],
+    ...command(atBuildingNode.raid),
+    path: [buildingNodeId],
     destinationBuildingId: building.id,
   });
   assert.equal(
@@ -510,4 +523,77 @@ test("실제 DB: 건물 진입 시 확정된 이벤트는 건물 안에서 장�
     where: eq(raidInventoryItems.characterId, character.id),
   });
   assert.equal(backpack.length, 0);
+});
+
+test("실제 DB: 탐색 불가 일반 건물도 진입 가능하며 탐색 불가 이벤트가 반환되고 탐색은 거부된다", async (t) => {
+  const { db, user, character } = await integrationFixture(t);
+  await db
+    .update(characters)
+    .set({ hp: 1000, maxHp: 1000 })
+    .where(eq(characters.id, character.id));
+  const entryNodeId = 37;
+  const { raid, scannedBuildingIds } = await startRaid(
+    db,
+    user.id,
+    character.id,
+    undefined,
+    entryNodeId,
+  );
+  assert.ok((scannedBuildingIds ?? []).length >= 2);
+  let latestRaid = raid;
+  const discoveredIds = new Set(raid.exploration?.discoveredBuildingIds ?? []);
+  const undiscovered = (mapData.buildings as unknown as MapBuilding[]).find(
+    (b) => b.roadNodeId === entryNodeId && !b.category && !discoveredIds.has(b.id),
+  );
+  if (undiscovered) {
+    const enteredUndiscovered = await navigateRaid(db, user.id, character.id, {
+      ...command(latestRaid),
+      path: [entryNodeId],
+      destinationBuildingId: undiscovered.id,
+    });
+    latestRaid = enteredUndiscovered.raid;
+    assert.equal(latestRaid.currentBuildingId, undiscovered.id);
+    assert.equal(
+      latestRaid.exploration?.buildingEvents[String(undiscovered.id)]?.eventId,
+      "unsearchable-building",
+    );
+    await assert.rejects(
+      () =>
+        executeRaidBuildingAction(db, user.id, character.id, {
+          ...command(latestRaid),
+          action: "SEARCH",
+        }),
+      /탐색할 수 없는 건물/,
+    );
+  }
+
+  const targetBuilding = (mapData.buildings as unknown as MapBuilding[]).find(
+    (b) => discoveredIds.has(b.id) && !b.category,
+  );
+  assert.ok(targetBuilding);
+  const pathToTarget = pathToNode(targetBuilding.roadNodeId, entryNodeId);
+  const atNode =
+    pathToTarget.length > 1
+      ? await navigateRaid(db, user.id, character.id, {
+          ...command(latestRaid),
+          path: pathToTarget,
+        })
+      : { raid: latestRaid };
+  const entered = await navigateRaid(db, user.id, character.id, {
+    ...command(atNode.raid),
+    path: [targetBuilding.roadNodeId],
+    destinationBuildingId: targetBuilding.id,
+  });
+  const searched = await executeRaidBuildingAction(
+    db,
+    user.id,
+    character.id,
+    {
+      ...command(entered.raid),
+      action: "SEARCH",
+    },
+    { random: () => 0.99 },
+  );
+  assert.equal(searched.action, "SEARCH");
+  assert.ok((searched.obtainedItems?.length ?? 0) >= 1);
 });

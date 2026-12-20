@@ -80,11 +80,11 @@ test("실제 DB: 위치·시간 기록은 서버 장비를 복사하고 재시�
 test("실제 DB: 같은 도로 노드의 건물 이동은 시간 경과 뒤 같은 노드의 고스트와 조우한다", async (t) => {
   const player = await integrationFixture(t);
   const source = await integrationFixture(t);
-  const nodeId = 28;
+  const destination = mapData.buildings.find((building) => building.id === 3157)!;
+  const nodeId = destination.roadNodeId;
   const path = pathToNode(nodeId);
   const arrivalTime = pathTravelMinutes(path);
   const buildingTime = arrivalTime + gameRules.travel.buildingMoveMinutes;
-  const destination = mapData.buildings.find((building) => building.roadNodeId === nodeId)!;
   const otherBuilding = mapData.buildings.find((building) => building.roadNodeId !== nodeId)!;
   const { raid: sourceRaid } = await startRaid(
     source.db,
@@ -95,7 +95,7 @@ test("실제 DB: 같은 도로 노드의 건물 이동은 시간 경과 뒤 같�
   );
   await source.db.transaction((tx) =>
     recordGhosts(tx, source.character.id, sourceRaid.id, [
-      { nodeId: 47, time: arrivalTime - 10 },
+      { nodeId: 28, time: arrivalTime - 10 },
       { nodeId, time: buildingTime },
     ]),
   );

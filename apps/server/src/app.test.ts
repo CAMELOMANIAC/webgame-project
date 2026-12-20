@@ -207,6 +207,33 @@ test("extractRaidExploration은 pendingLoot 유무에 따라 조건부로 전리
   );
 });
 
+test("extractRaidExploration은 discoveredBuildingIds만 노출하고 searchableBuildingIds는 숨긴다", () => {
+  const result = extractRaidExploration({
+    visitedEdges: [],
+    remainingDistance: 0,
+    searchableBuildingIds: [10, 20, 30],
+    discoveredBuildingIds: [10],
+    scannedNodeIds: [0, 1],
+  });
+  assert.deepEqual(result, {
+    lootedBuildingIds: [],
+    usedCraftBuildingIds: [],
+    buildingEvents: {},
+    discoveredBuildingIds: [10],
+    scannedNodeIds: [0, 1],
+  });
+  assert.equal("searchableBuildingIds" in (result ?? {}), false);
+
+  assert.equal(
+    extractRaidExploration({
+      visitedEdges: [],
+      remainingDistance: 0,
+      searchableBuildingIds: [10, 20, 30],
+    }),
+    undefined,
+  );
+});
+
 test("건물 이벤트 선택지 조건 판정과 레이드당 1회 제한이 정확히 동작한다", () => {
   const storyEvent = STORY_BUILDING_EVENTS.find(
     (e) => e.id === "story-evacuation-echo",

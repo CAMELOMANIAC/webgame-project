@@ -1553,6 +1553,8 @@ export const DISTRICT_BUILDING_EVENT_POOL: Record<
 export interface BuildingEventResolveOptions {
   /** 장착한 무기(재료·소모품 제외)가 없는 비무장 상태인지 여부 */
   isUnarmed?: boolean;
+  /** 탐색 가능(또는 조합 설비) 건물인지 여부. false면 탐색 불가 이벤트를 반환합니다. */
+  isSearchable?: boolean;
 }
 
 /** 장착 아이템 중 무기(EQUIPMENT)가 하나도 없으면 비무장으로 봅니다. 재료만 장착한 상태도 비무장입니다. */
@@ -1608,6 +1610,12 @@ export const JUNK_EXCHANGE_EVENT: BuildingEventDefinition = {
   ],
 };
 
+export const UNSEARCHABLE_BUILDING_EVENT: BuildingEventDefinition = {
+  id: "unsearchable-building",
+  title: "탐색 불가",
+  introText: "탐색할 수 없는 건물입니다.",
+};
+
 const DEFAULT_BUILDING_EVENT: BuildingEventDefinition = {
   id: "default-building",
   introText:
@@ -1621,6 +1629,7 @@ export const ALL_BUILDING_EVENTS: readonly BuildingEventDefinition[] = [
   ...Object.values(BUILDING_EVENTS_BY_CATEGORY),
   ...Object.values(DISTRICT_BUILDING_EVENT_POOL).flat(),
   ...STORY_BUILDING_EVENTS,
+  UNSEARCHABLE_BUILDING_EVENT,
   DEFAULT_BUILDING_EVENT,
 ];
 
@@ -1649,6 +1658,10 @@ export function resolveBuildingIntroEvent(
   const byId = BUILDING_EVENTS_BY_ID[building.id];
   if (byId && (!byId.oncePerRaid || !completedEventIds.includes(byId.id))) {
     return byId;
+  }
+
+  if (options?.isSearchable === false && !building.category) {
+    return UNSEARCHABLE_BUILDING_EVENT;
   }
 
   if (

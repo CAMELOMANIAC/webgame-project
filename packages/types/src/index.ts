@@ -8,6 +8,7 @@ export * from "./buildingEvents";
 export * from "./enemyCatalog";
 export * from "./fatigue";
 export * from "./lockdown";
+export * from "./searchableBuildings";
 export * from "./market";
 export * from "./characterVariants";
 export * from "./genes";
@@ -491,6 +492,8 @@ export interface RaidExplorationState {
   buildingEvents: Record<string, BuildingEventState>;
   completedEventIds?: string[];
   pendingLoot?: PendingLootItem[];
+  discoveredBuildingIds?: number[];
+  scannedNodeIds?: number[];
 }
 
 export interface RaidLootActionInput extends RaidActionInput {
@@ -632,6 +635,7 @@ export interface StartRaidResult extends RaidNoiseSignals {
   status: string;
   isRaiding: boolean;
   raid: RaidView;
+  scannedBuildingIds?: number[];
 }
 
 export interface RaidNavigationResult extends RaidNoiseSignals {
@@ -639,6 +643,7 @@ export interface RaidNavigationResult extends RaidNoiseSignals {
   stopNodeId?: number;
   battleLog?: RaidBattleResult;
   hopNoiseSignals?: EnemyNoiseSignal[][];
+  scannedBuildingIds?: number[];
   raid: RaidView;
 }
 

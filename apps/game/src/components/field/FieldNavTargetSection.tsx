@@ -27,6 +27,7 @@ import {
   resolveBuildingIntroEvent,
   resolveBuildingLockdownMinute,
   resolveBuildingMaxCraftTier,
+  UNSEARCHABLE_BUILDING_EVENT,
 } from "@webgame/types";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -310,6 +311,8 @@ const FieldNavTargetSection = () => {
   const activeBuildingImage = activeBuilding
     ? resolveBuildingImage(activeBuilding, activeIntroEvent)
     : undefined;
+  const isActiveBuildingUnsearchable =
+    activeIntroEvent?.id === UNSEARCHABLE_BUILDING_EVENT.id;
   const isCurrentBuildingCompleted =
     activeBuildingId !== null &&
     (isActiveBuildingLockedDown ||
@@ -650,7 +653,10 @@ const FieldNavTargetSection = () => {
     activeBuilding && activeDistrict && !isMoving && !isCombat && character?.isRaiding,
   );
   const canReenterBuilding = Boolean(
-    hasBuildingEvent && isBuildingDismissed && !isCurrentBuildingCompleted,
+    hasBuildingEvent &&
+      isBuildingDismissed &&
+      !isCurrentBuildingCompleted &&
+      !isActiveBuildingUnsearchable,
   );
   const hasPendingLoot = Boolean(
     pendingLoot.length > 0 && !isMoving && !isCombat && character?.isRaiding,
@@ -1389,7 +1395,9 @@ const FieldNavTargetSection = () => {
                       {activeBuilding.name ?? activeDistrict.name}
                       {activeBuilding.category
                         ? ` · ${BUILDING_CATEGORY_LABELS[activeBuilding.category]} (${activeBuildingMaxCraftTier >= 2 ? "T1·T2" : "T1"})`
-                        : ""}
+                        : isActiveBuildingUnsearchable && activeIntroEvent?.title
+                          ? ` · ${activeIntroEvent.title}`
+                          : ""}
                     </span>
                     {activeBuilding.name && (
                       <div className={styles.headerActions}>
@@ -1402,6 +1410,15 @@ const FieldNavTargetSection = () => {
                 </div>
 
               {!isActiveBuildingLockedDown &&
+                isActiveBuildingUnsearchable &&
+                activeIntroEvent && (
+                  <p className={styles.buildingEventText}>
+                    {activeEventState?.text ?? activeIntroEvent.introText}
+                  </p>
+                )}
+
+              {!isActiveBuildingLockedDown &&
+                !isActiveBuildingUnsearchable &&
                 !activeBuilding.category &&
                 !isActiveBuildingLooted &&
                 activeIntroEvent?.choices &&
@@ -1462,6 +1479,7 @@ const FieldNavTargetSection = () => {
                 )}
 
               {!isActiveBuildingLockedDown &&
+                !isActiveBuildingUnsearchable &&
                 !activeBuilding.category &&
                 !isActiveBuildingLooted &&
                 (!activeIntroEvent?.choices?.length ||
@@ -1790,6 +1808,7 @@ const FieldNavTargetSection = () => {
                 }}
               >
                 {isActiveBuildingLockedDown ||
+                isActiveBuildingUnsearchable ||
                 (!activeBuilding.category && isActiveBuildingLooted) ||
                 (Boolean(activeBuilding.category) && isActiveCraftUsed)
                   ? "빠져나간다"

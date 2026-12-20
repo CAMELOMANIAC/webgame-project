@@ -310,6 +310,9 @@ export const raidSessions = pgTable(
       buildingEvents?: Record<string, BuildingEventState>;
       completedEventIds?: string[];
       pendingLoot?: PendingLootItem[];
+      searchableBuildingIds?: number[];
+      discoveredBuildingIds?: number[];
+      scannedNodeIds?: number[];
       combatRecords?: import("@webgame/types").RaidCombatRecord[];
       missionRecovered?: boolean;
       settlementSummary?: import("@webgame/types").RaidSettlementSummary;

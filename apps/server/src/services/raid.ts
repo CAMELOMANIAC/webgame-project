@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   applyExhaustedActionMinutes,
+  BUILDING_SCAN_RADIUS,
   type BuildingActionInput,
   type BuildingActionResult,
   type BuildingEventDefinition,
@@ -10,6 +11,7 @@ import {
   classifyPathSegmentRisk,
   type EnemyNoiseSignal,
   FATIGUE_RULES,
+  findSearchableBuildingsInRadius,
   type FoodBuffEffect,
   getBuildingDistrict,
   getBuildingEventById,
@@ -41,11 +43,13 @@ import {
   type RaidView,
   resolveBuildingIntroEvent,
   resolveBuildingMaxCraftTier,
+  resolveRaidSearchableBuildingIds,
   type RetreatDecisionResult,
   type RetreatResolution,
   selectEnemyArchetype,
   seopoMapVersion,
   type StartRaidResult,
+  UNSEARCHABLE_BUILDING_EVENT,
   type WeaponEffect,
 } from "@webgame/types";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
@@ -163,6 +167,49 @@ export const RaidLootActionSchema = RaidActionSchema.extend({
 
 export const extractionNodeIds = gameRules.extractionNodeIds;
 
+const ALL_MAP_BUILDINGS = mapData.buildings as unknown as MapBuilding[];
+const MAP_BUILDINGS_BY_ID = new Map<number, MapBuilding>(
+  ALL_MAP_BUILDINGS.map((b) => [b.id, b]),
+);
+
+export function resolveLegacyDiscoveredBuildingIds(
+  raid: Pick<RaidSession, "id" | "entryNodeId" | "currentNodeId"> & {
+    currentBuildingId?: number | null;
+    encounterTravel?: RaidSession["encounterTravel"] | null;
+  },
+): number[] {
+  const existing = raid.encounterTravel?.discoveredBuildingIds;
+  if (existing !== undefined) return [...existing];
+
+  const searchableIds =
+    raid.encounterTravel?.searchableBuildingIds ??
+    resolveRaidSearchableBuildingIds(
+      ALL_MAP_BUILDINGS,
+      raid.id,
+      mapData.nodes[raid.entryNodeId],
+    );
+  const currentNode = mapData.nodes[raid.currentNodeId];
+  const discovered = currentNode
+    ? findSearchableBuildingsInRadius(
+        MAP_BUILDINGS_BY_ID,
+        searchableIds,
+        currentNode,
+        BUILDING_SCAN_RADIUS,
+      )
+    : [];
+  if (
+    raid.currentBuildingId !== null &&
+    raid.currentBuildingId !== undefined &&
+    !discovered.includes(raid.currentBuildingId)
+  ) {
+    const currentBuilding = MAP_BUILDINGS_BY_ID.get(raid.currentBuildingId);
+    if (currentBuilding && !currentBuilding.category) {
+      discovered.push(raid.currentBuildingId);
+    }
+  }
+  return discovered;
+}
+
 export function extractRaidExploration(
   encounterTravel: RaidSession["encounterTravel"] | null | undefined,
 ): RaidExplorationState | undefined {
@@ -172,12 +219,16 @@ export function extractRaidExploration(
   const buildingEvents = encounterTravel.buildingEvents ?? {};
   const completedEventIds = encounterTravel.completedEventIds ?? [];
   const pendingLoot = encounterTravel.pendingLoot ?? [];
+  const discoveredBuildingIds = encounterTravel.discoveredBuildingIds ?? [];
+  const scannedNodeIds = encounterTravel.scannedNodeIds ?? [];
   if (
     lootedBuildingIds.length === 0 &&
     usedCraftBuildingIds.length === 0 &&
     Object.keys(buildingEvents).length === 0 &&
     completedEventIds.length === 0 &&
-    pendingLoot.length === 0
+    pendingLoot.length === 0 &&
+    discoveredBuildingIds.length === 0 &&
+    scannedNodeIds.length === 0
   ) {
     return undefined;
   }
@@ -187,6 +238,8 @@ export function extractRaidExploration(
     buildingEvents,
     ...(completedEventIds.length > 0 ? { completedEventIds } : {}),
     ...(pendingLoot.length > 0 ? { pendingLoot } : {}),
+    ...(discoveredBuildingIds.length > 0 ? { discoveredBuildingIds } : {}),
+    ...(scannedNodeIds.length > 0 ? { scannedNodeIds } : {}),
   };
 }
 
@@ -282,10 +335,37 @@ export async function startRaid(
         character.activeRaid.currentNodeId,
         character.activeRaid.time,
       );
+      const activeView = view(character.activeRaid);
+      if (
+        character.activeRaid.encounterTravel?.discoveredBuildingIds === undefined ||
+        character.activeRaid.encounterTravel?.scannedNodeIds === undefined
+      ) {
+        const legacyDiscovered = resolveLegacyDiscoveredBuildingIds(
+          character.activeRaid,
+        );
+        const legacyScannedNodes = character.activeRaid.encounterTravel?.scannedNodeIds ?? [
+          character.activeRaid.currentNodeId,
+        ];
+        activeView.exploration = {
+          lootedBuildingIds: activeView.exploration?.lootedBuildingIds ?? [],
+          usedCraftBuildingIds: activeView.exploration?.usedCraftBuildingIds ?? [],
+          buildingEvents: activeView.exploration?.buildingEvents ?? {},
+          ...(activeView.exploration?.completedEventIds
+            ? { completedEventIds: activeView.exploration.completedEventIds }
+            : {}),
+          ...(activeView.exploration?.pendingLoot
+            ? { pendingLoot: activeView.exploration.pendingLoot }
+            : {}),
+          ...(legacyDiscovered.length > 0
+            ? { discoveredBuildingIds: legacyDiscovered }
+            : {}),
+          scannedNodeIds: legacyScannedNodes,
+        };
+      }
       return {
         status: "success",
         isRaiding: true,
-        raid: view(character.activeRaid),
+        raid: activeView,
         noiseSignals,
       };
     }
@@ -336,13 +416,36 @@ export async function startRaid(
       : await calculateInventoryLoadout(tx, characterId);
     const weight = loadoutSnapshot.weight;
     const initialTime = calculateEntryDelayMinutes(loadoutSnapshot.value);
+    const raidId = randomUUID();
+    const entryNode = mapData.nodes[entryNodeId];
+    const searchableBuildingIds = resolveRaidSearchableBuildingIds(
+      ALL_MAP_BUILDINGS,
+      raidId,
+      entryNode,
+    );
+    const initialScanned = entryNode
+      ? findSearchableBuildingsInRadius(
+          MAP_BUILDINGS_BY_ID,
+          searchableBuildingIds,
+          entryNode,
+          BUILDING_SCAN_RADIUS,
+        )
+      : [];
     const [raid] = await tx
       .insert(raidSessions)
       .values({
+        id: raidId,
         characterId,
         entryNodeId,
         currentNodeId: entryNodeId,
         time: initialTime,
+        encounterTravel: {
+          visitedEdges: [],
+          remainingDistance: 0,
+          searchableBuildingIds,
+          discoveredBuildingIds: initialScanned,
+          scannedNodeIds: [entryNodeId],
+        },
       })
       .returning();
     if (!raid) throw new InventoryError("Failed to create raid session", 500);
@@ -371,6 +474,7 @@ export async function startRaid(
       isRaiding: true,
       raid: view(raid),
       noiseSignals,
+      scannedBuildingIds: initialScanned,
     };
   });
 }
@@ -641,16 +745,12 @@ export async function navigateRaid(
       if (parsed.path[0] !== raid.currentNodeId)
         throw new InventoryError("Path must start at the current node");
       const isBuildingMove = parsed.path.length === 1;
+      // 다른 위치로 이동하면 이전 위치의 미회수 전리품은 자동 폐기된다.
+      const moveExp = readExplorationState(raid);
       let destBuilding: MapBuilding | undefined;
       if (parsed.destinationBuildingId !== undefined) {
-        destBuilding = (
-          mapData.buildings as unknown as MapBuilding[]
-        ).find(
-          (building) =>
-            building.id === parsed.destinationBuildingId &&
-            building.roadNodeId === parsed.path.at(-1),
-        );
-        if (!destBuilding) {
+        destBuilding = MAP_BUILDINGS_BY_ID.get(parsed.destinationBuildingId);
+        if (!destBuilding || destBuilding.roadNodeId !== parsed.path.at(-1)) {
           throw new InventoryError(
             "Destination building is not on the current node",
           );
@@ -670,19 +770,8 @@ export async function navigateRaid(
           equipment: parsed.equipment,
           inventory: parsed.inventory,
         });
-      // 다른 위치로 이동하면 이전 위치의 미회수 전리품은 자동 폐기된다.
-      const moveExp = readExplorationState(raid);
       const hadPendingLoot = moveExp.pendingLoot.length > 0;
       moveExp.pendingLoot = [];
-      // 건물 진입 시 표시·검증할 이벤트를 서버에서 확정한다.
-      const pinnedEventChanged = destBuilding
-        ? (
-            await pinBuildingIntroEvent(tx, characterId, moveExp, destBuilding, {
-              refreshIntro: true,
-            })
-          ).changed
-        : false;
-      const shouldWriteExploration = hadPendingLoot || pinnedEventChanged;
       // A building move records one step at the same road node.
       const path = isBuildingMove
         ? [raid.currentNodeId, raid.currentNodeId]
@@ -798,8 +887,28 @@ export async function navigateRaid(
               });
             }
           }
+          const stopScan = !isBuildingMove
+            ? scanAtNode(moveExp, stopNodeId, stopTime, raid.id)
+            : { newlyDiscovered: [], activeInRange: [], changed: false };
+          const encounterPinChanged =
+            isBuildingMove && destBuilding
+              ? (
+                  await pinBuildingIntroEvent(
+                    tx,
+                    characterId,
+                    moveExp,
+                    destBuilding,
+                    { refreshIntro: true },
+                  )
+                ).changed
+              : false;
           const encounterTravel =
-            !pendingRetreat || shouldWriteExploration || moveExp.pendingLoot.length > 0
+            !pendingRetreat ||
+            hadPendingLoot ||
+            encounterPinChanged ||
+            stopScan.changed ||
+            raid.encounterTravel?.searchableBuildingIds === undefined ||
+            moveExp.pendingLoot.length > 0
               ? writeExplorationState(raid, moveExp)
               : undefined;
           return {
@@ -833,17 +942,34 @@ export async function navigateRaid(
       const noiseSignals =
         hopNoiseSignals.at(-1) ??
         (await tracker.noiseSignalsAt(currentNodeId, lastTravelTime));
+      const scan = !isBuildingMove
+        ? scanAtNode(moveExp, currentNodeId, lastTravelTime, raid.id)
+        : { newlyDiscovered: [], activeInRange: [], changed: false };
+      // 도착 지점 스캔 이후에 건물 진입 이벤트를 확정해야 미스캔 탐색 가능 건물도 정상 판정된다.
+      const pinnedEventChanged = destBuilding
+        ? (
+            await pinBuildingIntroEvent(tx, characterId, moveExp, destBuilding, {
+              refreshIntro: true,
+            })
+          ).changed
+        : false;
+      const shouldWrite =
+        hadPendingLoot ||
+        pinnedEventChanged ||
+        scan.changed ||
+        raid.encounterTravel?.searchableBuildingIds === undefined;
       return {
         payload: {
           encounterTriggered: false,
           noiseSignals,
           ...(hopNoiseSignals.length > 0 ? { hopNoiseSignals } : {}),
+          ...(!isBuildingMove ? { scannedBuildingIds: scan.activeInRange } : {}),
         },
         currentNodeId,
         currentBuildingId: parsed.destinationBuildingId ?? null,
         time: lastTravelTime,
         ghostRoster,
-        ...(shouldWriteExploration
+        ...(shouldWrite
           ? { encounterTravel: writeExplorationState(raid, moveExp) }
           : {}),
       };
@@ -1380,6 +1506,9 @@ interface InternalExplorationState extends RaidExplorationState {
   districtLootCounts: Record<string, number>;
   completedEventIds: string[];
   pendingLoot: PendingLootItem[];
+  searchableBuildingIds: number[];
+  discoveredBuildingIds: number[];
+  scannedNodeIds: number[];
   combatRecords: RaidCombatRecord[];
   missionRecovered: boolean;
   settlementSummary?: RaidSettlementSummary;
@@ -1387,6 +1516,22 @@ interface InternalExplorationState extends RaidExplorationState {
 
 function readExplorationState(raid: RaidSession): InternalExplorationState {
   const raw = raid.encounterTravel;
+  const searchableBuildingIds =
+    raw?.searchableBuildingIds !== undefined
+      ? [...raw.searchableBuildingIds]
+      : resolveRaidSearchableBuildingIds(
+          ALL_MAP_BUILDINGS,
+          raid.id,
+          mapData.nodes[raid.entryNodeId],
+        );
+  const discoveredBuildingIds =
+    raw?.discoveredBuildingIds !== undefined
+      ? [...raw.discoveredBuildingIds]
+      : resolveLegacyDiscoveredBuildingIds(raid);
+  const scannedNodeIds =
+    raw?.scannedNodeIds !== undefined
+      ? [...raw.scannedNodeIds]
+      : [raid.currentNodeId];
   return {
     lootedBuildingIds: [...(raw?.lootedBuildingIds ?? [])],
     districtLootCounts: { ...(raw?.districtLootCounts ?? {}) },
@@ -1394,9 +1539,60 @@ function readExplorationState(raid: RaidSession): InternalExplorationState {
     buildingEvents: { ...(raw?.buildingEvents ?? {}) },
     completedEventIds: [...(raw?.completedEventIds ?? [])],
     pendingLoot: [...(raw?.pendingLoot ?? [])],
+    searchableBuildingIds,
+    discoveredBuildingIds,
+    scannedNodeIds,
     combatRecords: [...(raw?.combatRecords ?? [])],
     missionRecovered: raw?.missionRecovered ?? false,
     ...(raw?.settlementSummary ? { settlementSummary: raw.settlementSummary } : {}),
+  };
+}
+
+function scanAtNode(
+  exp: InternalExplorationState,
+  nodeId: number,
+  raidTime: number,
+  raidId: string,
+): { newlyDiscovered: number[]; activeInRange: number[]; changed: boolean } {
+  const node = mapData.nodes[nodeId];
+  if (!node) {
+    return { newlyDiscovered: [], activeInRange: [], changed: false };
+  }
+  let nodeAdded = false;
+  if (!exp.scannedNodeIds.includes(nodeId)) {
+    exp.scannedNodeIds.push(nodeId);
+    nodeAdded = true;
+  }
+  const inRange = findSearchableBuildingsInRadius(
+    MAP_BUILDINGS_BY_ID,
+    exp.searchableBuildingIds,
+    node,
+    BUILDING_SCAN_RADIUS,
+  );
+  const known = new Set(exp.discoveredBuildingIds);
+  const looted = new Set(exp.lootedBuildingIds);
+  const newlyDiscovered: number[] = [];
+  const activeInRange: number[] = [];
+
+  for (const id of inRange) {
+    if (!known.has(id)) {
+      known.add(id);
+      exp.discoveredBuildingIds.push(id);
+      newlyDiscovered.push(id);
+    }
+    const building = MAP_BUILDINGS_BY_ID.get(id);
+    if (
+      building &&
+      !looted.has(id) &&
+      !isBuildingLockedDown(building, raidTime, raidId)
+    ) {
+      activeInRange.push(id);
+    }
+  }
+  return {
+    newlyDiscovered,
+    activeInRange,
+    changed: newlyDiscovered.length > 0 || nodeAdded,
   };
 }
 
@@ -1422,12 +1618,15 @@ async function pinBuildingIntroEvent(
     where: eq(characterWeapons.characterId, characterId),
     columns: { weaponMasterId: true },
   });
+  const isSearchable =
+    Boolean(building.category) || exp.searchableBuildingIds.includes(building.id);
   const event = resolveBuildingIntroEvent(
     building,
     getBuildingDistrict(building),
     exp.completedEventIds,
     {
       isUnarmed: isUnarmedLoadout(equipped.map((row) => row.weaponMasterId)),
+      isSearchable,
     },
   );
   if (pinned?.id === event.id) return { event, changed: false };
@@ -1451,6 +1650,9 @@ function writeExplorationState(
     buildingEvents: next.buildingEvents,
     completedEventIds: next.completedEventIds,
     pendingLoot: next.pendingLoot,
+    searchableBuildingIds: next.searchableBuildingIds,
+    discoveredBuildingIds: next.discoveredBuildingIds,
+    scannedNodeIds: next.scannedNodeIds,
     combatRecords: next.combatRecords,
     missionRecovered: next.missionRecovered,
     ...(next.settlementSummary ? { settlementSummary: next.settlementSummary } : {}),
@@ -1886,6 +2088,15 @@ export async function executeRaidBuildingAction(
         return { nextFatigue, extraTimeMinutes };
       };
 
+      if (
+        (parsed.action === "INVESTIGATE" ||
+          parsed.action === "SEARCH" ||
+          parsed.action === "EVENT_CHOICE") &&
+        (!building.category && !exp.searchableBuildingIds.includes(building.id))
+      ) {
+        throw new InventoryError(UNSEARCHABLE_BUILDING_EVENT.introText, 409);
+      }
+
       if (parsed.action === "INVESTIGATE") {
         if (prevEvent.stage !== "INTRO") {
           throw new InventoryError("이미 건물 내부 상황을 확인했습니다.", 409);
@@ -1960,54 +2171,27 @@ export async function executeRaidBuildingAction(
             status: battleLog.playerDied ? "DEAD" : "ACTIVE",
           };
         }
-        const currentDistrictItems = exp.districtLootCounts[district.id] ?? 0;
-        const remainingAllowance = district.maxLoot - currentDistrictItems;
-        if (remainingAllowance <= 0) {
-          exp.lootedBuildingIds.push(building.id);
-          exp.buildingEvents[buildingKey] = {
-            eventId: introEvent.id,
-            stage: "CLEARED",
-            text: "이 지역에서 얻을 건 다 얻은 것 같습니다.",
-          };
-          const payload: Omit<BuildingActionResult, "raid"> = {
-            action: "SEARCH",
-            encounterTriggered: false,
-            obtainedItems: [],
-            message: "이 지역에서 얻을 건 다 얻은 것 같습니다.",
-          };
-          return {
-            payload,
-            time: actionTime,
-            encounterTravel: writeExplorationState(raid, exp),
-          };
-        }
-
         const pool = district.materialIds;
         if (pool.length === 0) {
           throw new InventoryError("수색할 수 있는 자재가 없는 구역입니다.", 409);
         }
 
         const searchRoll = random();
-        // 초반(0~60분) 맨몸 파밍 보정을 위해 꽝 확률을 낮추고(20%), 중·후반에는 35%로 유지
-        const rolledCount =
+        // 사전 선별된 탐색 가능 건물은 최소 1개 획득을 보장합니다.
+        const pickCount =
           raid.time <= 60
-            ? searchRoll < 0.2
-              ? 0
-              : searchRoll < 0.75
-                ? 1
-                : 2
-            : searchRoll < 0.35
-              ? 0
-              : searchRoll < 0.85
-                ? 1
-                : 2;
-        const pickCount = Math.min(rolledCount, remainingAllowance);
+            ? searchRoll < 0.55
+              ? 1
+              : 2
+            : searchRoll < 0.65
+              ? 1
+              : 2;
         const pickedIds: string[] = [];
         for (let i = 0; i < pickCount; i++) {
           const picked = pool[Math.floor(random() * pool.length) % pool.length];
           if (picked) pickedIds.push(picked);
         }
-        const { obtainedItems, totalObtainedQty } =
+        const { obtainedItems } =
           pickedIds.length > 0
             ? await stageCatalogItemsAsPendingLoot(
                 tx,
@@ -2015,7 +2199,7 @@ export async function executeRaidBuildingAction(
                 pickedIds,
                 "SEARCH",
               )
-            : { obtainedItems: [], totalObtainedQty: 0 };
+            : { obtainedItems: [] };
 
         const resultText =
           obtainedItems.length > 0
@@ -2023,8 +2207,6 @@ export async function executeRaidBuildingAction(
             : "건물 내부를 뒤졌지만 쓸 만한 것을 찾지 못했습니다.";
 
         exp.lootedBuildingIds.push(building.id);
-        exp.districtLootCounts[district.id] =
-          currentDistrictItems + totalObtainedQty;
         exp.buildingEvents[buildingKey] = {
           eventId: introEvent.id,
           stage: "CLEARED",
