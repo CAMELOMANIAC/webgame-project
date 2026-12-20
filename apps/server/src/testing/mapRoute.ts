@@ -1,8 +1,8 @@
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
 
-export function pathToNode(target: number) {
-  const previous = new Map<number, number | null>([[0, null]]);
-  const queue = [0];
+export function pathToNode(target: number, start = 0) {
+  const previous = new Map<number, number | null>([[start, null]]);
+  const queue = [start];
   for (const node of queue) {
     if (node === target) break;
     for (const edge of mapData.edges) {

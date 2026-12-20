@@ -11,7 +11,10 @@ import {
   selectedCharacterId,
 } from "../services/characters";
 import { InventoryError } from "../services/inventory";
-import { extractRaidExploration } from "../services/raid";
+import {
+  extractRaidExploration,
+  resolveLegacyDiscoveredBuildingIds,
+} from "../services/raid";
 
 function applyBaseRecoveryToCharacter<
   T extends {
@@ -52,6 +55,11 @@ function formatCharacterResponse<
     displayName?: string | null;
     variant?: { definition?: { name?: string | null } | null } | null;
     activeRaid?: {
+      id: string;
+      status: string;
+      entryNodeId: number;
+      currentNodeId: number;
+      currentBuildingId?: number | null;
       encounterTravel?: Parameters<typeof extractRaidExploration>[0];
       [key: string]: unknown;
     } | null;
@@ -62,7 +70,33 @@ function formatCharacterResponse<
   const formattedRaid = activeRaid
     ? (() => {
         const { encounterTravel, ...raidRest } = activeRaid;
-        const exploration = extractRaidExploration(encounterTravel);
+        const extracted = extractRaidExploration(encounterTravel);
+        let exploration = extracted;
+        if (
+          activeRaid.status === "ACTIVE" &&
+          (encounterTravel?.discoveredBuildingIds === undefined ||
+            encounterTravel?.scannedNodeIds === undefined)
+        ) {
+          const legacyDiscovered = resolveLegacyDiscoveredBuildingIds(activeRaid);
+          const legacyScannedNodes = encounterTravel?.scannedNodeIds ?? [
+            activeRaid.currentNodeId,
+          ];
+          exploration = {
+            lootedBuildingIds: extracted?.lootedBuildingIds ?? [],
+            usedCraftBuildingIds: extracted?.usedCraftBuildingIds ?? [],
+            buildingEvents: extracted?.buildingEvents ?? {},
+            ...(extracted?.completedEventIds
+              ? { completedEventIds: extracted.completedEventIds }
+              : {}),
+            ...(extracted?.pendingLoot
+              ? { pendingLoot: extracted.pendingLoot }
+              : {}),
+            ...(legacyDiscovered.length > 0
+              ? { discoveredBuildingIds: legacyDiscovered }
+              : {}),
+            scannedNodeIds: legacyScannedNodes,
+          };
+        }
         return {
           ...raidRest,
           ...(exploration ? { exploration } : {}),
