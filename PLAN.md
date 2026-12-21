@@ -1,131 +1,79 @@
-# 회성시 SF 생존 게임 — 현재 구현
+# 회성시 SF 생존 게임 — 현재 구현 (`PLAN.md`)
 
-갱신일: 2026-10-31. 첫 플레이 구간을 위한 TODO 01–14를 구현했다. 상세 완료 근거는 [TODO](./TODO.md), 실행 절차는 [개발 안내](./docs/DEVELOPMENT.md), 실제 검증 결과는 [QA 기록](./docs/QA-2026-10-31.md)에 남긴다.
-
-사용자는 **개발용 계정 선택**, **테스트 DB에서만 변경 검증**, **장비·능력치 기록으로 새 고스트 전투 계산**을 선택했다. 기존 외부 DB·연결 설정과 초기 지도 최적화 작업은 보존했다.
+현재 구현된 시스템·데이터 모델·REST API·핵심 규칙의 기준서입니다. 실행·검증은 [README.md](./README.md), 세계관·서사 규칙은 [docs/STORY.md](./docs/STORY.md), UI 스타일은 [DESIGN.md](./DESIGN.md)를 참고합니다.
 
 ## 기본 루프
 
-거점 정비 → 선택 개체 배치 → 연결된 지도 경로 이동 → NPC·고스트 전투 → 보상 → 탈출 또는 사망 → 거점 복귀.
+거점 정비(창고·거래소·유전자 재조합) → 생존자 배치 → 지도 이동·건물 탐색/이벤트/조합 → NPC·고스트 전투(퇴각 포함) → 탈출(노드 0) 또는 사망 → 정산 리포트 및 거점 복귀.
 
-- 서버가 체력·스태미나·장비·가방·창고·탐사 상태·임무 진행을 트랜잭션으로 확정한다.
-- 전투 결과에는 시작·최종 참가자 상태, 공격·회복·자원·종료 이벤트, 승패·종료 이유를 포함한다.
-- 탈출은 지정 노드 0에서만 가능하고 가방을 창고에 이관한다. 장착 장비는 유지한다.
-- 사망은 장비·가방을 소실시키고 개체의 최대 체력·스태미나로 회복한다. 창고와 다른 개체는 유지한다.
+- 서버가 체력·스태미나·장비·가방·창고·크레딧·탐사·임무 진행을 트랜잭션으로 확정합니다.
+- 탈출은 노드 0에서만 가능하며 가방을 창고로 이관하고 장착 장비는 유지합니다.
+- 사망은 장착 장비·가방을 소실시키고 최대 체력·스태미나로 회복하며, 창고와 다른 생존자는 유지합니다.
 
-## 데이터 모델
+## 데이터 모델 (`apps/server/src/db/schema.ts`)
 
-| 모델                  | 역할                                                             |
-| --------------------- | ---------------------------------------------------------------- |
-| `User`                | 개발용 계정, 공용 창고, 선택 개체, 정보 공개 진행도              |
-| `CharacterDefinition` | 인물 원형                                                        |
-| `CharacterVariant`    | 고유 ID로 구분하는 인물의 변주와 초기 능력치                     |
-| `Character`           | 사용자가 보유한 개별 개체, 현재 능력치·장비·탐사                 |
-| `RaidSession`         | 탐사 상태·고정 진입 지점·현재 위치·경과 시간(분)·버전·추적 중인 고스트 |
-| `RaidCommand`         | 고유 요청 ID·입력 지문·처리 결과. 같은 명령은 저장 결과 재사용   |
-| `GhostSnapshot`       | 서버가 기록한 탐사·개체·위치·경과 시간(분)·장비 복사본·능력치·규칙 버전 |
-| `RaidGhostEncounter`  | 탐사 내 같은 고스트 기록의 반복 사용·보상 방지                   |
-| `QuestProgress`       | 임무 정의 버전, 수락·회수·탈출·보고 상태, 확정 목표, 대화 위치·순번·읽음 위치·대화 기록·선택 이력·서버 확정 선택지 |
-| `StoryFlag` / `StoryDisclosure` | 임무 선택으로 생긴 계정 플래그와 추가 공개 기록·인물 |
-| `QuestDelivery`       | 탐사 중에 생긴 임무 지급. 탐사 종료(탈출·사망) 시 한 번만 지급 |
-
-기존 캐릭터 ID와 상태·장비를 유지하면서 초기 변주와 선택 개체를 연결한다. 기존 고스트 자료는 규칙 버전 0으로 남기고 새 매칭에서 제외한다. 파괴적인 초기화 시드는 마이그레이션에 사용하지 않는다.
+| 그룹 | 테이블 | 역할 |
+| :--- | :--- | :--- |
+| 계정·생존자 | `User`, `CharacterDefinition`, `CharacterVariant`, `Character` | 개발용 계정·크레딧·선택 생존자·공개 진행도, 인물 원형·변주·개별 상태(유전자 프로필 포함) |
+| 아이템·장비 | `WeaponMaster`, `CharacterWeapon`, `RaidInventoryItem`, `StashItem` | 마스터 카탈로그, 장착 슬롯(0~5), 탐사 가방, 계정 공용 창고 |
+| 적 | `MonsterMaster`, `MonsterWeapon` | 적대 마스터·장착 무기 |
+| 탐사·멱등성 | `RaidSession`, `RaidCommand` | 진입/현재 위치·경과 시간(분)·버전·추적 고스트, 요청 ID·지문·저장 결과 |
+| 고스트 | `GhostSnapshot`, `GhostWeapon`, `RaidGhostEncounter` | 시간대별 장비 복사본·능력치·규칙 버전, 탐사 내 중복 조우 방지 |
+| 서사·임무 | `QuestProgress`, `StoryFlag`, `StoryDisclosure`, `QuestDelivery` | 대화 위치·순번·읽음·선택 이력, 플래그, 공개 기록·인물, 탐사 종료 후 지연 지급 |
+| 거래소 | `MarketListing` | 경매·NPC 보급 매물, 최고 입찰자·마감 시각 |
 
 ## API
 
-개인 API는 개발용 `X-Dev-User-Id` 헤더와 소유권 검증을 사용한다. 실제 인증 수단은 아니며 운영 모드에서는 개발용 접근을 허용하지 않는다.
+개인 API는 개발용 `X-Dev-User-Id` 헤더와 소유권 검증을 사용합니다(`NODE_ENV=production`에서는 개발용 접근 차단). 직접 탐사 상태 변경·사망 신고·임의 고스트 저장은 `405`로 거부합니다.
 
-| 메서드·경로                                         | 동작                                        |
-| --------------------------------------------------- | ------------------------------------------- |
-| GET `/health`                                       | 앱 상태 확인                                |
-| GET `/dev/users`                                    | 개발용 계정 선택                            |
-| GET `/dev/character-variants`                       | 인물의 변주 목록                            |
-| GET `/user/:userId/characters`                      | 보유 개체·선택 상태                         |
-| POST `/dev/user/:userId/characters`                 | `{variantId}`로 검증용 개체 추가            |
-| POST `/user/:userId/characters/:characterId/select` | 거점에서 개체 선택                          |
-| GET `/character/:characterId`                       | 개체 능력치·장비·가방·활성 탐사             |
-| GET `/user/:userId/character`                       | 선택 개체 조회 호환 경로                    |
-| GET `/user/:userId/stash`                           | 계정 공용 창고                              |
-| POST `/character/:characterId/inventory/move`       | 창고↔가방 수량 이동                         |
-| PATCH `/character/:characterId/equipment`           | 하나 장착·해제                              |
-| POST `/character/:characterId/slots/sync`           | 전체 수량을 보존하는 슬롯 변경              |
-| GET `/raid/rules`                                   | 기본 진입점·선택 가능 진입점·탈출 노드·지도 버전 |
-| POST `/character/:characterId/raid/start`           | 선택 개체 배치. 중복 시작은 기존 탐사 반환  |
-| GET `/character/:characterId/raid/navigate/result` | 저장된 이동 결과 조회. 이동을 실행하지 않음 |
-| GET `/character/:characterId/raid/battle` | 정산 전 전투의 전반부와 암호화된 후반부 조회 |
-| POST `/character/:characterId/raid/battle/decision` | 퇴각 선택 시간 시작, 퇴각, 또는 만료된 전투의 복호화 키 요청 |
-| POST `/character/:characterId/raid/navigate`        | 경로·버전 검증, 고스트 기록, 조우·전투·정산 |
-| POST `/character/:characterId/raid/extract`         | 지정 지점에서 한 번만 탈출 정산             |
-| GET `/ghost/match?nodeId=26&time=40`                | 위치·시간대(±30분) 조건에 맞는 다른 계정 기록 조회 |
-| GET `/user/:userId/journal`                         | 임무와 현재 공개할 수 있는 기록·인물만 반환 |
-| POST `/user/:userId/mission/accept`                 | 호환 경로. 기본 수락 선택지로 대화 진행     |
-| POST `/user/:userId/mission/report`                 | 호환 경로. 기본 보고 선택지로 대화 진행     |
-| GET `/user/:userId/quests/:questId/dialogue`        | 임무 대화(기록·현재 선택지). 해금된 임무는 제안 대화를 시작 |
-| POST `/user/:userId/quests/:questId/dialogue/advance` | `{requestId, expectedSeq, choiceId}` 선택 실행. 어긋나면 409와 최신 대화 |
-| POST `/user/:userId/quests/:questId/dialogue/read`  | `{seq}`까지 읽음 처리                       |
+| 영역 | 메서드·경로 |
+| :--- | :--- |
+| 계정·생존자 | `GET /health`, `GET /dev/users`, `GET /dev/character-variants`, `GET /user/:userId/characters`, `POST /dev/user/:userId/characters`, `POST /dev/user/:userId/characters/:characterId/select`, `GET /character/:characterId`, `GET /user/:userId/character`, `GET /user/:userId/stash` |
+| 인벤토리·장비·소모품 | `POST /character/:characterId/inventory/move`, `PATCH /character/:characterId/equipment`, `POST /character/:characterId/slots/sync`, `POST /character/:characterId/equipment/unequip-all`, `POST /character/:characterId/equipment/unequip-others`, `POST /character/:characterId/consumables/use` |
+| 유전자 | `POST /character/:characterId/genes/init`, `POST /character/:characterId/genes/reroll`, `POST /character/:characterId/genes/commit` |
+| 탐사·행동·전투 | `GET /raid/rules`, `POST /character/:characterId/raid/start`, `POST /character/:characterId/raid/navigate`, `GET /character/:characterId/raid/navigate/result`, `POST /character/:characterId/raid/building/action`, `POST /character/:characterId/raid/loot/action`, `POST /character/:characterId/raid/use-item`, `GET /character/:characterId/raid/battle`, `POST /character/:characterId/raid/battle/decision`, `POST /character/:characterId/raid/extract` |
+| 고스트 | `GET /ghost/match` |
+| 임무·대화 | `GET /user/:userId/journal`, `GET /user/:userId/quests/:questId/dialogue`, `POST /user/:userId/quests/:questId/dialogue/advance`, `POST /user/:userId/quests/:questId/dialogue/read` (호환: `POST /user/:userId/mission/accept`, `POST /user/:userId/mission/report`) |
+| 거래소 | `GET /market`, `POST /market/listings`, `POST /market/listings/:listingId/bid`, `POST /market/listings/:listingId/cancel`, `POST /market/instant-sell` |
 
-이동·전투·탈출은 `{raidId, expectedVersion, requestId}`를 받는다. 건물을 목적지로 지정할 때 `destinationBuildingId`를 보낸다. 같은 노드의 건물로 이동할 때 `path`에는 현재 노드 하나만 담는다. 이동에는 `path`와 선택적인 `equipment`·`inventory`를 함께 보낸다. 인벤토리 이동은 `{direction: "to_backpack" | "to_stash", weaponMasterId, slotIndex}`, 장착은 `{weaponMasterId: string | null, slotIndex}`를 사용한다.
+> 진단용 경로로 `POST /battle/simulate`, `POST /battle/monster`, `GET /monster/match`, `GET /weapons`, `GET /users`가 남아 있습니다.
 
-직접 탐사 상태 변경·사망 신고·임의 고스트 능력치 저장 API는 405로 거부한다. `/battle/simulate`와 몬스터 검증 경로는 기존 진단용으로 남긴다. 실제 탐사 정산은 탐사 명령 경로를 따른다.
+## 핵심 규칙
 
-## 통신 실패와 개체별 화면 상태
+### 통신 실패 복구 및 멱등성
 
-캐시 키는 계정·개체 ID를 포함한다. 이동 요청은 계정·개체별로 세션 저장소에 보관하고, 시간 초과·새로고침 뒤 같은 요청 ID로 결과를 자동 조회한다. 서버에 처리 기록이 없고 탐사 상태가 그대로인 경우에만 이동을 다시 시도할 수 있다. 전투 재생이 끝나기 전에는 결과를 지우거나 새 탐사를 시작하지 않는다. 이전 계정·개체의 응답이 현재 상태를 덮어쓰지 않도록 보호한다.
+- 이동·전투·탈출은 `{ raidId, expectedVersion, requestId }`를 받으며, 같은 `requestId`는 저장된 결과를 재사용합니다.
+- 캐시 키는 계정·생존자 ID를 포함하고, 이동 요청은 세션 저장소에 보관해 시간 초과·새로고침 후 `/raid/navigate/result`로 자동 복구합니다.
+- 전투 재생이 끝나기 전에는 결과를 지우거나 새 탐사를 시작하지 않습니다.
 
-## 고스트 규칙 초안
+### 지도·고스트·순찰·소음 신호
 
-도로 간선 이동은 실제 간선 길이에 비례해 10분~60분(1시간) 단위로 경과 시간(`time`, 분)을 소모하며, 같은 도로 노드에 연결된 건물로 이동하거나 별도 전투 명령을 수행할 때는 10분을 소모한다. 같은 노드의 건물로 이동하면 도착 시각에 같은 노드의 고스트를 확인한다. 전투 애니메이션 내부 틱과 구분한다. 실제 방문한 노드에서 전투 직전 상태를 기록한다.
+- 지도 단일 원본은 `packages/types/src/assets/map_graph.json`(`seopo-prototype-1`). 진입 지점은 `0`, `37`, `93`(기본 `0`), 탈출 지점은 `0`.
+- 경과 시간(`time`, 분)은 도로 간선 길이에 비례해 10~60분, 같은 노드 건물 이동·별도 행동·의약품 사용 시 10분을 소모합니다.
+- 탐사당 다른 계정의 플레이어 고스트를 최대 3개 추적(±30분·7일 이내·동일 지도/규칙 버전, 역방향 교차 판정)하며, 전 구역 순찰을 포함해 NPC 순찰 잔상 경로(최대 8경로)를 운용합니다.
+- 정지 중 감지 범위 내 고스트가 있는 격자 구역을 파동 신호로 묶어 표시합니다(반복 시 추가 요청 없음).
 
-서버는 탐사별로 다른 계정의 고스트 경로를 최대 3개 추적한다. 첫 이동에서는 실제 이동 기록이 있는 고스트 중 0분 진입점이 플레이어 진입점에서 도로망 거리 150 이상 떨어진 후보를 고른다. 빈자리를 채울 때는 해당 시각 기준 1시간 범위(±30분) 내 고스트의 가장 가까운 기록 위치가 플레이어 도착점에서 도로망 거리 100 이상 떨어져야 한다. 같은 지도·규칙 버전의 7일 이내 기록을 사용하며, 조건에 맞는 최근 기록부터 선택한다. 쓰러뜨린 원본 개체는 해당 탐사에서 다시 선정하지 않는다. 한 시간대(±30분) 안에 같은 고스트의 기록이 여러 개 있으면 플레이어 도착 시각과 가장 가까운 스냅샷 1개를 현재 위치·전투 상태로 사용한다.
+### 전투·6슬롯 시너지·보호막·퇴각
 
-해당 시간대(±30분)에 기록이 없으면 그 이동에서는 조우하지 않는다. 반대 방향 이동은 연속 기록으로 같은 도로를 역방향으로 지나갔음을 확인할 때만 판정한다.
+- 아이템·적 단일 원본: `packages/types/src/itemCatalog.ts`, `packages/types/src/enemyCatalog.ts`.
+- 조합 재료를 포함한 **모든 카탈로그 아이템을 6슬롯(`0`~`5`)에 장착**할 수 있으며, 장착된 재료는 전투 중 소모되지 않고 쿨다운마다 반복 발동합니다.
+- **7종 태그**: `BLADE`, `FIREARM`, `BLUNT`, `TECH`, `BIO`, `CHEM`, `ARMOR`.
+- **시너지 타겟**: `NEXT`, `PREV`, `ADJACENT`, `EDGES`(0·5번), `ALL_MELEE`, `ALL_RANGED`, `ALL_OTHER`, `TAG`(`targetTag`), 및 장착 태그 수 비례 `perTag`.
+- **보호막(`SHIELD`)**: 전투 시작 시 0, 종료 시 초기화. 피격 피해를 먼저 흡수하며 흡수분은 HP 감소와 퇴각 게이지에 포함되지 않습니다.
+- **전투 중 퇴각**: 누적 피해가 최대 체력의 40%에 도달하면(적/플레이어 전투력 비율 1~2배 보정) 퇴각 지점을 저장합니다. 서버는 전반부와 AES-GCM 암호화 후반부를 내려주며, 5초 내 `RETREAT` 시 전반부 상태만 반영해 직전 위치로 복귀하고, 만료 후 `CONTINUE` 시 정산 및 복호화 키를 반환합니다.
 
-탐사 시작이나 전투 없이 도착했을 때 서버는 감지 범위 안에 고스트가 있는 격자 구역을 모두 반환한다. 같은 구역의 고스트는 신호 하나로 묶으며, 서버는 구역 중심과 반경만 내려준다. 지도는 정지 중 약 3초마다 구역별로 첫 물결과 0.3초 뒤의 약한 잔향을 표시한다. 다음 이동과 전투 중에는 숨기며, 도착 시 감지 구역을 갱신한다. 파동을 반복할 때 추가 서버 요청은 발생하지 않는다.
+### 무기 조합 (`packages/types/src/crafting.ts`)
 
-## 지도·한림그룹·첫 임무
+- 조합 설비 건물(`building.category` 존재)에서 건물 카테고리와 레시피가 일치할 때 T1/T2 업그레이드를 수행합니다(T2는 중앙 설비, 건물당 탐사 1회, 조합 건물은 수색 불가).
+- 재료는 아이템 ID가 아닌 `craftTags`(일반 6종: 결속·전도·점화·생체·광학·방호 / 희귀 3종: 고강도·고출력·약리) 슬롯 일치로 소모하며, 희귀 재료는 보유한 일반 태그로 일반 칸도 채울 수 있습니다.
 
-플레이어 고스트 추적 자리가 비면 탐사당 최대 2개의 NPC 고스트가 지정 도로를 순찰한다. 순찰 경로는 진입 지점별로 배정하며 시작 위치는 탐사별로 달라진다. 플레이어 고스트와 같은 도착 시각·위치·역방향 교차 규칙으로 조우하고, 승리한 순찰 상대는 그 탐사에서 다시 등장하지 않는다.
+### 임무 대화 체인
 
-지도 원본은 `packages/types/src/assets/map_graph.json` 하나다. 지도 버전은 `seopo-prototype-1`이다. 클라이언트와 서버는 같은 원본을 사용한다.
+- 서버 전용 대화 그래프(`apps/server/src/logic/questDialogue.ts`, `story.ts`)로 진행하며, 원고 원본은 [docs/quest-story-dialogue.md](./docs/quest-story-dialogue.md)입니다.
+- 1~3막 총 6개 임무 체인(4차 최 사장/조 시설과장 분기, 6차 조·윤·최 3결말)으로 구성됩니다.
+- 탐사 중 대화·수락은 시간을 쓰지 않으며, 탐사 중 생긴 지급품은 `QuestDelivery`에 쌓였다가 탐사 종료 후 지급됩니다. 전달·소모 선택지는 `BASE_ONLY` 노드에서만 진행됩니다.
 
-탐사 준비에서 진입 지점 0·37·93 중 하나를 고른다. 배치 요청은 선택한 `entryNodeId`와 선택적 장비·가방 변경을 함께 받는다. 생략하면 기본 진입점 0을 사용한다. 세션의 진입 지점과 0라운드 스냅샷 위치는 서버가 확정한다. 탈출 지점은 0이다.
+### 거점 거래소 및 유전자
 
-이동 중 같은 라운드에 추적 중인 고스트와 같은 노드에 도착하거나 같은 도로를 반대 방향으로 지나면, 플레이어의 도착 노드에서 이동을 멈추고 전투한다. 거점 0에서는 일반 조우가 발생하지 않는다. 첫 임무의 기록 회수 조우는 시설 26에서 별도로 처리한다.
-
-첫 임무는 구호 장비 수령 → 시설 26으로 이동 → 통제 요원 또는 고스트 전투 → 기록 확보 → 탈출 → 보고다. 기록을 확보한 탐사에서 사망하면 회수 단계로 되돌린다. 보고 시 보상과 ‘복귀 개체 관측 기록’을 한 번만 공개한다.
-
-### 임무 대화(채팅형)
-
-임무는 서버 전용 대화 그래프(`apps/server/src/logic/questDialogue.ts`, 정의는 `logic/story.ts`)로 진행한다. 노드는 대사(LINES)·선택(CHOICE)·조건 분기(BRANCH)·목표 대기(AWAIT_OBJECTIVE)·종료(END)이며, 선형 임무는 선택지가 하나인 그래프다. 서버가 노드에 들어갈 때 선택지를 확정해 저장하고, 클라이언트는 내려받은 기록과 선택지만 그린다. 선택 요청은 요청 ID·순번으로 재시도·중복 클릭을 걸러 효과를 한 번만 실행하며, 확정 뒤 조건이 깨지면 409와 최신 대화를 돌려준다.
-
-- 임무는 여러 개를 동시에 수락할 수 있다. 같은 시설을 목표로 하는 임무는 동시에 수락할 수 없다. 목표는 수락 때 확정되며 바꿀 수 없다.
-- 탐사 중에도 대화·수락할 수 있고 탐사 시간을 쓰지 않는다. 아이템·크레딧은 탐사 중에 주고받지 않는다. 탐사 중 생긴 지급은 탐사 종료 후 지급하고, 전달(소모) 선택지는 거점에서만 진행한다.
-- 거절은 제안 대화의 마지막 선택지에서만 둘 수 있다. 1막 임무는 체인을 가르지 않는다. 정의 검증과 체인 전수 탐색 테스트(`logic/questDialogue.test.ts`)로 이 규칙과 막힘 없는 진행을 확인한다.
-- 새 연락은 메시지형 토스트와 임무 탭의 빨간 점으로 알린다. 전투 재생 중에는 토스트를 미룬다.
-
-## 무기 조합
-
-조합 설비 건물(`building.category`가 있는 건물)에서 기반 무기를 T1, T1을 T2로 업그레이드한다. 레시피는 `packages/types/src/crafting.ts`가 단일 원본이다.
-
-- 건물 카테고리가 레시피와 같아야 한다. T2는 중앙 설비에서만 가능하다. 설비는 건물당 탐사 1회만 쓸 수 있고, 조합 건물에서는 수색할 수 없다.
-- 재료는 아이템 ID가 아니라 조합 전용 태그(`craftTags`, 전투 태그와 별개)로 요구한다. 일반 태그는 결속·전도·점화·생체·광학·방호, 희귀 태그는 고강도·고출력·약리다.
-- T1은 일반 태그 2칸, T2는 희귀 태그 1칸과 일반 태그 1칸이다. 슬롯마다 태그가 맞는 재료 1개를 소모한다. 희귀 재료는 갖고 있는 일반 태그로 일반 칸도 채울 수 있다.
-- 플레이어가 슬롯별로 소모할 재료를 고른다. 화면은 가치 합이 가장 낮은 조합을 미리 선택해 둔다. 장착 중인 재료도 고를 수 있다.
-- CRAFT 요청은 `recipeId`와 슬롯 순서대로 담은 `materialItemIds`를 받는다. 서버는 태그 일치와 보유 수량을 검증한다.
-
-## 확정하지 않은 서사·후속 범위
-
-세계관의 확정 설정은 [세계관 문서](./docs/SF-생존-게임-세계관.md)를 기준으로 한다. 인물 표식·임무명·대사·보상은 제안이다. 동시 추적 수는 플레이테스트에서 조정할 초기값이다.
-
-오너는 미공개 → 단일 인물로 인식 → 복수 개체 확인의 공개 구조만 준비했다. 첫 임무는 초기 단계만 연다. 후기 단계는 테스트에서 검증한 표식이며 실제 인물·세계선·등장 임무가 확정된 것은 아니다.
-
-실제 로그인, 외부 DB 적용·배포, 정식 수집 경제, 동시 복수 편성, 추가 임무와 균형·성능 조정은 후속 작업이다.
-
-
-## 전투 중 퇴각
-
-플레이어가 받은 누적 피해가 최대 체력의 40%에 도달하면 퇴각 게이지가 찬다. 적 전투력을 플레이어 전투력으로 나눈 값을 1~2 사이로 제한해 증가량에 곱한다. 전투력은 최대 체력과 장착한 공격 무기의 피해량·쿨다운·시전 시간으로 계산한다. 게이지가 찬 순간 플레이어가 살아 있으면 그 피해 직후의 상태를 퇴각 지점으로 저장한다.
-
-서버는 전체 전투를 미리 계산하고, 선택이 가능한 경우 전반부 로그와 AES-GCM으로 암호화한 후반부를 반환한다. 게이지를 채운 피해 연출과 함께 `OPEN`을 보내며, 서버가 저장한 5초의 기한에 맞춰 막대가 줄어든다. 시간 내 `RETREAT`를 받으면 전반부의 체력·스태미나만 반영하고, 만료 후 `CONTINUE`를 받으면 전투를 정산하고 복호화 키를 반환한다. 같은 전투에 재요청하면 저장된 결정을 반환한다.
-
-도로 조우에서 퇴각하면 직전 노드로, 같은 노드의 건물 이동에서 퇴각하면 출발 건물 또는 도로 위치로 돌아간다. 이동 없이 시작한 전투에서는 해당 위치에 남는다. 이미 경과한 탐사 시간은 유지한다. 복귀 동작에는 추가 시간과 조우 판정이 없으며 전투 승리 보상, 고스트 처치, 임무 진행은 적용하지 않는다.
+- **거래소(`/base/market`)**: `User.credits` + `MarketListing` 기반 5분 최고가 경매, NPC 유동성 공급 매물, 즉시 매각을 지원합니다.
+- **유전자**: 모든 생존자는 기본 능력치를 공유하고 고유+공통 유전자 풀에서 랜덤 조합으로 생성되며, 거점 윤 책임연구원을 통해 슬롯 재조합(`reroll` → `commit`)할 수 있습니다.
