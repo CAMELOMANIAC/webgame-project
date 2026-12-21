@@ -173,12 +173,12 @@ export function registerSimulationRoutes(fastify: FastifyInstance) {
   fastify.post("/battle/simulate", async (request, reply) => {
     try {
       const body = SimulateSchema.parse(request.body);
-      const players: BattleCombatant[] = body.players.map((player) => ({
+      const players = body.players.map((player) => ({
         ...player,
         weapons: player.weapons.map((weapon) =>
           weapon ? resolveCatalogWeaponData(weapon as WeaponData) : null,
         ) as BattleCombatant["weapons"],
-      }));
+      })) as BattleCombatant[];
       const result = simulateBattle(players);
       return result;
     } catch (error) {
