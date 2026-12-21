@@ -101,6 +101,7 @@ pnpm lint         # 전체 워크스페이스 ESLint 검사
 - **`src/db/schema.ts`**: PostgreSQL 14개 테이블, Enum, 인덱스, 관계(Relations) 및 추론 타입의 단일 원본입니다.
 - **`src/db/index.ts` & `src/db.ts`**: `postgres` 드라이버와 `drizzle-orm/postgres-js`를 사용합니다. Supabase Transaction Pooler 호환을 위해 `prepare: false` 옵션을 유지합니다.
 - **`src/services/` & `src/routes/`**: 비즈니스 로직(인벤토리/장비 원자적 이동, 탐사 세션 상태 전이, 고스트 매칭, 전투 계산, 퀘스트 진행)은 `src/services/`에서 트랜잭션으로 처리하고, `src/routes/`는 입력 검증과 HTTP 응답 매핑을 담당합니다.
+- **Vercel 배포 타입 주의사항**: Vercel 배포 시 Node 빌더가 `strictNullChecks: false` 환경처럼 Zod 추론 타입을 재검사하므로, `.parse()` 결과를 엄격한 타입에 넘길 때는 명시적 단언(`as`) 또는 필드 매핑을 유지하세요.
 
 ### DB 스키마 반영 및 테스트 주의사항
 
