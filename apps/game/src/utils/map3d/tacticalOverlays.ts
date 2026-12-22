@@ -1,4 +1,5 @@
 import {
+  BUILDING_SCAN_RADIUS,
   classifyPathSegmentRisk,
   type EnemyNoiseSignal,
   type PathSegmentRisk,
@@ -487,7 +488,8 @@ export function createFogOfWarOverlay3D(): FogOfWarOverlay3D {
   const texSize = 1024;
   const half = texSize / 2;
   const worldRadius = 2000;
-  const gradEndWorldRadius = 150;
+  // 스캔 반경(BUILDING_SCAN_RADIUS=140) 내부의 건물이 50% 암막에 묻히지 않도록 안개 경계를 정렬
+  const gradEndWorldRadius = Math.round(BUILDING_SCAN_RADIUS * 1.75); // 245
   const gradEndTexRadius = gradEndWorldRadius * (half / worldRadius);
 
   const canvas = document.createElement("canvas");
@@ -497,9 +499,9 @@ export function createFogOfWarOverlay3D(): FogOfWarOverlay3D {
   if (ctx) {
     const grad = ctx.createRadialGradient(half, half, 0, half, half, gradEndTexRadius);
     grad.addColorStop(0, "rgba(6, 7, 10, 0)");
-    grad.addColorStop(0.15, "rgba(6, 7, 10, 0)");
-    grad.addColorStop(0.3, "rgba(6, 7, 10, 0.2)");
-    grad.addColorStop(0.5, "rgba(6, 7, 10, 0.5)");
+    grad.addColorStop(0.34, "rgba(6, 7, 10, 0)"); // ~83까지 완전 투명
+    grad.addColorStop(0.57, "rgba(6, 7, 10, 0.18)"); // 스캔 경계(~140)에서 얕게 시작
+    grad.addColorStop(0.86, "rgba(6, 7, 10, 0.5)"); // ~211에서 최대 암막 도달
     grad.addColorStop(1, "rgba(6, 7, 10, 0.5)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, texSize, texSize);
