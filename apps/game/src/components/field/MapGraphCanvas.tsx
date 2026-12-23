@@ -515,6 +515,7 @@ const MapGraphCanvas = ({
       if (isCombat) {
         handles.hoverOverlay.clear();
         handles.scanPulse.cancel();
+        handles.buildings.clearRevealPings();
         pulseDimmedIdsRef.current.clear();
         scanMaskActiveRef.current = false;
       }
@@ -987,9 +988,10 @@ const MapGraphCanvas = ({
         lockdownWarning.setPulseAlpha(0.15 + 0.63 * pulse);
       }
 
-      // 4.5. 건물 스캔 펄스 업데이트
+      // 4.5. 건물 스캔 펄스 & 발견 단발 핑 업데이트
       if (!isCombatRef.current) {
         scanPulse.update(now);
+        buildingsRes.updateRevealPings(now);
       }
 
       // 5. 카메라·안개·오버레이 크기 동기화
@@ -1958,7 +1960,7 @@ const MapGraphCanvas = ({
       }
     }
 
-    handles.buildings.updateTint(lootedSet, lockedSet, inactiveSet);
+    handles.buildings.updateTint(lootedSet, lockedSet, inactiveSet, effectiveDiscoveredSet);
     const hasWarnings = handles.lockdownWarning.updateBuildings(
       combatNow ? [] : warningBuildings,
     );
@@ -2036,6 +2038,8 @@ const MapGraphCanvas = ({
       },
       onReveal: (buildingId) => {
         visibleDiscoveredIdsRef.current.add(buildingId);
+        handles.buildings.markDiscovered(buildingId);
+        handles.buildings.triggerRevealPing(buildingId, performance.now());
       },
       onComplete: () => {
         scanMaskActiveRef.current = false;

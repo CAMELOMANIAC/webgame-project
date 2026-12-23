@@ -24,6 +24,7 @@ import {
   Plane,
   type Raycaster,
   RepeatWrapping,
+  ShaderMaterial,
   ShapeUtils,
   Sprite,
   SpriteMaterial,
@@ -69,13 +70,17 @@ const COLOR_NORMAL_ROOF = new Color("#222228");
 const COLOR_NORMAL_WALL_TOP = new Color("#17171d");
 const COLOR_NORMAL_WALL_BOTTOM = new Color("#0b0b0e");
 
+const COLOR_DISCOVERED_ROOF = new Color("#2d2d37");
+const COLOR_DISCOVERED_WALL_TOP = new Color("#202029");
+const COLOR_DISCOVERED_WALL_BOTTOM = new Color("#0d0d12");
+
 const COLOR_SPECIAL_ROOF = new Color("#2b2b34");
 const COLOR_SPECIAL_WALL_TOP = new Color("#1d1d24");
 const COLOR_SPECIAL_WALL_BOTTOM = new Color("#0c0c10");
 
-const COLOR_DIMMED_ROOF = new Color("#101014");
-const COLOR_DIMMED_WALL_TOP = new Color("#0a0a0d");
-const COLOR_DIMMED_WALL_BOTTOM = new Color("#070709");
+const COLOR_DIMMED_ROOF = new Color("#0d0d11");
+const COLOR_DIMMED_WALL_TOP = new Color("#08080b");
+const COLOR_DIMMED_WALL_BOTTOM = new Color("#060608");
 
 /** XZ 평면 다각형의 부호 면적을 구한다. */
 function polygonSignedAreaXZ(points: readonly MapPoint[]): number {
@@ -147,15 +152,23 @@ export interface BuildingsResources {
   group: Group;
   solidMesh: Mesh<BufferGeometry, MeshLambertMaterial>;
   normalOutlines: LineSegments<BufferGeometry, LineBasicMaterial>;
+  discoveredOutlines: LineSegments<BufferGeometry, LineBasicMaterial>;
   specialOutlines: LineSegments<BufferGeometry, LineBasicMaterial>;
   updateTint: (
     lootedIds: ReadonlySet<number>,
     lockedIds: ReadonlySet<number>,
     inactiveIds?: ReadonlySet<number>,
+    discoveredIds?: ReadonlySet<number>,
   ) => void;
   markDimmed: (buildingIds: readonly number[]) => void;
+  markDiscovered: (buildingId: number) => void;
+  triggerRevealPing: (buildingId: number, nowMs: number) => void;
+  updateRevealPings: (nowMs: number) => void;
+  clearRevealPings: () => void;
   dispose: () => void;
 }
+
+const REVEAL_PING_DURATION_MS = 480;
 
 export function buildBuildingsResources(buildings: readonly Building3D[]): BuildingsResources {
   const positions: number[] = [];
@@ -164,6 +177,7 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
 
   const normalOutlinePositions: number[] = [];
   const specialOutlinePositions: number[] = [];
+  const outlineSegmentsById = new Map<number, number[]>();
 
   const vertexRanges = new Map<number, BuildingVertexRange>();
   const isSpecialById = new Map<number, boolean>();
@@ -198,6 +212,7 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
     // 2. 외벽 쿼드 (상/하단 AO 버텍스 컬러 보간)
     const outlineArr = b.isSpecial ? specialOutlinePositions : normalOutlinePositions;
     const outlineY = h + (b.isSpecial ? 0.12 : 0.06);
+    const cachedOutline: number[] | null = b.isSpecial ? null : [];
     for (let i = 0; i < pts.length; i++) {
       const p1 = pts[i]!;
       const p2 = pts[(i + 1) % pts.length]!;
@@ -225,11 +240,17 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
       isTopWallVertexFlags.push(0, 1, 1);
 
       outlineArr.push(p1.x, outlineY, p1.y, p2.x, outlineY, p2.y);
+      if (cachedOutline) {
+        cachedOutline.push(p1.x, h + 0.1, p1.y, p2.x, h + 0.1, p2.y);
+      }
     }
 
     const vertexCount = positions.length / 3 - startVertex;
     vertexRanges.set(b.id, { startVertex, vertexCount });
     isSpecialById.set(b.id, b.isSpecial);
+    if (cachedOutline && cachedOutline.length > 0) {
+      outlineSegmentsById.set(b.id, cachedOutline);
+    }
   }
 
   const solidGeo = new BufferGeometry();
@@ -255,11 +276,50 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
   const normalOutlineMat = new LineBasicMaterial({
     color: 0x52525b,
     transparent: true,
-    opacity: 0.18,
+    opacity: 0.16,
     depthWrite: false,
   });
   const normalOutlines = new LineSegments(normalOutlineGeo, normalOutlineMat);
   normalOutlines.renderOrder = 6;
+
+  // 발견된 탐사 가능 일반 건물 정착 윤곽선 (무채색 헤어라인)
+  const discoveredOutlineGeo = new BufferGeometry();
+  const discoveredOutlineMat = new LineBasicMaterial({
+    color: 0xa1a1aa,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+  });
+  const discoveredOutlines = new LineSegments(discoveredOutlineGeo, discoveredOutlineMat);
+  discoveredOutlines.visible = false;
+  discoveredOutlines.renderOrder = 7;
+
+  // 스캔 파동 통과 순간 옥상 윤곽선 단발 핑 (1 드로우콜, 버텍스별 알파 감쇠)
+  const pingGeo = new BufferGeometry();
+  const pingMat = new ShaderMaterial({
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    vertexShader: `
+      attribute float aAlpha;
+      varying float vAlpha;
+      void main() {
+        vAlpha = aAlpha;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying float vAlpha;
+      void main() {
+        if (vAlpha <= 0.005) discard;
+        gl_FragColor = vec4(0.98, 0.98, 0.98, vAlpha);
+      }
+    `,
+  });
+  const pingLines = new LineSegments(pingGeo, pingMat);
+  pingLines.visible = false;
+  pingLines.frustumCulled = false;
+  pingLines.renderOrder = 9;
 
   const specialOutlineGeo = new BufferGeometry();
   specialOutlineGeo.setAttribute(
@@ -273,34 +333,46 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
     depthWrite: false,
   });
   const specialOutlines = new LineSegments(specialOutlineGeo, specialOutlineMat);
-  specialOutlines.renderOrder = 7;
+  specialOutlines.renderOrder = 8;
 
   const group = new Group();
-  group.add(solidMesh, normalOutlines, specialOutlines);
+  group.add(solidMesh, normalOutlines, discoveredOutlines, specialOutlines, pingLines);
 
   const roofFlags = new Uint8Array(isRoofVertexFlags);
   const topWallFlags = new Uint8Array(isTopWallVertexFlags);
   let lastDimmedIds = new Set<number>();
+  let lastDiscoveredIds = new Set<number>();
+  const activePings = new Map<number, number>(); // buildingId -> startTimeMs
 
-  const applyBuildingColor = (buildingId: number, dimmed: boolean) => {
+  type TintState = "normal" | "discovered" | "dimmed";
+  const applyBuildingColor = (buildingId: number, state: TintState) => {
     const range = vertexRanges.get(buildingId);
     if (!range) return;
     const isSpecial = isSpecialById.get(buildingId) ?? false;
-    const roofC = dimmed
-      ? COLOR_DIMMED_ROOF
-      : isSpecial
-        ? COLOR_SPECIAL_ROOF
-        : COLOR_NORMAL_ROOF;
-    const topWallC = dimmed
-      ? COLOR_DIMMED_WALL_TOP
-      : isSpecial
-        ? COLOR_SPECIAL_WALL_TOP
-        : COLOR_NORMAL_WALL_TOP;
-    const bottomWallC = dimmed
-      ? COLOR_DIMMED_WALL_BOTTOM
-      : isSpecial
-        ? COLOR_SPECIAL_WALL_BOTTOM
-        : COLOR_NORMAL_WALL_BOTTOM;
+    const roofC =
+      state === "dimmed"
+        ? COLOR_DIMMED_ROOF
+        : isSpecial
+          ? COLOR_SPECIAL_ROOF
+          : state === "discovered"
+            ? COLOR_DISCOVERED_ROOF
+            : COLOR_NORMAL_ROOF;
+    const topWallC =
+      state === "dimmed"
+        ? COLOR_DIMMED_WALL_TOP
+        : isSpecial
+          ? COLOR_SPECIAL_WALL_TOP
+          : state === "discovered"
+            ? COLOR_DISCOVERED_WALL_TOP
+            : COLOR_NORMAL_WALL_TOP;
+    const bottomWallC =
+      state === "dimmed"
+        ? COLOR_DIMMED_WALL_BOTTOM
+        : isSpecial
+          ? COLOR_SPECIAL_WALL_BOTTOM
+          : state === "discovered"
+            ? COLOR_DISCOVERED_WALL_BOTTOM
+            : COLOR_NORMAL_WALL_BOTTOM;
 
     const end = range.startVertex + range.vertexCount;
     for (let v = range.startVertex; v < end; v++) {
@@ -312,10 +384,43 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
     }
   };
 
+  const rebuildDiscoveredOutlines = () => {
+    if (lastDiscoveredIds.size === 0) {
+      discoveredOutlines.visible = false;
+      return;
+    }
+    const segs: number[] = [];
+    for (const id of lastDiscoveredIds) {
+      const cached = outlineSegmentsById.get(id);
+      if (!cached) continue;
+      for (let i = 0; i < cached.length; i++) {
+        segs.push(cached[i]!);
+      }
+    }
+    if (segs.length === 0) {
+      discoveredOutlines.visible = false;
+      return;
+    }
+    discoveredOutlineGeo.setAttribute("position", new BufferAttribute(new Float32Array(segs), 3));
+    discoveredOutlineGeo.computeBoundingSphere();
+    discoveredOutlines.visible = true;
+  };
+
+  const getState = (
+    id: number,
+    dimmedSet: ReadonlySet<number>,
+    discoveredSet: ReadonlySet<number>,
+  ): TintState => {
+    if (dimmedSet.has(id)) return "dimmed";
+    if (discoveredSet.has(id)) return "discovered";
+    return "normal";
+  };
+
   const updateTint = (
     lootedIds: ReadonlySet<number>,
     lockedIds: ReadonlySet<number>,
     inactiveIds?: ReadonlySet<number>,
+    discoveredIds?: ReadonlySet<number>,
   ) => {
     const nextDimmed = new Set<number>();
     for (const id of lootedIds) nextDimmed.add(id);
@@ -324,48 +429,157 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
       for (const id of inactiveIds) nextDimmed.add(id);
     }
 
-    let changed = false;
-    for (const id of lastDimmedIds) {
-      if (!nextDimmed.has(id)) {
-        applyBuildingColor(id, false);
-        changed = true;
+    const nextDiscovered = new Set<number>();
+    if (discoveredIds) {
+      for (const id of discoveredIds) {
+        if (isSpecialById.get(id) || nextDimmed.has(id)) continue;
+        nextDiscovered.add(id);
       }
     }
-    for (const id of nextDimmed) {
-      if (!lastDimmedIds.has(id)) {
-        applyBuildingColor(id, true);
-        changed = true;
+
+    const affected = new Set<number>();
+    for (const id of lastDimmedIds) affected.add(id);
+    for (const id of nextDimmed) affected.add(id);
+    for (const id of lastDiscoveredIds) affected.add(id);
+    for (const id of nextDiscovered) affected.add(id);
+
+    let colorChanged = false;
+    for (const id of affected) {
+      const prevState = getState(id, lastDimmedIds, lastDiscoveredIds);
+      const nextState = getState(id, nextDimmed, nextDiscovered);
+      if (prevState !== nextState) {
+        applyBuildingColor(id, nextState);
+        colorChanged = true;
       }
     }
+
+    let discoveredOutlineChanged = lastDiscoveredIds.size !== nextDiscovered.size;
+    if (!discoveredOutlineChanged) {
+      for (const id of nextDiscovered) {
+        if (!lastDiscoveredIds.has(id)) {
+          discoveredOutlineChanged = true;
+          break;
+        }
+      }
+    }
+
     lastDimmedIds = nextDimmed;
-    if (changed) {
+    lastDiscoveredIds = nextDiscovered;
+
+    if (colorChanged) {
       colorAttr.needsUpdate = true;
+    }
+    if (discoveredOutlineChanged) {
+      rebuildDiscoveredOutlines();
     }
   };
 
   const markDimmed = (buildingIds: readonly number[]) => {
-    let changed = false;
+    let colorChanged = false;
+    let discoveredChanged = false;
     for (const id of buildingIds) {
       if (lastDimmedIds.has(id)) continue;
-      applyBuildingColor(id, true);
+      applyBuildingColor(id, "dimmed");
       lastDimmedIds.add(id);
-      changed = true;
+      colorChanged = true;
+      if (lastDiscoveredIds.delete(id)) {
+        discoveredChanged = true;
+      }
     }
-    if (changed) {
+    if (colorChanged) {
       colorAttr.needsUpdate = true;
+    }
+    if (discoveredChanged) {
+      rebuildDiscoveredOutlines();
     }
   };
 
+  const markDiscovered = (buildingId: number) => {
+    if (isSpecialById.get(buildingId) || lastDimmedIds.has(buildingId)) return;
+    if (lastDiscoveredIds.has(buildingId)) return;
+    lastDiscoveredIds.add(buildingId);
+    applyBuildingColor(buildingId, "discovered");
+    colorAttr.needsUpdate = true;
+    rebuildDiscoveredOutlines();
+  };
+
+  const triggerRevealPing = (buildingId: number, nowMs: number) => {
+    if (isSpecialById.get(buildingId) || !outlineSegmentsById.has(buildingId)) return;
+    activePings.set(buildingId, nowMs);
+  };
+
+  const updateRevealPings = (nowMs: number) => {
+    if (activePings.size === 0) {
+      pingLines.visible = false;
+      return;
+    }
+
+    const posArr: number[] = [];
+    const alphaArr: number[] = [];
+
+    for (const [id, startedAt] of activePings) {
+      const elapsed = nowMs - startedAt;
+      if (elapsed >= REVEAL_PING_DURATION_MS) {
+        activePings.delete(id);
+        continue;
+      }
+      const cached = outlineSegmentsById.get(id);
+      if (!cached) {
+        activePings.delete(id);
+        continue;
+      }
+      const t = Math.max(0, Math.min(1, elapsed / REVEAL_PING_DURATION_MS));
+      // 네온/점멸 없이 #fafafa 0.85에서 0으로 부드럽게 감쇠 (정착 #a1a1aa 윤곽과 자연스럽게 합류)
+      const alpha = 0.85 * Math.pow(1 - t, 1.6);
+      for (let i = 0; i < cached.length; i += 3) {
+        posArr.push(cached[i]!, cached[i + 1]! + 0.04, cached[i + 2]!);
+        alphaArr.push(alpha);
+      }
+    }
+
+    if (posArr.length === 0) {
+      pingLines.visible = false;
+      return;
+    }
+
+    pingGeo.setAttribute("position", new BufferAttribute(new Float32Array(posArr), 3));
+    pingGeo.setAttribute("aAlpha", new BufferAttribute(new Float32Array(alphaArr), 1));
+    pingLines.visible = true;
+  };
+
+  const clearRevealPings = () => {
+    activePings.clear();
+    pingLines.visible = false;
+  };
+
   const dispose = () => {
+    clearRevealPings();
     solidGeo.dispose();
     solidMat.dispose();
     normalOutlineGeo.dispose();
     normalOutlineMat.dispose();
+    discoveredOutlineGeo.dispose();
+    discoveredOutlineMat.dispose();
+    pingGeo.dispose();
+    pingMat.dispose();
     specialOutlineGeo.dispose();
     specialOutlineMat.dispose();
   };
 
-  return { group, solidMesh, normalOutlines, specialOutlines, updateTint, markDimmed, dispose };
+  return {
+    group,
+    solidMesh,
+    normalOutlines,
+    discoveredOutlines,
+    specialOutlines,
+    updateTint,
+    markDimmed,
+    markDiscovered,
+    triggerRevealPing,
+    updateRevealPings,
+    clearRevealPings,
+    dispose,
+  };
 }
 
 export interface LockdownWarningOverlay {
