@@ -7,15 +7,17 @@ export const RETREAT_STATUS = {
   DETECTED: "교전시작",
   PREPARING: "경로확보 중",
   READY: "퇴각 가능",
+  CONTINUED: "교전 계속",
   EXPIRED: "시간 만료",
 } as const;
 
 export type RetreatStatusKey = keyof typeof RETREAT_STATUS;
 export type RetreatStatus = (typeof RETREAT_STATUS)[RetreatStatusKey];
+export type RetreatClosedState = "CONTINUED" | "EXPIRED";
 
 export interface RetreatButtonProps {
   gauge: number;
-  expired?: boolean;
+  closedState?: RetreatClosedState | null;
   countdown?: { endsAt: number; durationMs: number };
   pending?: boolean;
   onRetreat?: () => void;
@@ -24,14 +26,14 @@ export interface RetreatButtonProps {
 
 export const RetreatButton = ({
   gauge,
-  expired,
+  closedState,
   countdown,
   pending = false,
   onRetreat,
   onContinue,
 }: RetreatButtonProps) => {
-  const statusKey: RetreatStatusKey = expired
-    ? "EXPIRED"
+  const statusKey: RetreatStatusKey = closedState
+    ? closedState
     : countdown || (gauge >= 100 && onRetreat)
       ? "READY"
       : gauge > 0

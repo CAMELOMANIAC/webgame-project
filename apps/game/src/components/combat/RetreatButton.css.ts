@@ -92,6 +92,12 @@ export const button = recipe({
           },
         },
       },
+      CONTINUED: {
+        backgroundColor: vars.surface.low,
+        borderColor: vars.border.strong,
+        color: vars.text.primary,
+        cursor: "default",
+      },
       EXPIRED: {
         backgroundColor: vars.surface.low,
         borderColor: vars.border.negative,
@@ -137,6 +143,7 @@ export const statusDot = recipe({
       DETECTED: { backgroundColor: vars.color.negative },
       PREPARING: { backgroundColor: vars.color.positive },
       READY: { backgroundColor: vars.color.ctaFg },
+      CONTINUED: { backgroundColor: vars.text.muted },
       EXPIRED: { backgroundColor: vars.text.disabled },
     },
     blinking: {
@@ -181,6 +188,7 @@ export const gaugeBar = recipe({
       DETECTED: { backgroundColor: vars.color.negative },
       PREPARING: { backgroundColor: vars.color.positive },
       READY: { backgroundColor: vars.color.ctaFg, width: "100%" },
+      CONTINUED: { backgroundColor: vars.border.grid },
       EXPIRED: { backgroundColor: vars.border.grid },
     },
     blinking: {
