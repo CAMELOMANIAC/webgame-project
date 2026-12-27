@@ -28,7 +28,10 @@ import {
 import compass from "@/assets/compass.svg";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { battleCenterAtom } from "@/atoms/battleLayoutAtom";
-import { pendingNavigationAtom, pendingNavigationKey } from "@/atoms/pendingNavigationAtom";
+import {
+  pendingNavigationAtom,
+  pendingNavigationKey,
+} from "@/atoms/pendingNavigationAtom";
 import {
   currentNodeIdAtom,
   enemyNoiseSignalsAtom,
@@ -55,7 +58,10 @@ import {
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import { getBuildingCenter } from "@/utils/getBuildingCenter";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
-import type { NavigateRaidParams, NavigateRaidResponse } from "@/utils/hooks/useNavigateRaid";
+import type {
+  NavigateRaidParams,
+  NavigateRaidResponse,
+} from "@/utils/hooks/useNavigateRaid";
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
 import {
   applyCameraStateToPerspectiveCamera,
@@ -128,7 +134,10 @@ import {
   type TargetMarker3D,
 } from "@/utils/map3d/tacticalOverlays";
 import { findShortestPath } from "@/utils/pathfinding";
-import { OUTRO_ZOOM_SECONDS, registerLiveMapCameraReader } from "@/utils/raidOutro";
+import {
+  OUTRO_ZOOM_SECONDS,
+  registerLiveMapCameraReader,
+} from "@/utils/raidOutro";
 import { readApiResponse } from "@/utils/request";
 import { createRTreeIndex, searchRTreeIndex } from "@/utils/rtreeCulling";
 
@@ -224,18 +233,22 @@ const MAP_BOUNDS: MapBounds = nodes.reduce(
   { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity },
 );
 
-const buildings: Building3D[] = ((mapData.buildings || []) as unknown as MapBuilding[]).map(
-  (b) => ({
-    ...b,
-    flatPoints: b.coordinates.flatMap((p) => [p.x, p.y]),
-    extrudedHeight: getBuildingExtrudedHeight(b),
-    isSpecial: Boolean(b.category),
-  }),
-);
+const buildings: Building3D[] = (
+  (mapData.buildings || []) as unknown as MapBuilding[]
+).map((b) => ({
+  ...b,
+  flatPoints: b.coordinates.flatMap((p) => [p.x, p.y]),
+  extrudedHeight: getBuildingExtrudedHeight(b),
+  isSpecial: Boolean(b.category),
+}));
 const BUILDINGS_BY_ID = new Map(buildings.map((b) => [b.id, b]));
 
 // 2D R-tree (rbush) 인덱스 구축 (STR Bulk-loading 1회 사전 생성)
-const indexedNodes: IndexedNode[] = nodes.map((n, idx) => ({ id: idx, x: n.x, y: n.y }));
+const indexedNodes: IndexedNode[] = nodes.map((n, idx) => ({
+  id: idx,
+  x: n.x,
+  y: n.y,
+}));
 
 const nodesRTreeResult = createRTreeIndex(indexedNodes, (item) => ({
   minX: item.x,
@@ -274,7 +287,8 @@ const buildCoordPath = (
       return coordPath;
     }
     const destination = getBuildingCenter(targetB);
-    return Math.hypot(destination.x - startPos.x, destination.y - startPos.y) > 0.1
+    return Math.hypot(destination.x - startPos.x, destination.y - startPos.y) >
+      0.1
       ? [startPos, destination]
       : coordPath;
   }
@@ -333,7 +347,11 @@ interface SceneHandles {
 
 interface MapGraphCanvasProps {
   isCombat?: boolean;
-  navigateRaid: UseMutationResult<NavigateRaidResponse, Error, NavigateRaidParams>;
+  navigateRaid: UseMutationResult<
+    NavigateRaidResponse,
+    Error,
+    NavigateRaidParams
+  >;
   triggerCombat: (log: BattleLog) => void;
 }
 
@@ -367,7 +385,9 @@ const MapGraphCanvas = ({
   const scanMaskActiveRef = useRef(false);
   const syncBuildingOverlaysRef = useRef<() => void>(() => undefined);
 
-  const noiseWaveControllersRef = useRef<Map<string, NoiseWaveController>>(new Map());
+  const noiseWaveControllersRef = useRef<Map<string, NoiseWaveController>>(
+    new Map(),
+  );
   const activeNearKeysRef = useRef<Set<string>>(new Set());
 
   const [isSceneReady, setIsSceneReady] = useState(false);
@@ -477,16 +497,18 @@ const MapGraphCanvas = ({
   const [targetNodeId, setTargetNodeId] = useAtom(targetNodeIdAtom);
   const [targetBuildingId, setTargetBuildingId] = useAtom(targetBuildingIdAtom);
   const [requestedNodeId, setRequestedNodeId] = useAtom(requestedNodeIdAtom);
-  const [requestedBuildingId, setRequestedBuildingId] = useAtom(requestedBuildingIdAtom);
+  const [requestedBuildingId, setRequestedBuildingId] = useAtom(
+    requestedBuildingIdAtom,
+  );
   const { data: raidRules } = useRaidRules();
   const raidRulesRef = useRef(raidRules);
   useEffect(() => {
     raidRulesRef.current = raidRules;
   }, [raidRules]);
 
-  const selectTargetRef = useRef<(nodeId: number, targetB?: Building3D) => void>(
-    () => undefined,
-  );
+  const selectTargetRef = useRef<
+    (nodeId: number, targetB?: Building3D) => void
+  >(() => undefined);
   const [shortestPath, setShortestPath] = useAtom(shortestPathAtom);
   const [isNavigating, setIsNavigating] = useAtom(isNavigatingAtom);
   const setNavigationProgress = useSetAtom(navigationProgressAtom);
@@ -510,7 +532,9 @@ const MapGraphCanvas = ({
     const handles = handlesRef.current;
     if (handles) {
       handles.exitMarkers.setVisible(!isCombat);
-      handles.playerMarker.setVisible(!isCombat && Boolean(playerCoordsRef.current));
+      handles.playerMarker.setVisible(
+        !isCombat && Boolean(playerCoordsRef.current),
+      );
       handles.noiseRipple.group.visible = !isCombat;
       if (isCombat) {
         handles.hoverOverlay.clear();
@@ -595,18 +619,23 @@ const MapGraphCanvas = ({
   };
 
   const hasActiveRaid =
-    characterData?.raw.isRaiding && characterData.raw.activeRaid?.status === "ACTIVE";
+    characterData?.raw.isRaiding &&
+    characterData.raw.activeRaid?.status === "ACTIVE";
 
   const startNavigation = (path: number[], targetB?: Building3D | null) => {
     if (!hasActiveRaid || isNavigating || isCombat) return;
     if (
       characterData &&
-      pendingNavigations[pendingNavigationKey(characterData.raw.userId, characterData.raw.id)]
+      pendingNavigations[
+        pendingNavigationKey(characterData.raw.userId, characterData.raw.id)
+      ]
     ) {
       return;
     }
     if (!characterData?.raw.id) {
-      console.warn("[Navigation] characterData not ready, skipping navigation start.");
+      console.warn(
+        "[Navigation] characterData not ready, skipping navigation start.",
+      );
       return;
     }
 
@@ -640,7 +669,9 @@ const MapGraphCanvas = ({
     setNavigationStartTime(characterData.raw.activeRaid?.time ?? 0);
     setIsNavigating(true);
 
-    let reqEquipment: { weaponMasterId: string; slotIndex: number }[] | undefined = undefined;
+    let reqEquipment:
+      | { weaponMasterId: string; slotIndex: number }[]
+      | undefined = undefined;
     let reqInventory:
       | { weaponMasterId: string; slotIndex: number; quantity: number }[]
       | undefined = undefined;
@@ -672,19 +703,27 @@ const MapGraphCanvas = ({
       },
       {
         onSuccess: (res) => {
-          if (getDefaultStore().get(selectedUserIdAtom) !== characterData.raw.userId) return;
+          if (
+            getDefaultStore().get(selectedUserIdAtom) !==
+            characterData.raw.userId
+          )
+            return;
           navigateRaidResponseRef.current = res;
           setIsInventoryDirty(false);
         },
         onError: (err) => {
-          if (getDefaultStore().get(selectedUserIdAtom) !== characterData.raw.userId) return;
+          if (
+            getDefaultStore().get(selectedUserIdAtom) !==
+            characterData.raw.userId
+          )
+            return;
           console.error("Failed to pre-roll encounters:", err);
           scanMaskActiveRef.current = false;
           pulseDimmedIdsRef.current.clear();
           syncBuildingOverlaysRef.current();
           setTargetNodeId(null);
           lockCameraYawRef.current = false;
-        setIsNavigating(false);
+          setIsNavigating(false);
           void queryClient.invalidateQueries({ queryKey: ["character"] });
         },
       },
@@ -802,7 +841,12 @@ const MapGraphCanvas = ({
     const fog = new FogExp2(0x09090b, 0.0005);
     scene.fog = fog;
 
-    const camera = new PerspectiveCamera(CAMERA_FOV_DEG, initW / initH, 1, 6000);
+    const camera = new PerspectiveCamera(
+      CAMERA_FOV_DEG,
+      initW / initH,
+      1,
+      6000,
+    );
     const initialOutro = getDefaultStore().get(raidOutroAtom);
     if (initialOutro) {
       const initialState =
@@ -817,7 +861,10 @@ const MapGraphCanvas = ({
       cameraStateRef.current = initialState;
       applyCameraStateToPerspectiveCamera(camera, initialState);
     } else {
-      cameraStateRef.current.distance = distanceForScale(DEFAULT_NAV_SCALE, initH);
+      cameraStateRef.current.distance = distanceForScale(
+        DEFAULT_NAV_SCALE,
+        initH,
+      );
     }
 
     // Style A 매트 징크 빌딩 입체감을 살리는 절제된 2점 조명
@@ -907,7 +954,10 @@ const MapGraphCanvas = ({
       lastTime = now;
 
       const state = cameraStateRef.current;
-      const vh = Math.max(1, dimensionsRef.current.height || host.clientHeight || 1);
+      const vh = Math.max(
+        1,
+        dimensionsRef.current.height || host.clientHeight || 1,
+      );
 
       // 1. 이동 중 수동 조작 후 무조작 3.5초 경과 시 기본 3D 구도로 자동 복귀
       if (
@@ -927,14 +977,19 @@ const MapGraphCanvas = ({
         const rawT = Math.min(1, (now - tween.startTime) / tween.durationMs);
         const eased = easeInOutQuad(rawT);
         state.targetX =
-          tween.start.targetX + (tween.end.targetX - tween.start.targetX) * eased;
+          tween.start.targetX +
+          (tween.end.targetX - tween.start.targetX) * eased;
         state.targetZ =
-          tween.start.targetZ + (tween.end.targetZ - tween.start.targetZ) * eased;
+          tween.start.targetZ +
+          (tween.end.targetZ - tween.start.targetZ) * eased;
         state.distance =
-          tween.start.distance + (tween.end.distance - tween.start.distance) * eased;
-        state.pitch = tween.start.pitch + (tween.end.pitch - tween.start.pitch) * eased;
+          tween.start.distance +
+          (tween.end.distance - tween.start.distance) * eased;
+        state.pitch =
+          tween.start.pitch + (tween.end.pitch - tween.start.pitch) * eased;
         state.yaw =
-          tween.start.yaw + shortestAngleDelta(tween.start.yaw, tween.end.yaw) * eased;
+          tween.start.yaw +
+          shortestAngleDelta(tween.start.yaw, tween.end.yaw) * eased;
 
         if (rawT >= 1) {
           cameraTweenRef.current = null;
@@ -954,7 +1009,11 @@ const MapGraphCanvas = ({
         const playerPos = playerCoordsRef.current;
 
         if (!lockCameraYawRef.current) {
-          state.yaw = stepYawSmoothly(state.yaw, cameraTargetYawRef.current, dt);
+          state.yaw = stepYawSmoothly(
+            state.yaw,
+            cameraTargetYawRef.current,
+            dt,
+          );
         }
         state.distance += (targetDist - state.distance) * posLerp;
         state.pitch += (targetPitch - state.pitch) * posLerp;
@@ -976,7 +1035,10 @@ const MapGraphCanvas = ({
         const markerLerp = 1 - Math.exp(-10 * dt);
         const curRad = degToRad(markerDisplayDegRef.current);
         const targetRad = degToRad(playerRotationRef.current);
-        const nextDeg = ((curRad + shortestAngleDelta(curRad, targetRad) * markerLerp) * 180) / Math.PI;
+        const nextDeg =
+          ((curRad + shortestAngleDelta(curRad, targetRad) * markerLerp) *
+            180) /
+          Math.PI;
         markerDisplayDegRef.current = nextDeg;
         playerMarker.setRotationDeg(nextDeg);
       }
@@ -1040,7 +1102,13 @@ const MapGraphCanvas = ({
   // 1.6. 렌더러 리사이즈 동기화
   useEffect(() => {
     const handles = handlesRef.current;
-    if (!isSceneReady || !handles || dimensions.width <= 0 || dimensions.height <= 0) return;
+    if (
+      !isSceneReady ||
+      !handles ||
+      dimensions.width <= 0 ||
+      dimensions.height <= 0
+    )
+      return;
     handles.renderer.setSize(dimensions.width, dimensions.height);
     handles.camera.aspect = dimensions.width / dimensions.height;
     handles.camera.updateProjectionMatrix();
@@ -1064,7 +1132,10 @@ const MapGraphCanvas = ({
     if (!isSceneReady || !host || !handles) return;
 
     const { camera } = handles;
-    const activePointers = new Map<number, { clientX: number; clientY: number }>();
+    const activePointers = new Map<
+      number,
+      { clientX: number; clientY: number }
+    >();
 
     let mode: "none" | "pan" | "orbit" | "twoFinger" = "none";
     let hasMovedBeyondThreshold = false;
@@ -1175,7 +1246,11 @@ const MapGraphCanvas = ({
           }
         }
         if (closestNode) {
-          return { type: "node" as const, nodeId: closestNode.id, node: closestNode };
+          return {
+            type: "node" as const,
+            nodeId: closestNode.id,
+            node: closestNode,
+          };
         }
       }
 
@@ -1183,15 +1258,12 @@ const MapGraphCanvas = ({
       if (showBuildingsRef.current && eqScale >= FOG_VISIBLE_MIN_SCALE) {
         const ray = buildScreenRay(clientX, clientY, rect, camera);
         if (ray) {
-          const hitBuilding = raycastBuildingPrism(
-            ray,
-            buildingsRTree,
-            (b) =>
-              isBuildingLockedDown(
-                b,
-                activeRaidTimeRef.current,
-                activeRaidIdRef.current ?? "",
-              ),
+          const hitBuilding = raycastBuildingPrism(ray, buildingsRTree, (b) =>
+            isBuildingLockedDown(
+              b,
+              activeRaidTimeRef.current,
+              activeRaidIdRef.current ?? "",
+            ),
           );
           if (hitBuilding) {
             return { type: "building" as const, building: hitBuilding };
@@ -1210,7 +1282,10 @@ const MapGraphCanvas = ({
       if (isCombatRef.current || outroActiveRef.current) return;
       if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
 
-      activePointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+      activePointers.set(e.pointerId, {
+        clientX: e.clientX,
+        clientY: e.clientY,
+      });
       activePointerCountRef.current = activePointers.size;
       host.setPointerCapture(e.pointerId);
 
@@ -1227,7 +1302,10 @@ const MapGraphCanvas = ({
             1,
             Math.hypot(p2.clientX - p1.clientX, p2.clientY - p1.clientY),
           );
-          twoFingerStartScale = scaleForDistance(state.distance, getViewportHeight());
+          twoFingerStartScale = scaleForDistance(
+            state.distance,
+            getViewportHeight(),
+          );
           twoFingerPrevAngle = Math.atan2(
             p2.clientY - p1.clientY,
             p2.clientX - p1.clientX,
@@ -1236,7 +1314,12 @@ const MapGraphCanvas = ({
           twoFingerStartPitch = state.pitch;
           const centerX = (p1.clientX + p2.clientX) / 2;
           const centerY = (p1.clientY + p2.clientY) / 2;
-          twoFingerAnchorGround = screenToGroundPoint(centerX, centerY, rect, camera);
+          twoFingerAnchorGround = screenToGroundPoint(
+            centerX,
+            centerY,
+            rect,
+            camera,
+          );
         }
         return;
       }
@@ -1255,7 +1338,12 @@ const MapGraphCanvas = ({
           markManualStart();
         } else {
           mode = "pan";
-          panAnchorGround = screenToGroundPoint(e.clientX, e.clientY, rect, camera);
+          panAnchorGround = screenToGroundPoint(
+            e.clientX,
+            e.clientY,
+            rect,
+            camera,
+          );
         }
         benchmarkStatsRef.current.lastFrameTime = performance.now();
       }
@@ -1265,7 +1353,10 @@ const MapGraphCanvas = ({
       if (isCombatRef.current || outroActiveRef.current) return;
 
       if (activePointers.has(e.pointerId)) {
-        activePointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+        activePointers.set(e.pointerId, {
+          clientX: e.clientX,
+          clientY: e.clientY,
+        });
       }
 
       const rect = host.getBoundingClientRect();
@@ -1286,18 +1377,27 @@ const MapGraphCanvas = ({
           const centerY = (p1.clientY + p2.clientY) / 2;
 
           // 두 손가락 회전(yaw, 직전 프레임 누적 델타로 ±180° 경계 점프 방지) + 상하 기울기(pitch) + 핀치 줌
-          const angleDelta = shortestAngleDelta(twoFingerPrevAngle, currentAngle);
+          const angleDelta = shortestAngleDelta(
+            twoFingerPrevAngle,
+            currentAngle,
+          );
           twoFingerPrevAngle = currentAngle;
           state.yaw -= angleDelta;
           const dyPitch = twoFingerStartCenterY - centerY;
-          const nextScale = twoFingerStartScale * (currentDist / twoFingerStartDist);
+          const nextScale =
+            twoFingerStartScale * (currentDist / twoFingerStartDist);
           const pitchCap = computeZoomPitchCap(clampScale(nextScale));
           state.pitch = Math.min(
             pitchCap,
             clampPitch(twoFingerStartPitch + dyPitch * 0.006),
           );
 
-          applyZoomAtScreenPoint(nextScale, centerX, centerY, twoFingerAnchorGround);
+          applyZoomAtScreenPoint(
+            nextScale,
+            centerX,
+            centerY,
+            twoFingerAnchorGround,
+          );
         }
         return;
       }
@@ -1329,7 +1429,12 @@ const MapGraphCanvas = ({
           markManualStart();
         }
         if (hasMovedBeyondThreshold && panAnchorGround) {
-          const currentGround = screenToGroundPoint(e.clientX, e.clientY, rect, camera);
+          const currentGround = screenToGroundPoint(
+            e.clientX,
+            e.clientY,
+            rect,
+            camera,
+          );
           if (currentGround) {
             const clamped = clampTarget(
               state.targetX + (panAnchorGround.x - currentGround.x),
@@ -1485,15 +1590,18 @@ const MapGraphCanvas = ({
         if (frameDeltas.length > 0) {
           const validDeltas = frameDeltas.filter((d) => d > 0);
           if (validDeltas.length > 0) {
-            const avgDelta = validDeltas.reduce((a, b) => a + b, 0) / validDeltas.length;
+            const avgDelta =
+              validDeltas.reduce((a, b) => a + b, 0) / validDeltas.length;
             const maxDelta = Math.max(...validDeltas);
             const avgFps = 1000 / avgDelta;
             const minFps = 1000 / maxDelta;
             const avgSearchMs =
               rTreeSearchTimes.length > 0
-                ? rTreeSearchTimes.reduce((a, b) => a + b, 0) / rTreeSearchTimes.length
+                ? rTreeSearchTimes.reduce((a, b) => a + b, 0) /
+                  rTreeSearchTimes.length
                 : 0;
-            const totalBuildTimeMs = nodeTreeBuildTimeMs + buildingTreeBuildTimeMs;
+            const totalBuildTimeMs =
+              nodeTreeBuildTimeMs + buildingTreeBuildTimeMs;
 
             console.log(
               `[Three.js 3D + R-Tree Benchmark] Build: ${totalBuildTimeMs.toFixed(3)}ms | Cull: ${avgSearchMs.toFixed(3)}ms | Avg: ${avgFps.toFixed(1)} FPS | Min: ${minFps.toFixed(1)} FPS`,
@@ -1507,7 +1615,11 @@ const MapGraphCanvas = ({
       }
 
       // 탭/클릭 선택
-      if (isCombatRef.current || isNavigatingBoolRef.current || prevMode === "orbit") {
+      if (
+        isCombatRef.current ||
+        isNavigatingBoolRef.current ||
+        prevMode === "orbit"
+      ) {
         return;
       }
       const hit = findHitTarget(e.clientX, e.clientY);
@@ -1576,7 +1688,8 @@ const MapGraphCanvas = ({
   const hasInitialCameraAlignRef = useRef(false);
   useEffect(() => {
     if (hasInitialCameraAlignRef.current) return;
-    if (!isSceneReady || dimensions.width === 0 || dimensions.height === 0) return;
+    if (!isSceneReady || dimensions.width === 0 || dimensions.height === 0)
+      return;
     if (!isInitializedRef.current) return;
     if (isNavigating || isCombat || outroActive) return;
 
@@ -1619,7 +1732,8 @@ const MapGraphCanvas = ({
 
   // 2.1. 교전 진입 시 탑다운(0°) 전환 / 종료 시 3D 내비게이션 구도(52°) 복귀
   useEffect(() => {
-    if (!isSceneReady || dimensions.width === 0 || dimensions.height === 0) return;
+    if (!isSceneReady || dimensions.width === 0 || dimensions.height === 0)
+      return;
 
     const playerPos =
       playerCoordsRef.current ||
@@ -1678,7 +1792,15 @@ const MapGraphCanvas = ({
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSceneReady, isCombat, dimensions.width, dimensions.height, currentNodeId, playerCoords, battleCenter]);
+  }, [
+    isSceneReady,
+    isCombat,
+    dimensions.width,
+    dimensions.height,
+    currentNodeId,
+    playerCoords,
+    battleCenter,
+  ]);
 
   // 탐사 종료 직전 라이브 카메라 상태를 캡처할 수 있도록 리더 등록
   useEffect(() => {
@@ -1753,7 +1875,12 @@ const MapGraphCanvas = ({
   // 2.2. 캐릭터 HUD 클릭 시 플레이어 기본 3D 구도로 즉시 복귀
   useEffect(() => {
     if (focusPlayerTrigger === 0) return;
-    if (!isSceneReady || isCombat || dimensions.width === 0 || dimensions.height === 0) {
+    if (
+      !isSceneReady ||
+      isCombat ||
+      dimensions.width === 0 ||
+      dimensions.height === 0
+    ) {
       return;
     }
 
@@ -1794,12 +1921,18 @@ const MapGraphCanvas = ({
   // 2.3. 추천 목적지 선택 시 출발지~도착지 경로가 한눈에 들어오도록 이동·축소
   useEffect(() => {
     if (!focusRouteTarget) return;
-    if (!isSceneReady || isCombat || dimensions.width === 0 || dimensions.height === 0) {
+    if (
+      !isSceneReady ||
+      isCombat ||
+      dimensions.width === 0 ||
+      dimensions.height === 0
+    ) {
       return;
     }
 
     const path = findShortestPath(currentNodeId, focusRouteTarget.nodeId);
-    const routeNodeIds = path.length > 0 ? path : [currentNodeId, focusRouteTarget.nodeId];
+    const routeNodeIds =
+      path.length > 0 ? path : [currentNodeId, focusRouteTarget.nodeId];
     const points: { x: number; y: number }[] = [];
     const startPos = playerCoordsRef.current || playerCoords;
     if (startPos) points.push(startPos);
@@ -1826,8 +1959,14 @@ const MapGraphCanvas = ({
       availW / Math.max(maxX - minX, 80),
       availH / Math.max(maxY - minY, 80),
     );
-    const targetScale = Math.max(MIN_ZOOM_SCALE, Math.min(DEFAULT_NAV_SCALE, rawScale));
-    const targetPitch = Math.min(DEFAULT_NAV_PITCH_RAD, computeZoomPitchCap(targetScale));
+    const targetScale = Math.max(
+      MIN_ZOOM_SCALE,
+      Math.min(DEFAULT_NAV_SCALE, rawScale),
+    );
+    const targetPitch = Math.min(
+      DEFAULT_NAV_PITCH_RAD,
+      computeZoomPitchCap(targetScale),
+    );
     const centerX = (minX + maxX) / 2;
     const centerZ = (minY + maxY) / 2;
     const clamped = clampTarget(centerX, centerZ, MAP_BOUNDS);
@@ -1885,7 +2024,8 @@ const MapGraphCanvas = ({
   const visibleBuildings = visibleBuildingData.buildings;
 
   useEffect(() => {
-    const totalMs = visibleNodeData.searchTimeMs + visibleBuildingData.searchTimeMs;
+    const totalMs =
+      visibleNodeData.searchTimeMs + visibleBuildingData.searchTimeMs;
     setCullingTimeMs(totalMs);
     benchmarkStatsRef.current.rTreeSearchTimes.push(totalMs);
   }, [visibleNodeData, visibleBuildingData]);
@@ -1907,9 +2047,13 @@ const MapGraphCanvas = ({
         maxY: node.y + queryMargin,
       }).results;
       for (const b of candidates) {
-        if (b.category || discoveredSet.has(b.id) || inactive.has(b.id)) continue;
+        if (b.category || discoveredSet.has(b.id) || inactive.has(b.id))
+          continue;
         const center = getBuildingCenter(b);
-        if (Math.hypot(center.x - node.x, center.y - node.y) <= BUILDING_SCAN_RADIUS) {
+        if (
+          Math.hypot(center.x - node.x, center.y - node.y) <=
+          BUILDING_SCAN_RADIUS
+        ) {
           inactive.add(b.id);
         }
       }
@@ -1954,13 +2098,19 @@ const MapGraphCanvas = ({
       if (
         !combatNow &&
         Boolean(b.category) &&
-        resolveBuildingLockdownMinute(b, seed) - raidTime <= LOCKDOWN_WARNING_MINUTES
+        resolveBuildingLockdownMinute(b, seed) - raidTime <=
+          LOCKDOWN_WARNING_MINUTES
       ) {
         warningBuildings.push(b);
       }
     }
 
-    handles.buildings.updateTint(lootedSet, lockedSet, inactiveSet, effectiveDiscoveredSet);
+    handles.buildings.updateTint(
+      lootedSet,
+      lockedSet,
+      inactiveSet,
+      effectiveDiscoveredSet,
+    );
     const hasWarnings = handles.lockdownWarning.updateBuildings(
       combatNow ? [] : warningBuildings,
     );
@@ -2009,7 +2159,8 @@ const MapGraphCanvas = ({
     const revealTargets: ScanRevealTarget[] = [];
     for (const b of candidates) {
       if (b.category) continue;
-      if (lootedIds.has(b.id) || isBuildingLockedDown(b, raidTime, raidId)) continue;
+      if (lootedIds.has(b.id) || isBuildingLockedDown(b, raidTime, raidId))
+        continue;
       const center = getBuildingCenter(b);
       const distance = Math.hypot(center.x - originX, center.y - originZ);
       if (distance > BUILDING_SCAN_RADIUS) continue;
@@ -2119,14 +2270,10 @@ const MapGraphCanvas = ({
       setShortestPath([]);
       setTargetBuildingId(null);
     }
-  }, [
-    currentNodeId,
-    targetNodeId,
-    setShortestPath,
-    setTargetBuildingId,
-  ]);
+  }, [currentNodeId, targetNodeId, setShortestPath, setTargetBuildingId]);
 
-  const activeBuildingId = characterData?.raw.activeRaid?.currentBuildingId ?? null;
+  const activeBuildingId =
+    characterData?.raw.activeRaid?.currentBuildingId ?? null;
   // 전투 종료나 대기 상태 복귀 시 이미 목적지에 도달해 있으면 목적지 선택을 정리한다.
   useEffect(() => {
     if (isNavigating || isCombat || targetNodeId === null) return;
@@ -2161,20 +2308,33 @@ const MapGraphCanvas = ({
   const activeRaidVersion = characterData?.raw.activeRaid?.version;
   const pathKey = shortestPath.join(",");
   const pathRiskQuery = useQuery({
-    queryKey: ["raid-path-risk", characterId, activeRaidId, activeRaidVersion, pathKey],
+    queryKey: [
+      "raid-path-risk",
+      characterId,
+      activeRaidId,
+      activeRaidVersion,
+      pathKey,
+    ],
     queryFn: async ({ signal }) => {
       if (!characterId || shortestPath.length < 2) return null;
       return readApiResponse<RaidPathRiskResult>(
-        await apiFetch(`${API_BASE_URL}/character/${characterId}/raid/path-risk`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path: shortestPath }),
-          signal,
-        }),
+        await apiFetch(
+          `${API_BASE_URL}/character/${characterId}/raid/path-risk`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: shortestPath }),
+            signal,
+          },
+        ),
       );
     },
     enabled: Boolean(
-      characterId && activeRaidId && !isNavigating && !isCombat && shortestPath.length >= 2,
+      characterId &&
+      activeRaidId &&
+      !isNavigating &&
+      !isCombat &&
+      shortestPath.length >= 2,
     ),
     staleTime: 10000,
   });
@@ -2182,7 +2342,9 @@ const MapGraphCanvas = ({
   const coordSegmentRisks = useMemo<PathSegmentRisk[] | undefined>(() => {
     const riskData = pathRiskQuery.data;
     const serverRisks =
-      riskData && riskData.raidId === activeRaidId ? riskData.segmentRisks : undefined;
+      riskData && riskData.raidId === activeRaidId
+        ? riskData.segmentRisks
+        : undefined;
     if (!serverRisks || shortestCoordPath.length < 2) return undefined;
 
     const totalSegs = shortestCoordPath.length - 1;
@@ -2197,13 +2359,17 @@ const MapGraphCanvas = ({
         risks.push(serverRisks[0] ?? "safe");
       } else {
         const hopIdx = hasStartOffset ? segIdx - 1 : segIdx;
-        risks.push(serverRisks[hopIdx] ?? serverRisks[serverRisks.length - 1] ?? "safe");
+        risks.push(
+          serverRisks[hopIdx] ?? serverRisks[serverRisks.length - 1] ?? "safe",
+        );
       }
     }
     return risks;
   }, [activeRaidId, pathRiskQuery.data, shortestCoordPath, shortestPath]);
 
-  const coordSegmentRisksRef = useRef<PathSegmentRisk[] | undefined>(coordSegmentRisks);
+  const coordSegmentRisksRef = useRef<PathSegmentRisk[] | undefined>(
+    coordSegmentRisks,
+  );
   coordSegmentRisksRef.current = coordSegmentRisks;
 
   // 3D 최단 경로 리본 및 목적지 마커 동기화
@@ -2215,7 +2381,11 @@ const MapGraphCanvas = ({
       if (targetNodeId === null || isCombat) {
         handles.pathRibbon.clear();
       } else {
-        handles.pathRibbon.update(shortestPathPoints, activeNoiseAreas, coordSegmentRisks);
+        handles.pathRibbon.update(
+          shortestPathPoints,
+          activeNoiseAreas,
+          coordSegmentRisks,
+        );
       }
     }
 
@@ -2389,7 +2559,8 @@ const MapGraphCanvas = ({
           const delayMs = navigatingStateRef.current
             ? 180 + Math.random() * 240
             : NOISE_IDLE_MIN_DELAY_MS +
-              Math.random() * (NOISE_IDLE_MAX_DELAY_MS - NOISE_IDLE_MIN_DELAY_MS);
+              Math.random() *
+                (NOISE_IDLE_MAX_DELAY_MS - NOISE_IDLE_MIN_DELAY_MS);
           ctrl.timer = window.setTimeout(() => {
             ctrl.timer = undefined;
             startPulse(key);
@@ -2400,7 +2571,9 @@ const MapGraphCanvas = ({
         ripple.updatePair(
           key,
           waveAt(elapsedSec, 1),
-          echoElapsed >= 0 ? waveAt(echoElapsed, NOISE_ECHO_STRENGTH) : undefined,
+          echoElapsed >= 0
+            ? waveAt(echoElapsed, NOISE_ECHO_STRENGTH)
+            : undefined,
         );
         ctrl.rafId = requestAnimationFrame(step);
       };
@@ -2439,7 +2612,12 @@ const MapGraphCanvas = ({
 
   // 5.5. 등속 이동 보간 루프 (1-Hop Gate + 조우 처리 + 남은 경로 갱신)
   useEffect(() => {
-    if (!isNavigating || targetNodeId === null || shortestPath.length === 0 || isCombat) {
+    if (
+      !isNavigating ||
+      targetNodeId === null ||
+      shortestPath.length === 0 ||
+      isCombat
+    ) {
       return;
     }
 
@@ -2503,7 +2681,11 @@ const MapGraphCanvas = ({
     const minSpeed = 20;
     const maxSpeed = 120;
 
-    const updatePlayerMarkerAndFog = (px: number, py: number, angleDeg?: number) => {
+    const updatePlayerMarkerAndFog = (
+      px: number,
+      py: number,
+      angleDeg?: number,
+    ) => {
       const handles = handlesRef.current;
       if (!handles) return;
       handles.playerMarker.setPosition(px, py);
@@ -2526,8 +2708,10 @@ const MapGraphCanvas = ({
         navDist,
       );
       return (
-        Math.hypot(state.targetX - target.targetX, state.targetZ - target.targetZ) < 1.5 &&
-        Math.abs(state.distance - navDist) < 4
+        Math.hypot(
+          state.targetX - target.targetX,
+          state.targetZ - target.targetZ,
+        ) < 1.5 && Math.abs(state.distance - navDist) < 4
       );
     };
 
@@ -2543,6 +2727,54 @@ const MapGraphCanvas = ({
       );
     }
 
+    const flatDisplayCoords = new Float64Array(displayCoords.length * 2);
+    for (let i = 0; i < displayCoords.length; i += 1) {
+      const coord = displayCoords[i]!;
+      flatDisplayCoords[i * 2] = coord.x;
+      flatDisplayCoords[i * 2 + 1] = coord.y;
+    }
+    const scratchRemainingPoints: number[] = [];
+    const scratchRemainingRisks: PathSegmentRisk[] = [];
+
+    const syncRemainingPathRibbon = (
+      startStepIdx: number,
+      riskStartIdx: number,
+      headX?: number,
+      headY?: number,
+    ) => {
+      const remainingCoordCount = Math.max(
+        0,
+        displayCoords.length - startStepIdx,
+      );
+      const hasHead = headX !== undefined && headY !== undefined;
+      const pointOffset = hasHead ? 2 : 0;
+      scratchRemainingPoints.length = pointOffset + remainingCoordCount * 2;
+      if (hasHead) {
+        scratchRemainingPoints[0] = headX;
+        scratchRemainingPoints[1] = headY;
+      }
+      const flatStart = startStepIdx * 2;
+      for (let i = 0; i < remainingCoordCount * 2; i += 1) {
+        scratchRemainingPoints[pointOffset + i] =
+          flatDisplayCoords[flatStart + i]!;
+      }
+
+      const remainingRiskCount = Math.max(
+        0,
+        navSegmentRisks.length - riskStartIdx,
+      );
+      scratchRemainingRisks.length = remainingRiskCount;
+      for (let i = 0; i < remainingRiskCount; i += 1) {
+        scratchRemainingRisks[i] = navSegmentRisks[riskStartIdx + i]!;
+      }
+
+      handlesRef.current?.pathRibbon.update(
+        scratchRemainingPoints,
+        noiseAreasRef.current,
+        scratchRemainingRisks,
+      );
+    };
+
     const tick = (time: number) => {
       const deltaTime = (time - lastTime) / 1000;
       lastTime = time;
@@ -2552,7 +2784,10 @@ const MapGraphCanvas = ({
       if (stepIdx >= stopCoordCount) {
         const res = navigateRaidResponseRef.current;
         const isEncounterStop = Boolean(
-          res && res.encounterTriggered && res.stopNodeId === stopNodeId && res.battleLog,
+          res &&
+          res.encounterTriggered &&
+          res.stopNodeId === stopNodeId &&
+          res.battleLog,
         );
         const finalPos = displayCoords[stopCoordCount - 1];
         if (finalPos !== undefined) {
@@ -2576,9 +2811,13 @@ const MapGraphCanvas = ({
           setPlayerCoords(finalPos);
           if (stopCoordCount > 1) {
             const prevPos = displayCoords[stopCoordCount - 2];
-            if (prevPos && Math.hypot(finalPos.x - prevPos.x, finalPos.y - prevPos.y) > 0.5) {
+            if (
+              prevPos &&
+              Math.hypot(finalPos.x - prevPos.x, finalPos.y - prevPos.y) > 0.5
+            ) {
               const finalAngle =
-                (Math.atan2(finalPos.y - prevPos.y, finalPos.x - prevPos.x) * 180) /
+                (Math.atan2(finalPos.y - prevPos.y, finalPos.x - prevPos.x) *
+                  180) /
                   Math.PI +
                 90;
               playerRotationRef.current = finalAngle;
@@ -2615,7 +2854,8 @@ const MapGraphCanvas = ({
             const preKnown = new Set(visibleDiscoveredIdsRef.current);
             const preScanned = new Set(visibleScannedNodeIdsRef.current);
             const originNode =
-              (stopNodeId !== undefined ? nodes[stopNodeId] : undefined) ?? finalPos;
+              (stopNodeId !== undefined ? nodes[stopNodeId] : undefined) ??
+              finalPos;
             triggerScanPulseAt(
               originNode.x,
               originNode.y,
@@ -2650,7 +2890,7 @@ const MapGraphCanvas = ({
           playerCoordsRef.current = currentPos;
         } else {
           lockCameraYawRef.current = false;
-        setIsNavigating(false);
+          setIsNavigating(false);
           return;
         }
       }
@@ -2659,15 +2899,16 @@ const MapGraphCanvas = ({
       const dy = nextPos.y - currentPos.y;
       const distance = Math.hypot(dx, dy);
       const angleDeg =
-        distance > 0.5
-          ? (Math.atan2(dy, dx) * 180) / Math.PI + 90
-          : undefined;
+        distance > 0.5 ? (Math.atan2(dy, dx) * 180) / Math.PI + 90 : undefined;
 
       const progress =
         totalDistance > 0
           ? Math.min(1.0, Math.max(0.0, accumulatedDistance / totalDistance))
           : 1.0;
-      if (progress - lastReportedProgress >= 0.01 || (progress >= 1.0 && lastReportedProgress < 1.0)) {
+      if (
+        progress - lastReportedProgress >= 0.01 ||
+        (progress >= 1.0 && lastReportedProgress < 1.0)
+      ) {
         lastReportedProgress = progress;
         setNavigationProgress(progress);
       }
@@ -2704,13 +2945,15 @@ const MapGraphCanvas = ({
           if (navigateRaidResponseRef.current === null) {
             if (hopGateWaitStart === null) hopGateWaitStart = performance.now();
             if (performance.now() - hopGateWaitStart > 15000) {
-              console.warn("[1-Hop Gate] Server response timed out; stopping navigation.");
+              console.warn(
+                "[1-Hop Gate] Server response timed out; stopping navigation.",
+              );
               scanMaskActiveRef.current = false;
               pulseDimmedIdsRef.current.clear();
               syncBuildingOverlaysRef.current();
               setTargetNodeId(null);
               lockCameraYawRef.current = false;
-        setIsNavigating(false);
+              setIsNavigating(false);
               void queryClient.invalidateQueries({ queryKey: ["character"] });
               hopGateWaitStart = null;
               return;
@@ -2724,7 +2967,11 @@ const MapGraphCanvas = ({
           hopGateWaitStart = null;
 
           const res = navigateRaidResponseRef.current;
-          if (hasRoadHops && res?.encounterTriggered && res.stopNodeId !== undefined) {
+          if (
+            hasRoadHops &&
+            res?.encounterTriggered &&
+            res.stopNodeId !== undefined
+          ) {
             const stopIndex = fullPath.indexOf(res.stopNodeId, 1);
             if (stopIndex !== -1) {
               stopNodeId = fullPath[stopIndex];
@@ -2739,7 +2986,9 @@ const MapGraphCanvas = ({
           const hopAreas = hopRes.hopNoiseSignals[pathIdx - 1];
           if (hopAreas) {
             setNoiseSignals(
-              hopAreas.length ? { raidId: hopRes.raid.id, areas: hopAreas } : null,
+              hopAreas.length
+                ? { raidId: hopRes.raid.id, areas: hopAreas }
+                : null,
             );
           }
         }
@@ -2758,12 +3007,7 @@ const MapGraphCanvas = ({
           );
         }
 
-        const remainingPoints = displayCoords.slice(stepIdx).flatMap((c) => [c.x, c.y]);
-        handlesRef.current?.pathRibbon.update(
-          remainingPoints,
-          noiseAreasRef.current,
-          navSegmentRisks.slice(stepIdx),
-        );
+        syncRemainingPathRibbon(stepIdx, stepIdx);
 
         currentPathStepRef.current += 1;
         animId = requestAnimationFrame(tick);
@@ -2787,15 +3031,11 @@ const MapGraphCanvas = ({
           );
         }
 
-        const remainingPoints = [
+        syncRemainingPathRibbon(
+          stepIdx,
+          Math.max(0, stepIdx - 1),
           newPos.x,
           newPos.y,
-          ...displayCoords.slice(stepIdx).flatMap((c) => [c.x, c.y]),
-        ];
-        handlesRef.current?.pathRibbon.update(
-          remainingPoints,
-          noiseAreasRef.current,
-          navSegmentRisks.slice(Math.max(0, stepIdx - 1)),
         );
 
         animId = requestAnimationFrame(tick);
@@ -2827,10 +3067,14 @@ const MapGraphCanvas = ({
             style={{ marginTop: 0, paddingTop: 0, borderTop: "none" }}
           >
             <span className={styles.sectionLabel}>NETWORK MATRIX 3D</span>
-            <span className={styles.expandIcon({ expanded: isStatusExpanded })}>▼</span>
+            <span className={styles.expandIcon({ expanded: isStatusExpanded })}>
+              ▼
+            </span>
           </div>
 
-          <div className={styles.expandableContent({ expanded: isStatusExpanded })}>
+          <div
+            className={styles.expandableContent({ expanded: isStatusExpanded })}
+          >
             <div className={styles.metricRow} style={{ marginTop: "12px" }}>
               <span className={styles.metricLabel}>Total Nodes / Edges</span>
               <span className={styles.metricValue}>
@@ -2843,21 +3087,30 @@ const MapGraphCanvas = ({
             </div>
             <div className={styles.metricRow}>
               <span className={styles.metricLabel}>Culling CPU Time</span>
-              <span className={styles.metricValue}>{cullingTimeMs.toFixed(3)} ms</span>
+              <span className={styles.metricValue}>
+                {cullingTimeMs.toFixed(3)} ms
+              </span>
             </div>
             <div className={styles.metricRow}>
               <span className={styles.metricLabel}>Visible Nodes (R-Tree)</span>
               <span className={styles.metricValue}>
                 {showNodes ? visibleNodeIndices.size : 0} (
-                {showNodes ? Math.round((visibleNodeIndices.size / nodes.length) * 100) : 0}%)
+                {showNodes
+                  ? Math.round((visibleNodeIndices.size / nodes.length) * 100)
+                  : 0}
+                %)
               </span>
             </div>
             <div className={styles.metricRow}>
-              <span className={styles.metricLabel}>Visible Buildings (R-Tree)</span>
+              <span className={styles.metricLabel}>
+                Visible Buildings (R-Tree)
+              </span>
               <span className={styles.metricValue}>
                 {showBuildings ? visibleBuildings.length : 0} (
                 {showBuildings
-                  ? Math.round((visibleBuildings.length / buildings.length) * 100)
+                  ? Math.round(
+                      (visibleBuildings.length / buildings.length) * 100,
+                    )
                   : 0}
                 %)
               </span>
@@ -2881,10 +3134,18 @@ const MapGraphCanvas = ({
             onClick={() => setIsOptionsExpanded(!isOptionsExpanded)}
           >
             <span className={styles.sectionLabel}>Rendering Config</span>
-            <span className={styles.expandIcon({ expanded: isOptionsExpanded })}>▼</span>
+            <span
+              className={styles.expandIcon({ expanded: isOptionsExpanded })}
+            >
+              ▼
+            </span>
           </div>
 
-          <div className={styles.expandableContent({ expanded: isOptionsExpanded })}>
+          <div
+            className={styles.expandableContent({
+              expanded: isOptionsExpanded,
+            })}
+          >
             <div className={styles.metricRow}>
               <span className={styles.metricLabel}>Display Nodes</span>
               <button
@@ -2933,7 +3194,11 @@ const MapGraphCanvas = ({
             </div>
           </div>
 
-          <div className={styles.hoverDetail} id="hud-hover-detail" style={{ display: "none" }} />
+          <div
+            className={styles.hoverDetail}
+            id="hud-hover-detail"
+            style={{ display: "none" }}
+          />
 
           <div className={styles.controlHint}>
             Drag: Pan · R-Drag/2F: Rotate·Tilt · Wheel/Pinch: Zoom
@@ -2948,25 +3213,43 @@ const MapGraphCanvas = ({
           onWheel={(e) => e.stopPropagation()}
         >
           <div className={styles.navInfoArea}>
-            <span className={styles.sectionLabel} style={{ display: "block", marginBottom: "4px" }}>
+            <span
+              className={styles.sectionLabel}
+              style={{ display: "block", marginBottom: "4px" }}
+            >
               Navigation Matrix
             </span>
             <div
               className={styles.metricRow}
-              style={{ margin: 0, display: "flex", gap: "12px", flexWrap: "wrap" }}
+              style={{
+                margin: 0,
+                display: "flex",
+                gap: "12px",
+                flexWrap: "wrap",
+              }}
             >
-              <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+              <div
+                style={{ display: "flex", gap: "4px", alignItems: "center" }}
+              >
                 <span className={styles.metricLabel}>Current:</span>
-                <span className={styles.metricValue}>Node #{currentNodeId}</span>
+                <span className={styles.metricValue}>
+                  Node #{currentNodeId}
+                </span>
               </div>
-              <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+              <div
+                style={{ display: "flex", gap: "4px", alignItems: "center" }}
+              >
                 <span className={styles.metricLabel}>Target:</span>
                 <span className={styles.metricValue}>Node #{targetNodeId}</span>
               </div>
-              <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+              <div
+                style={{ display: "flex", gap: "4px", alignItems: "center" }}
+              >
                 <span className={styles.metricLabel}>Cost:</span>
                 <span className={styles.metricValue}>
-                  {shortestPath.length > 0 ? `${shortestPath.length - 1} hops` : "UNREACHABLE"}
+                  {shortestPath.length > 0
+                    ? `${shortestPath.length - 1} hops`
+                    : "UNREACHABLE"}
                 </span>
               </div>
             </div>

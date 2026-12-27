@@ -52,7 +52,7 @@ import {
   UNSEARCHABLE_BUILDING_EVENT,
   type WeaponEffect,
 } from "@webgame/types";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import {
@@ -60,6 +60,7 @@ import {
   characters,
   characterWeapons,
   type Database,
+  type DbOrTx,
   raidCommands,
   raidInventoryItems,
   type RaidSession,
@@ -274,7 +275,15 @@ async function ownedCharacter(
   await tx.execute(
     sql`SELECT "id" FROM "Character" WHERE "id" = ${characterId} AND "userId" = ${userId} FOR UPDATE`,
   );
-  const character = await tx.query.characters.findFirst({
+  return ownedCharacterReadOnly(tx, userId, characterId);
+}
+
+async function ownedCharacterReadOnly(
+  db: DbOrTx,
+  userId: string,
+  characterId: string,
+) {
+  const character = await db.query.characters.findFirst({
     where: eq(characters.id, characterId),
     with: { activeRaid: true },
   });
@@ -523,52 +532,51 @@ export async function getRaidPathRisks(
   characterId: string,
   path: number[],
 ): Promise<RaidPathRiskResult> {
-  return withInventoryTransaction(database, async (tx) => {
-    const character = await ownedCharacter(tx, userId, characterId);
-    if (!character.activeRaid || character.activeRaid.status !== "ACTIVE") {
-      return { raidId: null, segmentRisks: [] };
+  const character = await ownedCharacterReadOnly(database, userId, characterId);
+  if (!character.activeRaid || character.activeRaid.status !== "ACTIVE") {
+    return { raidId: null, segmentRisks: [] };
+  }
+  const raid = character.activeRaid;
+  if (path.length < 2) {
+    return { raidId: raid.id, segmentRisks: [] };
+  }
+  const plannedVisits = pathTravelVisits(path, raid.time, character.fatigue);
+  const lastTravelTime = plannedVisits.at(-1)?.time ?? raid.time;
+  const ghostRoster = await loadGhostRoster(database, raid);
+  const tracker = createGhostTracker(
+    database,
+    ghostRoster,
+    userId,
+    lastTravelTime,
+    raid,
+  );
+  if (!raid.ghostRoster && raid.time === 0) {
+    await tracker.initialize(raid.entryNodeId);
+  }
+  await tracker.preload(plannedVisits[0]?.time ?? raid.time);
+  const segmentRisks: PathSegmentRisk[] = [];
+  for (let stopIndex = 1; stopIndex < path.length; stopIndex++) {
+    const fromNode = mapData.nodes[path[stopIndex - 1]!];
+    const toNode = mapData.nodes[path[stopIndex]!];
+    const visit = plannedVisits[stopIndex - 1];
+    // 실제 이동(match)과 같은 순서로 고스트 목록을 갱신한다. 결과는 저장하지 않는다.
+    if (visit) await tracker.advance(visit.nodeId, visit.time);
+    if (!fromNode || !toNode || !visit) {
+      segmentRisks.push("safe");
+      continue;
     }
-    const raid = character.activeRaid;
-    if (path.length < 2) {
-      return { raidId: raid.id, segmentRisks: [] };
-    }
-    const plannedVisits = pathTravelVisits(path, raid.time, character.fatigue);
-    const lastTravelTime = plannedVisits.at(-1)?.time ?? raid.time;
-    const ghostRoster = await loadGhostRoster(tx, raid);
-    const tracker = createGhostTracker(
-      tx,
-      ghostRoster,
-      userId,
-      lastTravelTime,
-      raid,
+    const hopAreas = await tracker.noiseSignalsAt(visit.nodeId, visit.time);
+    segmentRisks.push(
+      classifyPathSegmentRisk(
+        fromNode.x,
+        fromNode.y,
+        toNode.x,
+        toNode.y,
+        hopAreas,
+      ),
     );
-    if (!raid.ghostRoster && raid.time === 0) {
-      await tracker.initialize(raid.entryNodeId);
-    }
-    const segmentRisks: PathSegmentRisk[] = [];
-    for (let stopIndex = 1; stopIndex < path.length; stopIndex++) {
-      const fromNode = mapData.nodes[path[stopIndex - 1]!];
-      const toNode = mapData.nodes[path[stopIndex]!];
-      const visit = plannedVisits[stopIndex - 1];
-      // 실제 이동(match)과 같은 순서로 고스트 목록을 갱신한다. 결과는 저장하지 않는다.
-      if (visit) await tracker.advance(visit.nodeId, visit.time);
-      if (!fromNode || !toNode || !visit) {
-        segmentRisks.push("safe");
-        continue;
-      }
-      const hopAreas = await tracker.noiseSignalsAt(visit.nodeId, visit.time);
-      segmentRisks.push(
-        classifyPathSegmentRisk(
-          fromNode.x,
-          fromNode.y,
-          toNode.x,
-          toNode.y,
-          hopAreas,
-        ),
-      );
-    }
-    return { raidId: raid.id, segmentRisks };
-  });
+  }
+  return { raidId: raid.id, segmentRisks };
 }
 
 interface ActionResult<T> {
@@ -801,6 +809,7 @@ export async function navigateRaid(
       );
       if (!raid.ghostRoster && raid.time === 0)
         await tracker.initialize(raid.entryNodeId);
+      await tracker.preload(plannedVisits[0]?.time ?? raid.time);
       const hopNoiseSignals: EnemyNoiseSignal[][] = [];
       for (let stopIndex = 1; stopIndex < path.length; stopIndex++) {
         const visit = plannedVisits[stopIndex - 1]!;
@@ -1505,20 +1514,46 @@ export async function decideRaidBattle(
   });
 }
 
+const EXPIRE_RAID_BATCH_LIMIT = 20;
+const EXPIRE_RAID_BATCH_CONCURRENCY = 5;
+
 export async function expireRaidBattles(database: Database) {
   const expired = await database.query.raidSessions.findMany({
     columns: { id: true, pendingRetreat: true },
     with: { character: { columns: { id: true, userId: true } } },
     where: and(
       eq(raidSessions.status, "ACTIVE"),
-      sql`${raidSessions.pendingRetreat}->'resolution' IS NULL
-        AND (${raidSessions.pendingRetreat}->>'deadline')::bigint <= ${Date.now()}`,
+      isNotNull(raidSessions.pendingRetreat),
+      sql`${raidSessions.pendingRetreat}->'resolution' IS NULL`,
+      sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint) <= ${Date.now()}`,
     ),
-    limit: 20,
+    orderBy: [asc(sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint)`)],
+    limit: EXPIRE_RAID_BATCH_LIMIT,
   });
-  for (const { id, character, pendingRetreat } of expired) {
-    if (pendingRetreat) {
-      await decideRaidBattle(database, character.userId, character.id, id, pendingRetreat.id, "EXPIRE");
+
+  for (let i = 0; i < expired.length; i += EXPIRE_RAID_BATCH_CONCURRENCY) {
+    const chunk = expired.slice(i, i + EXPIRE_RAID_BATCH_CONCURRENCY);
+    const results = await Promise.allSettled(
+      chunk.map(async ({ id, character, pendingRetreat }) => {
+        if (!pendingRetreat) return;
+        await decideRaidBattle(
+          database,
+          character.userId,
+          character.id,
+          id,
+          pendingRetreat.id,
+          "EXPIRE",
+        );
+      }),
+    );
+    for (const [index, result] of results.entries()) {
+      if (result.status === "rejected") {
+        const entry = chunk[index];
+        console.error(
+          `[expireRaidBattles] failed to settle raid=${entry?.id ?? "unknown"} battle=${entry?.pendingRetreat?.id ?? "unknown"}`,
+          result.reason,
+        );
+      }
     }
   }
 }
