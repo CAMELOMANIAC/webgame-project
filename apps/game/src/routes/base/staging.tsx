@@ -10,7 +10,6 @@ import {
   calculateLoadoutTotalValue,
   CENTRAL_EXTRACTION_NODE_ID,
   formatRaidTime,
-  getCatalogItemById,
   MAP_DISTRICTS,
 } from "@webgame/types";
 import { useAtomValue, useSetAtom } from "jotai";
@@ -50,15 +49,13 @@ import { useRaidSession } from "@/utils/hooks/useRaidSession";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 import { inventoryMutationKey } from "@/utils/inventoryCache";
 import { mergeRecoveredIntoStash } from "@/utils/loadoutDraft";
-import {
-  estimatePathFatigueCost,
-  estimatePathTravelMinutes,
-  findShortestPath,
-} from "@/utils/pathfinding";
 import { getLocalizedErrorMessage } from "@/utils/request";
+import { useStagingEntryDetails } from "@/utils/stagingEntryDetails";
 
 import { nodes as mapNodes } from "../../../../../packages/types/src/assets/map_graph.json";
 import * as styles from "./staging.css";
+
+const EMPTY_START_NODE_CANDIDATES: readonly number[] = [];
 
 /** 구역 외곽선 전체(약 x -108~1670, y -56~694)에 마커 여백을 더한 진입 지도 범위 */
 const ENTRY_MAP_VIEWBOX = { x: -140, y: -90, width: 1850, height: 820 };
@@ -264,12 +261,35 @@ function ExpeditionStagingScreen() {
   const recovery = useBaseRecovery(character ?? selectedRosterCharacter);
   const canProceedStep1 = Boolean(effectiveSelectedId && recovery.hp > 0);
   const defaultStartNodeId = rulesQuery.data?.startNodeId ?? 0;
-  const startNodeCandidates = rulesQuery.data?.entryNodeIds ?? [];
+  const startNodeCandidates =
+    rulesQuery.data?.entryNodeIds ?? EMPTY_START_NODE_CANDIDATES;
+  const extractionNodeId =
+    rulesQuery.data?.extractionNodeIds[0] ?? CENTRAL_EXTRACTION_NODE_ID;
+  const extractionNode = mapNodes[extractionNodeId];
   const effectiveStartNodeId =
     selectedStartNodeId !== null &&
     startNodeCandidates.includes(selectedStartNodeId)
       ? selectedStartNodeId
       : defaultStartNodeId;
+
+  const entryDetails = useStagingEntryDetails({
+    startNodeCandidates,
+    extractionNodeId,
+    fatigue: character?.fatigue,
+  });
+
+  const selectedPathPoints = useMemo(
+    () =>
+      (
+        entryDetails.find((entry) => entry.nodeId === effectiveStartNodeId)
+          ?.path ?? []
+      )
+        .map((id) => mapNodes[id])
+        .filter((node) => node !== undefined)
+        .map((node) => `${node.x},${node.y}`)
+        .join(" "),
+    [entryDetails, effectiveStartNodeId],
+  );
 
   const canDeploy = Boolean(character && canEditLoadout);
   useResultToast(step1Error, () => {
@@ -373,163 +393,107 @@ function ExpeditionStagingScreen() {
                 onRetry={() => void rulesQuery.refetch()}
               />
             )}
-            {(() => {
-              const extractionNodeId =
-                rulesQuery.data?.extractionNodeIds[0] ??
-                CENTRAL_EXTRACTION_NODE_ID;
-              const extractionNode = mapNodes[extractionNodeId];
-              const entryDetails = startNodeCandidates.map((nodeId) => {
-                const node = mapNodes[nodeId];
-                const nearestDistrict = node
-                  ? [...MAP_DISTRICTS].sort(
-                      (a, b) =>
-                        Math.hypot(node.x - a.seedX, node.y - a.seedY) -
-                        Math.hypot(node.x - b.seedX, node.y - b.seedY),
-                    )[0]
-                  : undefined;
-                const path =
-                  nodeId === extractionNodeId
-                    ? [nodeId]
-                    : findShortestPath(nodeId, extractionNodeId);
-                const travelMinutes = estimatePathTravelMinutes(
-                  path,
-                  false,
-                  character.fatigue,
+            <div className={styles.entryMinimapWrap}>
+              <svg
+                viewBox={`${ENTRY_MAP_VIEWBOX.x} ${ENTRY_MAP_VIEWBOX.y} ${ENTRY_MAP_VIEWBOX.width} ${ENTRY_MAP_VIEWBOX.height}`}
+                className={styles.entryMinimapSvg}
+                role="img"
+                aria-label="진입 지점 및 중앙 탈출구 미니맵"
+              >
+                {MAP_DISTRICTS.map((district) => (
+                  <polygon
+                    key={district.id}
+                    className={styles.entryMinimapDistrict}
+                    points={district.hull
+                      .map((pt) => `${pt.x},${pt.y}`)
+                      .join(" ")}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {selectedPathPoints && (
+                  <polyline
+                    className={styles.entryMinimapRoute}
+                    points={selectedPathPoints}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                )}
+              </svg>
+              {extractionNode && (
+                <span
+                  className={styles.entryMinimapExtraction}
+                  style={entryMapPosition(extractionNode)}
+                >
+                  탈출구
+                </span>
+              )}
+              {entryDetails.map(({ nodeId, node }, entryIndex) => {
+                if (!node) return null;
+                return (
+                  <button
+                    key={nodeId}
+                    type="button"
+                    tabIndex={-1}
+                    disabled={startRaid.isPending}
+                    className={styles.entryMinimapMarker({
+                      selected: effectiveStartNodeId === nodeId,
+                    })}
+                    style={entryMapPosition(node)}
+                    onClick={() => setSelectedStartNodeId(nodeId)}
+                  >
+                    {String(entryIndex + 1).padStart(2, "0")}
+                  </button>
                 );
-                const fatigueCost = estimatePathFatigueCost(path, false);
-                const materialNames = (nearestDistrict?.materialIds ?? [])
-                  .filter((id) => id.startsWith("mat-"))
-                  .slice(0, 4)
-                  .map((id) => getCatalogItemById(id)?.name ?? id);
-                return {
+              })}
+            </div>
+
+            <div
+              className={styles.entryGrid}
+              role="radiogroup"
+              aria-label="진입 지점 선택"
+            >
+              {entryDetails.map(
+                ({
                   nodeId,
-                  node,
-                  path,
-                  districtName: nearestDistrict?.name ?? "외곽 진입 구역",
+                  districtName,
                   travelMinutes,
                   fatigueCost,
                   materialNames,
-                };
-              });
-
-                const selectedPathPoints = (
-                  entryDetails.find(
-                    (entry) => entry.nodeId === effectiveStartNodeId,
-                  )?.path ?? []
-                )
-                  .map((id) => mapNodes[id])
-                  .filter((node) => node !== undefined)
-                  .map((node) => `${node.x},${node.y}`)
-                  .join(" ");
-
-              return (
-                <>
-                  <div className={styles.entryMinimapWrap}>
-                    <svg
-                      viewBox={`${ENTRY_MAP_VIEWBOX.x} ${ENTRY_MAP_VIEWBOX.y} ${ENTRY_MAP_VIEWBOX.width} ${ENTRY_MAP_VIEWBOX.height}`}
-                      className={styles.entryMinimapSvg}
-                      role="img"
-                      aria-label="진입 지점 및 중앙 탈출구 미니맵"
+                }) => {
+                  const isSelected = effectiveStartNodeId === nodeId;
+                  return (
+                    <button
+                      key={nodeId}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      disabled={startRaid.isPending}
+                      className={styles.entryCard({
+                        selected: isSelected,
+                      })}
+                      onClick={() => setSelectedStartNodeId(nodeId)}
                     >
-                      {MAP_DISTRICTS.map((district) => (
-                        <polygon
-                          key={district.id}
-                          className={styles.entryMinimapDistrict}
-                          points={district.hull
-                            .map((pt) => `${pt.x},${pt.y}`)
-                            .join(" ")}
-                          vectorEffect="non-scaling-stroke"
-                        />
-                      ))}
-                      {selectedPathPoints && (
-                        <polyline
-                          className={styles.entryMinimapRoute}
-                          points={selectedPathPoints}
-                          vectorEffect="non-scaling-stroke"
-                        />
-                      )}
-                    </svg>
-                    {extractionNode && (
-                      <span
-                        className={styles.entryMinimapExtraction}
-                        style={entryMapPosition(extractionNode)}
-                      >
-                        탈출구
+                      <div className={styles.entryHeader}>
+                        <span className={styles.entryName}>
+                          {districtName} 진입점
+                        </span>
+                        {nodeId === defaultStartNodeId && (
+                          <span className={styles.entryBadge}>기본 진입</span>
+                        )}
+                      </div>
+                      <span className={styles.entryMeta}>
+                        탈출구까지 +{formatRaidTime(travelMinutes)} · -
+                        {fatigueCost} ENG
                       </span>
-                    )}
-                    {entryDetails.map(({ nodeId, node }, entryIndex) => {
-                      if (!node) return null;
-                      return (
-                        <button
-                          key={nodeId}
-                          type="button"
-                          tabIndex={-1}
-                          disabled={startRaid.isPending}
-                          className={styles.entryMinimapMarker({
-                            selected: effectiveStartNodeId === nodeId,
-                          })}
-                          style={entryMapPosition(node)}
-                          onClick={() => setSelectedStartNodeId(nodeId)}
-                        >
-                          {String(entryIndex + 1).padStart(2, "0")}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    className={styles.entryGrid}
-                    role="radiogroup"
-                    aria-label="진입 지점 선택"
-                  >
-                    {entryDetails.map(
-                      ({
-                        nodeId,
-                        districtName,
-                        travelMinutes,
-                        fatigueCost,
-                        materialNames,
-                      }) => {
-                        const isSelected = effectiveStartNodeId === nodeId;
-                        return (
-                          <button
-                            key={nodeId}
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected}
-                            disabled={startRaid.isPending}
-                            className={styles.entryCard({
-                              selected: isSelected,
-                            })}
-                            onClick={() => setSelectedStartNodeId(nodeId)}
-                          >
-                            <div className={styles.entryHeader}>
-                              <span className={styles.entryName}>
-                                {districtName} 진입점
-                              </span>
-                              {nodeId === defaultStartNodeId && (
-                                <span className={styles.entryBadge}>
-                                  기본 진입
-                                </span>
-                              )}
-                            </div>
-                            <span className={styles.entryMeta}>
-                              탈출구까지 +{formatRaidTime(travelMinutes)} · -
-                              {fatigueCost} ENG
-                            </span>
-                            {materialNames.length > 0 && (
-                              <span className={styles.entryMaterials}>
-                                주요 재료: {materialNames.join(" · ")}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      },
-                    )}
-                  </div>
-                </>
-              );
-            })()}
+                      {materialNames.length > 0 && (
+                        <span className={styles.entryMaterials}>
+                          주요 재료: {materialNames.join(" · ")}
+                        </span>
+                      )}
+                    </button>
+                  );
+                },
+              )}
+            </div>
           </div>
         )}
 
@@ -601,7 +565,9 @@ function ExpeditionStagingScreen() {
             >
               <button
                 type="button"
-                disabled={!rulesQuery.data || startRaid.isPending || isMutatingInventory}
+                disabled={
+                  !rulesQuery.data || startRaid.isPending || isMutatingInventory
+                }
                 className={styles.floatingCtaButton}
                 onClick={handleConfirmDeploy}
               >
