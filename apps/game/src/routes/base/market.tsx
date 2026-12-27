@@ -4,7 +4,7 @@ import {
   type MarketAuctionListing,
   WEAPON_TAG_LABELS,
 } from "@webgame/types";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import choiPortrait from "@/assets/choi-portrait.png";
 import { resolveItemImageSrc } from "@/assets/items";
@@ -19,6 +19,11 @@ import {
 } from "@/utils/hooks/useMarket";
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { useResultToast } from "@/utils/hooks/useResultToast";
+import {
+  computeMarketExpiryRefetchDelayMs,
+  computeServerClockOffsetMs,
+  formatRemainingTime,
+} from "@/utils/marketClock";
 
 import * as styles from "./market.css";
 
@@ -32,14 +37,24 @@ const CATEGORY_FILTERS: { id: CategoryFilter; label: string }[] = [
   { id: "MATERIAL", label: "재료" },
 ];
 
-function formatRemaining(endsAtIso: string, nowMs: number): string {
-  const diffSec = Math.max(
-    0,
-    Math.floor((Date.parse(endsAtIso) - nowMs) / 1000),
-  );
-  const mins = Math.floor(diffSec / 60);
-  const secs = diffSec % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+function AuctionCountdown({
+  endsAt,
+  serverClockOffsetMs,
+}: {
+  endsAt: string;
+  serverClockOffsetMs: number;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [endsAt, serverClockOffsetMs]);
+
+  return <>{formatRemainingTime(endsAt, nowMs + serverClockOffsetMs)}</>;
 }
 
 function getStatusLabel(listing: MarketAuctionListing): {
@@ -67,7 +82,7 @@ export const Route = createFileRoute("/base/market")({
 });
 
 function MarketScreen() {
-  const marketQuery = useMarket();
+  const marketQuery = useMarket({ poll: true });
   useQueryErrorToast(marketQuery.error, {
     key: "market-query-error",
     onRetry: () => void marketQuery.refetch(),
@@ -80,7 +95,6 @@ function MarketScreen() {
   const [tab, setTab] = useState<MarketTab>("AUCTIONS");
   const [category, setCategory] = useState<CategoryFilter>("ALL");
   const [searchText, setSearchText] = useState("");
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [bidInputs, setBidInputs] = useState<Record<string, string>>({});
   const [sellQtyMap, setSellQtyMap] = useState<Record<string, number>>({});
   const [sellStartBidMap, setSellStartBidMap] = useState<
@@ -92,12 +106,9 @@ function MarketScreen() {
   } | null>(null);
   useResultToast(feedback?.message, () => setFeedback(null), feedback?.tone);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   const credits = marketQuery.data?.credits ?? 0;
+  const serverTime = marketQuery.data?.serverTime;
+  const dataUpdatedAt = marketQuery.dataUpdatedAt;
   const listings = useMemo(
     () => marketQuery.data?.listings ?? [],
     [marketQuery.data?.listings],
@@ -111,16 +122,45 @@ function MarketScreen() {
     [marketQuery.data?.stash],
   );
 
-  // 마감 시각이 지난 활성 경매가 있으면 자동 갱신해 정산 결과를 반영
-  const hasExpiredActive = useMemo(
-    () => listings.some((item) => Date.parse(item.endsAt) <= nowMs),
-    [listings, nowMs],
+  const serverClockOffsetMs = useMemo(
+    () => computeServerClockOffsetMs(serverTime, dataUpdatedAt),
+    [serverTime, dataUpdatedAt],
   );
+
+  const responseKey =
+    marketQuery.data && dataUpdatedAt > 0
+      ? `${dataUpdatedAt}:${serverTime ?? ""}`
+      : null;
+  const refetchedResponseKeyRef = useRef<string | null>(null);
+  const refetchRef = useRef(marketQuery.refetch);
+  refetchRef.current = marketQuery.refetch;
+
+  // 가장 빠른 활성 경매 만료 시점(+500ms)에 맞춰 응답당 최대 1회 자동 갱신
   useEffect(() => {
-    if (hasExpiredActive && !marketQuery.isFetching) {
-      void marketQuery.refetch();
+    if (!responseKey || refetchedResponseKeyRef.current === responseKey) {
+      return;
     }
-  }, [hasExpiredActive, marketQuery]);
+
+    const delayMs = computeMarketExpiryRefetchDelayMs({
+      listings,
+      serverTime,
+      dataUpdatedAt,
+      nowMs: Date.now(),
+    });
+    if (delayMs === null) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (refetchedResponseKeyRef.current === responseKey) {
+        return;
+      }
+      refetchedResponseKeyRef.current = responseKey;
+      void refetchRef.current();
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [responseKey, listings, serverTime, dataUpdatedAt]);
 
   const normalizedQuery = searchText.trim().toLowerCase();
   const hasActiveFilter = category !== "ALL" || normalizedQuery.length > 0;
@@ -371,7 +411,6 @@ function MarketScreen() {
                   Number.isFinite(parsedBid) &&
                   parsedBid >= listing.minNextBid &&
                   credits >= parsedBid;
-                const remaining = formatRemaining(listing.endsAt, nowMs);
                 const tagText = listing.tags
                   .map((tag) => WEAPON_TAG_LABELS[tag] ?? tag)
                   .join(" · ");
@@ -410,7 +449,12 @@ function MarketScreen() {
 
                     <div className={styles.statCell}>
                       <span className={styles.statSub}>남은 시간</span>
-                      <span className={styles.statVal()}>{remaining}</span>
+                      <span className={styles.statVal()}>
+                        <AuctionCountdown
+                          endsAt={listing.endsAt}
+                          serverClockOffsetMs={serverClockOffsetMs}
+                        />
+                      </span>
                     </div>
 
                     <div className={styles.statCell}>
@@ -677,9 +721,14 @@ function MarketScreen() {
                         {listing.status === "ACTIVE" ? "남은 시간" : "상태"}
                       </span>
                       <span className={styles.statVal()}>
-                        {listing.status === "ACTIVE"
-                          ? formatRemaining(listing.endsAt, nowMs)
-                          : statusInfo.label}
+                        {listing.status === "ACTIVE" ? (
+                          <AuctionCountdown
+                            endsAt={listing.endsAt}
+                            serverClockOffsetMs={serverClockOffsetMs}
+                          />
+                        ) : (
+                          statusInfo.label
+                        )}
                       </span>
                     </div>
 
