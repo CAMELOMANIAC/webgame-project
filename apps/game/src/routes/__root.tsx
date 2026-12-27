@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { getDefaultStore, useAtomValue } from "jotai";
 import { motion, useReducedMotion } from "motion/react";
+import { type MouseEvent, useEffect } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { pendingNavigationAtom } from "@/atoms/pendingNavigationAtom";
@@ -35,23 +36,91 @@ type RouterContext = {
   moveDirection: "left" | "right";
 };
 
+const APP_TITLE = "회성시";
+const DEFAULT_DOCUMENT_TITLE = "회성시 — 생존 탐사";
+
+function getDocumentTitle(
+  pathname: string,
+  tab: unknown,
+  userId: string | null,
+): string {
+  const path = pathname.replace(/\/$/, "");
+
+  if (import.meta.env.DEV && path.startsWith("/dev/")) {
+    if (path === "/dev/battle-sandbox") return `전투 샌드박스 | ${APP_TITLE}`;
+    return `개발 도구 | ${APP_TITLE}`;
+  }
+
+  if (!userId) {
+    return `생존자 선택 | ${APP_TITLE}`;
+  }
+
+  if (path === "" || path === "/base") return `임시 대피 구역 | ${APP_TITLE}`;
+  if (path === "/base/staging") return `원정 탐사 준비 | ${APP_TITLE}`;
+  if (path === "/base/stash" || path === "/base/quarters")
+    return `거점 | ${APP_TITLE}`;
+  if (path === "/base/lab") return `연구소 | ${APP_TITLE}`;
+  if (path === "/base/market") return `거래소 | ${APP_TITLE}`;
+  if (path === "/base/quest") return `임무 통신 | ${APP_TITLE}`;
+  if (path.startsWith("/base/quest/")) return `임무 대화 | ${APP_TITLE}`;
+  if (path === "/field") {
+    return tab === "backpack"
+      ? `가방 | ${APP_TITLE}`
+      : `전술지도 | ${APP_TITLE}`;
+  }
+  if (path === "/field/quest") return `임무 통신 | ${APP_TITLE}`;
+  if (path.startsWith("/field/quest/")) return `임무 대화 | ${APP_TITLE}`;
+  if (path === "/field/user") return `거점 미리보기 | ${APP_TITLE}`;
+  if (path === "/field/result") return `탐사 결과 | ${APP_TITLE}`;
+
+  return DEFAULT_DOCUMENT_TITLE;
+}
+
+function SkipToMainLink() {
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    const mainElement = document.getElementById("main-content");
+    mainElement?.focus();
+  };
+
+  return (
+    <a href="#main-content" className={styles.skipLink} onClick={handleClick}>
+      본문으로 건너뛰기
+    </a>
+  );
+}
+
 function RouteComponent() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const tab =
+    typeof search === "object" && search !== null && "tab" in search
+      ? (search as { tab?: unknown }).tab
+      : undefined;
+  const userId = useAtomValue(selectedUserIdAtom);
+
+  useEffect(() => {
+    document.title = getDocumentTitle(pathname, tab, userId);
+  }, [pathname, tab, userId]);
+
   if (import.meta.env.DEV && pathname.startsWith("/dev/")) {
     return (
-      <main className={styles.main}>
-        <Outlet />
+      <div className={styles.main}>
+        <SkipToMainLink />
+        <main id="main-content" tabIndex={-1} className={styles.devMain}>
+          <Outlet />
+        </main>
         <ToastViewport />
-      </main>
+      </div>
     );
   }
   return (
-    <main className={styles.main}>
+    <div className={styles.main}>
+      <SkipToMainLink />
       <DevelopmentAccountGate>
         <GameLayout />
       </DevelopmentAccountGate>
       <ToastViewport />
-    </main>
+    </div>
   );
 }
 
@@ -99,26 +168,30 @@ function GameLayout() {
 
   if (!result && character.isLoading) {
     return (
-      <BaseScreen
-        title="데이터 동기화 중"
-        description="선택한 생존자의 탐사 상태를 확인합니다."
-      />
+      <main id="main-content" tabIndex={-1} className={styles.outletWrapper}>
+        <BaseScreen
+          title="데이터 동기화 중"
+          description="선택한 생존자의 탐사 상태를 확인합니다."
+        />
+      </main>
     );
   }
   if (!result && character.error && !character.data) {
     return (
-      <BaseScreen
-        title="생존자 정보를 불러오지 못했습니다"
-        description={character.error.message}
-      >
-        <button
-          type="button"
-          className={baseStyles.smallAction}
-          onClick={() => void character.refetch()}
+      <main id="main-content" tabIndex={-1} className={styles.outletWrapper}>
+        <BaseScreen
+          title="생존자 정보를 불러오지 못했습니다"
+          description={character.error.message}
         >
-          다시 불러오기
-        </button>
-      </BaseScreen>
+          <button
+            type="button"
+            className={baseStyles.smallAction}
+            onClick={() => void character.refetch()}
+          >
+            다시 불러오기
+          </button>
+        </BaseScreen>
+      </main>
     );
   }
 
@@ -154,7 +227,11 @@ function GameLayout() {
   return (
     <>
       <QuestMessageNotifier inRaid={inRaid} />
-      <div className={`${styles.outletWrapper} content-container`}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={`${styles.outletWrapper} content-container`}
+      >
         <motion.div
           key={fieldRoute ? "field" : path}
           initial={animateRouteTransition ? { opacity: 0, y: 8 } : false}
@@ -167,33 +244,34 @@ function GameLayout() {
         >
           <Outlet />
         </motion.div>
-      </div>
-      {(!result || isFadingOutroHud) && (() => {
-        const hideGlobalNav = isFadingOutroHud || (fieldRoute && isCombat);
-        return (
-          <motion.div
-            animate={{
-              opacity: hideGlobalNav ? 0 : 1,
-              y: hideGlobalNav && !reduceMotion ? 20 : 0,
-            }}
-            transition={{
-              duration: reduceMotion
-                ? 0
-                : isFadingOutroHud
-                  ? OUTRO_HUD_FADE_SECONDS
-                  : 0.25,
-              ease: "easeOut",
-            }}
-            style={hideGlobalNav ? { pointerEvents: "none" } : undefined}
-            aria-hidden={hideGlobalNav}
-          >
-            <GlobalNav
-              mode={inRaid ? "raid" : "base"}
-              fieldBusy={isCombat || isNavigating}
-            />
-          </motion.div>
-        );
-      })()}
+      </main>
+      {(!result || isFadingOutroHud) &&
+        (() => {
+          const hideGlobalNav = isFadingOutroHud || (fieldRoute && isCombat);
+          return (
+            <motion.div
+              animate={{
+                opacity: hideGlobalNav ? 0 : 1,
+                y: hideGlobalNav && !reduceMotion ? 20 : 0,
+              }}
+              transition={{
+                duration: reduceMotion
+                  ? 0
+                  : isFadingOutroHud
+                    ? OUTRO_HUD_FADE_SECONDS
+                    : 0.25,
+                ease: "easeOut",
+              }}
+              style={hideGlobalNav ? { pointerEvents: "none" } : undefined}
+              aria-hidden={hideGlobalNav}
+            >
+              <GlobalNav
+                mode={inRaid ? "raid" : "base"}
+                fieldBusy={isCombat || isNavigating}
+              />
+            </motion.div>
+          );
+        })()}
     </>
   );
 }
