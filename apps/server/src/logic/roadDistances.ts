@@ -1,4 +1,8 @@
-import { applyExhaustedTravelMinutes, FATIGUE_RULES } from "@webgame/types";
+import {
+  applyExhaustedTravelMinutes,
+  FATIGUE_RULES,
+  NumberMinHeap,
+} from "@webgame/types";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import { gameRules } from "./rules";
 
@@ -81,31 +85,34 @@ export function pathTravelMinutes(path: number[], fatigue?: number): number {
 }
 
 export function nodesCloserThan(origin: number, minimumDistance: number) {
-  const distances = new Map([[origin, 0]]);
-  const pending = new Set([origin]);
+  if (origin < 0 || origin >= roads.length) {
+    return [String(origin)];
+  }
+  const distances = new Float64Array(roads.length);
+  distances.fill(Infinity);
+  distances[origin] = 0;
 
-  while (pending.size > 0) {
-    let closest = origin;
-    let distance = Infinity;
-    for (const nodeId of pending) {
-      const candidate = distances.get(nodeId)!;
-      if (candidate < distance) {
-        closest = nodeId;
-        distance = candidate;
-      }
-    }
-    pending.delete(closest);
-    for (const neighbor of roads[closest] ?? []) {
+  const heap = new NumberMinHeap();
+  heap.push(origin, 0);
+  const result: string[] = [];
+
+  while (heap.size > 0) {
+    const distance = heap.peekPriority();
+    const closest = heap.popId();
+    if (distance > distances[closest]!) continue;
+    result.push(String(closest));
+
+    const neighbors = roads[closest] ?? [];
+    for (let i = 0; i < neighbors.length; i++) {
+      const neighbor = neighbors[i]!;
       const total = distance + neighbor.length;
-      if (
-        total >= minimumDistance ||
-        total >= (distances.get(neighbor.nodeId) ?? Infinity)
-      )
+      if (total >= minimumDistance || total >= distances[neighbor.nodeId]!) {
         continue;
-      distances.set(neighbor.nodeId, total);
-      pending.add(neighbor.nodeId);
+      }
+      distances[neighbor.nodeId] = total;
+      heap.push(neighbor.nodeId, total);
     }
   }
 
-  return [...distances.keys()].map(String);
+  return result;
 }
