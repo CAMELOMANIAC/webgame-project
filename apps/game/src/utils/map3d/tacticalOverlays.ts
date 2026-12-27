@@ -10,6 +10,7 @@ import {
   CanvasTexture,
   Color,
   DoubleSide,
+  DynamicDrawUsage,
   GreaterDepth,
   Group,
   LessEqualDepth,
@@ -76,48 +77,70 @@ function createXRayMaterialPair(options: {
 }
 
 // 범례(FieldNavTargetSection)와 통일: 안전 경로 #fafafa, 중간 위험 #a84a42, 고위험 #ff7162
-const PATH_STYLE_BY_RISK: Record<PathSegmentRisk, { width: number; color: Color }> = {
+const PATH_STYLE_BY_RISK: Record<
+  PathSegmentRisk,
+  { width: number; color: Color }
+> = {
   safe: { width: 4.5, color: new Color("#fafafa") },
   medium: { width: 4.5, color: new Color("#a84a42") },
   high: { width: 6.0, color: new Color("#ff7162") },
 };
 
-function appendDisk(
-  positions: number[],
-  colors: number[],
+const PATH_RISK_TIERS = ["safe", "medium", "high"] as const;
+const DISK_SEGMENTS = 10;
+const DISK_COS = new Float32Array(DISK_SEGMENTS + 1);
+const DISK_SIN = new Float32Array(DISK_SEGMENTS + 1);
+for (let i = 0; i <= DISK_SEGMENTS; i++) {
+  const angle = (i / DISK_SEGMENTS) * Math.PI * 2;
+  DISK_COS[i] = Math.cos(angle);
+  DISK_SIN[i] = Math.sin(angle);
+}
+
+const VERTS_PER_SEGMENT = 6 + DISK_SEGMENTS * 3 * 2;
+const INITIAL_RIBBON_SEGMENTS = 16;
+
+function writeDisk(
+  positions: Float32Array,
+  colors: Float32Array,
+  offset: number,
   cx: number,
   cz: number,
   y: number,
   radius: number,
-  color: Color,
-  segments = 10,
-): void {
-  for (let i = 0; i < segments; i++) {
-    const a1 = (i / segments) * Math.PI * 2;
-    const a2 = ((i + 1) / segments) * Math.PI * 2;
-    positions.push(
-      cx,
-      y,
-      cz,
-      cx + Math.cos(a1) * radius,
-      y,
-      cz + Math.sin(a1) * radius,
-      cx + Math.cos(a2) * radius,
-      y,
-      cz + Math.sin(a2) * radius,
-    );
-    colors.push(
-      color.r,
-      color.g,
-      color.b,
-      color.r,
-      color.g,
-      color.b,
-      color.r,
-      color.g,
-      color.b,
-    );
+  r: number,
+  g: number,
+  b: number,
+): number {
+  let idx = offset;
+  for (let i = 0; i < DISK_SEGMENTS; i++) {
+    const x1 = cx + DISK_COS[i]! * radius;
+    const z1 = cz + DISK_SIN[i]! * radius;
+    const x2 = cx + DISK_COS[i + 1]! * radius;
+    const z2 = cz + DISK_SIN[i + 1]! * radius;
+
+    positions[idx] = cx;
+    positions[idx + 1] = y;
+    positions[idx + 2] = cz;
+    positions[idx + 3] = x1;
+    positions[idx + 4] = y;
+    positions[idx + 5] = z1;
+    positions[idx + 6] = x2;
+    positions[idx + 7] = y;
+    positions[idx + 8] = z2;
+
+    colors[idx] = r;
+    colors[idx + 1] = g;
+    colors[idx + 2] = b;
+    colors[idx + 3] = r;
+    colors[idx + 4] = g;
+    colors[idx + 5] = b;
+    colors[idx + 6] = r;
+    colors[idx + 7] = g;
+    colors[idx + 8] = b;
+
+    idx += 9;
   }
+  return idx;
 }
 
 export interface PathRibbon3D {
@@ -132,7 +155,36 @@ export interface PathRibbon3D {
 }
 
 export function createPathRibbon3D(): PathRibbon3D {
+  let capacityVertices = INITIAL_RIBBON_SEGMENTS * VERTS_PER_SEGMENT;
+  let positionArray = new Float32Array(capacityVertices * 3);
+  let colorArray = new Float32Array(capacityVertices * 3);
+  let positionAttr = new BufferAttribute(positionArray, 3);
+  positionAttr.setUsage(DynamicDrawUsage);
+  let colorAttr = new BufferAttribute(colorArray, 3);
+  colorAttr.setUsage(DynamicDrawUsage);
+
   const geo = new BufferGeometry();
+  geo.setAttribute("position", positionAttr);
+  geo.setAttribute("color", colorAttr);
+  geo.setDrawRange(0, 0);
+
+  const ensureCapacity = (neededVertices: number) => {
+    if (neededVertices <= capacityVertices) return;
+    let nextCapacity = capacityVertices;
+    while (nextCapacity < neededVertices) {
+      nextCapacity *= 2;
+    }
+    capacityVertices = nextCapacity;
+    positionArray = new Float32Array(capacityVertices * 3);
+    colorArray = new Float32Array(capacityVertices * 3);
+    positionAttr = new BufferAttribute(positionArray, 3);
+    positionAttr.setUsage(DynamicDrawUsage);
+    colorAttr = new BufferAttribute(colorArray, 3);
+    colorAttr.setUsage(DynamicDrawUsage);
+    geo.setAttribute("position", positionAttr);
+    geo.setAttribute("color", colorAttr);
+  };
+
   const { front, occluded } = createXRayMaterialPair({
     vertexColors: true,
     baseOpacity: 1,
@@ -141,15 +193,20 @@ export function createPathRibbon3D(): PathRibbon3D {
 
   const frontMesh = new Mesh(geo, front);
   frontMesh.renderOrder = XRAY_PASS1_ORDER;
+  frontMesh.frustumCulled = false;
 
   const occludedMesh = new Mesh(geo, occluded);
   occludedMesh.renderOrder = XRAY_PASS2_ORDER;
+  occludedMesh.frustumCulled = false;
 
   const group = new Group();
   group.visible = false;
   group.add(frontMesh, occludedMesh);
 
+  const resolvedRisks: PathSegmentRisk[] = [];
+
   const clear = () => {
+    geo.setDrawRange(0, 0);
     group.visible = false;
   };
 
@@ -163,26 +220,47 @@ export function createPathRibbon3D(): PathRibbon3D {
       return;
     }
 
-    const positions: number[] = [];
-    const colors: number[] = [];
     const baseY = 0.2;
-
     const segCount = Math.floor((points.length - 2) / 2);
-    for (const tier of ["safe", "medium", "high"] as const) {
+    resolvedRisks.length = segCount;
+
+    let activeSegCount = 0;
+    for (let segIdx = 0; segIdx < segCount; segIdx++) {
+      const i = segIdx * 2;
+      const x1 = points[i]!;
+      const z1 = points[i + 1]!;
+      const x2 = points[i + 2]!;
+      const z2 = points[i + 3]!;
+      resolvedRisks[segIdx] =
+        segmentRisks?.[segIdx] ??
+        classifyPathSegmentRisk(x1, z1, x2, z2, noiseAreas);
+      if (Math.hypot(x2 - x1, z2 - z1) >= 1e-4) {
+        activeSegCount += 1;
+      }
+    }
+
+    if (activeSegCount === 0) {
+      clear();
+      return;
+    }
+
+    ensureCapacity(activeSegCount * VERTS_PER_SEGMENT);
+
+    let floatOffset = 0;
+    for (const tier of PATH_RISK_TIERS) {
       const style = PATH_STYLE_BY_RISK[tier];
       const halfW = style.width * 0.5;
       const y = baseY + (tier === "high" ? 0.04 : tier === "medium" ? 0.02 : 0);
+      const { r, g, b } = style.color;
 
       for (let segIdx = 0; segIdx < segCount; segIdx++) {
+        if (resolvedRisks[segIdx] !== tier) continue;
+
         const i = segIdx * 2;
         const x1 = points[i]!;
         const z1 = points[i + 1]!;
         const x2 = points[i + 2]!;
         const z2 = points[i + 3]!;
-        const risk =
-          segmentRisks?.[segIdx] ??
-          classifyPathSegmentRisk(x1, z1, x2, z2, [...noiseAreas]);
-        if (risk !== tier) continue;
 
         const dx = x2 - x1;
         const dz = z2 - z1;
@@ -190,46 +268,70 @@ export function createPathRibbon3D(): PathRibbon3D {
         if (len < 1e-4) continue;
         const px = (-dz / len) * halfW;
         const pz = (dx / len) * halfW;
-        const c = style.color;
 
-        positions.push(
-          x1 + px,
-          y,
-          z1 + pz,
-          x2 + px,
-          y,
-          z2 + pz,
-          x2 - px,
-          y,
-          z2 - pz,
-          x1 + px,
-          y,
-          z1 + pz,
-          x2 - px,
-          y,
-          z2 - pz,
-          x1 - px,
-          y,
-          z1 - pz,
-        );
-        for (let k = 0; k < 6; k++) {
-          colors.push(c.r, c.g, c.b);
+        positionArray[floatOffset] = x1 + px;
+        positionArray[floatOffset + 1] = y;
+        positionArray[floatOffset + 2] = z1 + pz;
+        positionArray[floatOffset + 3] = x2 + px;
+        positionArray[floatOffset + 4] = y;
+        positionArray[floatOffset + 5] = z2 + pz;
+        positionArray[floatOffset + 6] = x2 - px;
+        positionArray[floatOffset + 7] = y;
+        positionArray[floatOffset + 8] = z2 - pz;
+        positionArray[floatOffset + 9] = x1 + px;
+        positionArray[floatOffset + 10] = y;
+        positionArray[floatOffset + 11] = z1 + pz;
+        positionArray[floatOffset + 12] = x2 - px;
+        positionArray[floatOffset + 13] = y;
+        positionArray[floatOffset + 14] = z2 - pz;
+        positionArray[floatOffset + 15] = x1 - px;
+        positionArray[floatOffset + 16] = y;
+        positionArray[floatOffset + 17] = z1 - pz;
+
+        for (let k = 0; k < 18; k += 3) {
+          colorArray[floatOffset + k] = r;
+          colorArray[floatOffset + k + 1] = g;
+          colorArray[floatOffset + k + 2] = b;
         }
+        floatOffset += 18;
 
         // 세그먼트 끝부분 원형 조인트 캡
-        appendDisk(positions, colors, x1, z1, y, halfW, c);
-        appendDisk(positions, colors, x2, z2, y, halfW, c);
+        floatOffset = writeDisk(
+          positionArray,
+          colorArray,
+          floatOffset,
+          x1,
+          z1,
+          y,
+          halfW,
+          r,
+          g,
+          b,
+        );
+        floatOffset = writeDisk(
+          positionArray,
+          colorArray,
+          floatOffset,
+          x2,
+          z2,
+          y,
+          halfW,
+          r,
+          g,
+          b,
+        );
       }
     }
 
-    if (positions.length === 0) {
+    const vertexCount = floatOffset / 3;
+    if (vertexCount === 0) {
       clear();
       return;
     }
 
-    geo.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
-    geo.setAttribute("color", new BufferAttribute(new Float32Array(colors), 3));
-    geo.computeBoundingSphere();
+    geo.setDrawRange(0, vertexCount);
+    positionAttr.needsUpdate = true;
+    colorAttr.needsUpdate = true;
     group.visible = true;
   };
 
@@ -319,7 +421,14 @@ export function createPlayerMarker3D(compassUrl: string): PlayerMarker3D {
     material.dispose();
   };
 
-  return { group, setPosition, setRotationDeg, setScaleForView, setVisible, dispose };
+  return {
+    group,
+    setPosition,
+    setRotationDeg,
+    setScaleForView,
+    setVisible,
+    dispose,
+  };
 }
 
 export interface TargetMarker3D {
@@ -384,7 +493,8 @@ function createExitLabelSprite(): {
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    ctx.font = '700 22px "JetBrains Mono", "SFMono-Regular", Consolas, monospace';
+    ctx.font =
+      '700 22px "JetBrains Mono", "SFMono-Regular", Consolas, monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineWidth = 5;
@@ -497,7 +607,14 @@ export function createFogOfWarOverlay3D(): FogOfWarOverlay3D {
   canvas.height = texSize;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    const grad = ctx.createRadialGradient(half, half, 0, half, half, gradEndTexRadius);
+    const grad = ctx.createRadialGradient(
+      half,
+      half,
+      0,
+      half,
+      half,
+      gradEndTexRadius,
+    );
     grad.addColorStop(0, "rgba(6, 7, 10, 0)");
     grad.addColorStop(0.34, "rgba(6, 7, 10, 0)"); // ~83까지 완전 투명
     grad.addColorStop(0.57, "rgba(6, 7, 10, 0.18)"); // 스캔 경계(~140)에서 얕게 시작
