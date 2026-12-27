@@ -24,7 +24,6 @@
     "@vanilla-extract/recipes": "^0.5.7",
     "@webgame/types": "workspace:*",
     "jotai": "^2.15.0",
-    "lodash-es": "^4.17.21",
     "motion": "^12.23.0",
     "pixi.js": "^8.22.0",
     "rbush": "^4.0.1",
@@ -35,9 +34,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.25.0",
-    "@tanstack/router-devtools": "^1.120.5",
     "@tanstack/router-plugin": "^1.120.5",
-    "@types/lodash-es": "^4.17.12",
     "@types/rbush": "^4.0.0",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
