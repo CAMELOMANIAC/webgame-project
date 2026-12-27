@@ -9,6 +9,7 @@
     "verify:bundle": "node scripts/verify-bundle.mjs",
     "lint": "eslint . --max-warnings 0",
     "check-types": "tsc -b --noEmit",
+    "test": "node --test \"src/**/*.test.mjs\"",
     "preview": "vite preview"
   },
   "dependencies": {
