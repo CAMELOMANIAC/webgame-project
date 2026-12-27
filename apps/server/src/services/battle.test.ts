@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { healingWeapon } from "@webgame/types";
 import {
   characters,
   characterWeapons,
@@ -8,7 +7,11 @@ import {
   raidInventoryItems,
   type TransactionClient,
 } from "../db";
-import { applyBattleSettlement, executeMonsterBattle, toBattleWeapon } from "./battle";
+import {
+  applyBattleSettlement,
+  executeMonsterBattle,
+  toBattleWeapon,
+} from "./battle";
 
 function fixture({ armed = true, enemyArmed = false, hp = 35 } = {}) {
   const database = createDatabase(
@@ -58,7 +61,12 @@ function fixture({ armed = true, enemyArmed = false, hp = 35 } = {}) {
               name: "Life-saver",
               damage: 0,
               staminaCost: 20,
-              effect: healingWeapon.effect,
+              effect: {
+                type: "HEAL",
+                amount: 50,
+                hpThreshold: 0.5,
+                oncePerBattle: true,
+              },
             },
           },
           { slotIndex: 1, weaponMaster: baseWeapon },
@@ -82,11 +90,21 @@ function fixture({ armed = true, enemyArmed = false, hp = 35 } = {}) {
       staminaRegen: 0,
       level: 1,
       weapons: enemyArmed
-        ? [{ slotIndex: 0, weaponMasterId: baseWeapon.id, weaponMaster: baseWeapon }]
+        ? [
+            {
+              slotIndex: 0,
+              weaponMasterId: baseWeapon.id,
+              weaponMaster: baseWeapon,
+            },
+          ]
         : [],
     },
   ]);
-  Reflect.set(database.query.weaponMasters, "findFirst", async () => baseWeapon);
+  Reflect.set(
+    database.query.weaponMasters,
+    "findFirst",
+    async () => baseWeapon,
+  );
   Reflect.set(database.query.raidInventoryItems, "findMany", async () => []);
   Reflect.set(
     database.query.characterWeapons,
@@ -227,15 +245,12 @@ test("deferLootToPending 옵션 시 전투 승리 보상을 가방에 바로 넣
   t.after(() => database.$disconnect());
 
   // 가방 32칸이 모두 찼고 캐릭터 maxWeight를 낮게 설정해도 rewardItem은 정상 반환되어야 한다.
-  Reflect.set(
-    database.query.raidInventoryItems,
-    "findMany",
-    async () =>
-      Array.from({ length: 32 }, (_, slotIndex) => ({
-        slotIndex,
-        quantity: 1,
-        weaponMaster: { weight: 1 },
-      })),
+  Reflect.set(database.query.raidInventoryItems, "findMany", async () =>
+    Array.from({ length: 32 }, (_, slotIndex) => ({
+      slotIndex,
+      quantity: 1,
+      weaponMaster: { weight: 1 },
+    })),
   );
 
   const immediateLog = await executeMonsterBattle(database, "character");

@@ -1,4 +1,3 @@
-export * from "./weapon";
 export * from "./inventory";
 export * from "./world";
 export * from "./districts";
@@ -192,7 +191,11 @@ export interface BattleCombatant extends Omit<User, "weapons"> {
   activeFoodBuff?: FoodBuffEffect | null;
 }
 
-export type BattleEndReason = "VICTORY" | "DRAW" | "MAX_TICKS" | "RETREAT_PENDING";
+export type BattleEndReason =
+  | "VICTORY"
+  | "DRAW"
+  | "MAX_TICKS"
+  | "RETREAT_PENDING";
 
 export interface BattleSummary {
   winnerTeamId: string | null;
@@ -376,7 +379,12 @@ export interface BattleLogEntry {
 }
 
 export interface BattleLog {
-  retreat?: { battleId: string; raidId: string; iv: string; ciphertext: string };
+  retreat?: {
+    battleId: string;
+    raidId: string;
+    iv: string;
+    ciphertext: string;
+  };
 
   encounter?: {
     kind: "NPC" | "GHOST" | "NPC_GHOST";
@@ -551,7 +559,11 @@ export interface BuildingActionResult {
   battleLog?: RaidBattleResult;
   message: string;
   obtainedItems?: { weaponMasterId: string; name: string; quantity: number }[];
-  craftedItem?: { weaponMasterId: string; name: string; equippedSlotIndex?: number };
+  craftedItem?: {
+    weaponMasterId: string;
+    name: string;
+    equippedSlotIndex?: number;
+  };
   hpDelta?: number;
   fatigueDelta?: number;
 }
@@ -735,4 +747,3 @@ export interface JournalView {
     entityId?: string;
   }[];
 }
-
