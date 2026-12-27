@@ -26,11 +26,6 @@ const WORKSPACE_ESLINT_TARGETS = [
     dir: "packages/types",
     matchPrefix: "packages/types/src/",
   },
-  {
-    filter: "@repo/ui",
-    dir: "packages/ui",
-    matchPrefix: "packages/ui/",
-  },
 ];
 
 export default {

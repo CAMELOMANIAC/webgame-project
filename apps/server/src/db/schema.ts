@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
@@ -243,43 +243,56 @@ export const monsterMasters = pgTable("MonsterMaster", {
   level: integer("level").notNull().default(1),
 });
 
-export const monsterWeapons = pgTable("MonsterWeapon", {
-  id: text("id")
-    .primaryKey()
-    .$defaultFn(() => randomUUID()),
-  monsterId: text("monsterId")
-    .notNull()
-    .references(() => monsterMasters.id, {
-      onDelete: "restrict",
-      onUpdate: "cascade",
-    }),
-  weaponMasterId: text("weaponMasterId")
-    .notNull()
-    .references(() => weaponMasters.id, {
-      onDelete: "restrict",
-      onUpdate: "cascade",
-    }),
-  slotIndex: integer("slotIndex").notNull(),
-});
+export const monsterWeapons = pgTable(
+  "MonsterWeapon",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    monsterId: text("monsterId")
+      .notNull()
+      .references(() => monsterMasters.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    weaponMasterId: text("weaponMasterId")
+      .notNull()
+      .references(() => weaponMasters.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    slotIndex: integer("slotIndex").notNull(),
+  },
+  (table) => [index("MonsterWeapon_monsterId_idx").on(table.monsterId)],
+);
 
-export const stashItems = pgTable("StashItem", {
-  id: text("id")
-    .primaryKey()
-    .$defaultFn(() => randomUUID()),
-  userId: text("userId")
-    .notNull()
-    .references(() => users.id, {
-      onDelete: "restrict",
-      onUpdate: "cascade",
-    }),
-  weaponMasterId: text("weaponMasterId")
-    .notNull()
-    .references(() => weaponMasters.id, {
-      onDelete: "restrict",
-      onUpdate: "cascade",
-    }),
-  quantity: integer("quantity").notNull().default(1),
-});
+export const stashItems = pgTable(
+  "StashItem",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("userId")
+      .notNull()
+      .references(() => users.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    weaponMasterId: text("weaponMasterId")
+      .notNull()
+      .references(() => weaponMasters.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    quantity: integer("quantity").notNull().default(1),
+  },
+  (table) => [
+    index("StashItem_userId_weaponMasterId_idx").on(
+      table.userId,
+      table.weaponMasterId,
+    ),
+  ],
+);
 
 export const raidSessions = pgTable(
   "RaidSession",
@@ -338,6 +351,11 @@ export const raidSessions = pgTable(
       table.characterId,
       table.startedAt,
     ),
+    index("RaidSession_active_pendingRetreat_deadline_idx")
+      .on(sql`((${table.pendingRetreat}->>'deadline')::bigint)`)
+      .where(
+        sql`${table.status} = 'ACTIVE' AND ${table.pendingRetreat} IS NOT NULL AND ${table.pendingRetreat}->'resolution' IS NULL`,
+      ),
   ],
 );
 
@@ -427,24 +445,28 @@ export const ghostSnapshots = pgTable(
   ],
 );
 
-export const ghostWeapons = pgTable("GhostWeapon", {
-  id: text("id")
-    .primaryKey()
-    .$defaultFn(() => randomUUID()),
-  snapshotId: text("snapshotId")
-    .notNull()
-    .references(() => ghostSnapshots.id, {
-      onDelete: "cascade",
-      onUpdate: "cascade",
-    }),
-  weaponMasterId: text("weaponMasterId")
-    .notNull()
-    .references(() => weaponMasters.id, {
-      onDelete: "restrict",
-      onUpdate: "cascade",
-    }),
-  slotIndex: integer("slotIndex").notNull(),
-});
+export const ghostWeapons = pgTable(
+  "GhostWeapon",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    snapshotId: text("snapshotId")
+      .notNull()
+      .references(() => ghostSnapshots.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+    weaponMasterId: text("weaponMasterId")
+      .notNull()
+      .references(() => weaponMasters.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    slotIndex: integer("slotIndex").notNull(),
+  },
+  (table) => [index("GhostWeapon_snapshotId_idx").on(table.snapshotId)],
+);
 
 export const raidGhostEncounters = pgTable(
   "RaidGhostEncounter",

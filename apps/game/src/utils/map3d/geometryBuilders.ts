@@ -10,6 +10,7 @@ import {
   CanvasTexture,
   Color,
   DoubleSide,
+  DynamicDrawUsage,
   FrontSide,
   Group,
   InstancedMesh,
@@ -62,7 +63,9 @@ export const MAX_EXTRUDED_HEIGHT = 42 * SPECIAL_HEIGHT_SCALE;
 
 export function getBuildingExtrudedHeight(building: MapBuilding): number {
   const isSpecial = Boolean(building.category);
-  return building.height * (isSpecial ? SPECIAL_HEIGHT_SCALE : NORMAL_HEIGHT_SCALE);
+  return (
+    building.height * (isSpecial ? SPECIAL_HEIGHT_SCALE : NORMAL_HEIGHT_SCALE)
+  );
 }
 
 // Style A — 다크 내비게이션 솔리드 (매트 징크 불투명 + 접지 AO)
@@ -170,7 +173,9 @@ export interface BuildingsResources {
 
 const REVEAL_PING_DURATION_MS = 480;
 
-export function buildBuildingsResources(buildings: readonly Building3D[]): BuildingsResources {
+export function buildBuildingsResources(
+  buildings: readonly Building3D[],
+): BuildingsResources {
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
@@ -189,7 +194,9 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
     const pts = ensureOutwardWinding(b.coordinates);
     const h = b.extrudedHeight;
     const roofColor = b.isSpecial ? COLOR_SPECIAL_ROOF : COLOR_NORMAL_ROOF;
-    const wallTopColor = b.isSpecial ? COLOR_SPECIAL_WALL_TOP : COLOR_NORMAL_WALL_TOP;
+    const wallTopColor = b.isSpecial
+      ? COLOR_SPECIAL_WALL_TOP
+      : COLOR_NORMAL_WALL_TOP;
     const wallBottomColor = b.isSpecial
       ? COLOR_SPECIAL_WALL_BOTTOM
       : COLOR_NORMAL_WALL_BOTTOM;
@@ -210,7 +217,9 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
     }
 
     // 2. 외벽 쿼드 (상/하단 AO 버텍스 컬러 보간)
-    const outlineArr = b.isSpecial ? specialOutlinePositions : normalOutlinePositions;
+    const outlineArr = b.isSpecial
+      ? specialOutlinePositions
+      : normalOutlinePositions;
     const outlineY = h + (b.isSpecial ? 0.12 : 0.06);
     const cachedOutline: number[] | null = b.isSpecial ? null : [];
     for (let i = 0; i < pts.length; i++) {
@@ -226,16 +235,82 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
       const nz = dx / len;
 
       // 삼각형 1: (p1,0) -> (p2,0) -> (p2,h)
-      pushVertex(positions, normals, colors, p1.x, 0, p1.y, nx, 0, nz, wallBottomColor);
-      pushVertex(positions, normals, colors, p2.x, 0, p2.y, nx, 0, nz, wallBottomColor);
-      pushVertex(positions, normals, colors, p2.x, h, p2.y, nx, 0, nz, wallTopColor);
+      pushVertex(
+        positions,
+        normals,
+        colors,
+        p1.x,
+        0,
+        p1.y,
+        nx,
+        0,
+        nz,
+        wallBottomColor,
+      );
+      pushVertex(
+        positions,
+        normals,
+        colors,
+        p2.x,
+        0,
+        p2.y,
+        nx,
+        0,
+        nz,
+        wallBottomColor,
+      );
+      pushVertex(
+        positions,
+        normals,
+        colors,
+        p2.x,
+        h,
+        p2.y,
+        nx,
+        0,
+        nz,
+        wallTopColor,
+      );
       isRoofVertexFlags.push(0, 0, 0);
       isTopWallVertexFlags.push(0, 0, 1);
 
       // 삼각형 2: (p1,0) -> (p2,h) -> (p1,h)
-      pushVertex(positions, normals, colors, p1.x, 0, p1.y, nx, 0, nz, wallBottomColor);
-      pushVertex(positions, normals, colors, p2.x, h, p2.y, nx, 0, nz, wallTopColor);
-      pushVertex(positions, normals, colors, p1.x, h, p1.y, nx, 0, nz, wallTopColor);
+      pushVertex(
+        positions,
+        normals,
+        colors,
+        p1.x,
+        0,
+        p1.y,
+        nx,
+        0,
+        nz,
+        wallBottomColor,
+      );
+      pushVertex(
+        positions,
+        normals,
+        colors,
+        p2.x,
+        h,
+        p2.y,
+        nx,
+        0,
+        nz,
+        wallTopColor,
+      );
+      pushVertex(
+        positions,
+        normals,
+        colors,
+        p1.x,
+        h,
+        p1.y,
+        nx,
+        0,
+        nz,
+        wallTopColor,
+      );
       isRoofVertexFlags.push(0, 0, 0);
       isTopWallVertexFlags.push(0, 1, 1);
 
@@ -254,8 +329,14 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
   }
 
   const solidGeo = new BufferGeometry();
-  solidGeo.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
-  solidGeo.setAttribute("normal", new BufferAttribute(new Float32Array(normals), 3));
+  solidGeo.setAttribute(
+    "position",
+    new BufferAttribute(new Float32Array(positions), 3),
+  );
+  solidGeo.setAttribute(
+    "normal",
+    new BufferAttribute(new Float32Array(normals), 3),
+  );
   const colorArray = new Float32Array(colors);
   const colorAttr = new BufferAttribute(colorArray, 3);
   solidGeo.setAttribute("color", colorAttr);
@@ -290,12 +371,44 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
     opacity: 0.48,
     depthWrite: false,
   });
-  const discoveredOutlines = new LineSegments(discoveredOutlineGeo, discoveredOutlineMat);
+  const discoveredOutlines = new LineSegments(
+    discoveredOutlineGeo,
+    discoveredOutlineMat,
+  );
   discoveredOutlines.visible = false;
   discoveredOutlines.renderOrder = 7;
 
   // 스캔 파동 통과 순간 옥상 윤곽선 단발 핑 (1 드로우콜, 버텍스별 알파 감쇠)
+  const INITIAL_PING_VERTICES = 256;
+  let pingCapacityVertices = INITIAL_PING_VERTICES;
+  let pingPosArray = new Float32Array(pingCapacityVertices * 3);
+  let pingAlphaArray = new Float32Array(pingCapacityVertices);
+  let pingPosAttr = new BufferAttribute(pingPosArray, 3);
+  pingPosAttr.setUsage(DynamicDrawUsage);
+  let pingAlphaAttr = new BufferAttribute(pingAlphaArray, 1);
+  pingAlphaAttr.setUsage(DynamicDrawUsage);
+
   const pingGeo = new BufferGeometry();
+  pingGeo.setAttribute("position", pingPosAttr);
+  pingGeo.setAttribute("aAlpha", pingAlphaAttr);
+  pingGeo.setDrawRange(0, 0);
+
+  const ensurePingCapacity = (neededVertices: number) => {
+    if (neededVertices <= pingCapacityVertices) return;
+    let nextCapacity = pingCapacityVertices;
+    while (nextCapacity < neededVertices) {
+      nextCapacity *= 2;
+    }
+    pingCapacityVertices = nextCapacity;
+    pingPosArray = new Float32Array(pingCapacityVertices * 3);
+    pingAlphaArray = new Float32Array(pingCapacityVertices);
+    pingPosAttr = new BufferAttribute(pingPosArray, 3);
+    pingPosAttr.setUsage(DynamicDrawUsage);
+    pingAlphaAttr = new BufferAttribute(pingAlphaArray, 1);
+    pingAlphaAttr.setUsage(DynamicDrawUsage);
+    pingGeo.setAttribute("position", pingPosAttr);
+    pingGeo.setAttribute("aAlpha", pingAlphaAttr);
+  };
   const pingMat = new ShaderMaterial({
     transparent: true,
     depthTest: true,
@@ -332,11 +445,20 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
     opacity: 0.9,
     depthWrite: false,
   });
-  const specialOutlines = new LineSegments(specialOutlineGeo, specialOutlineMat);
+  const specialOutlines = new LineSegments(
+    specialOutlineGeo,
+    specialOutlineMat,
+  );
   specialOutlines.renderOrder = 8;
 
   const group = new Group();
-  group.add(solidMesh, normalOutlines, discoveredOutlines, specialOutlines, pingLines);
+  group.add(
+    solidMesh,
+    normalOutlines,
+    discoveredOutlines,
+    specialOutlines,
+    pingLines,
+  );
 
   const roofFlags = new Uint8Array(isRoofVertexFlags);
   const topWallFlags = new Uint8Array(isTopWallVertexFlags);
@@ -401,7 +523,10 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
       discoveredOutlines.visible = false;
       return;
     }
-    discoveredOutlineGeo.setAttribute("position", new BufferAttribute(new Float32Array(segs), 3));
+    discoveredOutlineGeo.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(segs), 3),
+    );
     discoveredOutlineGeo.computeBoundingSphere();
     discoveredOutlines.visible = true;
   };
@@ -453,7 +578,8 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
       }
     }
 
-    let discoveredOutlineChanged = lastDiscoveredIds.size !== nextDiscovered.size;
+    let discoveredOutlineChanged =
+      lastDiscoveredIds.size !== nextDiscovered.size;
     if (!discoveredOutlineChanged) {
       for (const id of nextDiscovered) {
         if (!lastDiscoveredIds.has(id)) {
@@ -504,19 +630,19 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
   };
 
   const triggerRevealPing = (buildingId: number, nowMs: number) => {
-    if (isSpecialById.get(buildingId) || !outlineSegmentsById.has(buildingId)) return;
+    if (isSpecialById.get(buildingId) || !outlineSegmentsById.has(buildingId))
+      return;
     activePings.set(buildingId, nowMs);
   };
 
   const updateRevealPings = (nowMs: number) => {
     if (activePings.size === 0) {
+      pingGeo.setDrawRange(0, 0);
       pingLines.visible = false;
       return;
     }
 
-    const posArr: number[] = [];
-    const alphaArr: number[] = [];
-
+    let totalVertices = 0;
     for (const [id, startedAt] of activePings) {
       const elapsed = nowMs - startedAt;
       if (elapsed >= REVEAL_PING_DURATION_MS) {
@@ -524,31 +650,49 @@ export function buildBuildingsResources(buildings: readonly Building3D[]): Build
         continue;
       }
       const cached = outlineSegmentsById.get(id);
-      if (!cached) {
+      if (!cached || cached.length < 3) {
         activePings.delete(id);
         continue;
       }
-      const t = Math.max(0, Math.min(1, elapsed / REVEAL_PING_DURATION_MS));
-      // 네온/점멸 없이 #fafafa 0.85에서 0으로 부드럽게 감쇠 (정착 #a1a1aa 윤곽과 자연스럽게 합류)
-      const alpha = 0.85 * Math.pow(1 - t, 1.6);
-      for (let i = 0; i < cached.length; i += 3) {
-        posArr.push(cached[i]!, cached[i + 1]! + 0.04, cached[i + 2]!);
-        alphaArr.push(alpha);
-      }
+      totalVertices += Math.floor(cached.length / 3);
     }
 
-    if (posArr.length === 0) {
+    if (totalVertices === 0) {
+      pingGeo.setDrawRange(0, 0);
       pingLines.visible = false;
       return;
     }
 
-    pingGeo.setAttribute("position", new BufferAttribute(new Float32Array(posArr), 3));
-    pingGeo.setAttribute("aAlpha", new BufferAttribute(new Float32Array(alphaArr), 1));
+    ensurePingCapacity(totalVertices);
+
+    let vertexOffset = 0;
+    for (const [id, startedAt] of activePings) {
+      const cached = outlineSegmentsById.get(id);
+      if (!cached) continue;
+      const elapsed = nowMs - startedAt;
+      const t = Math.max(0, Math.min(1, elapsed / REVEAL_PING_DURATION_MS));
+      // 네온/점멸 없이 #fafafa 0.85에서 0으로 부드럽게 감쇠 (정착 #a1a1aa 윤곽과 자연스럽게 합류)
+      const alpha = 0.85 * Math.pow(1 - t, 1.6);
+      const len = cached.length;
+      for (let i = 0; i + 2 < len; i += 3) {
+        const posIdx = vertexOffset * 3;
+        pingPosArray[posIdx] = cached[i]!;
+        pingPosArray[posIdx + 1] = cached[i + 1]! + 0.04;
+        pingPosArray[posIdx + 2] = cached[i + 2]!;
+        pingAlphaArray[vertexOffset] = alpha;
+        vertexOffset += 1;
+      }
+    }
+
+    pingGeo.setDrawRange(0, vertexOffset);
+    pingPosAttr.needsUpdate = true;
+    pingAlphaAttr.needsUpdate = true;
     pingLines.visible = true;
   };
 
   const clearRevealPings = () => {
     activePings.clear();
+    pingGeo.setDrawRange(0, 0);
     pingLines.visible = false;
   };
 
@@ -605,7 +749,9 @@ export function buildLockdownWarningOverlay(): LockdownWarningOverlay {
   mesh.visible = false;
   mesh.renderOrder = 8;
 
-  const updateBuildings = (warningBuildings: readonly Building3D[]): boolean => {
+  const updateBuildings = (
+    warningBuildings: readonly Building3D[],
+  ): boolean => {
     if (warningBuildings.length === 0) {
       mesh.visible = false;
       return false;
@@ -622,7 +768,8 @@ export function buildLockdownWarningOverlay(): LockdownWarningOverlay {
         const c1 = pts[tri[1]!];
         const c2 = pts[tri[2]!];
         if (!a || !c1 || !c2) continue;
-        const crossY = (c1.y - a.y) * (c2.x - a.x) - (c1.x - a.x) * (c2.y - a.y);
+        const crossY =
+          (c1.y - a.y) * (c2.x - a.x) - (c1.x - a.x) * (c2.y - a.y);
         if (crossY >= 0) {
           positions.push(a.x, y, a.y, c1.x, y, c1.y, c2.x, y, c2.y);
         } else {
@@ -654,7 +801,10 @@ export function buildLockdownWarningOverlay(): LockdownWarningOverlay {
         );
       }
     }
-    geo.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+    geo.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(positions), 3),
+    );
     geo.computeBoundingSphere();
     mesh.visible = positions.length > 0;
     return mesh.visible;
@@ -718,7 +868,11 @@ export function buildHoverBuildingOverlay(): HoverBuildingOverlay {
       clear();
       return;
     }
-    if (currentId === building.id && currentLocked === isLocked && group.visible) {
+    if (
+      currentId === building.id &&
+      currentLocked === isLocked &&
+      group.visible
+    ) {
       return;
     }
     currentId = building.id;
@@ -765,9 +919,15 @@ export function buildHoverBuildingOverlay(): HoverBuildingOverlay {
       linePositions.push(p1.x, h, p1.y, p2.x, h, p2.y);
     }
 
-    fillGeo.setAttribute("position", new BufferAttribute(new Float32Array(fillPositions), 3));
+    fillGeo.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(fillPositions), 3),
+    );
     fillGeo.computeBoundingSphere();
-    lineGeo.setAttribute("position", new BufferAttribute(new Float32Array(linePositions), 3));
+    lineGeo.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(linePositions), 3),
+    );
     lineGeo.computeBoundingSphere();
 
     // AGENTS.md / DESIGN.md: 일반 호버는 순백(#fafafa), 봉쇄 경고는 레드(#ff7162)
@@ -849,9 +1009,30 @@ export function buildRoadsGroup(
     y: number;
     renderOrder: number;
   }[] = [
-    { type: "minor", width: 1.0, color: 0x6e6e78, opacity: 0.15, y: 0.06, renderOrder: 2 },
-    { type: "major", width: 1.8, color: 0x9696a0, opacity: 0.22, y: 0.08, renderOrder: 3 },
-    { type: "main", width: 2.8, color: 0xc8c8d2, opacity: 0.36, y: 0.1, renderOrder: 4 },
+    {
+      type: "minor",
+      width: 1.0,
+      color: 0x6e6e78,
+      opacity: 0.15,
+      y: 0.06,
+      renderOrder: 2,
+    },
+    {
+      type: "major",
+      width: 1.8,
+      color: 0x9696a0,
+      opacity: 0.22,
+      y: 0.08,
+      renderOrder: 3,
+    },
+    {
+      type: "main",
+      width: 2.8,
+      color: 0xc8c8d2,
+      opacity: 0.36,
+      y: 0.1,
+      renderOrder: 4,
+    },
   ];
 
   const disposables: { dispose: () => void }[] = [];
@@ -864,12 +1045,23 @@ export function buildRoadsGroup(
       const start = nodes[edge.source];
       const end = nodes[edge.target];
       if (!start || !end) continue;
-      appendRoadQuad(positions, start.x, start.y, end.x, end.y, halfWidth, cfg.y);
+      appendRoadQuad(
+        positions,
+        start.x,
+        start.y,
+        end.x,
+        end.y,
+        halfWidth,
+        cfg.y,
+      );
     }
     if (positions.length === 0) continue;
 
     const geo = new BufferGeometry();
-    geo.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+    geo.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(positions), 3),
+    );
     geo.computeBoundingSphere();
 
     const mat = new MeshBasicMaterial({
@@ -917,7 +1109,10 @@ export function buildWaterMesh(water: readonly MapPoint[]): WaterResources {
     }
 
     const fillGeo = new BufferGeometry();
-    fillGeo.setAttribute("position", new BufferAttribute(new Float32Array(fillPositions), 3));
+    fillGeo.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(fillPositions), 3),
+    );
     fillGeo.computeBoundingSphere();
     const fillMat = new MeshBasicMaterial({
       color: 0x1e1e20,
@@ -938,7 +1133,10 @@ export function buildWaterMesh(water: readonly MapPoint[]): WaterResources {
       linePositions.push(p1.x, y + 0.01, p1.y, p2.x, y + 0.01, p2.y);
     }
     const lineGeo = new BufferGeometry();
-    lineGeo.setAttribute("position", new BufferAttribute(new Float32Array(linePositions), 3));
+    lineGeo.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(linePositions), 3),
+    );
     const lineMat = new LineBasicMaterial({
       color: 0x787880,
       transparent: true,
@@ -989,7 +1187,8 @@ function createDistrictLabelSprite(text: string): {
   texture: CanvasTexture;
   material: SpriteMaterial;
 } {
-  const font = '700 22px "JetBrains Mono", "SFMono-Regular", Consolas, monospace';
+  const font =
+    '700 22px "JetBrains Mono", "SFMono-Regular", Consolas, monospace';
   const measureCanvas = document.createElement("canvas");
   const mctx = measureCanvas.getContext("2d");
   const paddingX = 20;
@@ -997,7 +1196,10 @@ function createDistrictLabelSprite(text: string): {
   let width = 180;
   if (mctx) {
     mctx.font = font;
-    width = Math.max(80, Math.ceil(mctx.measureText(text).width) + paddingX * 2);
+    width = Math.max(
+      80,
+      Math.ceil(mctx.measureText(text).width) + paddingX * 2,
+    );
   }
 
   const canvas = document.createElement("canvas");
@@ -1036,7 +1238,10 @@ function createDistrictLabelSprite(text: string): {
 
 export interface DistrictsResources {
   group: Group;
-  updateHighlight: (highlightedIds: readonly string[], visible: boolean) => void;
+  updateHighlight: (
+    highlightedIds: readonly string[],
+    visible: boolean,
+  ) => void;
   updateLabelScale: (scaleMultiplier: number) => void;
   dispose: () => void;
 }
@@ -1062,7 +1267,14 @@ export function buildDistrictsGroup(): DistrictsResources {
       const c = district.hull[tri[2]!];
       if (!a || !b || !c) continue;
       highRiskPositions.push(a.x, 0.04, a.y, b.x, 0.04, b.y, c.x, 0.04, c.y);
-      highRiskUvs.push(a.x * uvScale, a.y * uvScale, b.x * uvScale, b.y * uvScale, c.x * uvScale, c.y * uvScale);
+      highRiskUvs.push(
+        a.x * uvScale,
+        a.y * uvScale,
+        b.x * uvScale,
+        b.y * uvScale,
+        c.x * uvScale,
+        c.y * uvScale,
+      );
     }
   }
   if (highRiskPositions.length > 0) {
@@ -1071,7 +1283,10 @@ export function buildDistrictsGroup(): DistrictsResources {
       "position",
       new BufferAttribute(new Float32Array(highRiskPositions), 3),
     );
-    hatchGeo.setAttribute("uv", new BufferAttribute(new Float32Array(highRiskUvs), 2));
+    hatchGeo.setAttribute(
+      "uv",
+      new BufferAttribute(new Float32Array(highRiskUvs), 2),
+    );
     const hatchMat = new MeshBasicMaterial({
       map: hatchTex,
       transparent: true,
@@ -1095,7 +1310,8 @@ export function buildDistrictsGroup(): DistrictsResources {
     for (const end of [...rest, first]) {
       const startKey = `${start.x},${start.y}`;
       const endKey = `${end.x},${end.y}`;
-      const edgeKey = startKey < endKey ? `${startKey}:${endKey}` : `${endKey}:${startKey}`;
+      const edgeKey =
+        startKey < endKey ? `${startKey}:${endKey}` : `${endKey}:${startKey}`;
       if (!drawnEdges.has(edgeKey)) {
         dashPositions.push(start.x, 0.05, start.y, end.x, 0.05, end.y);
         drawnEdges.add(edgeKey);
@@ -1105,7 +1321,10 @@ export function buildDistrictsGroup(): DistrictsResources {
   }
   if (dashPositions.length > 0) {
     const dashGeo = new BufferGeometry();
-    dashGeo.setAttribute("position", new BufferAttribute(new Float32Array(dashPositions), 3));
+    dashGeo.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(dashPositions), 3),
+    );
     const dashMat = new LineDashedMaterial({
       color: 0xa1a1aa,
       transparent: true,
@@ -1140,11 +1359,19 @@ export function buildDistrictsGroup(): DistrictsResources {
     opacity: 0.45,
     depthWrite: false,
   });
-  const highlightLineMesh = new LineSegments(highlightLineGeo, highlightLineMat);
+  const highlightLineMesh = new LineSegments(
+    highlightLineGeo,
+    highlightLineMat,
+  );
   highlightLineMesh.renderOrder = 5;
 
   group.add(highlightFillMesh, highlightLineMesh);
-  disposables.push(highlightFillGeo, highlightFillMat, highlightLineGeo, highlightLineMat);
+  disposables.push(
+    highlightFillGeo,
+    highlightFillMat,
+    highlightLineGeo,
+    highlightLineMat,
+  );
 
   // 4. 구역 지명 빌보드 스프라이트
   const labelEntries = new Map<
@@ -1152,7 +1379,9 @@ export function buildDistrictsGroup(): DistrictsResources {
     { sprite: Sprite; baseWidth: number; baseHeight: number }
   >();
   for (const district of MAP_DISTRICTS) {
-    const { sprite, texture, material } = createDistrictLabelSprite(district.name);
+    const { sprite, texture, material } = createDistrictLabelSprite(
+      district.name,
+    );
     sprite.position.set(district.labelX, 18, district.labelY);
     group.add(sprite);
     labelEntries.set(district.id, {
@@ -1163,7 +1392,10 @@ export function buildDistrictsGroup(): DistrictsResources {
     disposables.push(texture, material);
   }
 
-  const updateHighlight = (highlightedIds: readonly string[], visible: boolean) => {
+  const updateHighlight = (
+    highlightedIds: readonly string[],
+    visible: boolean,
+  ) => {
     highlightFillMesh.visible = visible;
     highlightLineMesh.visible = visible;
     const highlightedSet = new Set(highlightedIds);
@@ -1258,7 +1490,10 @@ export function buildNodesInstancedMesh(
     );
   }
   const geo = new BufferGeometry();
-  geo.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  geo.setAttribute(
+    "position",
+    new BufferAttribute(new Float32Array(positions), 3),
+  );
   const mat = new MeshBasicMaterial({
     color: 0x8e95a5,
     side: DoubleSide,
@@ -1285,14 +1520,19 @@ export function buildNodesInstancedMesh(
   };
 }
 
-function pointInPolygon2D(x: number, y: number, polygon: readonly MapPoint[]): boolean {
+function pointInPolygon2D(
+  x: number,
+  y: number,
+  polygon: readonly MapPoint[],
+): boolean {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const xi = polygon[i]!.x;
     const yi = polygon[i]!.y;
     const xj = polygon[j]!.x;
     const yj = polygon[j]!.y;
-    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+    const intersect =
+      yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
     if (intersect) inside = !inside;
   }
   return inside;
@@ -1365,7 +1605,15 @@ export function raycastBuildingPrism(
       tempTriA.set(p1.x, 0, p1.y);
       tempTriB.set(p2.x, 0, p2.y);
       tempTriC.set(p2.x, h, p2.y);
-      if (ray.intersectTriangle(tempTriA, tempTriB, tempTriC, false, tempIntersect)) {
+      if (
+        ray.intersectTriangle(
+          tempTriA,
+          tempTriB,
+          tempTriC,
+          false,
+          tempIntersect,
+        )
+      ) {
         const dist = ray.origin.distanceTo(tempIntersect);
         if (dist < closestDist) {
           closestDist = dist;
@@ -1374,7 +1622,15 @@ export function raycastBuildingPrism(
       }
       tempTriB.set(p2.x, h, p2.y);
       tempTriC.set(p1.x, h, p1.y);
-      if (ray.intersectTriangle(tempTriA, tempTriB, tempTriC, false, tempIntersect)) {
+      if (
+        ray.intersectTriangle(
+          tempTriA,
+          tempTriB,
+          tempTriC,
+          false,
+          tempIntersect,
+        )
+      ) {
         const dist = ray.origin.distanceTo(tempIntersect);
         if (dist < closestDist) {
           closestDist = dist;

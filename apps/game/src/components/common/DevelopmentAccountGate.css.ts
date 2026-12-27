@@ -49,6 +49,20 @@ export const monoCode = style({
   color: vars.text.primary,
 });
 
+export const unauthenticatedMain = style({
+  display: "flex",
+  flexDirection: "column",
+  flex: 1,
+  width: "100%",
+  minHeight: 0,
+  overflowY: "auto",
+  selectors: {
+    "&:focus": {
+      outline: "none",
+    },
+  },
+});
+
 export const accountPanel = style({
   display: "flex",
   flexDirection: "column",
