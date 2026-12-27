@@ -29,5 +29,6 @@
       "src/*": ["./src/*"]
     }
   },
-  "include": ["src", "global.d.ts", "../../packages/types/src/weapon.ts"]
+  "include": ["src", "global.d.ts", "../../packages/types/src/weapon.ts"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]
 }
