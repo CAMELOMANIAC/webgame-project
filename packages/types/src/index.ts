@@ -231,25 +231,6 @@ export interface PlayerState {
   } | null>;
 }
 
-export interface Monster {
-  id: string;
-  name: string;
-  hp: number;
-  maxHp: number;
-  stamina: number;
-  maxStamina: number;
-  staminaRegen: number;
-  weapons: [
-    Weapon | null,
-    Weapon | null,
-    Weapon | null,
-    Weapon | null,
-    Weapon | null,
-    Weapon | null,
-  ];
-  droppedItems?: Item[];
-}
-
 export interface User {
   id: string;
   displayName?: string;
