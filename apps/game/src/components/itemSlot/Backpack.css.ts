@@ -48,9 +48,8 @@ export const statusBox = style({
   fontSize: "12px",
 });
 
-export const messageContainer = style({
-  color: vars.color.negative,
-  fontSize: "12px",
+export const recoveryWrap = style({
+  padding: "16px",
 });
 
 export const gridContainer = style({

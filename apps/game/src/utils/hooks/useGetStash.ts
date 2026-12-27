@@ -5,6 +5,7 @@ import { useAtomValue } from "jotai";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
+import { readApiResponse } from "../request";
 
 export type StashItemResponse = StashItemData;
 
@@ -18,10 +19,10 @@ export const useGetStash = (requestedUserId?: string) => {
       const response = await apiFetch(`${API_BASE_URL}/user/${userId}/stash`, {
         signal,
       });
-      if (!response.ok) {
-        throw new Error("Failed to fetch stash data");
-      }
-      return response.json();
+      return readApiResponse<StashItemResponse[]>(
+        response,
+        "보관함 정보를 불러오지 못했습니다.",
+      );
     },
     staleTime: Infinity,
   });

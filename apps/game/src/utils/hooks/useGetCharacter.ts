@@ -33,6 +33,8 @@ export const useGetCharacter = (
   return {
     ...characterQuery,
     isLoading: roster.isPending || characterQuery.isLoading,
+    isError: roster.isError || characterQuery.isError,
+    isFetching: roster.isFetching || characterQuery.isFetching,
     error: roster.error ?? characterQuery.error,
     refetch: async () => {
       await roster.refetch();
