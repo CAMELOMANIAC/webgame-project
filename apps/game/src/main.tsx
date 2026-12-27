@@ -1,4 +1,5 @@
 import "./main.css";
+import "./styles/global.css";
 
 import { createHashHistory, createRouter } from "@tanstack/react-router";
 import { StrictMode } from "react";

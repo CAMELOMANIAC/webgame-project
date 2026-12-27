@@ -97,7 +97,7 @@ export const navLabel = style({
 
 export const navIndex = style({
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   opacity: 0.65,
   fontVariantNumeric: "tabular-nums",
 });

@@ -3,17 +3,16 @@ import { seopoMapVersion } from "@webgame/types";
 import {
   and,
   asc,
-  desc,
   eq,
-  exists,
   gt,
   gte,
+  inArray,
   isNotNull,
   lte,
   ne,
   notInArray,
+  or,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import {
   type DbOrTx,
   ghostSnapshots,
@@ -35,14 +34,38 @@ interface TimedStep {
 interface RouteStep extends TimedStep {
   id: string;
 }
+interface CandidateSnapshot extends RouteStep {
+  raidId: string;
+  characterId: string;
+  createdAt: Date;
+}
+interface CandidateRaid {
+  raidId: string;
+  steps: CandidateSnapshot[];
+  minTime: number;
+  lastTime: number;
+}
 type TrackedEncounter =
   | { kind: "GHOST"; ghost: GhostMatch }
   | { kind: "NPC_GHOST"; patrolId: string; time: number };
-const routeColumns = {
+const trackedRouteColumns = {
   id: ghostSnapshots.id,
+  raidId: ghostSnapshots.raidId,
   nodeId: ghostSnapshots.nodeId,
   time: ghostSnapshots.time,
 };
+const candidateSnapshotColumns = {
+  id: ghostSnapshots.id,
+  raidId: ghostSnapshots.raidId,
+  characterId: ghostSnapshots.characterId,
+  nodeId: ghostSnapshots.nodeId,
+  time: ghostSnapshots.time,
+  createdAt: ghostSnapshots.createdAt,
+};
+
+function compareTextAsc(a: string, b: string) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 export async function loadGhostRoster(
   tx: DbOrTx,
@@ -102,11 +125,13 @@ export function createGhostTracker(
     gte(ghostSnapshots.createdAt, oldest),
     lte(ghostSnapshots.createdAt, now),
   ];
-  const laterStep = alias(ghostSnapshots, "later_step");
-  const nearby = new Map<string, string[]>();
+  const nearby = new Map<string, Set<string>>();
   const routes = new Map<string, RouteStep[]>();
   const patrols = patrolsForRaid(raid.id, raid.entryNodeId);
-  let nextRecruitTime = 0;
+  let candidatesLoaded = false;
+  let loadedMinWindowTime = Infinity;
+  let loadedMaxEndWindowTime = -Infinity;
+  let candidateRaids: CandidateRaid[] = [];
 
   function findClosestStep<T extends TimedStep>(
     steps: T[],
@@ -154,166 +179,232 @@ export function createGhostTracker(
     );
   }
 
-  async function routeFor(track: Track) {
-    const cached = routes.get(track.sourceRaidId);
-    if (cached) return cached;
+  /** 아직 경로가 캐시되지 않은 추적 고스트들의 경로를 단일 쿼리로 일괄 로드한다. */
+  async function ensureTrackedRoutesLoaded() {
+    const missing = roster.tracks.filter(
+      (track) => !routes.has(track.sourceRaidId),
+    );
+    if (missing.length === 0) return;
 
-    const steps = await tx
-      .select(routeColumns)
+    const trackFilters = missing.map((track) =>
+      and(
+        eq(ghostSnapshots.raidId, track.sourceRaidId),
+        lte(ghostSnapshots.createdAt, new Date(track.recordedThrough)),
+        lte(ghostSnapshots.time, track.lastTime),
+      ),
+    );
+    for (const track of missing) {
+      routes.set(track.sourceRaidId, []);
+    }
+
+    const rows = await tx
+      .select(trackedRouteColumns)
+      .from(ghostSnapshots)
+      .where(and(...eligible, or(...trackFilters)))
+      .orderBy(asc(ghostSnapshots.time), asc(ghostSnapshots.id));
+
+    for (const row of rows) {
+      if (!row.raidId) continue;
+      routes.get(row.raidId)?.push({
+        id: row.id,
+        nodeId: row.nodeId,
+        time: row.time,
+      });
+    }
+  }
+
+  /** 경로 시간 범위에 해당하는 적격 후보 고스트 레이드와 경로 스텝을 한 번의 배치 쿼리로 사전 로드한다. */
+  async function loadCandidates(minWindowTime: number, maxEndWindowTime: number) {
+    const maxHopTime = Math.max(lastTravelTime, maxEndWindowTime - matchWindowMinutes);
+    const permanentlyExcluded = new Set<string>(roster.defeatedCharacterIds);
+    for (const track of roster.tracks) {
+      if (track.lastTime >= maxHopTime) {
+        permanentlyExcluded.add(track.characterId);
+      }
+    }
+    const excludedList = [...permanentlyExcluded];
+
+    const candidateRaidIds = tx
+      .selectDistinct({ raidId: ghostSnapshots.raidId })
       .from(ghostSnapshots)
       .where(
         and(
           ...eligible,
-          eq(ghostSnapshots.raidId, track.sourceRaidId),
-          lte(ghostSnapshots.createdAt, new Date(track.recordedThrough)),
-          lte(ghostSnapshots.time, track.lastTime),
+          isNotNull(ghostSnapshots.raidId),
+          isNotNull(ghostSnapshots.characterId),
+          excludedList.length > 0
+            ? notInArray(ghostSnapshots.characterId, excludedList)
+            : undefined,
+          gte(ghostSnapshots.time, minWindowTime),
+          lte(ghostSnapshots.time, maxEndWindowTime),
+        ),
+      );
+
+    const rows = await tx
+      .select(candidateSnapshotColumns)
+      .from(ghostSnapshots)
+      .where(
+        and(
+          ...eligible,
+          isNotNull(ghostSnapshots.raidId),
+          isNotNull(ghostSnapshots.characterId),
+          inArray(ghostSnapshots.raidId, candidateRaidIds),
         ),
       )
       .orderBy(asc(ghostSnapshots.time), asc(ghostSnapshots.id));
-    routes.set(track.sourceRaidId, steps);
-    return steps;
+
+    const grouped = new Map<string, CandidateSnapshot[]>();
+    for (const row of rows) {
+      if (!row.raidId || !row.characterId) continue;
+      let steps = grouped.get(row.raidId);
+      if (!steps) {
+        steps = [];
+        grouped.set(row.raidId, steps);
+      }
+      steps.push({
+        id: row.id,
+        raidId: row.raidId,
+        characterId: row.characterId,
+        nodeId: row.nodeId,
+        time: row.time,
+        createdAt: row.createdAt,
+      });
+    }
+
+    candidateRaids = [];
+    for (const [raidId, steps] of grouped) {
+      if (steps.length === 0) continue;
+      candidateRaids.push({
+        raidId,
+        steps,
+        minTime: steps[0]!.time,
+        lastTime: steps[steps.length - 1]!.time,
+      });
+    }
+    candidatesLoaded = true;
+    loadedMinWindowTime = minWindowTime;
+    loadedMaxEndWindowTime = maxEndWindowTime;
+  }
+
+  function nearbyNodesFor(playerNode: number, minimumDistance: number) {
+    const distanceKey = `${playerNode}:${minimumDistance}`;
+    let nearbySet = nearby.get(distanceKey);
+    if (!nearbySet) {
+      nearbySet = new Set(nodesCloserThan(playerNode, minimumDistance));
+      nearby.set(distanceKey, nearbySet);
+    }
+    return nearbySet;
   }
 
   async function fill(time: number, playerNode: number, initial = false) {
     const vacancies = trackedCount - roster.tracks.length;
-    if (vacancies <= 0 || (!initial && time < nextRecruitTime)) return;
+    if (vacancies <= 0) return;
 
-    const excluded = [
-      ...roster.defeatedCharacterIds,
-      ...roster.tracks.map((track) => track.characterId),
-    ];
-    const available = and(
-      ...eligible,
-      isNotNull(ghostSnapshots.raidId),
-      isNotNull(ghostSnapshots.characterId),
-      excluded.length > 0
-        ? notInArray(ghostSnapshots.characterId, excluded)
-        : undefined,
-    );
     const minWindowTime = initial ? 0 : Math.max(1, time - matchWindowMinutes);
     const maxWindowTime = initial ? 0 : time + matchWindowMinutes;
+    const preloadMaxEndTime = Math.max(lastTravelTime, time) + matchWindowMinutes;
 
-    if (!initial) {
-      const [next] = await tx
-        .select({ time: ghostSnapshots.time })
-        .from(ghostSnapshots)
-        .where(
-          and(
-            available,
-            gte(ghostSnapshots.time, minWindowTime),
-            lte(ghostSnapshots.time, lastTravelTime + matchWindowMinutes),
-          ),
-        )
-        .orderBy(asc(ghostSnapshots.time))
-        .limit(1);
-      if (!next) {
-        nextRecruitTime = lastTravelTime + 1;
-        return;
-      }
-      if (next.time > maxWindowTime) {
-        nextRecruitTime = Math.max(0, next.time - matchWindowMinutes);
-        return;
-      }
+    if (
+      !candidatesLoaded ||
+      minWindowTime < loadedMinWindowTime ||
+      maxWindowTime > loadedMaxEndWindowTime
+    ) {
+      await loadCandidates(minWindowTime, preloadMaxEndTime);
+    }
+
+    if (candidateRaids.length === 0) return;
+
+    const excluded = new Set<string>(roster.defeatedCharacterIds);
+    for (const track of roster.tracks) {
+      excluded.add(track.characterId);
     }
 
     const minimumDistance = initial
       ? gameRules.ghost.minimumEntryDistance
       : gameRules.ghost.minimumRefillDistance;
-    const distanceKey = `${playerNode}:${minimumDistance}`;
-    let nearbyNodes = nearby.get(distanceKey);
-    if (!nearbyNodes) {
-      nearbyNodes = nodesCloserThan(playerNode, minimumDistance);
-      nearby.set(distanceKey, nearbyNodes);
+    const nearbySet = nearbyNodesFor(playerNode, minimumDistance);
+
+    // SELECT DISTINCT ON (characterId) ... ORDER BY characterId ASC, createdAt DESC, id ASC
+    const bestByCharacter = new Map<
+      string,
+      {
+        characterId: string;
+        sourceRaidId: string;
+        createdAt: Date;
+        id: string;
+        raid: CandidateRaid;
+      }
+    >();
+
+    for (const candidateRaid of candidateRaids) {
+      if (initial) {
+        if (candidateRaid.lastTime <= 0 || candidateRaid.minTime > 0) continue;
+      } else {
+        if (
+          candidateRaid.lastTime < time ||
+          candidateRaid.minTime > maxWindowTime ||
+          candidateRaid.lastTime < minWindowTime
+        ) {
+          continue;
+        }
+      }
+
+      for (const step of candidateRaid.steps) {
+        if (initial) {
+          if (step.time > 0) break;
+          if (step.time !== 0) continue;
+        } else {
+          if (step.time > maxWindowTime) break;
+          if (step.time < minWindowTime) continue;
+        }
+        if (excluded.has(step.characterId)) continue;
+        if (nearbySet.has(step.nodeId)) continue;
+
+        const existing = bestByCharacter.get(step.characterId);
+        if (
+          !existing ||
+          step.createdAt.getTime() > existing.createdAt.getTime() ||
+          (step.createdAt.getTime() === existing.createdAt.getTime() &&
+            compareTextAsc(step.id, existing.id) < 0)
+        ) {
+          bestByCharacter.set(step.characterId, {
+            characterId: step.characterId,
+            sourceRaidId: candidateRaid.raidId,
+            createdAt: step.createdAt,
+            id: step.id,
+            raid: candidateRaid,
+          });
+        }
+      }
     }
 
-    const distinct = tx
-      .selectDistinctOn([ghostSnapshots.characterId], {
-        characterId: ghostSnapshots.characterId,
-        sourceRaidId: ghostSnapshots.raidId,
-        createdAt: ghostSnapshots.createdAt,
-      })
-      .from(ghostSnapshots)
-      .where(
-        and(
-          available,
-          initial
-            ? eq(ghostSnapshots.time, 0)
-            : and(
-                gte(ghostSnapshots.time, minWindowTime),
-                lte(ghostSnapshots.time, maxWindowTime),
-              ),
-          notInArray(ghostSnapshots.nodeId, nearbyNodes),
-          initial
-            ? exists(
-                tx
-                  .select({ id: laterStep.id })
-                  .from(laterStep)
-                  .where(
-                    and(
-                      eq(laterStep.raidId, ghostSnapshots.raidId),
-                      gt(laterStep.time, 0),
-                      eq(laterStep.rulesVersion, rulesVersion),
-                      eq(laterStep.mapVersion, seopoMapVersion),
-                      gt(laterStep.hp, 0),
-                      isNotNull(laterStep.combatant),
-                      gte(laterStep.createdAt, oldest),
-                      lte(laterStep.createdAt, now),
-                    ),
-                  ),
-              )
-            : exists(
-                tx
-                  .select({ id: laterStep.id })
-                  .from(laterStep)
-                  .where(
-                    and(
-                      eq(laterStep.raidId, ghostSnapshots.raidId),
-                      gte(laterStep.time, time),
-                      eq(laterStep.rulesVersion, rulesVersion),
-                      eq(laterStep.mapVersion, seopoMapVersion),
-                      gt(laterStep.hp, 0),
-                      isNotNull(laterStep.combatant),
-                      gte(laterStep.createdAt, oldest),
-                      lte(laterStep.createdAt, now),
-                    ),
-                  ),
-              ),
-        ),
+    if (bestByCharacter.size === 0) return;
+
+    const candidates = [...bestByCharacter.values()]
+      .sort(
+        (a, b) =>
+          b.createdAt.getTime() - a.createdAt.getTime() ||
+          compareTextAsc(a.characterId, b.characterId),
       )
-      .orderBy(
-        asc(ghostSnapshots.characterId),
-        desc(ghostSnapshots.createdAt),
-        asc(ghostSnapshots.id),
-      )
-      .as("eligible_ghosts");
-    const candidates = await tx
-      .select()
-      .from(distinct)
-      .orderBy(desc(distinct.createdAt), asc(distinct.characterId))
-      .limit(vacancies);
+      .slice(0, vacancies);
 
     for (const candidate of candidates) {
-      if (!candidate.sourceRaidId || !candidate.characterId) continue;
-      const [last] = await tx
-        .select({ time: ghostSnapshots.time })
-        .from(ghostSnapshots)
-        .where(
-          and(...eligible, eq(ghostSnapshots.raidId, candidate.sourceRaidId)),
-        )
-        .orderBy(desc(ghostSnapshots.time))
-        .limit(1);
-      if (!last) continue;
+      const steps: RouteStep[] = candidate.raid.steps.map((step) => ({
+        id: step.id,
+        nodeId: step.nodeId,
+        time: step.time,
+      }));
       const newTrack: Track = {
         sourceRaidId: candidate.sourceRaidId,
         characterId: candidate.characterId,
-        lastTime: last.time,
+        lastTime: candidate.raid.lastTime,
         recordedThrough: now.toISOString(),
       };
       if (!initial) {
-        const steps = await routeFor(newTrack);
         const active = findClosestStep(steps, time);
-        if (!active || nearbyNodes.includes(active.step.nodeId)) continue;
+        if (!active || nearbySet.has(active.step.nodeId)) continue;
       }
+      routes.set(newTrack.sourceRaidId, steps);
       roster.tracks.push(newTrack);
     }
   }
@@ -331,7 +422,30 @@ export function createGhostTracker(
     await fill(time, to);
   }
 
+  /** 홉 루프 진입 전에 현재 추적 경로와 필요한 후보 풀을 미리 일괄 로드한다. */
+  async function preload(minStartTime?: number) {
+    await ensureTrackedRoutesLoaded();
+    const needsCandidates =
+      roster.tracks.length < trackedCount ||
+      roster.tracks.some((track) => track.lastTime < lastTravelTime);
+    if (!needsCandidates) return;
+
+    const minWindowTime =
+      minStartTime === undefined || minStartTime <= 0
+        ? 0
+        : Math.max(1, minStartTime - matchWindowMinutes);
+    const maxEndWindowTime = lastTravelTime + matchWindowMinutes;
+    if (
+      !candidatesLoaded ||
+      minWindowTime < loadedMinWindowTime ||
+      maxEndWindowTime > loadedMaxEndWindowTime
+    ) {
+      await loadCandidates(minWindowTime, maxEndWindowTime);
+    }
+  }
+
   return {
+    preload,
     initialize(entryNodeId: number) {
       return fill(0, entryNodeId, true);
     },
@@ -345,8 +459,10 @@ export function createGhostTracker(
       await advance(to, time);
       if (safeArrival) return null;
 
+      await ensureTrackedRoutesLoaded();
+
       for (const track of roster.tracks) {
-        const steps = await routeFor(track);
+        const steps = routes.get(track.sourceRaidId) ?? [];
         const active = findClosestStep(steps, time);
         if (!active || !crosses(active, from, to)) continue;
         const snapshot = await tx.query.ghostSnapshots.findFirst({
@@ -368,9 +484,12 @@ export function createGhostTracker(
       return null;
     },
     async noiseSignalsAt(playerNodeId: number, time: number) {
+      await ensureTrackedRoutesLoaded();
+
       const positions = new Set<string>();
       for (const track of roster.tracks) {
-        const active = findClosestStep(await routeFor(track), time);
+        const steps = routes.get(track.sourceRaidId) ?? [];
+        const active = findClosestStep(steps, time);
         if (active) positions.add(active.step.nodeId);
       }
       for (const patrol of activePatrols()) {

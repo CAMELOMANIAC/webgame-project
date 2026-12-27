@@ -19,7 +19,6 @@ import {
   type WeaponEffect,
 } from "@webgame/types";
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 import {
   type Character,
   characters,
@@ -36,6 +35,7 @@ import { hanlimNpcs } from "../logic/npcs";
 import { retreatDamageMultiplier } from "../logic/retreat";
 import { recoveryVitals } from "../logic/rules";
 import { simulateBattle } from "../logic/simulateBattle";
+import { BattleWeaponEffectSchema } from "../logic/weaponEffectSchema";
 import {
   calculateInventoryWeight,
   withInventoryTransaction,
@@ -52,108 +52,8 @@ export interface BattleSettlementOptions {
   deferLootToPending?: boolean;
 }
 
-const WeaponTagSchema = z.enum([
-  "MELEE",
-  "RANGED",
-  "BLADE",
-  "FIREARM",
-  "BLUNT",
-  "TECH",
-  "BIO",
-  "CHEM",
-  "ARMOR",
-]);
-
-const WeaponEffectSchema = z
-  .object({
-    type: z
-      .enum(["HEAL", "SYNERGY", "MATERIAL", "SHIELD", "CONSUMABLE", "SUMMON"])
-      .optional(),
-    itemKind: z.enum(["EQUIPMENT", "MATERIAL", "CONSUMABLE"]).optional(),
-    tags: z.array(WeaponTagSchema).optional(),
-    summon: z
-      .object({
-        id: z.string(),
-        name: z.string(),
-        hp: z.number().int().positive(),
-        damage: z.number().int().nonnegative(),
-        cooldownTicks: z.number().int().positive(),
-        tags: z.array(WeaponTagSchema).optional(),
-        count: z.number().int().positive().optional(),
-        maxActive: z.number().int().positive().optional(),
-        strategy: z.enum(["RANDOM", "WEAKEST", "STRONGEST"]).optional(),
-        shieldOnSummon: z.number().int().nonnegative().optional(),
-        respawnOnlyWhenEmpty: z.boolean().optional(),
-        healOnReactivate: z.number().int().positive().optional(),
-      })
-      .optional(),
-    consumable: z
-      .object({
-        category: z.enum(["FOOD", "MEDICAL"]),
-        useMinutes: z.number().int().nonnegative(),
-        hpRestore: z.number().int().positive().optional(),
-        fatigueRestore: z.number().int().positive().optional(),
-        buff: z
-          .object({
-            maxHpBonus: z.number().int().positive().optional(),
-            meleeDamageBonus: z.number().int().positive().optional(),
-            rangedCooldownReductionTicks: z.number().int().positive().optional(),
-            critChanceBonus: z.number().positive().max(1).optional(),
-            tagDamageBonus: z
-              .object({
-                tag: WeaponTagSchema,
-                amount: z.number().int().positive(),
-              })
-              .optional(),
-          })
-          .optional(),
-      })
-      .optional(),
-    amount: z.number().int().positive().optional(),
-    hpThreshold: z.number().positive().max(1).optional(),
-    oncePerBattle: z.boolean().optional(),
-    shieldGain: z.number().int().positive().optional(),
-    target: z
-      .enum([
-        "NEXT",
-        "PREV",
-        "ADJACENT",
-        "EDGES",
-        "ALL_MELEE",
-        "ALL_RANGED",
-        "ALL_OTHER",
-        "TAG",
-      ])
-      .optional(),
-    targetTag: WeaponTagSchema.optional(),
-    hasteTicks: z.number().int().positive().optional(),
-    damageBonus: z.number().int().positive().optional(),
-    critChanceBonus: z.number().positive().max(1).optional(),
-    shieldBonus: z.number().int().positive().optional(),
-    shieldPierce: z.number().nonnegative().max(1).optional(),
-    staminaRestore: z.number().int().positive().optional(),
-    triggerEveryNHits: z.number().int().positive().optional(),
-    perTag: z
-      .object({
-        tag: WeaponTagSchema,
-        damageBonus: z.number().int().positive().optional(),
-        shieldGain: z.number().int().positive().optional(),
-        healAmount: z.number().int().positive().optional(),
-        staminaRestore: z.number().int().positive().optional(),
-      })
-      .optional(),
-  })
-  .refine(
-    (val) =>
-      val.type !== undefined ||
-      val.itemKind !== undefined ||
-      val.tags !== undefined ||
-      val.shieldGain !== undefined ||
-      val.perTag !== undefined,
-  );
-
 export function toBattleWeapon(weapon: WeaponMaster): WeaponData {
-  const effect = WeaponEffectSchema.safeParse(weapon.effect);
+  const effect = BattleWeaponEffectSchema.safeParse(weapon.effect);
   return resolveCatalogWeaponData({
     ...weapon,
     effect: effect.success ? (effect.data as WeaponEffect) : undefined,

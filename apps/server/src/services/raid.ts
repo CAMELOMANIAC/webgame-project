@@ -52,7 +52,7 @@ import {
   UNSEARCHABLE_BUILDING_EVENT,
   type WeaponEffect,
 } from "@webgame/types";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import {
@@ -68,8 +68,8 @@ import {
   type RaidStatus,
   type TransactionClient,
   users,
-  weaponMasters,
 } from "../db";
+import { ensureCatalogWeaponMastersByIds } from "../db/catalogWeapons";
 import {
   hasRoad,
   pathFatigueCost,
@@ -551,6 +551,7 @@ export async function getRaidPathRisks(
   if (!raid.ghostRoster && raid.time === 0) {
     await tracker.initialize(raid.entryNodeId);
   }
+  await tracker.preload(plannedVisits[0]?.time ?? raid.time);
   const segmentRisks: PathSegmentRisk[] = [];
   for (let stopIndex = 1; stopIndex < path.length; stopIndex++) {
     const fromNode = mapData.nodes[path[stopIndex - 1]!];
@@ -805,6 +806,7 @@ export async function navigateRaid(
       );
       if (!raid.ghostRoster && raid.time === 0)
         await tracker.initialize(raid.entryNodeId);
+      await tracker.preload(plannedVisits[0]?.time ?? raid.time);
       const hopNoiseSignals: EnemyNoiseSignal[][] = [];
       for (let stopIndex = 1; stopIndex < path.length; stopIndex++) {
         const visit = plannedVisits[stopIndex - 1]!;
@@ -1508,20 +1510,46 @@ export async function decideRaidBattle(
   });
 }
 
+const EXPIRE_RAID_BATCH_LIMIT = 20;
+const EXPIRE_RAID_BATCH_CONCURRENCY = 5;
+
 export async function expireRaidBattles(database: Database) {
   const expired = await database.query.raidSessions.findMany({
     columns: { id: true, pendingRetreat: true },
     with: { character: { columns: { id: true, userId: true } } },
     where: and(
       eq(raidSessions.status, "ACTIVE"),
-      sql`${raidSessions.pendingRetreat}->'resolution' IS NULL
-        AND (${raidSessions.pendingRetreat}->>'deadline')::bigint <= ${Date.now()}`,
+      isNotNull(raidSessions.pendingRetreat),
+      sql`${raidSessions.pendingRetreat}->'resolution' IS NULL`,
+      sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint) <= ${Date.now()}`,
     ),
-    limit: 20,
+    orderBy: [asc(sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint)`)],
+    limit: EXPIRE_RAID_BATCH_LIMIT,
   });
-  for (const { id, character, pendingRetreat } of expired) {
-    if (pendingRetreat) {
-      await decideRaidBattle(database, character.userId, character.id, id, pendingRetreat.id, "EXPIRE");
+
+  for (let i = 0; i < expired.length; i += EXPIRE_RAID_BATCH_CONCURRENCY) {
+    const chunk = expired.slice(i, i + EXPIRE_RAID_BATCH_CONCURRENCY);
+    const results = await Promise.allSettled(
+      chunk.map(async ({ id, character, pendingRetreat }) => {
+        if (!pendingRetreat) return;
+        await decideRaidBattle(
+          database,
+          character.userId,
+          character.id,
+          id,
+          pendingRetreat.id,
+          "EXPIRE",
+        );
+      }),
+    );
+    for (const [index, result] of results.entries()) {
+      if (result.status === "rejected") {
+        const entry = chunk[index];
+        console.error(
+          `[expireRaidBattles] failed to settle raid=${entry?.id ?? "unknown"} battle=${entry?.pendingRetreat?.id ?? "unknown"}`,
+          result.reason,
+        );
+      }
     }
   }
 }
@@ -1779,49 +1807,6 @@ export async function getLastRaidSummary(
   });
 }
 
-async function ensureCatalogItemsInTransaction(
-  tx: TransactionClient,
-  itemIds: string[],
-) {
-  const uniqueIds = [...new Set(itemIds)];
-  const rows = uniqueIds
-    .map((id) => getCatalogItemById(id))
-    .filter((item): item is NonNullable<typeof item> => Boolean(item))
-    .map((item) => ({
-      id: item.id,
-      name: item.name,
-      damage: item.damage,
-      staminaCost: item.staminaCost,
-      cooldownTicks: item.cooldownTicks,
-      castTicks: item.castTicks,
-      weight: item.weight,
-      value: item.value,
-      description: item.description,
-      iconKey: item.iconKey,
-      effect: item.effect,
-    }));
-  if (rows.length > 0) {
-    await tx
-      .insert(weaponMasters)
-      .values(rows)
-      .onConflictDoUpdate({
-        target: weaponMasters.id,
-        set: {
-          name: sql`excluded."name"`,
-          damage: sql`excluded."damage"`,
-          staminaCost: sql`excluded."staminaCost"`,
-          cooldownTicks: sql`excluded."cooldownTicks"`,
-          castTicks: sql`excluded."castTicks"`,
-          weight: sql`excluded."weight"`,
-          value: sql`excluded."value"`,
-          description: sql`excluded."description"`,
-          iconKey: sql`excluded."iconKey"`,
-          effect: sql`excluded."effect"`,
-        },
-      });
-  }
-}
-
 async function consumeBackpackItemsInTransaction(
   tx: TransactionClient,
   characterId: string,
@@ -1940,7 +1925,7 @@ async function stageCatalogItemsAsPendingLoot(
       totalObtainedQty: 0,
     };
   }
-  await ensureCatalogItemsInTransaction(tx, [...itemIds]);
+  await ensureCatalogWeaponMastersByIds(tx, itemIds);
 
   const obtainedMap = new Map<
     string,
@@ -2533,7 +2518,7 @@ export async function executeRaidBuildingAction(
       );
 
       let equippedSlotIndex: number | undefined;
-      await ensureCatalogItemsInTransaction(tx, [recipe.resultEquipmentId]);
+      await ensureCatalogWeaponMastersByIds(tx, [recipe.resultEquipmentId]);
       if (baseEquipped) {
         await tx
           .delete(characterWeapons)
@@ -2645,7 +2630,7 @@ export async function executeRaidLootAction(
           );
         }
 
-        await ensureCatalogItemsInTransaction(tx, [target.weaponMasterId]);
+        await ensureCatalogWeaponMastersByIds(tx, [target.weaponMasterId]);
         await putInBackpack(tx, characterId, target.weaponMasterId, target.quantity);
         const finalWeight = await calculateInventoryWeight(tx, characterId);
         await tx
@@ -2699,7 +2684,7 @@ export async function executeRaidLootAction(
           );
         }
 
-        await ensureCatalogItemsInTransaction(
+        await ensureCatalogWeaponMastersByIds(
           tx,
           toClaim.map((item) => item.weaponMasterId),
         );

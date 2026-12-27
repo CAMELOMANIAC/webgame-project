@@ -176,7 +176,7 @@ export const slotHeader = style({
 
 export const slotIndex = style({
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
   color: vars.text.muted,
@@ -195,7 +195,7 @@ export const gradeBadge = recipe({
     padding: "1px 5px",
     borderRadius: "3px",
     fontFamily: vars.font.mono,
-    fontSize: "10px",
+    fontSize: vars.fontSize.micro,
     fontWeight: 700,
   },
   variants: {
@@ -228,7 +228,7 @@ export const uniqueBadge = style({
   backgroundColor: "rgba(255, 255, 255, 0.06)",
   color: vars.text.primary,
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 600,
 });
 

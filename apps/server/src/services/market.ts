@@ -32,9 +32,11 @@ import {
   users,
   weaponMasters,
 } from "../db";
+import { ensureCatalogWeaponMastersByIds } from "../db/catalogWeapons";
 import {
   InventoryError,
   mergeIntoStash,
+  removeFromStash,
   withInventoryTransaction,
 } from "./inventory";
 import {
@@ -94,49 +96,6 @@ async function assertUserNotRaiding(tx: TransactionClient, userId: string) {
       "탐사 진행 중에는 거점 거래소를 이용할 수 없습니다.",
       409,
     );
-  }
-}
-
-async function ensureCatalogItemsInMarketTx(
-  tx: TransactionClient,
-  itemIds: string[],
-) {
-  const uniqueIds = [...new Set(itemIds)];
-  const rows = uniqueIds
-    .map((id) => getCatalogItemById(id))
-    .filter((item): item is NonNullable<typeof item> => Boolean(item))
-    .map((item) => ({
-      id: item.id,
-      name: item.name,
-      damage: item.damage,
-      staminaCost: item.staminaCost,
-      cooldownTicks: item.cooldownTicks,
-      castTicks: item.castTicks,
-      weight: item.weight,
-      value: item.value,
-      description: item.description,
-      iconKey: item.iconKey,
-      effect: item.effect,
-    }));
-  if (rows.length > 0) {
-    await tx
-      .insert(weaponMasters)
-      .values(rows)
-      .onConflictDoUpdate({
-        target: weaponMasters.id,
-        set: {
-          name: sql`excluded."name"`,
-          damage: sql`excluded."damage"`,
-          staminaCost: sql`excluded."staminaCost"`,
-          cooldownTicks: sql`excluded."cooldownTicks"`,
-          castTicks: sql`excluded."castTicks"`,
-          weight: sql`excluded."weight"`,
-          value: sql`excluded."value"`,
-          description: sql`excluded."description"`,
-          iconKey: sql`excluded."iconKey"`,
-          effect: sql`excluded."effect"`,
-        },
-      });
   }
 }
 
@@ -394,7 +353,7 @@ export async function ensureNpcBaseSupplyListings(
     const toCreate = missingIds.filter((id) => !stillPresent.has(id));
     if (toCreate.length === 0) return 0;
 
-    await ensureCatalogItemsInMarketTx(tx, toCreate);
+    await ensureCatalogWeaponMastersByIds(tx, toCreate);
 
     const endsAt = new Date(now.getTime() + AUCTION_DURATION_MS);
     const values = toCreate
@@ -519,42 +478,14 @@ export async function createMarketListing(
     await lockUserCredits(tx, userId);
     await assertUserNotRaiding(tx, userId);
 
-    const rows = await tx.query.stashItems.findMany({
-      where: and(
-        eq(stashItems.userId, userId),
-        eq(stashItems.weaponMasterId, parsed.weaponMasterId),
-      ),
-      with: { weaponMaster: true },
-      orderBy: [asc(stashItems.id)],
-    });
-
-    const ownedQuantity = rows.reduce((sum, row) => sum + row.quantity, 0);
-    if (rows.length === 0 || ownedQuantity < parsed.quantity) {
+    const removed = await removeFromStash(
+      tx,
+      userId,
+      parsed.weaponMasterId,
+      parsed.quantity,
+    );
+    if (!removed) {
       throw new InventoryError("창고에 경매 등록할 수량이 부족합니다.", 400);
-    }
-
-    const firstRow = rows[0]!;
-    const remaining = ownedQuantity - parsed.quantity;
-    if (remaining === 0) {
-      await tx
-        .delete(stashItems)
-        .where(
-          and(
-            eq(stashItems.userId, userId),
-            eq(stashItems.weaponMasterId, parsed.weaponMasterId),
-          ),
-        );
-    } else {
-      await tx
-        .update(stashItems)
-        .set({ quantity: remaining })
-        .where(eq(stashItems.id, firstRow.id));
-      const duplicateIds = rows.slice(1).map((row) => row.id);
-      if (duplicateIds.length > 0) {
-        await tx
-          .delete(stashItems)
-          .where(inArray(stashItems.id, duplicateIds));
-      }
     }
 
     const endsAt = new Date(now.getTime() + AUCTION_DURATION_MS);
@@ -581,7 +512,17 @@ export async function createMarketListing(
 
     // 비싼 유저 매물 감지 시 NPC 유동성 공급자가 소폭 저렴한 경쟁 매물 출품
     const catalog = getCatalogItemById(parsed.weaponMasterId);
-    const itemValue = catalog?.value ?? firstRow.weaponMaster.value;
+    let itemValue = catalog?.value;
+    if (itemValue === undefined) {
+      const weaponMaster = await tx.query.weaponMasters.findFirst({
+        where: eq(weaponMasters.id, parsed.weaponMasterId),
+        columns: { value: true },
+      });
+      if (!weaponMaster) {
+        throw new InventoryError("아이템 정보를 찾을 수 없습니다.", 404);
+      }
+      itemValue = weaponMaster.value;
+    }
     const userUnitPrice = Math.ceil(parsed.startingBid / parsed.quantity);
     let npcUndercutSpawned = false;
 
@@ -686,13 +627,19 @@ export async function placeMarketBid(
       throw new InventoryError("이미 마감된 경매입니다.", 409);
     }
     if (!listing.isNpcSeller && listing.sellerUserId === userId) {
-      throw new InventoryError("자신이 등록한 매물에는 입찰할 수 없습니다.", 400);
+      throw new InventoryError(
+        "자신이 등록한 매물에는 입찰할 수 없습니다.",
+        400,
+      );
     }
     if (listing.highestBidderUserId === userId) {
       throw new InventoryError("이미 현재 최고 입찰자입니다.", 409);
     }
 
-    const minNextBid = resolveMinNextBid(listing.startingBid, listing.currentBid);
+    const minNextBid = resolveMinNextBid(
+      listing.startingBid,
+      listing.currentBid,
+    );
     if (parsed.amount < minNextBid) {
       throw new InventoryError(
         `최소 입찰가는 ${minNextBid.toLocaleString()} CR 이상이어야 합니다.`,
@@ -806,49 +753,32 @@ export async function instantSellMarketItem(
     const user = await lockUserCredits(tx, userId);
     await assertUserNotRaiding(tx, userId);
 
-    const rows = await tx.query.stashItems.findMany({
-      where: and(
-        eq(stashItems.userId, userId),
-        eq(stashItems.weaponMasterId, parsed.weaponMasterId),
-      ),
-      with: { weaponMaster: true },
-      orderBy: [asc(stashItems.id)],
-    });
-
-    const ownedQuantity = rows.reduce((sum, row) => sum + row.quantity, 0);
-    if (rows.length === 0 || ownedQuantity < parsed.quantity) {
+    const removed = await removeFromStash(
+      tx,
+      userId,
+      parsed.weaponMasterId,
+      parsed.quantity,
+    );
+    if (!removed) {
       throw new InventoryError("창고에 매각할 수량이 부족합니다.", 400);
     }
 
-    const firstRow = rows[0]!;
     const catalogItem = getCatalogItemById(parsed.weaponMasterId);
-    const value = catalogItem?.value ?? firstRow.weaponMaster.value;
-    const itemName = catalogItem?.name ?? firstRow.weaponMaster.name;
+    let value = catalogItem?.value;
+    let itemName = catalogItem?.name;
+    if (value === undefined || itemName === undefined) {
+      const weaponMaster = await tx.query.weaponMasters.findFirst({
+        where: eq(weaponMasters.id, parsed.weaponMasterId),
+        columns: { value: true, name: true },
+      });
+      if (!weaponMaster) {
+        throw new InventoryError("아이템 정보를 찾을 수 없습니다.", 404);
+      }
+      value ??= weaponMaster.value;
+      itemName ??= weaponMaster.name;
+    }
     const unitPrice = resolveNpcInstantSellPrice(value);
     const totalPrice = unitPrice * parsed.quantity;
-
-    const remaining = ownedQuantity - parsed.quantity;
-    if (remaining === 0) {
-      await tx
-        .delete(stashItems)
-        .where(
-          and(
-            eq(stashItems.userId, userId),
-            eq(stashItems.weaponMasterId, parsed.weaponMasterId),
-          ),
-        );
-    } else {
-      await tx
-        .update(stashItems)
-        .set({ quantity: remaining })
-        .where(eq(stashItems.id, firstRow.id));
-      const duplicateIds = rows.slice(1).map((row) => row.id);
-      if (duplicateIds.length > 0) {
-        await tx
-          .delete(stashItems)
-          .where(inArray(stashItems.id, duplicateIds));
-      }
-    }
 
     const nextCredits = user.credits + totalPrice;
     await tx

@@ -1,6 +1,7 @@
 import { Graphics } from "pixi.js";
 import { useEffect } from "react";
 
+import { pixiColors } from "@/styles/theme.css";
 import { usePixiParent } from "@/utils/pixiContext";
 import { Easings, runTween, type TweenHandle } from "@/utils/pixiTween";
 
@@ -47,7 +48,7 @@ const MeleeSlashEffect = ({ x, y, variant = "SLASH", delay = 0 }: MeleeSlashEffe
           graphics.circle(0, 0, radius).stroke({ width: 3, color: 0xffffff, alpha });
           graphics
             .circle(0, 0, radius * 0.6)
-            .stroke({ width: 1.5, color: 0xff716c, alpha });
+            .stroke({ width: 1.5, color: pixiColors.negative, alpha });
           graphics.circle(0, 0, 5 * (1 - progress)).fill({ color: 0xffffff, alpha });
           return;
         }
@@ -67,7 +68,7 @@ const MeleeSlashEffect = ({ x, y, variant = "SLASH", delay = 0 }: MeleeSlashEffe
         graphics
           .moveTo(startX, startY)
           .lineTo(endX, endY)
-          .stroke({ width: 1.5, color: 0xff716c, alpha, cap: "round" });
+          .stroke({ width: 1.5, color: pixiColors.negative, alpha, cap: "round" });
       },
       onFinish: () => {
         if (!graphics.destroyed) {

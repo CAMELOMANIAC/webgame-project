@@ -1,6 +1,7 @@
 import { Container, Graphics, Sprite } from "pixi.js";
 import { useEffect } from "react";
 
+import { pixiColors, rawColors } from "@/styles/theme.css";
 import { usePixiParent } from "@/utils/pixiContext";
 import { getGlowingDotTexture } from "@/utils/pixiTextures";
 import { Easings, runTween, type TweenHandle } from "@/utils/pixiTween";
@@ -25,8 +26,8 @@ const RadarAttackLine = ({ points, variant = "BURST" }: RadarAttackLineProps) =>
 
     const { texture, logicalSize } = getGlowingDotTexture({
       radius: isSnipe ? 3.5 : 2.5,
-      fill: "#ff716c",
-      shadowColor: "#ff716c",
+      fill: rawColors.negative,
+      shadowColor: rawColors.negative,
       shadowBlur: 10,
       shadowAlpha: 1,
     });
@@ -47,7 +48,7 @@ const RadarAttackLine = ({ points, variant = "BURST" }: RadarAttackLineProps) =>
             aimLine
               .moveTo(x1, y1)
               .lineTo(x2, y2)
-              .stroke({ width: 1, color: 0xff716c, alpha: Math.max(0, 1 - progress) * 0.8 });
+              .stroke({ width: 1, color: pixiColors.negative, alpha: Math.max(0, 1 - progress) * 0.8 });
           },
           onFinish: () => {
             if (!aimLine.destroyed) aimLine.clear();

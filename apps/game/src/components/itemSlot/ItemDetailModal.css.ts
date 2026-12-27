@@ -23,7 +23,6 @@ export const dialog = style({
     },
     "&::backdrop": {
       backgroundColor: "rgba(9, 9, 11, 0.78)",
-      backdropFilter: "blur(6px)",
       overflow: "hidden",
       overscrollBehavior: "contain",
     },
@@ -157,7 +156,6 @@ export const backBtn = style({
     "&:hover, &:focus-visible": {
       borderColor: vars.text.primary,
       color: vars.text.primary,
-      outline: "none",
     },
   },
 });
@@ -357,7 +355,6 @@ export const craftLinkBadge = style({
     "&:hover:not(:disabled), &:focus-visible:not(:disabled)": {
       borderColor: vars.text.primary,
       backgroundColor: vars.surface.mid,
-      outline: "none",
     },
     "&:disabled": {
       opacity: 0.6,

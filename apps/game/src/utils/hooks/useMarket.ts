@@ -16,11 +16,18 @@ import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { API_BASE_URL, apiFetch } from "../api";
 import { readApiResponse } from "../request";
 
+export const MARKET_POLL_INTERVAL_MS = 15_000;
+
+export interface UseMarketOptions {
+  poll?: boolean;
+}
+
 export const marketQueryKey = (userId: string | null) =>
   ["market", userId] as const;
 
-export function useMarket() {
+export function useMarket(options?: UseMarketOptions) {
   const userId = useAtomValue(selectedUserIdAtom);
+  const poll = options?.poll ?? false;
   return useQuery<MarketStateResponse>({
     enabled: Boolean(userId),
     queryKey: marketQueryKey(userId),
@@ -28,7 +35,7 @@ export function useMarket() {
       const response = await apiFetch(`${API_BASE_URL}/market`, { signal });
       return readApiResponse<MarketStateResponse>(response);
     },
-    refetchInterval: 15_000,
+    refetchInterval: poll ? MARKET_POLL_INTERVAL_MS : false,
   });
 }
 

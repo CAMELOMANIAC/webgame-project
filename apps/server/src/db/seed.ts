@@ -1,5 +1,6 @@
 import { ALL_CATALOG_ITEMS, ENEMY_ARCHETYPES } from "@webgame/types";
 import { eq } from "drizzle-orm";
+import { toWeaponMasterInsertRow } from "./catalogWeapons";
 import {
   characters,
   characterWeapons,
@@ -19,19 +20,7 @@ const db = createDatabase();
 
 async function main() {
   const weapons: (typeof weaponMasters.$inferInsert)[] = ALL_CATALOG_ITEMS.map(
-    (item) => ({
-      id: item.id,
-      name: item.name,
-      damage: item.damage,
-      staminaCost: item.staminaCost,
-      cooldownTicks: item.cooldownTicks,
-      castTicks: item.castTicks,
-      weight: item.weight,
-      value: item.value,
-      description: item.description,
-      iconKey: item.iconKey,
-      effect: item.effect,
-    }),
+    toWeaponMasterInsertRow,
   );
 
   console.log("Clearing existing data...");

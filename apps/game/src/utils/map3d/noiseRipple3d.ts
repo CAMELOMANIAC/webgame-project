@@ -35,14 +35,18 @@ export interface NoiseRipple3DController {
   ensureArea: (key: string, area: EnemyNoiseSignal) => void;
   removeArea: (key: string) => void;
   randomizeOffset: (key: string, jitterPx: number) => void;
-  updatePair: (key: string, primary?: RippleWaveState, echo?: RippleWaveState) => void;
+  updatePair: (
+    key: string,
+    primary?: RippleWaveState,
+    echo?: RippleWaveState,
+  ) => void;
   show: (wave: RippleWaveState) => void;
   clear: () => void;
   destroy: () => void;
 }
 
 /**
- * 3D 지면 소음 파동 컨트롤러 (기존 pixiNoiseRipple과 동일 인터페이스).
+ * 3D 지면 소음 파동 컨트롤러.
  * 2-Pass X-Ray(Pass 1 정상 + Pass 2 건물 뒤 은은한 투과)로 펄스 레드(#ff7162) 링을 렌더링한다.
  */
 export function createNoiseRipple3D(): NoiseRipple3DController {
@@ -55,7 +59,10 @@ export function createNoiseRipple3D(): NoiseRipple3DController {
 
   const pairs = new Map<string, RipplePair>();
 
-  const createRing = (area: EnemyNoiseSignal, isEcho: boolean): RippleRingObject => {
+  const createRing = (
+    area: EnemyNoiseSignal,
+    isEcho: boolean,
+  ): RippleRingObject => {
     const geo = isEcho ? echoGeo : primaryGeo;
     const frontMat = new MeshBasicMaterial({
       color: NOISE_COLOR,
@@ -143,14 +150,26 @@ export function createNoiseRipple3D(): NoiseRipple3DController {
     const dist = Math.random() * jitterPx;
     const ox = Math.cos(angle) * dist;
     const oz = Math.sin(angle) * dist;
-    pair.primary.frontMesh.position.set(pair.primary.baseX + ox, RING_Y, pair.primary.baseZ + oz);
+    pair.primary.frontMesh.position.set(
+      pair.primary.baseX + ox,
+      RING_Y,
+      pair.primary.baseZ + oz,
+    );
     pair.primary.occludedMesh.position.set(
       pair.primary.baseX + ox,
       RING_Y,
       pair.primary.baseZ + oz,
     );
-    pair.echo.frontMesh.position.set(pair.echo.baseX + ox, RING_Y, pair.echo.baseZ + oz);
-    pair.echo.occludedMesh.position.set(pair.echo.baseX + ox, RING_Y, pair.echo.baseZ + oz);
+    pair.echo.frontMesh.position.set(
+      pair.echo.baseX + ox,
+      RING_Y,
+      pair.echo.baseZ + oz,
+    );
+    pair.echo.occludedMesh.position.set(
+      pair.echo.baseX + ox,
+      RING_Y,
+      pair.echo.baseZ + oz,
+    );
   };
 
   const updatePair = (

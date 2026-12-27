@@ -49,7 +49,7 @@ export const tickBadge = recipe({
   base: {
     fontFamily: vars.font.mono,
     fontVariantNumeric: "tabular-nums",
-    fontSize: "10px",
+    fontSize: vars.fontSize.micro,
     fontWeight: 700,
     padding: "2px 6px",
     borderRadius: vars.radius.badge,
@@ -83,7 +83,7 @@ export const speedButton = recipe({
   base: {
     fontFamily: vars.font.mono,
     fontVariantNumeric: "tabular-nums",
-    fontSize: "10px",
+    fontSize: vars.fontSize.micro,
     fontWeight: 700,
     padding: "2px 5px",
     borderRadius: vars.radius.badge,
@@ -99,7 +99,6 @@ export const speedButton = recipe({
         color: vars.text.primary,
       },
       "&:focus-visible": {
-        outline: "none",
         borderColor: vars.text.primary,
         color: vars.text.primary,
       },
@@ -117,7 +116,6 @@ export const speedButton = recipe({
             color: vars.surface.base,
           },
           "&:focus-visible": {
-            outline: "none",
             borderColor: vars.text.primary,
             color: vars.surface.base,
           },
@@ -182,7 +180,7 @@ export const enemyShieldText = style({
 export const enemyStatusChip = style({
   fontFamily: vars.font.mono,
   fontVariantNumeric: "tabular-nums",
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 700,
   padding: "1px 4px",
   borderRadius: vars.radius.badge,
@@ -221,7 +219,7 @@ export const enemyWeaponChip = recipe({
     borderRadius: vars.radius.badge,
     backgroundColor: vars.surface.low,
     border: `1px solid ${vars.border.subtle}`,
-    fontSize: "10px",
+    fontSize: vars.fontSize.micro,
     color: vars.text.secondary,
     whiteSpace: "nowrap",
     flexShrink: 0,
@@ -233,7 +231,6 @@ export const enemyWeaponChip = recipe({
         color: vars.text.primary,
       },
       "&:focus-visible": {
-        outline: "none",
         borderColor: vars.text.primary,
         color: vars.text.primary,
       },
@@ -260,7 +257,7 @@ export const enemyWeaponChip = recipe({
 export const enemyWeaponSlotIndex = style({
   fontFamily: vars.font.mono,
   fontVariantNumeric: "tabular-nums",
-  fontSize: "9px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.disabled,
 });
 

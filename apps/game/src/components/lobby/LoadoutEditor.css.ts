@@ -150,7 +150,6 @@ export const slotOverlay = style([
     touchAction: "none",
     cursor: "grabbing",
     backgroundColor: "rgba(16, 16, 20, 0.94)",
-    backdropFilter: "blur(8px)",
     boxShadow: "0 12px 24px rgba(0, 0, 0, 0.45)",
     pointerEvents: "none",
     zIndex: 1000,
