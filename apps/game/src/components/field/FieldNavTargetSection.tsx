@@ -78,7 +78,6 @@ import { useJournal } from "@/utils/hooks/useJournal";
 import { useLootAction } from "@/utils/hooks/useLootAction";
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
 import { useRaidSession } from "@/utils/hooks/useRaidSession";
-import { useResultToast } from "@/utils/hooks/useResultToast";
 import {
   estimatePathFatigueCost,
   estimatePathTravelMinutes,
@@ -172,8 +171,6 @@ const FieldNavTargetSection = () => {
   const setPendingBuildingCombat = useSetAtom(pendingBuildingCombatAtom);
   const buildingAction = useBuildingAction();
   const lootAction = useLootAction();
-  useResultToast(buildingAction.error?.message, buildingAction.reset);
-  useResultToast(lootAction.error?.message, lootAction.reset);
   const [dismissedBuildingKeys, setDismissedBuildingKeys] = useAtom(
     dismissedBuildingKeysAtom,
   );

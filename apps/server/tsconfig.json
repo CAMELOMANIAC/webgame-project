@@ -9,6 +9,6 @@
       "@webgame/types": ["../../packages/types/src/index.ts"]
     }
   },
-  "include": ["src", "prisma", "../../packages/types/src"],
+  "include": ["src", "../../packages/types/src"],
   "exclude": ["node_modules", "dist"]
 }

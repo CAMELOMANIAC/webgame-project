@@ -95,7 +95,7 @@ function RouteComponent() {
   useResultToast(dragError, () => setDragError(null));
 
   const { isCombat, setIsCombat, battleLog, navigateRaid, triggerCombat, retreatGauge,
-    retreatReady, retreatExpired, retreatWindow, retreatPending, chooseRetreat, continueCombat } =
+    retreatReady, retreatClosedState, retreatWindow, retreatPending, chooseRetreat, continueCombat } =
     useFieldCombat(characterData);
   const { handleDragStart, handleDragEnd, moveSlots } = useInventoryDrag(
     characterData,
@@ -396,7 +396,7 @@ function RouteComponent() {
                   }}
                 >
                   {isCombat && (
-                    <RetreatButton gauge={retreatGauge} expired={retreatExpired} countdown={retreatWindow}
+                    <RetreatButton gauge={retreatGauge} closedState={retreatClosedState} countdown={retreatWindow}
                       pending={retreatPending} onRetreat={retreatReady ? chooseRetreat : undefined}
                       onContinue={retreatReady ? continueCombat : undefined} />
                   )}

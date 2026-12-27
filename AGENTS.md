@@ -31,6 +31,12 @@
    - **문서(`*.md`, 단 `docs/quest-story-dialogue.md` 제외)·주석/포맷팅·단순 텍스트 리터럴·CSS 수치 변경(속성·임포트·토큰·타입 변경 없음)·임포트/타입 변경 없는 정적 에셋 교체·비빌드 메타 파일(`.gitignore`, 에디터 설정, `.env.example` 등)**: 테스트·빌드·린트 등 검증을 실행하지 않습니다(최종 커밋 전 포함).
    - **그 외 `apps/game` UI·스타일 변경(로직·API·공유 타입 변경 없음)**: `pnpm --filter game check-types && pnpm --filter game lint && pnpm --filter game build`.
    - **로직·API·공유 타입(`apps/server`, `packages/types`, `docs/quest-story-dialogue.md` 코드 생성 결과) 변경 또는 해당 변경의 최종 커밋 전**: 별도 확인 없이 순서대로 `pnpm check-types` → `pnpm test` → `pnpm build` → `pnpm lint` 통과 필수.
+   - **GitHub Actions CI (`.github/workflows/ci.yml`)**: `main` 대상 `pull_request` 및 `push`에서 아래 5개 병렬 잡이 자동 실행되며, 로컬 검증 명령어 및 `apps/server` 통합 테스트 경계(로컬 `webgame_test_*` DB 전용)와 정확히 일치합니다.
+     - `check-types` → `pnpm check-types`
+     - `lint` → `pnpm lint`
+     - `test` → `pnpm test`
+     - `build` → `pnpm build`
+     - `integration-test` → `postgres:16-alpine`(`127.0.0.1:5432/webgame_test_ci`) 기동 후 `pnpm --filter server db:push --force` → `pnpm --filter server test:integration`
 3. **커밋 단위**: 서로 다른 작업을 거대한 단일 커밋으로 묶지 말고 논리적 단위로 잘게 나눕니다.
 4. **커밋 메시지**: Conventional Commits(`type(scope): 요약`), **요약과 본문은 한국어**로 작성합니다.
 
@@ -51,5 +57,5 @@
 
 - **구조**: `src/app.ts`(`buildApp({ database, logger })`)와 `src/index.ts`(포트 리스닝) 분리. `src/db/schema.ts`가 PostgreSQL 테이블·Enum·인덱스·관계의 단일 원본. `postgres` 드라이버 `prepare: false` 유지(Supabase Transaction Pooler 호환).
 - **계층 분리**: 트랜잭션 비즈니스 로직은 `src/services/`, 입력 검증과 HTTP 응답 매핑은 `src/routes/`.
-- **Vercel 배포 타입 주의**: Node 빌더가 `strictNullChecks: false`처럼 Zod 추론 타입을 재검사하므로 `.parse()` 결과를 엄격한 타입에 넘길 때는 명시적 단언(`as`) 또는 필드 매핑을 유지하세요.
+- **Vercel 사전 빌드 배포**: `apps/server/vercel.json`이 `pnpm --filter @webgame/types build && pnpm --filter server build`로 엄격한 TypeScript 사전 빌드를 실행하고, `apps/server/api/index.js`가 컴파일된 `apps/server/dist/apps/server/src/app.js` 핸들러를 서빙합니다. 로컬에서는 `pnpm --filter @webgame/types build && pnpm --filter server build`로 배포 빌드를 검증하며, Vercel 프로젝트 대시보드의 Root Directory(`apps/server`)와 Build Command가 `apps/server/vercel.json`과 일치하고 사전 빌드 프리뷰 배포가 확인된 뒤에는 기존 비엄격 Zod(`strictNullChecks: false`) 수동 `as` 단언 우회가 불필요합니다.
 - **DB·테스트 안전**: 외부/운영 DB에 승인 없이 `db:push`하거나 파괴적 `db:seed`를 실행하지 마세요. `pnpm --filter server test`는 `apps/server/src/` 하위의 `*.integration.test.ts`를 제외한 모든 `*.test.ts` 인메모리/모킹 단위 테스트를 자동 탐색해 실행하며, `pnpm --filter server test:integration`은 로컬 `webgame_test_*` DB 전용입니다(PostgreSQL이 필요한 새 테스트는 반드시 `*.integration.test.ts` 접미사 사용).
