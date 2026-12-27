@@ -67,8 +67,8 @@ import {
   type RaidStatus,
   type TransactionClient,
   users,
-  weaponMasters,
 } from "../db";
+import { ensureCatalogWeaponMastersByIds } from "../db/catalogWeapons";
 import {
   hasRoad,
   pathFatigueCost,
@@ -1776,49 +1776,6 @@ export async function getLastRaidSummary(
   });
 }
 
-async function ensureCatalogItemsInTransaction(
-  tx: TransactionClient,
-  itemIds: string[],
-) {
-  const uniqueIds = [...new Set(itemIds)];
-  const rows = uniqueIds
-    .map((id) => getCatalogItemById(id))
-    .filter((item): item is NonNullable<typeof item> => Boolean(item))
-    .map((item) => ({
-      id: item.id,
-      name: item.name,
-      damage: item.damage,
-      staminaCost: item.staminaCost,
-      cooldownTicks: item.cooldownTicks,
-      castTicks: item.castTicks,
-      weight: item.weight,
-      value: item.value,
-      description: item.description,
-      iconKey: item.iconKey,
-      effect: item.effect,
-    }));
-  if (rows.length > 0) {
-    await tx
-      .insert(weaponMasters)
-      .values(rows)
-      .onConflictDoUpdate({
-        target: weaponMasters.id,
-        set: {
-          name: sql`excluded."name"`,
-          damage: sql`excluded."damage"`,
-          staminaCost: sql`excluded."staminaCost"`,
-          cooldownTicks: sql`excluded."cooldownTicks"`,
-          castTicks: sql`excluded."castTicks"`,
-          weight: sql`excluded."weight"`,
-          value: sql`excluded."value"`,
-          description: sql`excluded."description"`,
-          iconKey: sql`excluded."iconKey"`,
-          effect: sql`excluded."effect"`,
-        },
-      });
-  }
-}
-
 async function consumeBackpackItemsInTransaction(
   tx: TransactionClient,
   characterId: string,
@@ -1937,7 +1894,7 @@ async function stageCatalogItemsAsPendingLoot(
       totalObtainedQty: 0,
     };
   }
-  await ensureCatalogItemsInTransaction(tx, [...itemIds]);
+  await ensureCatalogWeaponMastersByIds(tx, itemIds);
 
   const obtainedMap = new Map<
     string,
@@ -2530,7 +2487,7 @@ export async function executeRaidBuildingAction(
       );
 
       let equippedSlotIndex: number | undefined;
-      await ensureCatalogItemsInTransaction(tx, [recipe.resultEquipmentId]);
+      await ensureCatalogWeaponMastersByIds(tx, [recipe.resultEquipmentId]);
       if (baseEquipped) {
         await tx
           .delete(characterWeapons)
@@ -2642,7 +2599,7 @@ export async function executeRaidLootAction(
           );
         }
 
-        await ensureCatalogItemsInTransaction(tx, [target.weaponMasterId]);
+        await ensureCatalogWeaponMastersByIds(tx, [target.weaponMasterId]);
         await putInBackpack(tx, characterId, target.weaponMasterId, target.quantity);
         const finalWeight = await calculateInventoryWeight(tx, characterId);
         await tx
@@ -2696,7 +2653,7 @@ export async function executeRaidLootAction(
           );
         }
 
-        await ensureCatalogItemsInTransaction(
+        await ensureCatalogWeaponMastersByIds(
           tx,
           toClaim.map((item) => item.weaponMasterId),
         );
