@@ -165,6 +165,15 @@ export const RaidLootActionSchema = RaidActionSchema.extend({
   { message: "Equipment and inventory must be sent together" },
 );
 
+export const UseRaidConsumableSchema = RaidActionSchema.extend({
+  slotIndex: z.number().int().min(0),
+  equipment: SlotsSchema.shape.equipment.optional(),
+  inventory: SlotsSchema.shape.inventory.optional(),
+}).refine(
+  (data) => (data.equipment === undefined) === (data.inventory === undefined),
+  { message: "Equipment and inventory must be sent together" },
+);
+
 export const extractionNodeIds = gameRules.extractionNodeIds;
 
 const ALL_MAP_BUILDINGS = mapData.buildings as unknown as MapBuilding[];
@@ -1043,6 +1052,8 @@ export async function extractRaid(
 
 export interface UseRaidConsumableInput extends RaidActionInput {
   slotIndex: number;
+  equipment?: SlotsInput["equipment"];
+  inventory?: SlotsInput["inventory"];
 }
 
 export interface UseRaidConsumableResult {
@@ -1069,9 +1080,19 @@ export async function useRaidConsumable(
     characterId,
     input,
     "USE_ITEM",
-    { slotIndex: input.slotIndex },
+    {
+      slotIndex: input.slotIndex,
+      equipment: input.equipment ?? null,
+      inventory: input.inventory ?? null,
+    },
     async (tx, raid) => {
       const character = await ownedCharacter(tx, userId, characterId);
+      if (input.equipment && input.inventory) {
+        await syncSlotsInTransaction(tx, characterId, {
+          equipment: input.equipment,
+          inventory: input.inventory,
+        });
+      }
       const row = await tx.query.raidInventoryItems.findFirst({
         where: and(
           eq(raidInventoryItems.characterId, characterId),

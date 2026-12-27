@@ -4,10 +4,13 @@ import type {
   EnemyNoiseSignal,
   FoodBuffEffect,
 } from "@webgame/types";
-import { useAtomValue, useSetAtom } from "jotai";
+import { getDefaultStore, useAtomValue, useSetAtom } from "jotai";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import { enemyNoiseSignalsAtom } from "@/atoms/raidAtom";
+import {
+  enemyNoiseSignalsAtom,
+  isInventoryDirtyAtom,
+} from "@/atoms/raidAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
 import { requestJsonWithTimeout } from "../request";
@@ -78,24 +81,53 @@ export function useRaidConsumable(options?: {
   const queryClient = useQueryClient();
   const userId = useAtomValue(selectedUserIdAtom);
   const setEnemyNoiseSignals = useSetAtom(enemyNoiseSignalsAtom);
+  const setIsInventoryDirty = useSetAtom(isInventoryDirtyAtom);
 
-  return useMutation<UseRaidConsumableResult, Error, UseRaidConsumableInput>({
+  return useMutation<
+    UseRaidConsumableResult & { sentDirtyInventory?: boolean },
+    Error,
+    UseRaidConsumableInput
+  >({
     mutationFn: async ({ characterId, slotIndex }) => {
       if (!userId) throw new Error("개발용 계정을 선택하세요.");
       const characterData = queryClient.getQueryData<CharacterData>(
         characterKey(userId, characterId),
       );
       const input = raidActionInput(characterData);
-      return requestJsonWithTimeout<UseRaidConsumableResult>((signal) =>
-        apiFetch(`${API_BASE_URL}/character/${characterId}/raid/use-item`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...input, slotIndex }),
-          signal,
-        }),
+      const isInventoryDirty = getDefaultStore().get(isInventoryDirtyAtom);
+      const dirtySlots =
+        isInventoryDirty && characterData
+          ? {
+              equipment: characterData.raw.equipment
+                .filter((w) => w.weaponMaster !== null)
+                .map((w) => ({
+                  weaponMasterId: w.weaponMaster!.id,
+                  slotIndex: w.slotIndex,
+                })),
+              inventory: characterData.raw.inventory
+                .filter((i) => i.weaponMaster !== null)
+                .map((i) => ({
+                  weaponMasterId: i.weaponMaster!.id,
+                  slotIndex: i.slotIndex,
+                  quantity: i.quantity,
+                })),
+            }
+          : undefined;
+      const res = await requestJsonWithTimeout<UseRaidConsumableResult>(
+        (signal) =>
+          apiFetch(`${API_BASE_URL}/character/${characterId}/raid/use-item`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...input, slotIndex, ...dirtySlots }),
+            signal,
+          }),
       );
+      return { ...res, sentDirtyInventory: isInventoryDirty };
     },
     onSuccess: (result, vars) => {
+      if (result.sentDirtyInventory) {
+        setIsInventoryDirty(false);
+      }
       const raidId = queryClient.getQueryData<CharacterData>(
         characterKey(userId, vars.characterId),
       )?.raw.activeRaid?.id;
