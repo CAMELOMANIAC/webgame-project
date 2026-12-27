@@ -14,7 +14,14 @@ import {
   battleOccludersAtom,
   selectedCombatantIdAtom,
 } from "@/atoms/battleLayoutAtom";
-import { displayEventsAtom, processedEventsAtom } from "@/atoms/globalAtom";
+import {
+  combatDeadUnitIdsAtom,
+  combatRecentCombatantIdsAtom,
+  combatSummonedUnitsAtom,
+  combatUnitOrderAtom,
+  combatUnitsByIdAtom,
+} from "@/atoms/combatProjectionAtom";
+import { displayEventsAtom } from "@/atoms/globalAtom";
 import { playerRotationAtom } from "@/atoms/raidAtom";
 import CanvasEnemyUnit from "@/components/combat/CanvasEnemyUnit";
 import ImpactSparks from "@/components/combat/ImpactSparks";
@@ -37,6 +44,7 @@ import {
   type EnemyPlacement,
   resolveEnemyPixelPositions,
 } from "@/utils/battleLayout";
+import { resolveAutoFocusedUnitId } from "@/utils/combatProjection";
 import { MELEE_IMPACT_DELAY_SECONDS, runMeleeLunge } from "@/utils/meleeLunge";
 import { PixiParentContext, usePixiParent } from "@/utils/pixiContext";
 import { loadCompassTexture } from "@/utils/pixiTextures";
@@ -197,7 +205,11 @@ export function BattleCanvas({
     [enemyPositions, layout],
   );
 
-  const processedEvents = useAtomValue(processedEventsAtom);
+  const deadEnemyIds = useAtomValue(combatDeadUnitIdsAtom);
+  const summonedUnits = useAtomValue(combatSummonedUnitsAtom);
+  const unitOrder = useAtomValue(combatUnitOrderAtom);
+  const unitsById = useAtomValue(combatUnitsByIdAtom);
+  const recentCombatantIds = useAtomValue(combatRecentCombatantIdsAtom);
   const displayEvents = useAtomValue(displayEventsAtom);
   const activeAttacks = useMemo(() => {
     return displayEvents.filter((e) => e.type === "ATTACK");
@@ -319,25 +331,9 @@ export function BattleCanvas({
     };
   }, []);
 
-  const deadEnemyIds = useMemo(() => {
-    const ids = new Set<string>();
-    processedEvents.forEach((event) => {
-      if (event.type === "DEATH") {
-        ids.add(event.playerId);
-      }
-    });
-    return ids;
-  }, [processedEvents]);
-
   const selfTeamId = useMemo(() => {
     return battleLog?.initialState.players.find((p) => p.id === characterId)?.teamId;
   }, [battleLog, characterId]);
-
-  const summonedUnits = useMemo(() => {
-    return processedEvents
-      .filter((event): event is BattleEvent & { type: "SUMMON" } => event.type === "SUMMON")
-      .map((event) => event.combatant);
-  }, [processedEvents]);
 
   const summonPixelPositions = useMemo(() => {
     const map = new Map<string, { x: number; y: number }>();
@@ -779,38 +775,28 @@ export function BattleCanvas({
 
   const focusedCombatantId = useMemo(() => {
     if (!isCombat || !battleLog) return null;
-    const allUnits = [...battleLog.initialState.players, ...summonedUnits].filter(
-      (p) => p.id !== characterId && !deadEnemyIds.has(p.id),
-    );
-    if (allUnits.length === 0) return null;
-    const aliveIds = new Set(allUnits.map((u) => u.id));
-    if (selectedCombatantId && aliveIds.has(selectedCombatantId)) {
+    if (
+      selectedCombatantId &&
+      selectedCombatantId !== characterId &&
+      unitsById.has(selectedCombatantId) &&
+      !deadEnemyIds.has(selectedCombatantId)
+    ) {
       return selectedCombatantId;
     }
-    const recentEvents = [...displayEvents, ...processedEvents].reverse();
-    for (const event of recentEvents) {
-      if ("actorId" in event && aliveIds.has(event.actorId)) {
-        return event.actorId;
-      }
-      if ("targetId" in event && aliveIds.has(event.targetId)) {
-        return event.targetId;
-      }
-    }
-    return (
-      allUnits.find((u) => u.teamId !== selfTeamId)?.id ??
-      allUnits[0]?.id ??
-      null
+    return resolveAutoFocusedUnitId(
+      { unitOrder, unitsById, recentCombatantIds },
+      characterId,
+      { fallbackToDead: false },
     );
   }, [
     isCombat,
     battleLog,
-    summonedUnits,
-    characterId,
-    selfTeamId,
-    deadEnemyIds,
     selectedCombatantId,
-    displayEvents,
-    processedEvents,
+    characterId,
+    unitsById,
+    deadEnemyIds,
+    unitOrder,
+    recentCombatantIds,
   ]);
 
   return (

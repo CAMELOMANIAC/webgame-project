@@ -1,7 +1,7 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { useMemo } from "react";
 
-import { battleLogAtom, processedEventsAtom } from "@/atoms/globalAtom";
+import { playerCombatVitalsAtom } from "@/atoms/combatProjectionAtom";
 import { focusPlayerTriggerAtom } from "@/atoms/raidAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
@@ -12,40 +12,19 @@ import * as styles from "./FieldCharacterInfo.css";
 const SEGMENT_COUNT = 10;
 
 const FieldCharacterInfo = () => {
-  const battleLog = useAtomValue(battleLogAtom);
-  const processedEvents = useAtomValue(processedEventsAtom);
+  const playerCombatVitals = useAtomValue(playerCombatVitalsAtom);
   const setFocusPlayerTrigger = useSetAtom(focusPlayerTriggerAtom);
   const { data: characterData } = useGetCharacter();
 
   const stats = useMemo(() => {
-    if (battleLog) {
-      const player = battleLog.initialState.players[0];
-      let hp = player.hp;
-      let shield = player.shield ?? 0;
-      let stamina = player.stamina;
-
-      for (const event of processedEvents) {
-        if (event.type === "SHIELD" && event.targetId === player.id) {
-          shield = event.currentShield;
-        }
-        if (event.type === "DAMAGE" && event.targetId === player.id) {
-          hp = event.remainingHp;
-          shield = event.remainingShield ?? 0;
-        }
-        if (event.type === "HEAL" && event.targetId === player.id) {
-          hp = event.remainingHp;
-        }
-        if (event.type === "STAMINA_CHANGE" && event.playerId === player.id) {
-          stamina = event.currentStamina;
-        }
-      }
+    if (playerCombatVitals) {
       return {
-        hp,
-        shield,
-        stamina,
-        maxHp: player.maxHp,
-        maxStamina: player.maxStamina,
-        name: player.name,
+        hp: playerCombatVitals.hp,
+        shield: playerCombatVitals.shield,
+        stamina: playerCombatVitals.stamina,
+        maxHp: playerCombatVitals.maxHp,
+        maxStamina: playerCombatVitals.maxStamina,
+        name: playerCombatVitals.name,
       };
     }
 
@@ -61,7 +40,7 @@ const FieldCharacterInfo = () => {
     }
 
     return null;
-  }, [battleLog, processedEvents, characterData]);
+  }, [playerCombatVitals, characterData]);
 
   if (!stats) return null;
 
