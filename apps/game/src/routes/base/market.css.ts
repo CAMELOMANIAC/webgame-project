@@ -30,7 +30,7 @@ export const telemetryCell = style({
 
 export const telemetryLabel = style({
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
   color: vars.text.muted,
@@ -215,7 +215,7 @@ export const thumbImg = style({
 
 export const thumbFallback = style({
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
 });
 
@@ -249,7 +249,7 @@ export const qtyPill = style({
 export const badge = recipe({
   base: {
     fontFamily: vars.font.mono,
-    fontSize: "10px",
+    fontSize: vars.fontSize.micro,
     padding: "1px 5px",
     borderRadius: vars.radius.badge,
     border: `1px solid ${vars.border.grid}`,
@@ -301,7 +301,7 @@ export const statCell = style({
 });
 
 export const statSub = style({
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
 });
 

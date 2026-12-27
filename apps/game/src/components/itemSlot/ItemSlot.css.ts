@@ -19,7 +19,6 @@ export const slot = recipe({
     position: "relative",
     width: itemSlotSize,
     aspectRatio: "1 / 1",
-    backdropFilter: "blur(8px)",
     borderRadius: vars.radius.control,
     color: vars.text.primary,
     userSelect: "none",
@@ -48,9 +47,9 @@ export const slot = recipe({
         },
       ],
       casting: [
-        cornerBrackets({ tone: "positive" }),
+        cornerBrackets({ tone: "default" }),
         {
-          border: "1px solid rgba(133, 173, 255, 0.55)",
+          border: `1px solid ${vars.text.primary}`,
           ...occupiedSlotSurface,
           selectors: {
             "&:hover": {
@@ -87,11 +86,12 @@ export const slot = recipe({
 
 export const slotIndex = style({
   position: "absolute",
-  top: "3px",
-  left: "4px",
+  top: "2px",
+  left: "3px",
   zIndex: 1,
   fontFamily: vars.font.mono,
-  fontSize: "9px",
+  fontSize: vars.fontSize.micro,
+  lineHeight: 1,
   color: vars.text.disabled,
   fontVariantNumeric: "tabular-nums",
   textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",
@@ -100,12 +100,13 @@ export const slotIndex = style({
 
 export const itemNameLabel = style({
   position: "absolute",
-  bottom: "2px",
+  bottom: "1px",
   zIndex: 1,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 500,
+  lineHeight: 1.1,
   color: vars.text.secondary,
-  maxWidth: "90%",
+  maxWidth: "92%",
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
@@ -115,11 +116,12 @@ export const itemNameLabel = style({
 
 export const quantityBadge = style({
   position: "absolute",
-  top: "3px",
-  right: "4px",
+  top: "2px",
+  right: "3px",
   zIndex: 1,
   fontFamily: vars.font.mono,
-  fontSize: "9px",
+  fontSize: vars.fontSize.micro,
+  lineHeight: 1,
   color: vars.color.positive,
   fontVariantNumeric: "tabular-nums",
   textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",

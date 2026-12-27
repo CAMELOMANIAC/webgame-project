@@ -124,7 +124,7 @@ export const cellValueRow = style({
 
 export const exhaustedMultiplier = style({
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 700,
   color: vars.color.negative,
   fontVariantNumeric: "tabular-nums",
@@ -180,7 +180,7 @@ export const pathRiskSwatch = recipe({
     display: "inline-block",
     width: "16px",
     flexShrink: 0,
-    borderRadius: "999px",
+    borderRadius: vars.radius.badge,
   },
   variants: {
     tier: {
@@ -435,7 +435,7 @@ export const recommendItem = recipe({
           backgroundColor: vars.surface.high,
         },
       ],
-      false: [cornerBrackets({ tone: "default" })],
+      false: [cornerBrackets({ tone: "none" })],
     },
   },
   defaultVariants: {
@@ -479,7 +479,7 @@ export const recommendMeta = style({
 
 export const recommendTag = style({
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 600,
   color: vars.text.secondary,
   padding: "1px 5px",
@@ -489,7 +489,7 @@ export const recommendTag = style({
 
 export const lockdownWarningBadge = style({
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 700,
   color: vars.color.negative,
   padding: "1px 5px",
@@ -500,7 +500,7 @@ export const lockdownWarningBadge = style({
 
 export const recommendCode = style({
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
   fontVariantNumeric: "tabular-nums",
 });
@@ -564,7 +564,7 @@ export const modeSwitch = style({
   display: "grid",
   gridTemplateColumns: "1fr 1fr",
   padding: "3px",
-  borderRadius: "999px",
+  borderRadius: vars.radius.control,
   border: `1px solid ${vars.border.subtle}`,
   backgroundColor: vars.surface.low,
   gap: "2px",
@@ -578,7 +578,7 @@ export const modeSwitchBtn = recipe({
     alignItems: "center",
     justifyContent: "center",
     height: "28px",
-    borderRadius: "999px",
+    borderRadius: vars.radius.badge,
     border: 0,
     backgroundColor: "transparent",
     fontSize: "12px",
@@ -609,7 +609,7 @@ export const modeSwitchBtn = recipe({
 export const modeSwitchIndicator = style({
   position: "absolute",
   inset: 0,
-  borderRadius: "999px",
+  borderRadius: vars.radius.badge,
   backgroundColor: vars.color.ctaBg,
   zIndex: 0,
   pointerEvents: "none",
@@ -656,7 +656,7 @@ export const recipeCard = recipe({
           backgroundColor: vars.surface.high,
         },
       ],
-      false: [cornerBrackets({ tone: "default" })],
+      false: [cornerBrackets({ tone: "none" })],
     },
   },
   defaultVariants: {
@@ -913,7 +913,7 @@ export const buildingEventTitle = style({
 export const districtBadge = style({
   flexShrink: 0,
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 600,
   color: vars.text.secondary,
   fontVariantNumeric: "tabular-nums",
@@ -954,9 +954,7 @@ export const buildingEventText = style({
   margin: 0,
   padding: "10px 12px",
   borderRadius: vars.radius.control,
-  backgroundColor: "rgba(9, 9, 11, 0.45)",
-  backdropFilter: "blur(4px)",
-  WebkitBackdropFilter: "blur(4px)",
+  backgroundColor: "rgba(9, 9, 11, 0.72)",
   fontSize: "12px",
   lineHeight: 1.6,
   color: vars.text.primary,
@@ -1047,42 +1045,42 @@ export const craftList = style({
 });
 
 export const craftOption = recipe({
-  base: [
-    cornerBrackets({ tone: "default" }),
-    {
-      position: "relative",
-      display: "flex",
-      alignItems: "flex-start",
-      gap: "10px",
-      padding: "10px",
-      borderRadius: vars.radius.control,
-      border: `1px solid ${vars.border.subtle}`,
-      backgroundColor: vars.surface.base,
-      cursor: "pointer",
-      transition: "border-color 0.15s ease, background-color 0.15s ease",
-      selectors: {
-        "&:hover": {
-          borderColor: vars.border.strong,
-        },
-        "&:has(input:focus-visible)": {
-          outline: `1px solid ${vars.text.primary}`,
-          outlineOffset: "1px",
-        },
+  base: {
+    position: "relative",
+    display: "flex",
+    alignItems: "flex-start",
+    gap: "10px",
+    padding: "10px",
+    borderRadius: vars.radius.control,
+    border: `1px solid ${vars.border.subtle}`,
+    backgroundColor: vars.surface.base,
+    cursor: "pointer",
+    transition: "border-color 0.15s ease, background-color 0.15s ease",
+    selectors: {
+      "&:hover": {
+        borderColor: vars.border.strong,
+      },
+      "&:has(input:focus-visible)": {
+        outline: `1px solid ${vars.text.primary}`,
+        outlineOffset: "1px",
       },
     },
-  ],
+  },
   variants: {
     selected: {
-      true: {
-        borderColor: vars.text.primary,
-        backgroundColor: vars.surface.high,
-        selectors: {
-          "&:hover": {
-            borderColor: vars.text.primary,
+      true: [
+        cornerBrackets({ tone: "default" }),
+        {
+          borderColor: vars.text.primary,
+          backgroundColor: vars.surface.high,
+          selectors: {
+            "&:hover": {
+              borderColor: vars.text.primary,
+            },
           },
         },
-      },
-      false: {},
+      ],
+      false: [cornerBrackets({ tone: "none" })],
     },
     unavailable: {
       true: {
@@ -1224,7 +1222,6 @@ export const lootRow = recipe({
     aspectRatio: "1 / 1",
     padding: 0,
     borderRadius: vars.radius.control,
-    backdropFilter: "blur(8px)",
     color: vars.text.primary,
     userSelect: "none",
     transition: "border-color 0.15s ease, background-color 0.15s ease",
@@ -1263,11 +1260,12 @@ export const lootRow = recipe({
 
 export const lootSlotWeight = style({
   position: "absolute",
-  top: "3px",
-  left: "4px",
+  top: "2px",
+  left: "3px",
   zIndex: 1,
   fontFamily: vars.font.mono,
-  fontSize: "9px",
+  fontSize: vars.fontSize.micro,
+  lineHeight: 1,
   color: vars.text.disabled,
   fontVariantNumeric: "tabular-nums",
   textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",

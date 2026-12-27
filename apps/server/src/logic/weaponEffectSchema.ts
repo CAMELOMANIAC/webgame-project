@@ -1,0 +1,179 @@
+import { z } from "zod";
+import {
+  MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  MAX_SUMMON_COUNT_PER_USE,
+} from "./simulateBattle";
+
+export const WeaponTagSchema = z.enum([
+  "MELEE",
+  "RANGED",
+  "BLADE",
+  "FIREARM",
+  "BLUNT",
+  "TECH",
+  "BIO",
+  "CHEM",
+  "ARMOR",
+]);
+
+export const SynergyTargetRuleSchema = z.enum([
+  "NEXT",
+  "PREV",
+  "ADJACENT",
+  "EDGES",
+  "ALL_MELEE",
+  "ALL_RANGED",
+  "ALL_OTHER",
+  "TAG",
+]);
+
+export const StatusIdSchema = z.enum(["CORROSION", "OVERHEAT", "JAM"]);
+
+export const SlotModifierSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("ECHO"),
+    powerRatio: z.number().positive().optional(),
+  }),
+  z.object({ kind: z.literal("INSTANT_CAST") }),
+  z.object({ kind: z.literal("FREE_STAMINA") }),
+  z.object({
+    kind: z.literal("SHIELD_PIERCE"),
+    ratio: z.number().min(0).max(1),
+  }),
+  z.object({
+    kind: z.literal("INTERRUPT"),
+    bonusDamage: z.number().nonnegative().optional(),
+  }),
+]);
+
+export const ConsumableEffectSchema = z.object({
+  category: z.enum(["FOOD", "MEDICAL"]),
+  useMinutes: z.number().int().nonnegative(),
+  hpRestore: z.number().int().positive().optional(),
+  fatigueRestore: z.number().int().positive().optional(),
+  buff: z
+    .object({
+      maxHpBonus: z.number().int().positive().optional(),
+      meleeDamageBonus: z.number().int().positive().optional(),
+      rangedCooldownReductionTicks: z.number().int().positive().optional(),
+      critChanceBonus: z.number().positive().max(1).optional(),
+      tagDamageBonus: z
+        .object({
+          tag: WeaponTagSchema,
+          amount: z.number().int().positive(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+const BaseSummonSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  hp: z.number().int().positive(),
+  damage: z.number().int().nonnegative(),
+  cooldownTicks: z.number().int().positive(),
+  tags: z.array(WeaponTagSchema).optional(),
+  count: z.number().int().positive().optional(),
+  maxActive: z.number().int().positive().optional(),
+  strategy: z.enum(["WEAKEST", "STRONGEST", "RANDOM"]).optional(),
+  shieldOnSummon: z.number().int().nonnegative().optional(),
+  respawnOnlyWhenEmpty: z.boolean().optional(),
+});
+
+const BaseWeaponEffectSchema = z.object({
+  type: z
+    .enum(["HEAL", "SYNERGY", "MATERIAL", "SHIELD", "CONSUMABLE", "SUMMON"])
+    .optional(),
+  itemKind: z.enum(["EQUIPMENT", "MATERIAL", "CONSUMABLE"]).optional(),
+  tags: z.array(WeaponTagSchema).optional(),
+  amount: z.number().int().positive().optional(),
+  hpThreshold: z.number().positive().max(1).optional(),
+  oncePerBattle: z.boolean().optional(),
+  target: SynergyTargetRuleSchema.optional(),
+  targetTag: WeaponTagSchema.optional(),
+  shieldPierce: z.number().min(0).max(1).optional(),
+  triggerEveryNHits: z.number().int().positive().optional(),
+});
+
+export const SimulationWeaponEffectSchema = BaseWeaponEffectSchema.extend({
+  summon: BaseSummonSchema.extend({
+    count: z.number().int().positive().max(MAX_SUMMON_COUNT_PER_USE).optional(),
+    maxActive: z
+      .number()
+      .int()
+      .positive()
+      .max(MAX_ACTIVE_SUMMONS_PER_SUMMONER)
+      .optional(),
+    healOnReactivate: z.number().int().nonnegative().optional(),
+  }).optional(),
+  shieldGain: z.number().int().nonnegative().optional(),
+  hasteTicks: z.number().int().nonnegative().optional(),
+  damageBonus: z.number().int().nonnegative().optional(),
+  critChanceBonus: z.number().min(0).max(1).optional(),
+  shieldBonus: z.number().int().nonnegative().optional(),
+  staminaRestore: z.number().int().nonnegative().optional(),
+  grantModifier: SlotModifierSchema.optional(),
+  applyStatus: z
+    .object({
+      status: StatusIdSchema,
+      stacks: z.number().int().positive(),
+    })
+    .optional(),
+  detonate: z
+    .object({
+      statuses: z.array(StatusIdSchema).optional(),
+      damagePerStack: z.number().int().positive(),
+    })
+    .optional(),
+  reactive: z
+    .object({
+      on: z.enum(["ADJACENT_USE", "ALLY_CRIT", "SHIELD_BREAK", "SUMMON_DEATH"]),
+      every: z.number().int().positive().optional(),
+      damage: z.number().int().nonnegative().optional(),
+      hasteTarget: SynergyTargetRuleSchema.optional(),
+      hasteTicks: z.number().int().nonnegative().optional(),
+      selfHasteTicks: z.number().int().nonnegative().optional(),
+      staminaRestore: z.number().int().nonnegative().optional(),
+      shieldGain: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+  perTag: z
+    .object({
+      tag: WeaponTagSchema,
+      damageBonus: z.number().int().nonnegative().optional(),
+      shieldGain: z.number().int().nonnegative().optional(),
+      healAmount: z.number().int().nonnegative().optional(),
+      staminaRestore: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+});
+
+export const BattleWeaponEffectSchema = BaseWeaponEffectSchema.extend({
+  summon: BaseSummonSchema.extend({
+    healOnReactivate: z.number().int().positive().optional(),
+  }).optional(),
+  consumable: ConsumableEffectSchema.optional(),
+  shieldGain: z.number().int().positive().optional(),
+  hasteTicks: z.number().int().positive().optional(),
+  damageBonus: z.number().int().positive().optional(),
+  critChanceBonus: z.number().positive().max(1).optional(),
+  shieldBonus: z.number().int().positive().optional(),
+  staminaRestore: z.number().int().positive().optional(),
+  perTag: z
+    .object({
+      tag: WeaponTagSchema,
+      damageBonus: z.number().int().positive().optional(),
+      shieldGain: z.number().int().positive().optional(),
+      healAmount: z.number().int().positive().optional(),
+      staminaRestore: z.number().int().positive().optional(),
+    })
+    .optional(),
+}).refine(
+  (val) =>
+    val.type !== undefined ||
+    val.itemKind !== undefined ||
+    val.tags !== undefined ||
+    val.shieldGain !== undefined ||
+    val.perTag !== undefined,
+);

@@ -72,7 +72,7 @@ export const sectionLabel = style({
 
 export const expandIcon = recipe({
   base: {
-    fontSize: "10px",
+    fontSize: vars.fontSize.micro,
     color: vars.color.positive,
     transition: "transform 0.2s ease",
   },
