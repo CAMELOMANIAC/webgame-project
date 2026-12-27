@@ -30,8 +30,8 @@ import {
   stashItems,
   type TransactionClient,
   users,
-  weaponMasters,
 } from "../db";
+import { ensureCatalogWeaponMastersByIds } from "../db/catalogWeapons";
 import {
   InventoryError,
   mergeIntoStash,
@@ -97,49 +97,6 @@ async function assertUserNotRaiding(tx: TransactionClient, userId: string) {
       "탐사 진행 중에는 거점 거래소를 이용할 수 없습니다.",
       409,
     );
-  }
-}
-
-async function ensureCatalogItemsInMarketTx(
-  tx: TransactionClient,
-  itemIds: string[],
-) {
-  const uniqueIds = [...new Set(itemIds)];
-  const rows = uniqueIds
-    .map((id) => getCatalogItemById(id))
-    .filter((item): item is NonNullable<typeof item> => Boolean(item))
-    .map((item) => ({
-      id: item.id,
-      name: item.name,
-      damage: item.damage,
-      staminaCost: item.staminaCost,
-      cooldownTicks: item.cooldownTicks,
-      castTicks: item.castTicks,
-      weight: item.weight,
-      value: item.value,
-      description: item.description,
-      iconKey: item.iconKey,
-      effect: item.effect,
-    }));
-  if (rows.length > 0) {
-    await tx
-      .insert(weaponMasters)
-      .values(rows)
-      .onConflictDoUpdate({
-        target: weaponMasters.id,
-        set: {
-          name: sql`excluded."name"`,
-          damage: sql`excluded."damage"`,
-          staminaCost: sql`excluded."staminaCost"`,
-          cooldownTicks: sql`excluded."cooldownTicks"`,
-          castTicks: sql`excluded."castTicks"`,
-          weight: sql`excluded."weight"`,
-          value: sql`excluded."value"`,
-          description: sql`excluded."description"`,
-          iconKey: sql`excluded."iconKey"`,
-          effect: sql`excluded."effect"`,
-        },
-      });
   }
 }
 
@@ -357,7 +314,7 @@ export async function ensureNpcBaseSupplyListings(
     const toCreate = missingIds.filter((id) => !stillPresent.has(id));
     if (toCreate.length === 0) return 0;
 
-    await ensureCatalogItemsInMarketTx(tx, toCreate);
+    await ensureCatalogWeaponMastersByIds(tx, toCreate);
 
     const endsAt = new Date(now.getTime() + AUCTION_DURATION_MS);
     const values = toCreate
