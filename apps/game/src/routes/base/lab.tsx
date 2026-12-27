@@ -18,7 +18,6 @@ import { useGeneLab } from "@/utils/hooks/useGeneLab";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useGetStash } from "@/utils/hooks/useGetStash";
 import { useMarket } from "@/utils/hooks/useMarket";
-import { useResultToast } from "@/utils/hooks/useResultToast";
 
 import * as styles from "./lab.css";
 
@@ -100,17 +99,6 @@ function GeneLabScreen() {
     biogelQty >= GENE_REROLL_MATERIAL_QTY &&
     !rerollGene.isPending &&
     !commitGene.isPending;
-
-  const errorMessage =
-    rerollGene.error?.message ??
-    commitGene.error?.message ??
-    initGenes.error?.message ??
-    null;
-  useResultToast(errorMessage, () => {
-    rerollGene.reset();
-    commitGene.reset();
-    initGenes.reset();
-  });
 
   return (
     <BaseScreen

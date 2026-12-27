@@ -106,7 +106,6 @@ function ExpeditionStagingScreen() {
   const stashQuery = useGetStash();
   const rulesQuery = useRaidRules();
   const { startRaid } = useRaidSession();
-  useResultToast(startRaid.error?.message, startRaid.reset);
 
   const setNode = useSetAtom(currentNodeIdAtom);
   const setIsCombat = useSetAtom(isCombatAtom);
@@ -235,17 +234,23 @@ function ExpeditionStagingScreen() {
           effectiveSelectedId,
         ),
       );
-      if (effectiveSelectedId !== rosterQuery.data?.selectedCharacterId) {
-        await select.mutateAsync(effectiveSelectedId);
-      }
-      queryClient.removeQueries({ queryKey: stagingSelectionKey, exact: true });
-      setStep(2);
     } catch (error) {
       setStep1Error(
         error instanceof Error
           ? error.message
           : "생존자 정보를 불러오지 못했습니다.",
       );
+      setIsPreparingStep2(false);
+      return;
+    }
+    try {
+      if (effectiveSelectedId !== rosterQuery.data?.selectedCharacterId) {
+        await select.mutateAsync(effectiveSelectedId);
+      }
+      queryClient.removeQueries({ queryKey: stagingSelectionKey, exact: true });
+      setStep(2);
+    } catch {
+      // select mutation errors are toasted globally by MutationCache
     } finally {
       setIsPreparingStep2(false);
     }
@@ -265,10 +270,8 @@ function ExpeditionStagingScreen() {
       : defaultStartNodeId;
 
   const canDeploy = Boolean(character && canEditLoadout);
-  const step1ErrorMessage = step1Error ?? select.error?.message;
-  useResultToast(step1ErrorMessage, () => {
+  useResultToast(step1Error, () => {
     setStep1Error(null);
-    select.reset();
   });
   useQueryErrorToast(stashQuery.error, {
     key: "staging-stash-error",
