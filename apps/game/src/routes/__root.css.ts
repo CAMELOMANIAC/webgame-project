@@ -1,5 +1,7 @@
 import { style } from "@vanilla-extract/css";
 
+import { appShellContainerName } from "@/styles/theme.css";
+
 export const main = style({
   display: "flex",
   flexDirection: "column",
@@ -11,6 +13,8 @@ export const main = style({
   height: "100%",
   minHeight: 0,
   overflow: "hidden",
+  containerType: "inline-size",
+  containerName: appShellContainerName,
 });
 
 export const outletWrapper = style({

@@ -1,15 +1,19 @@
 import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import { cornerBrackets, vars } from "@/styles/theme.css";
+import {
+  appShellContainerName,
+  cornerBrackets,
+  vars,
+} from "@/styles/theme.css";
 
 export const equipmentRow = style({
   display: "flex",
   alignItems: "stretch",
   gap: "12px",
   paddingTop: "4px",
-  "@media": {
-    "(max-width: 359px)": {
+  "@container": {
+    [`${appShellContainerName} (max-width: 359px)`]: {
       flexDirection: "column",
     },
   },
@@ -63,8 +67,8 @@ export const equipmentStrip = style({
   flexWrap: "wrap",
   justifyContent: "flex-start",
   gap: "8px",
-  "@media": {
-    "(max-width: 440px)": {
+  "@container": {
+    [`${appShellContainerName} (max-width: 440px)`]: {
       gap: "6px",
     },
   },
