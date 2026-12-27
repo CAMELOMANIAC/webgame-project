@@ -31,6 +31,12 @@
    - **문서(`*.md`, 단 `docs/quest-story-dialogue.md` 제외)·주석/포맷팅·단순 텍스트 리터럴·CSS 수치 변경(속성·임포트·토큰·타입 변경 없음)·임포트/타입 변경 없는 정적 에셋 교체·비빌드 메타 파일(`.gitignore`, 에디터 설정, `.env.example` 등)**: 테스트·빌드·린트 등 검증을 실행하지 않습니다(최종 커밋 전 포함).
    - **그 외 `apps/game` UI·스타일 변경(로직·API·공유 타입 변경 없음)**: `pnpm --filter game check-types && pnpm --filter game lint && pnpm --filter game build`.
    - **로직·API·공유 타입(`apps/server`, `packages/types`, `docs/quest-story-dialogue.md` 코드 생성 결과) 변경 또는 해당 변경의 최종 커밋 전**: 별도 확인 없이 순서대로 `pnpm check-types` → `pnpm test` → `pnpm build` → `pnpm lint` 통과 필수.
+   - **GitHub Actions CI (`.github/workflows/ci.yml`)**: `main` 대상 `pull_request` 및 `push`에서 아래 5개 병렬 잡이 자동 실행되며, 로컬 검증 명령어 및 `apps/server` 통합 테스트 경계(로컬 `webgame_test_*` DB 전용)와 정확히 일치합니다.
+     - `check-types` → `pnpm check-types`
+     - `lint` → `pnpm lint`
+     - `test` → `pnpm test`
+     - `build` → `pnpm build`
+     - `integration-test` → `postgres:16-alpine`(`127.0.0.1:5432/webgame_test_ci`) 기동 후 `pnpm --filter server db:push --force` → `pnpm --filter server test:integration`
 3. **커밋 단위**: 서로 다른 작업을 거대한 단일 커밋으로 묶지 말고 논리적 단위로 잘게 나눕니다.
 4. **커밋 메시지**: Conventional Commits(`type(scope): 요약`), **요약과 본문은 한국어**로 작성합니다.
 
