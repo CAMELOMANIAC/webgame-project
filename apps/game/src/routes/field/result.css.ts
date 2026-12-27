@@ -150,6 +150,23 @@ export const sectionMeta = style({
   fontVariantNumeric: "tabular-nums",
 });
 
+export const sectionMetaNegative = style({
+  color: vars.color.negative,
+});
+
+export const loadingRow = style({
+  backgroundColor: vars.surface.low,
+  padding: "12px",
+  fontSize: "12px",
+  color: vars.text.muted,
+  textAlign: "center",
+});
+
+export const recoveryContainer = style({
+  backgroundColor: vars.surface.low,
+  padding: "12px",
+});
+
 export const itemRow = style({
   backgroundColor: vars.surface.low,
   padding: "8px 12px",

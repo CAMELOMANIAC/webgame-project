@@ -6,9 +6,11 @@ import { useEffect, useMemo, useState } from "react";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { pendingNavigationAtom } from "@/atoms/pendingNavigationAtom";
 import { selectedQuestIdAtom } from "@/atoms/toastAtom";
+import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import { page } from "@/styles/theme.css";
 import { useJournal } from "@/utils/hooks/useJournal";
+import { getLocalizedErrorMessage } from "@/utils/request";
 
 import * as styles from "./MissionJournal.css";
 import {
@@ -148,17 +150,12 @@ export function MissionJournal() {
         )}
 
         {journal.isError && (
-          <div className={styles.panelBox}>
-            <div className={styles.emptyState}>
-              <button
-                type="button"
-                className={styles.retryButton}
-                onClick={() => void journal.refetch()}
-              >
-                다시 불러오기
-              </button>
-            </div>
-          </div>
+          <QueryRecoveryPanel
+            title="임무 통신 기록을 불러오지 못했습니다."
+            description={getLocalizedErrorMessage(journal.error)}
+            isRetrying={journal.isFetching}
+            onRetry={() => void journal.refetch()}
+          />
         )}
 
         {!journal.isPending && !journal.isError && listTab === "chats" && (
