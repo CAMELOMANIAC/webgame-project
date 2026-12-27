@@ -1,0 +1,1115 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  type BattleCombatant,
+  classifyPathSegmentRisk,
+  seopoMapVersion,
+} from "@webgame/types";
+import { PgDialect } from "drizzle-orm/pg-core";
+import mapData from "../../../../packages/types/src/assets/map_graph.json";
+import type { Database, DbOrTx, GhostSnapshot, RaidSession } from "../db";
+import { findEnemyNoiseSignals } from "../logic/ghostNoise";
+import { patrolsForRaid } from "../logic/ghostPatrols";
+import { nodesCloserThan, pathTravelVisits } from "../logic/roadDistances";
+import { gameRules } from "../logic/rules";
+import { createGhostTracker, type GhostRoster } from "./ghostRoster";
+import { toGhostMatch } from "./ghosts";
+import { getRaidPathRisks } from "./raid";
+
+const pgDialect = new PgDialect();
+
+function makeCombatant(id: string, displayName: string): BattleCombatant {
+  return {
+    id,
+    displayName,
+    teamId: "TeamB",
+    hp: 100,
+    maxHp: 100,
+    stamina: 100,
+    maxStamina: 100,
+    staminaRegen: 10,
+    weight: 10,
+    maxWeight: 50,
+    time: 0,
+    variantId: "legacy-origin",
+    geneIds: [],
+    currentWeaponIndex: 0,
+    weapons: [null, null, null, null, null, null],
+  };
+}
+
+function makeSnapshot(
+  overrides: Partial<GhostSnapshot> & {
+    id: string;
+    raidId: string;
+    characterId: string;
+    nodeId: string;
+    time: number;
+    createdAt: Date;
+  },
+): GhostSnapshot {
+  return {
+    userId: `user-${overrides.characterId}`,
+    hp: 100,
+    maxHp: 100,
+    stamina: 100,
+    maxStamina: 100,
+    staminaRegen: 10,
+    weight: 10,
+    maxWeight: 50,
+    rulesVersion: gameRules.ghost.rulesVersion,
+    mapVersion: seopoMapVersion,
+    variantId: "legacy-origin",
+    combatant: makeCombatant(
+      overrides.characterId,
+      `Ghost-${overrides.characterId}`,
+    ),
+    ...overrides,
+  };
+}
+
+/**
+ * 인접 도로 간선을 따라 정확히 `hopCount` 홉(노드 수 `hopCount + 1`) 길이의 유효한 경로를 생성한다.
+ */
+function buildWalkPath(startNodeId: number, hopCount: number): number[] {
+  const adjacency = new Map<number, number[]>();
+  for (const edge of mapData.edges) {
+    let a = adjacency.get(edge.source);
+    if (!a) {
+      a = [];
+      adjacency.set(edge.source, a);
+    }
+    a.push(edge.target);
+    let b = adjacency.get(edge.target);
+    if (!b) {
+      b = [];
+      adjacency.set(edge.target, b);
+    }
+    b.push(edge.source);
+  }
+  const path = [startNodeId];
+  let prev = -1;
+  let current = startNodeId;
+  for (let hop = 0; hop < hopCount; hop++) {
+    const neighbors = adjacency.get(current) ?? [];
+    assert.ok(neighbors.length > 0, `Node ${current} has no neighbors`);
+    const next =
+      neighbors.find((n) => n !== prev) ?? neighbors[0]!;
+    path.push(next);
+    prev = current;
+    current = next;
+  }
+  return path;
+}
+
+function findFarNodeId(fromNodeId: number, minDistance: number): number {
+  const nearby = new Set(nodesCloserThan(fromNodeId, minDistance));
+  for (let id = 0; id < mapData.nodes.length; id++) {
+    if (!nearby.has(String(id))) return id;
+  }
+  throw new Error(`No node farther than ${minDistance} from ${fromNodeId}`);
+}
+
+interface QueryLog {
+  kind: "tracked-routes" | "candidates" | "snapshot-by-id";
+  sql?: string;
+  params?: unknown[];
+}
+
+/**
+ * Drizzle `DbOrTx` 인터페이스의 고스트 스냅샷 조회 경로를 인메모리로 에뮬레이션하며
+ * 실행된 쿼리 횟수와 SQL 구조를 기록한다.
+ */
+function createInMemoryGhostDb(options: {
+  snapshots: GhostSnapshot[];
+  currentRaidId: string;
+  now: Date;
+  characterRecord?: {
+    id: string;
+    userId: string;
+    fatigue: number;
+    activeRaid: RaidSession;
+  };
+}) {
+  const queries: QueryLog[] = [];
+  let transactionCalls = 0;
+  let executeCalls = 0;
+  const { rulesVersion, maxAgeDays } = gameRules.ghost;
+  const oldest = new Date(options.now.getTime() - maxAgeDays * 86400000);
+
+  const isEligible = (row: GhostSnapshot) =>
+    row.raidId !== null &&
+    row.raidId !== options.currentRaidId &&
+    row.rulesVersion === rulesVersion &&
+    row.mapVersion === seopoMapVersion &&
+    row.hp > 0 &&
+    row.combatant !== null &&
+    row.createdAt.getTime() >= oldest.getTime() &&
+    row.createdAt.getTime() <= options.now.getTime();
+
+  interface SelectDistinctSubquery {
+    __kind: "candidateRaidIds";
+    where: unknown;
+  }
+
+  const db = {
+    transaction() {
+      transactionCalls++;
+      throw new Error("getRaidPathRisks must not open a serializable transaction");
+    },
+    execute() {
+      executeCalls++;
+      throw new Error("Read-only path risk query must not run FOR UPDATE");
+    },
+    selectDistinct() {
+      return {
+        from() {
+          return {
+            where(whereClause: unknown): SelectDistinctSubquery {
+              return { __kind: "candidateRaidIds", where: whereClause };
+            },
+          };
+        },
+      };
+    },
+    select(fields: Record<string, unknown>) {
+      const isCandidateQuery = "characterId" in fields;
+      return {
+        from() {
+          return {
+            where(whereClause: unknown) {
+              const compiled = pgDialect.sqlToQuery(
+                whereClause as Parameters<typeof pgDialect.sqlToQuery>[0],
+              );
+              return {
+                orderBy() {
+                  return Promise.resolve().then(() => {
+                    if (isCandidateQuery) {
+                      queries.push({
+                        kind: "candidates",
+                        sql: compiled.sql,
+                        params: compiled.params,
+                      });
+                      // Extract time range bounds from compiled subquery parameters:
+                      // eligible params appear twice; subquery also contains minWindowTime and maxEndWindowTime.
+                      // Parse the inner subquery params directly from the SQL string.
+                      const timeMatches = [
+                        ...compiled.sql.matchAll(
+                          /"GhostSnapshot"\."time"\s*(>=|<=)\s*\$(\d+)/g,
+                        ),
+                      ];
+                      let minTime = 0;
+                      let maxTime = Infinity;
+                      for (const m of timeMatches) {
+                        const op = m[1]!;
+                        const paramIdx = Number(m[2]!) - 1;
+                        const val = Number(compiled.params[paramIdx]);
+                        if (op === ">=") minTime = val;
+                        if (op === "<=") maxTime = val;
+                      }
+                      const notInMatch = compiled.sql.match(
+                        /"GhostSnapshot"\."characterId"\s+not in\s*\(([^)]+)\)/i,
+                      );
+                      const excludedIds = new Set<string>();
+                      if (notInMatch) {
+                        for (const p of notInMatch[1]!.matchAll(/\$(\d+)/g)) {
+                          excludedIds.add(String(compiled.params[Number(p[1]!) - 1]));
+                        }
+                      }
+                      const matchingRaidIds = new Set<string>();
+                      for (const row of options.snapshots) {
+                        if (!isEligible(row) || !row.raidId || !row.characterId) continue;
+                        if (excludedIds.has(row.characterId)) continue;
+                        if (row.time >= minTime && row.time <= maxTime) {
+                          matchingRaidIds.add(row.raidId);
+                        }
+                      }
+                      return options.snapshots
+                        .filter(
+                          (row) =>
+                            isEligible(row) &&
+                            row.raidId !== null &&
+                            row.characterId !== null &&
+                            matchingRaidIds.has(row.raidId),
+                        )
+                        .sort(
+                          (a, b) =>
+                            a.time - b.time ||
+                            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+                        )
+                        .map((row) => ({
+                          id: row.id,
+                          raidId: row.raidId,
+                          characterId: row.characterId,
+                          nodeId: row.nodeId,
+                          time: row.time,
+                          createdAt: row.createdAt,
+                        }));
+                    }
+
+                    queries.push({
+                      kind: "tracked-routes",
+                      sql: compiled.sql,
+                      params: compiled.params,
+                    });
+                    // Parse per-track (raidId = $a and createdAt <= $b and time <= $c) clauses
+                    const trackPattern =
+                      /"GhostSnapshot"\."raidId"\s*=\s*\$(\d+)\s+and\s+"GhostSnapshot"\."createdAt"\s*<=\s*\$(\d+)\s+and\s+"GhostSnapshot"\."time"\s*<=\s*\$(\d+)/g;
+                    const trackBounds: {
+                      raidId: string;
+                      recordedThrough: Date;
+                      lastTime: number;
+                    }[] = [];
+                    for (const m of compiled.sql.matchAll(trackPattern)) {
+                      const raidId = String(compiled.params[Number(m[1]!) - 1]);
+                      const rawDate = compiled.params[Number(m[2]!) - 1];
+                      const recordedThrough =
+                        rawDate instanceof Date ? rawDate : new Date(String(rawDate));
+                      const lastTime = Number(compiled.params[Number(m[3]!) - 1]);
+                      trackBounds.push({ raidId, recordedThrough, lastTime });
+                    }
+                    return options.snapshots
+                      .filter(
+                        (row) =>
+                          isEligible(row) &&
+                          row.raidId !== null &&
+                          trackBounds.some(
+                            (b) =>
+                              row.raidId === b.raidId &&
+                              row.createdAt.getTime() <= b.recordedThrough.getTime() &&
+                              row.time <= b.lastTime,
+                          ),
+                      )
+                      .sort(
+                        (a, b) =>
+                          a.time - b.time ||
+                          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+                      )
+                      .map((row) => ({
+                        id: row.id,
+                        raidId: row.raidId,
+                        nodeId: row.nodeId,
+                        time: row.time,
+                      }));
+                  });
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+    query: {
+      ghostSnapshots: {
+        async findFirst(args: { where: unknown }) {
+          const compiled = pgDialect.sqlToQuery(
+            args.where as Parameters<typeof pgDialect.sqlToQuery>[0],
+          );
+          queries.push({
+            kind: "snapshot-by-id",
+            sql: compiled.sql,
+            params: compiled.params,
+          });
+          const id = String(compiled.params[0]);
+          return options.snapshots.find((row) => row.id === id);
+        },
+      },
+      characters: {
+        async findFirst() {
+          return options.characterRecord;
+        },
+      },
+      raidCommands: {
+        async findMany() {
+          return [];
+        },
+      },
+    },
+  };
+
+  return {
+    db: db as unknown as Database & DbOrTx,
+    queries,
+    get transactionCalls() {
+      return transactionCalls;
+    },
+    get executeCalls() {
+      return executeCalls;
+    },
+  };
+}
+
+/**
+ * 기준 구현(홉별 SQL 평가)과 100% 동일한 동작을 하는 순수 참조 시뮬레이터.
+ * 회귀 테스트에서 최적화 구현의 결과를 기준 구현과 비교하는 데 사용한다.
+ */
+function createReferenceTracker(
+  snapshots: GhostSnapshot[],
+  roster: GhostRoster,
+  raid: Pick<RaidSession, "id" | "entryNodeId">,
+  now: Date,
+) {
+  const { trackedCount, maxAgeDays, rulesVersion, matchWindowMinutes } =
+    gameRules.ghost;
+  const oldest = new Date(now.getTime() - maxAgeDays * 86400000);
+  const patrols = patrolsForRaid(raid.id, raid.entryNodeId);
+
+  const isEligible = (row: GhostSnapshot) =>
+    row.raidId !== null &&
+    row.raidId !== raid.id &&
+    row.rulesVersion === rulesVersion &&
+    row.mapVersion === seopoMapVersion &&
+    row.hp > 0 &&
+    row.combatant !== null &&
+    row.createdAt.getTime() >= oldest.getTime() &&
+    row.createdAt.getTime() <= now.getTime();
+
+  function routeFor(track: GhostRoster["tracks"][number]) {
+    const recordedThrough = new Date(track.recordedThrough).getTime();
+    return snapshots
+      .filter(
+        (row) =>
+          isEligible(row) &&
+          row.raidId === track.sourceRaidId &&
+          row.createdAt.getTime() <= recordedThrough &&
+          row.time <= track.lastTime,
+      )
+      .sort(
+        (a, b) => a.time - b.time || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      );
+  }
+
+  function findClosestStep<T extends { nodeId: string; time: number }>(
+    steps: T[],
+    targetTime: number,
+  ) {
+    let bestIndex = -1;
+    let bestDiff = Infinity;
+    for (let index = 0; index < steps.length; index++) {
+      const step = steps[index]!;
+      if (targetTime > 0 && step.time <= 0) continue;
+      const diff = Math.abs(step.time - targetTime);
+      if (diff > matchWindowMinutes) continue;
+      if (
+        diff < bestDiff ||
+        (diff === bestDiff &&
+          bestIndex !== -1 &&
+          step.time <= targetTime &&
+          steps[bestIndex]!.time > targetTime) ||
+        (diff === bestDiff &&
+          bestIndex !== -1 &&
+          step.time <= targetTime === steps[bestIndex]!.time <= targetTime)
+      ) {
+        bestDiff = diff;
+        bestIndex = index;
+      }
+    }
+    if (bestIndex === -1) return null;
+    return {
+      step: steps[bestIndex]!,
+      previous: bestIndex > 0 ? steps[bestIndex - 1] : undefined,
+    };
+  }
+
+  function crosses(
+    active: {
+      step: { nodeId: string; time: number };
+      previous?: { nodeId: string; time: number };
+    } | null,
+    from: number,
+    to: number,
+  ) {
+    if (!active) return false;
+    return (
+      active.step.nodeId === String(to) ||
+      (from !== to &&
+        active.step.nodeId === String(from) &&
+        active.previous?.nodeId === String(to))
+    );
+  }
+
+  function fill(time: number, playerNode: number, initial = false) {
+    const vacancies = trackedCount - roster.tracks.length;
+    if (vacancies <= 0) return;
+
+    const excluded = new Set([
+      ...roster.defeatedCharacterIds,
+      ...roster.tracks.map((t) => t.characterId),
+    ]);
+    const minWindowTime = initial ? 0 : Math.max(1, time - matchWindowMinutes);
+    const maxWindowTime = initial ? 0 : time + matchWindowMinutes;
+    const minimumDistance = initial
+      ? gameRules.ghost.minimumEntryDistance
+      : gameRules.ghost.minimumRefillDistance;
+    const nearbyNodes = nodesCloserThan(playerNode, minimumDistance);
+
+    const matching = snapshots.filter((s) => {
+      if (!isEligible(s) || !s.raidId || !s.characterId) return false;
+      if (excluded.has(s.characterId)) return false;
+      if (initial ? s.time !== 0 : s.time < minWindowTime || s.time > maxWindowTime) {
+        return false;
+      }
+      if (nearbyNodes.includes(s.nodeId)) return false;
+      const hasLater = snapshots.some(
+        (l) =>
+          isEligible(l) &&
+          l.raidId === s.raidId &&
+          (initial ? l.time > 0 : l.time >= time),
+      );
+      return hasLater;
+    });
+
+    // DISTINCT ON (characterId) ORDER BY characterId ASC, createdAt DESC, id ASC
+    matching.sort(
+      (a, b) =>
+        (a.characterId! < b.characterId!
+          ? -1
+          : a.characterId! > b.characterId!
+            ? 1
+            : 0) ||
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    const distinct: GhostSnapshot[] = [];
+    const seen = new Set<string>();
+    for (const s of matching) {
+      if (seen.has(s.characterId!)) continue;
+      seen.add(s.characterId!);
+      distinct.push(s);
+    }
+    distinct.sort(
+      (a, b) =>
+        b.createdAt.getTime() - a.createdAt.getTime() ||
+        (a.characterId! < b.characterId!
+          ? -1
+          : a.characterId! > b.characterId!
+            ? 1
+            : 0),
+    );
+    for (const candidate of distinct.slice(0, vacancies)) {
+      const raidSteps = snapshots.filter(
+        (r) => isEligible(r) && r.raidId === candidate.raidId,
+      );
+      if (raidSteps.length === 0) continue;
+      const lastTime = Math.max(...raidSteps.map((r) => r.time));
+      const newTrack = {
+        sourceRaidId: candidate.raidId!,
+        characterId: candidate.characterId!,
+        lastTime,
+        recordedThrough: now.toISOString(),
+      };
+      if (!initial) {
+        const steps = routeFor(newTrack);
+        const active = findClosestStep(steps, time);
+        if (!active || nearbyNodes.includes(active.step.nodeId)) continue;
+      }
+      roster.tracks.push(newTrack);
+    }
+  }
+
+  function activePatrols() {
+    const vacancies = trackedCount - roster.tracks.length;
+    return patrols
+      .filter((p) => !roster.defeatedPatrolIds?.includes(p.id))
+      .slice(0, Math.max(0, vacancies));
+  }
+
+  function advance(to: number, time: number) {
+    roster.tracks = roster.tracks.filter((t) => t.lastTime >= time);
+    fill(time, to);
+  }
+
+  return {
+    initialize(entryNodeId: number) {
+      fill(0, entryNodeId, true);
+    },
+    advance,
+    match(from: number, to: number, time: number, safeArrival: boolean) {
+      advance(to, time);
+      if (safeArrival) return null;
+      for (const track of roster.tracks) {
+        const active = findClosestStep(routeFor(track), time);
+        if (!active || !crosses(active, from, to)) continue;
+        const ghost = toGhostMatch(active.step);
+        if (ghost) return { kind: "GHOST" as const, ghost };
+      }
+      for (const patrol of activePatrols()) {
+        const active = findClosestStep(patrol.stepsNear(time), time);
+        if (active && crosses(active, from, to)) {
+          return {
+            kind: "NPC_GHOST" as const,
+            patrolId: patrol.id,
+            time: active.step.time,
+          };
+        }
+      }
+      return null;
+    },
+    noiseSignalsAt(playerNodeId: number, time: number) {
+      const positions = new Set<string>();
+      for (const track of roster.tracks) {
+        const active = findClosestStep(routeFor(track), time);
+        if (active) positions.add(active.step.nodeId);
+      }
+      for (const patrol of activePatrols()) {
+        const active = findClosestStep(patrol.stepsNear(time), time);
+        if (active) positions.add(active.step.nodeId);
+      }
+      return findEnemyNoiseSignals(playerNodeId, positions);
+    },
+  };
+}
+
+test("200홉 경로 미리보기(getRaidPathRisks)는 필터 탈락 스냅샷이 있어도 상수(<=3회) 고스트 쿼리만 실행하고 직렬화 트랜잭션을 열지 않는다", async () => {
+  const now = new Date("2026-12-27T12:00:00.000Z");
+  const path = buildWalkPath(0, 199);
+  const visits = pathTravelVisits(path, 10, 100);
+  const currentRaidId = "raid-player-200";
+
+  // 모든 홉의 30분 창 안에 스냅샷이 존재하지만, nearbyNodes(플레이어 노드와 동일) 또는 laterStep(시간 부족)으로
+  // 매 홉마다 영입에 탈락하는 최악의 시나리오를 구성한다.
+  const snapshots: GhostSnapshot[] = [
+    // 기존 추적 고스트 1개
+    makeSnapshot({
+      id: "snap-tracked-1",
+      raidId: "raid-tracked-1",
+      characterId: "char-tracked-1",
+      nodeId: String(findFarNodeId(0, 300)),
+      time: visits[5]!.time,
+      createdAt: new Date(now.getTime() - 60_000),
+    }),
+    // 홉마다 플레이어 바로 위(nearbyNodes 필터 탈락)에 존재하는 후보 스냅샷들
+    ...visits.slice(0, 30).map((visit, idx) =>
+      makeSnapshot({
+        id: `snap-nearby-${idx}`,
+        raidId: "raid-always-nearby",
+        characterId: "char-always-nearby",
+        nodeId: String(visit.nodeId),
+        time: visit.time,
+        createdAt: new Date(now.getTime() - 30_000),
+      }),
+    ),
+    // laterStep 필터에 걸리는 과거 종료 스냅샷(창 하단에는 걸치지만 time >= hopTime 만족 불가)
+    makeSnapshot({
+      id: "snap-ended-early",
+      raidId: "raid-ended-early",
+      characterId: "char-ended-early",
+      nodeId: String(findFarNodeId(0, 300)),
+      time: Math.max(1, visits[0]!.time - 10),
+      createdAt: new Date(now.getTime() - 20_000),
+    }),
+  ];
+
+  const raidSession = {
+    id: currentRaidId,
+    characterId: "char-player",
+    status: "ACTIVE",
+    version: 1,
+    entryNodeId: 0,
+    currentNodeId: 0,
+    time: 10,
+    currentBuildingId: null,
+    pendingRetreat: null,
+    encounterTravel: null,
+    ghostRoster: {
+      tracks: [
+        {
+          sourceRaidId: "raid-tracked-1",
+          characterId: "char-tracked-1",
+          lastTime: visits.at(-1)!.time,
+          recordedThrough: now.toISOString(),
+        },
+      ],
+      defeatedCharacterIds: [],
+    },
+    startedAt: now,
+    mapVersion: seopoMapVersion,
+    endedAt: null,
+  } satisfies RaidSession;
+
+  const harness = createInMemoryGhostDb({
+    snapshots,
+    currentRaidId,
+    now,
+    characterRecord: {
+      id: "char-player",
+      userId: "user-player",
+      fatigue: 100,
+      activeRaid: raidSession,
+    },
+  });
+
+  const result = await getRaidPathRisks(
+    harness.db,
+    "user-player",
+    "char-player",
+    path,
+  );
+
+  assert.equal(result.raidId, currentRaidId);
+  assert.equal(result.segmentRisks.length, path.length - 1);
+  assert.equal(
+    harness.transactionCalls,
+    0,
+    "getRaidPathRisks는 serializable 트랜잭션을 사용하지 않아야 한다",
+  );
+  assert.equal(
+    harness.executeCalls,
+    0,
+    "getRaidPathRisks는 FOR UPDATE 잠금을 실행하지 않아야 한다",
+  );
+  assert.ok(
+    harness.queries.length <= 3,
+    `200홉 경로 미리보기 고스트 쿼리는 3회 이하여야 하지만 ${harness.queries.length}회 실행됨`,
+  );
+  assert.equal(
+    harness.queries.filter((q) => q.kind === "tracked-routes").length,
+    1,
+  );
+  assert.equal(
+    harness.queries.filter((q) => q.kind === "candidates").length,
+    1,
+  );
+});
+
+test("2,000홉 navigate 루프에서는 조우가 없을 때 match와 noiseSignalsAt이 DB 쿼리를 0회 실행하고, 조우 시에만 +1회 조회한다", async () => {
+  const now = new Date("2026-12-27T12:00:00.000Z");
+  const path = buildWalkPath(0, 1999);
+  const visits = pathTravelVisits(path, 10, 100);
+  const lastTravelTime = visits.at(-1)!.time;
+  const currentRaidId = "raid-player-2000";
+  const farNode = findFarNodeId(0, 350);
+
+  const snapshots: GhostSnapshot[] = [
+    makeSnapshot({
+      id: "snap-tracked-a",
+      raidId: "raid-tracked-a",
+      characterId: "char-tracked-a",
+      nodeId: String(farNode),
+      time: 20,
+      createdAt: new Date(now.getTime() - 100_000),
+    }),
+    makeSnapshot({
+      id: "snap-cand-1",
+      raidId: "raid-cand-1",
+      characterId: "char-cand-1",
+      nodeId: String(farNode),
+      time: 30,
+      createdAt: new Date(now.getTime() - 50_000),
+    }),
+    makeSnapshot({
+      id: "snap-cand-2",
+      raidId: "raid-cand-1",
+      characterId: "char-cand-1",
+      nodeId: String(farNode),
+      time: lastTravelTime,
+      createdAt: new Date(now.getTime() - 40_000),
+    }),
+  ];
+
+  // 1) 조우가 없는 2,000홉 루프
+  const noEncounterHarness = createInMemoryGhostDb({
+    snapshots,
+    currentRaidId,
+    now,
+  });
+  const rosterNoEncounter: GhostRoster = {
+    tracks: [
+      {
+        sourceRaidId: "raid-tracked-a",
+        characterId: "char-tracked-a",
+        lastTime: 20,
+        recordedThrough: now.toISOString(),
+      },
+    ],
+    defeatedCharacterIds: [],
+  };
+  const tracker = createGhostTracker(
+    noEncounterHarness.db,
+    rosterNoEncounter,
+    "user-player",
+    lastTravelTime,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+  await tracker.preload(visits[0]!.time);
+  const queriesAfterPreload = noEncounterHarness.queries.length;
+  assert.ok(queriesAfterPreload <= 2, `사전 로드 쿼리는 2회 이하여야 함 (실제: ${queriesAfterPreload})`);
+
+  for (let i = 1; i < path.length; i++) {
+    const visit = visits[i - 1]!;
+    const encounter = await tracker.match(
+      path[i - 1]!,
+      visit.nodeId,
+      visit.time,
+      visit.nodeId === gameRules.startNodeId,
+    );
+    // 순찰 고스트와 우연히 조우할 수 있으므로 player ghost 조우가 아닌지만 확인
+    assert.notEqual(encounter?.kind, "GHOST");
+    await tracker.noiseSignalsAt(visit.nodeId, visit.time);
+  }
+  assert.equal(
+    noEncounterHarness.queries.length,
+    queriesAfterPreload,
+    "조우가 없는 2,000홉 루프 내부에서 match와 noiseSignalsAt은 DB 쿼리를 0회 실행해야 한다",
+  );
+
+  // 2) 후반 홉에서 실제 GHOST 조우가 발생하는 경우: 전체 스냅샷 1회만 추가 조회
+  let encounterHop = 1200;
+  while (visits[encounterHop - 1]!.nodeId === gameRules.startNodeId) {
+    encounterHop++;
+  }
+  const encounterVisit = visits[encounterHop - 1]!;
+  const encounterSnapshots: GhostSnapshot[] = [
+    ...snapshots,
+    makeSnapshot({
+      id: "snap-encounter-hit",
+      raidId: "raid-tracked-a",
+      characterId: "char-tracked-a",
+      nodeId: String(encounterVisit.nodeId),
+      time: encounterVisit.time,
+      createdAt: new Date(now.getTime() - 10_000),
+    }),
+  ];
+  const encounterHarness = createInMemoryGhostDb({
+    snapshots: encounterSnapshots,
+    currentRaidId,
+    now,
+  });
+  const rosterEncounter: GhostRoster = {
+    tracks: [
+      {
+        sourceRaidId: "raid-tracked-a",
+        characterId: "char-tracked-a",
+        lastTime: encounterVisit.time,
+        recordedThrough: now.toISOString(),
+      },
+    ],
+    defeatedCharacterIds: [],
+  };
+  const encounterTracker = createGhostTracker(
+    encounterHarness.db,
+    rosterEncounter,
+    "user-player",
+    lastTravelTime,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+  await encounterTracker.preload(visits[0]!.time);
+  const preloadCount = encounterHarness.queries.length;
+
+  let hit = false;
+  for (let i = 1; i <= encounterHop; i++) {
+    const visit = visits[i - 1]!;
+    const encounter = await encounterTracker.match(
+      path[i - 1]!,
+      visit.nodeId,
+      visit.time,
+      visit.nodeId === gameRules.startNodeId,
+    );
+    if (encounter?.kind === "GHOST") {
+      hit = true;
+      assert.equal(encounter.ghost.id, "snap-encounter-hit");
+      break;
+    }
+  }
+  assert.equal(hit, true, "목표 홉에서 GHOST 조우가 발생해야 한다");
+  assert.equal(
+    encounterHarness.queries.length,
+    preloadCount + 1,
+    "실제 GHOST 조우가 발생할 때만 toGhostMatch용 스냅샷 조회 1회가 추가되어야 한다",
+  );
+  assert.ok(encounterHarness.queries.length <= 3);
+});
+
+test("로스터가 가득 차 있고 만료되는 트랙이 없으면 후보 사전 로드 쿼리를 실행하지 않는다", async () => {
+  const now = new Date("2026-12-27T12:00:00.000Z");
+  const currentRaidId = "raid-full-roster";
+  const farNode = findFarNodeId(0, 350);
+  const tracks: GhostRoster["tracks"] = [];
+  const snapshots: GhostSnapshot[] = [];
+
+  for (let i = 0; i < gameRules.ghost.trackedCount; i++) {
+    const raidId = `raid-full-${i}`;
+    const characterId = `char-full-${i}`;
+    tracks.push({
+      sourceRaidId: raidId,
+      characterId,
+      lastTime: 200,
+      recordedThrough: now.toISOString(),
+    });
+    snapshots.push(
+      makeSnapshot({
+        id: `snap-full-${i}`,
+        raidId,
+        characterId,
+        nodeId: String(farNode),
+        time: 50,
+        createdAt: new Date(now.getTime() - 10_000),
+      }),
+    );
+  }
+
+  const harness = createInMemoryGhostDb({ snapshots, currentRaidId, now });
+  const tracker = createGhostTracker(
+    harness.db,
+    { tracks, defeatedCharacterIds: [] },
+    "user-player",
+    100,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+  await tracker.preload(10);
+  await tracker.advance(0, 50);
+  await tracker.noiseSignalsAt(0, 50);
+
+  assert.equal(harness.queries.length, 1);
+  assert.equal(harness.queries[0]!.kind, "tracked-routes");
+});
+
+test("회귀 테스트: 배치 사전 로드 구현은 영입 우선순위, 만료 재영입, 엣지 교차, 소음 신호, 구간 위험도에서 기준 구현과 정확히 일치한다", async () => {
+  const now = new Date("2026-12-27T12:00:00.000Z");
+  const currentRaidId = "raid-equivalence";
+  const path = buildWalkPath(0, 25);
+  const visits = pathTravelVisits(path, 0, 100);
+  const lastTravelTime = visits.at(-1)!.time;
+  const farA = findFarNodeId(0, 250);
+  const farB = findFarNodeId(farA, 250);
+
+  const tiedTime = new Date(now.getTime() - 60_000);
+  const newerTime = new Date(now.getTime() - 30_000);
+  const olderTime = new Date(now.getTime() - 120_000);
+  const expiredAge = new Date(
+    now.getTime() - (gameRules.ghost.maxAgeDays + 1) * 86400000,
+  );
+
+  // 엣지 교차(from -> to, 고스트는 step.nodeId === from & previous.nodeId === to)를 유도할 스텝
+  const crossHop = 12;
+  const crossFrom = path[crossHop - 1]!;
+  const crossTo = path[crossHop]!;
+  const crossTime = visits[crossHop - 1]!.time;
+
+  const snapshots: GhostSnapshot[] = [
+    // 동률 createdAt에서 characterId 오름차순 우선순위 테스트 (char-a < char-b)
+    makeSnapshot({
+      id: "snap-b-0",
+      raidId: "raid-b",
+      characterId: "char-b",
+      nodeId: String(farA),
+      time: 0,
+      createdAt: tiedTime,
+    }),
+    makeSnapshot({
+      id: "snap-b-1",
+      raidId: "raid-b",
+      characterId: "char-b",
+      nodeId: String(farB),
+      time: 40,
+      createdAt: tiedTime,
+    }),
+    makeSnapshot({
+      id: "snap-a-0",
+      raidId: "raid-a",
+      characterId: "char-a",
+      nodeId: String(farA),
+      time: 0,
+      createdAt: tiedTime,
+    }),
+    makeSnapshot({
+      id: "snap-a-1",
+      raidId: "raid-a",
+      characterId: "char-a",
+      nodeId: String(farB),
+      time: 50,
+      createdAt: tiedTime,
+    }),
+    // 같은 캐릭터의 두 레이드: createdAt 내림차순으로 raid-c-new 선택, 동률 시 id 오름차순
+    makeSnapshot({
+      id: "snap-c-old-0",
+      raidId: "raid-c-old",
+      characterId: "char-c",
+      nodeId: String(farA),
+      time: 0,
+      createdAt: olderTime,
+    }),
+    makeSnapshot({
+      id: "snap-c-old-1",
+      raidId: "raid-c-old",
+      characterId: "char-c",
+      nodeId: String(farB),
+      time: lastTravelTime,
+      createdAt: olderTime,
+    }),
+    makeSnapshot({
+      id: "snap-c-new-0",
+      raidId: "raid-c-new",
+      characterId: "char-c",
+      nodeId: String(farA),
+      time: 0,
+      createdAt: newerTime,
+    }),
+    makeSnapshot({
+      id: "snap-c-new-1",
+      raidId: "raid-c-new",
+      characterId: "char-c",
+      nodeId: String(farB),
+      time: 30,
+      createdAt: newerTime,
+    }),
+    // laterStep 없는 t=0 단독 스냅샷 (초기 영입 제외)
+    makeSnapshot({
+      id: "snap-only-zero",
+      raidId: "raid-only-zero",
+      characterId: "char-only-zero",
+      nodeId: String(farA),
+      time: 0,
+      createdAt: newerTime,
+    }),
+    // maxAgeDays 초과 스냅샷 (제외)
+    makeSnapshot({
+      id: "snap-too-old-0",
+      raidId: "raid-too-old",
+      characterId: "char-too-old",
+      nodeId: String(farA),
+      time: 0,
+      createdAt: expiredAge,
+    }),
+    makeSnapshot({
+      id: "snap-too-old-1",
+      raidId: "raid-too-old",
+      characterId: "char-too-old",
+      nodeId: String(farB),
+      time: 60,
+      createdAt: expiredAge,
+    }),
+    // 중반 영입 후 엣지 교차 발생 고스트 (previous 스텝이 minWindowTime 이전일 수 있음)
+    makeSnapshot({
+      id: "snap-cross-prev",
+      raidId: "raid-cross",
+      characterId: "char-cross",
+      nodeId: String(crossTo),
+      time: Math.max(1, crossTime - 40),
+      createdAt: newerTime,
+    }),
+    makeSnapshot({
+      id: "snap-cross-hit",
+      raidId: "raid-cross",
+      characterId: "char-cross",
+      nodeId: String(crossFrom),
+      time: crossTime,
+      createdAt: newerTime,
+    }),
+    makeSnapshot({
+      id: "snap-cross-after",
+      raidId: "raid-cross",
+      characterId: "char-cross",
+      nodeId: String(farB),
+      time: crossTime + 40,
+      createdAt: newerTime,
+    }),
+  ];
+
+  // 1) navigateRaid 시퀀스(initialize -> 홉별 match + noiseSignalsAt) 동등성 검증
+  const optRoster: GhostRoster = { tracks: [], defeatedCharacterIds: [] };
+  const refRoster: GhostRoster = { tracks: [], defeatedCharacterIds: [] };
+  const harness = createInMemoryGhostDb({ snapshots, currentRaidId, now });
+  const optTracker = createGhostTracker(
+    harness.db,
+    optRoster,
+    "user-player",
+    lastTravelTime,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+  const refTracker = createReferenceTracker(
+    snapshots,
+    refRoster,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+
+  await optTracker.initialize(0);
+  refTracker.initialize(0);
+  await optTracker.preload(visits[0]!.time);
+  assert.deepEqual(optRoster, refRoster, "초기 영입 로스터가 기준 구현과 일치해야 한다");
+
+  for (let i = 1; i < path.length; i++) {
+    const visit = visits[i - 1]!;
+    const optMatch = await optTracker.match(
+      path[i - 1]!,
+      visit.nodeId,
+      visit.time,
+      visit.nodeId === gameRules.startNodeId,
+    );
+    const refMatch = refTracker.match(
+      path[i - 1]!,
+      visit.nodeId,
+      visit.time,
+      visit.nodeId === gameRules.startNodeId,
+    );
+    assert.deepEqual(optMatch, refMatch, `홉 ${i}의 match 결과가 기준 구현과 일치해야 한다`);
+    assert.deepEqual(optRoster, refRoster, `홉 ${i}의 로스터 상태가 기준 구현과 일치해야 한다`);
+
+    const optNoise = await optTracker.noiseSignalsAt(visit.nodeId, visit.time);
+    const refNoise = refTracker.noiseSignalsAt(visit.nodeId, visit.time);
+    assert.deepEqual(optNoise, refNoise, `홉 ${i}의 noiseSignalsAt 결과가 기준 구현과 일치해야 한다`);
+  }
+
+  // 2) getRaidPathRisks 구간 위험도 동등성 검증
+  const raidSession = {
+    id: currentRaidId,
+    characterId: "char-player",
+    status: "ACTIVE",
+    version: 0,
+    entryNodeId: 0,
+    currentNodeId: 0,
+    time: 0,
+    currentBuildingId: null,
+    pendingRetreat: null,
+    encounterTravel: null,
+    ghostRoster: null,
+    startedAt: now,
+    mapVersion: seopoMapVersion,
+    endedAt: null,
+  } satisfies RaidSession;
+  const riskHarness = createInMemoryGhostDb({
+    snapshots,
+    currentRaidId,
+    now,
+    characterRecord: {
+      id: "char-player",
+      userId: "user-player",
+      fatigue: 100,
+      activeRaid: raidSession,
+    },
+  });
+  const optRisks = await getRaidPathRisks(
+    riskHarness.db,
+    "user-player",
+    "char-player",
+    path,
+  );
+
+  const refRiskRoster: GhostRoster = { tracks: [], defeatedCharacterIds: [] };
+  const refRiskTracker = createReferenceTracker(
+    snapshots,
+    refRiskRoster,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+  refRiskTracker.initialize(0);
+  const expectedRisks = [];
+  for (let i = 1; i < path.length; i++) {
+    const fromNode = mapData.nodes[path[i - 1]!]!;
+    const toNode = mapData.nodes[path[i]!]!;
+    const visit = visits[i - 1]!;
+    refRiskTracker.advance(visit.nodeId, visit.time);
+    const hopAreas = refRiskTracker.noiseSignalsAt(visit.nodeId, visit.time);
+    expectedRisks.push(
+      classifyPathSegmentRisk(fromNode.x, fromNode.y, toNode.x, toNode.y, hopAreas),
+    );
+  }
+
+  assert.deepEqual(optRisks.segmentRisks, expectedRisks);
+  assert.ok(riskHarness.queries.length <= 2);
+});
