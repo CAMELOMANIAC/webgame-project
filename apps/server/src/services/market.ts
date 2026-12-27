@@ -37,6 +37,13 @@ import {
   mergeIntoStash,
   withInventoryTransaction,
 } from "./inventory";
+import {
+  createRetryableLockConflict,
+  lockMarketListing,
+  lockUser,
+  lockUsersWithCredits,
+  lockUserWithCredits,
+} from "./locks";
 
 export const CreateMarketListingSchema = z.object({
   weaponMasterId: z.string().min(1),
@@ -57,32 +64,22 @@ async function lockUserCredits(
   tx: TransactionClient,
   userId: string,
 ): Promise<{ id: string; credits: number }> {
-  const result = await tx.execute(
-    sql`SELECT "id", "credits" FROM "User" WHERE "id" = ${userId} FOR UPDATE`,
-  );
-  const rows = Array.isArray(result)
-    ? result
-    : ((result as { rows?: unknown[] }).rows ?? []);
-  const row = rows[0] as { id?: unknown; credits?: unknown } | undefined;
-  if (!row || typeof row.id !== "string") {
+  const locked = await lockUserWithCredits(tx, userId);
+  if (!locked) {
     throw new InventoryError("User not found", 404);
   }
-  const credits = Number(row.credits ?? 0);
-  return {
-    id: row.id,
-    credits: Number.isFinite(credits) ? Math.max(0, Math.floor(credits)) : 0,
-  };
+  return locked;
 }
 
 async function lockUsersInOrder(
   tx: TransactionClient,
   userIds: string[],
 ): Promise<Map<string, number>> {
-  const uniqueSorted = [...new Set(userIds)].sort();
-  const map = new Map<string, number>();
-  for (const id of uniqueSorted) {
-    const locked = await lockUserCredits(tx, id);
-    map.set(locked.id, locked.credits);
+  const map = await lockUsersWithCredits(tx, userIds);
+  for (const id of new Set(userIds)) {
+    if (!map.has(id)) {
+      throw new InventoryError("User not found", 404);
+    }
   }
   return map;
 }
@@ -236,21 +233,57 @@ export async function settleExpiredAuctions(
 
   let settledCount = 0;
   for (const entry of expired) {
-    await withInventoryTransaction(database, async (tx) => {
-      const lockResult = await tx.execute(
-        sql`SELECT "id" FROM "MarketListing" WHERE "id" = ${entry.id} AND "status" = 'ACTIVE' FOR UPDATE`,
-      );
-      const lockedRows = Array.isArray(lockResult)
-        ? lockResult
-        : ((lockResult as { rows?: unknown[] }).rows ?? []);
-      if (lockedRows.length === 0) return;
+    const settled = await withInventoryTransaction(database, async (tx) => {
+      // 전역 락 순서(User → MarketListing)를 지키기 위해 먼저 비잠금 조회로 대상 유저를 파악한다.
+      const pre = await tx.query.marketListings.findFirst({
+        where: eq(marketListings.id, entry.id),
+        columns: {
+          id: true,
+          status: true,
+          endsAt: true,
+          isNpcSeller: true,
+          sellerUserId: true,
+          highestBidderUserId: true,
+        },
+      });
+      if (!pre || pre.status !== "ACTIVE" || pre.endsAt > now) {
+        return false;
+      }
+
+      const candidateUserIds: string[] = [];
+      if (pre.highestBidderUserId) {
+        candidateUserIds.push(pre.highestBidderUserId);
+      }
+      if (!pre.isNpcSeller && pre.sellerUserId) {
+        candidateUserIds.push(pre.sellerUserId);
+      }
+      const lockedCredits = await lockUsersWithCredits(tx, candidateUserIds);
+
+      if (!(await lockMarketListing(tx, entry.id))) {
+        return false;
+      }
 
       const listing = await tx.query.marketListings.findFirst({
         where: eq(marketListings.id, entry.id),
         with: { weaponMaster: true },
       });
       if (!listing || listing.status !== "ACTIVE" || listing.endsAt > now) {
-        return;
+        return false;
+      }
+
+      const requiredUserIds: string[] = [];
+      if (listing.highestBidderUserId) {
+        requiredUserIds.push(listing.highestBidderUserId);
+      }
+      if (!listing.isNpcSeller && listing.sellerUserId) {
+        requiredUserIds.push(listing.sellerUserId);
+      }
+      for (const requiredId of requiredUserIds) {
+        if (!lockedCredits.has(requiredId)) {
+          throw createRetryableLockConflict(
+            "Auction participant changed before lock acquisition",
+          );
+        }
       }
 
       const catalog = getCatalogItemById(listing.weaponMasterId);
@@ -264,28 +297,27 @@ export async function settleExpiredAuctions(
           listing.quantity,
         );
         if (!listing.isNpcSeller && listing.sellerUserId) {
-          const seller = await lockUserCredits(tx, listing.sellerUserId);
+          const sellerCredits = lockedCredits.get(listing.sellerUserId) ?? 0;
           await tx
             .update(users)
-            .set({ credits: seller.credits + listing.currentBid })
+            .set({ credits: sellerCredits + listing.currentBid })
             .where(eq(users.id, listing.sellerUserId));
         }
         await tx
           .update(marketListings)
           .set({ status: "SOLD", settledByNpc: false })
           .where(eq(marketListings.id, listing.id));
-        settledCount += 1;
-        return;
+        return true;
       }
 
       if (!listing.isNpcSeller && listing.sellerUserId) {
         const autoBuyThreshold =
           resolveNpcAutoBuyMaxUnitPrice(itemValue) * listing.quantity;
         if (listing.startingBid <= autoBuyThreshold) {
-          const seller = await lockUserCredits(tx, listing.sellerUserId);
+          const sellerCredits = lockedCredits.get(listing.sellerUserId) ?? 0;
           await tx
             .update(users)
-            .set({ credits: seller.credits + listing.startingBid })
+            .set({ credits: sellerCredits + listing.startingBid })
             .where(eq(users.id, listing.sellerUserId));
           await tx
             .update(marketListings)
@@ -307,16 +339,18 @@ export async function settleExpiredAuctions(
             .set({ status: "EXPIRED", settledByNpc: false })
             .where(eq(marketListings.id, listing.id));
         }
-        settledCount += 1;
-        return;
+        return true;
       }
 
       await tx
         .update(marketListings)
         .set({ status: "EXPIRED", settledByNpc: false })
         .where(eq(marketListings.id, listing.id));
-      settledCount += 1;
+      return true;
     });
+    if (settled) {
+      settledCount += 1;
+    }
   }
 
   return settledCount;
@@ -344,6 +378,9 @@ export async function ensureNpcBaseSupplyListings(
   if (missingIds.length === 0) return 0;
 
   return withInventoryTransaction(database, async (tx) => {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext('market:npc-base-supply'))`,
+    );
     const recheck = await tx.query.marketListings.findMany({
       where: and(
         eq(marketListings.status, "ACTIVE"),
@@ -608,13 +645,22 @@ export async function placeMarketBid(
   await settleExpiredAuctions(database, now);
 
   return withInventoryTransaction(database, async (tx) => {
-    const lockResult = await tx.execute(
-      sql`SELECT "id" FROM "MarketListing" WHERE "id" = ${listingId} FOR UPDATE`,
-    );
-    const lockedRows = Array.isArray(lockResult)
-      ? lockResult
-      : ((lockResult as { rows?: unknown[] }).rows ?? []);
-    if (lockedRows.length === 0) {
+    // 전역 락 순서(User → MarketListing)를 지키기 위해 비잠금 조회로 기존 최고 입찰자를 파악한다.
+    const pre = await tx.query.marketListings.findFirst({
+      where: eq(marketListings.id, listingId),
+      columns: { id: true, highestBidderUserId: true },
+    });
+    if (!pre) {
+      throw new InventoryError("경매 매물을 찾을 수 없습니다.", 404);
+    }
+
+    const usersToLock = [userId];
+    if (pre.highestBidderUserId) {
+      usersToLock.push(pre.highestBidderUserId);
+    }
+    const lockedCredits = await lockUsersInOrder(tx, usersToLock);
+
+    if (!(await lockMarketListing(tx, listingId))) {
       throw new InventoryError("경매 매물을 찾을 수 없습니다.", 404);
     }
 
@@ -627,6 +673,14 @@ export async function placeMarketBid(
     });
     if (!listing) {
       throw new InventoryError("경매 매물을 찾을 수 없습니다.", 404);
+    }
+    if (
+      listing.highestBidderUserId &&
+      !lockedCredits.has(listing.highestBidderUserId)
+    ) {
+      throw createRetryableLockConflict(
+        "Highest bidder changed before listing lock acquisition",
+      );
     }
     if (listing.status !== "ACTIVE" || listing.endsAt <= now) {
       throw new InventoryError("이미 마감된 경매입니다.", 409);
@@ -646,11 +700,6 @@ export async function placeMarketBid(
       );
     }
 
-    const usersToLock = [userId];
-    if (listing.highestBidderUserId) {
-      usersToLock.push(listing.highestBidderUserId);
-    }
-    const lockedCredits = await lockUsersInOrder(tx, usersToLock);
     await assertUserNotRaiding(tx, userId);
 
     const bidderCredits = lockedCredits.get(userId) ?? 0;
@@ -710,13 +759,8 @@ export async function cancelMarketListing(
   await settleExpiredAuctions(database, now);
 
   return withInventoryTransaction(database, async (tx) => {
-    const lockResult = await tx.execute(
-      sql`SELECT "id" FROM "MarketListing" WHERE "id" = ${listingId} FOR UPDATE`,
-    );
-    const lockedRows = Array.isArray(lockResult)
-      ? lockResult
-      : ((lockResult as { rows?: unknown[] }).rows ?? []);
-    if (lockedRows.length === 0) {
+    await lockUser(tx, userId);
+    if (!(await lockMarketListing(tx, listingId))) {
       throw new InventoryError("경매 매물을 찾을 수 없습니다.", 404);
     }
 

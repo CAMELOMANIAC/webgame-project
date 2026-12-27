@@ -21,6 +21,7 @@ import {
 } from "../db";
 import { requireUserAtBase } from "./characters";
 import { InventoryError, withInventoryTransaction } from "./inventory";
+import { lockCharacter } from "./locks";
 
 async function consumeStashMaterial(
   tx: TransactionClient,
@@ -52,6 +53,7 @@ export async function ensureCharacterGeneProfile(
   tx: TransactionClient,
   characterId: string,
 ): Promise<CharacterGeneProfile> {
+  await lockCharacter(tx, characterId);
   const character = await tx.query.characters.findFirst({
     where: eq(characters.id, characterId),
     with: { variant: true },
@@ -105,6 +107,7 @@ export async function rerollCharacterGeneSlot(
 
   return withInventoryTransaction(db, async (tx) => {
     await requireUserAtBase(tx, userId);
+    await lockCharacter(tx, characterId);
 
     const character = await tx.query.characters.findFirst({
       where: eq(characters.id, characterId),
@@ -191,6 +194,7 @@ export async function commitCharacterGeneReroll(
 ) {
   return withInventoryTransaction(db, async (tx) => {
     await requireUserAtBase(tx, userId);
+    await lockCharacter(tx, characterId);
 
     const character = await tx.query.characters.findFirst({
       where: eq(characters.id, characterId),
