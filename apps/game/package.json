@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "eslint . --max-warnings 0 && pnpm run lint:css",
+    "lint:css": "stylelint \"src/**/*.css\" --max-warnings 0",
     "check-types": "tsc -b --noEmit",
     "preview": "vite preview"
   },

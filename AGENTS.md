@@ -10,6 +10,7 @@
 - **[docs/quest-story-dialogue.md](./docs/quest-story-dialogue.md)**: 퀘스트 대화 원고(코드 생성 원본 — 수정 시 `pnpm --filter server story:generate` 실행)
 
 > **작업 원칙**
+>
 > - 요구사항이나 기획이 모호하면 임의로 추측해 구현하지 말고 즉시 중단한 뒤 사용자에게 질문하세요.
 > - **UI에는 플레이에 필요한 정보만 노출합니다.** 툴팁·안내 문구·장식용 상태 표기를 임의로 추가하지 말고, 요청 범위에 없는 새 기능이나 툴팁은 구현 전 사용자와 합의하세요.
 > - 스토리 내용은 직접 설명하지 않고 플레이 과정에서 자연스럽게 체득하도록 합니다.
@@ -29,8 +30,12 @@
 1. **엄격한 TypeScript (`any` 금지)**: 명시적 `any`를 사용하지 마세요. 클라이언트·서버 공유 타입은 `packages/types`에 정의합니다.
 2. **검증 절차 (Definition of Done)**:
    - **문서(`*.md`, 단 `docs/quest-story-dialogue.md` 제외)·주석/포맷팅·단순 텍스트 리터럴·CSS 수치 변경(속성·임포트·토큰·타입 변경 없음)·임포트/타입 변경 없는 정적 에셋 교체·비빌드 메타 파일(`.gitignore`, 에디터 설정, `.env.example` 등)**: 테스트·빌드·린트 등 검증을 실행하지 않습니다(최종 커밋 전 포함).
-   - **그 외 `apps/game` UI·스타일 변경(로직·API·공유 타입 변경 없음)**: `pnpm --filter game check-types && pnpm --filter game lint && pnpm --filter game build`.
+   - **그 외 `apps/game` UI·스타일 변경(로직·API·공유 타입 변경 없음)**: `pnpm --filter game check-types && pnpm --filter game lint && pnpm --filter game build`(`pnpm --filter game lint`에는 `pnpm --filter game lint:css`가 포함됨).
    - **로직·API·공유 타입(`apps/server`, `packages/types`, `docs/quest-story-dialogue.md` 코드 생성 결과) 변경 또는 해당 변경의 최종 커밋 전**: 별도 확인 없이 순서대로 `pnpm check-types` → `pnpm test` → `pnpm build` → `pnpm lint` 통과 필수.
+   - **포맷팅·CSS 린트 및 프리커밋 훅**:
+     - `pnpm format:check`: 저장소 루트에서 파일을 수정하지 않고 Prettier 포맷 검사를 실행합니다(`pnpm format`은 쓰기 모드).
+     - `pnpm --filter game lint:css`: `apps/game/stylelint.config.cjs` 기준으로 `apps/game/src/**/*.css`에 대해 `stylelint`를 실행합니다.
+     - **자동 프리커밋 훅 (`.husky/pre-commit`)**: 커밋 시 `pnpm exec lint-staged`가 자동 실행되어 스테이징된 `*.{ts,tsx,md}` 파일에 Prettier, 스테이징된 워크스페이스 소스 파일에 ESLint(`--max-warnings 0`), 스테이징된 `apps/game/**/*.css` 파일에 Stylelint(`--max-warnings 0`)를 적용하며 오류 시 커밋을 차단합니다. (`pnpm install` 시 `prepare` 스크립트가 Husky 훅을 자동 초기화합니다.)
    - **GitHub Actions CI (`.github/workflows/ci.yml`)**: `main` 대상 `pull_request` 및 `push`에서 아래 5개 병렬 잡이 자동 실행되며, 로컬 검증 명령어 및 `apps/server` 통합 테스트 경계(로컬 `webgame_test_*` DB 전용)와 정확히 일치합니다.
      - `check-types` → `pnpm check-types`
      - `lint` → `pnpm lint`
