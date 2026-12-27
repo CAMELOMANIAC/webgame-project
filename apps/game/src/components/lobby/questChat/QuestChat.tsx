@@ -2,12 +2,13 @@ import type { DialogueEntry, DialoguePace } from "@webgame/types";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
+import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import {
   useAdvanceQuestDialogue,
   useMarkQuestDialogueRead,
   useQuestDialogue,
 } from "@/utils/hooks/useQuestDialogue";
+import { getLocalizedErrorMessage } from "@/utils/request";
 
 import * as styles from "./QuestChat.css";
 
@@ -33,12 +34,6 @@ export function QuestChat({ questId }: { questId: string }) {
   const dialogue = useQuestDialogue(questId);
   const advance = useAdvanceQuestDialogue(questId);
   const markRead = useMarkQuestDialogueRead(questId);
-  useQueryErrorToast(dialogue.error, {
-    key: `quest-dialogue-error:${questId}`,
-    fallbackMessage: "임무 통신을 불러오지 못했습니다.",
-    enabled: dialogue.isError,
-    onRetry: () => void dialogue.refetch(),
-  });
   const reduceMotion = useReducedMotion();
   const data = dialogue.data;
   const transcript = useMemo(() => data?.transcript ?? [], [data]);
@@ -82,8 +77,20 @@ export function QuestChat({ questId }: { questId: string }) {
     if (allShown && data && data.readSeq < data.seq) markReadMutate(data.seq);
   }, [allShown, data, markReadMutate]);
 
-  if (dialogue.isPending) return <p className={styles.statusLine}>임무 통신을 불러오는 중입니다.</p>;
-  if (dialogue.isError || !data) return null;
+  if (dialogue.isPending)
+    return <p className={styles.statusLine}>임무 통신을 불러오는 중입니다.</p>;
+  if (dialogue.isError || !data) {
+    return (
+      <div className={styles.recoveryWrap}>
+        <QueryRecoveryPanel
+          title="임무 통신을 불러오지 못했습니다."
+          description={getLocalizedErrorMessage(dialogue.error)}
+          isRetrying={dialogue.isFetching}
+          onRetry={() => void dialogue.refetch()}
+        />
+      </div>
+    );
+  }
 
   const pending = data.pending;
   const choices = pending.kind === "CHOICE" || pending.kind === "BASE_ONLY" ? pending.choices : [];

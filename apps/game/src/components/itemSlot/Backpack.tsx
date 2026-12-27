@@ -2,9 +2,9 @@ import { useAtomValue } from "jotai";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { memo } from "react";
 import { CgSpinner } from "react-icons/cg";
-import { IoMdRefresh } from "react-icons/io";
 
 import { animatingSlotIdsAtom } from "@/atoms/raidAtom";
+import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import BackpackSlot from "@/components/itemSlot/BackpackSlot";
 import SlotManager from "@/components/itemSlot/SlotManager";
 import { inheritMotionDiv } from "@/styles/theme.css";
@@ -16,10 +16,18 @@ interface BackpackProps {
   characterData: CharacterData | undefined;
   isLoading: boolean;
   isError: boolean;
+  isRetrying?: boolean;
+  onRetry?: () => void;
 }
 
 const Backpack = memo(
-  ({ characterData, isLoading, isError }: BackpackProps) => {
+  ({
+    characterData,
+    isLoading,
+    isError,
+    isRetrying = false,
+    onRetry,
+  }: BackpackProps) => {
     const reduceMotion = useReducedMotion();
     const statusExit = { opacity: 0, y: reduceMotion ? 0 : 12 };
     const animatingSlotIds = useAtomValue(animatingSlotIdsAtom);
@@ -58,11 +66,13 @@ const Backpack = memo(
               style={{ overflow: "hidden" }}
               key="backpackLoaderror"
             >
-              <div className={styles.statusBox}>
-                <span className={styles.messageContainer}>
-                  가방 정보를 불러오지 못했습니다.
-                </span>
-                <IoMdRefresh />
+              <div className={styles.recoveryWrap}>
+                <QueryRecoveryPanel
+                  title="가방 정보를 불러오지 못했습니다."
+                  description="네트워크 상태를 확인한 뒤 다시 불러오세요."
+                  isRetrying={isRetrying}
+                  onRetry={() => onRetry?.()}
+                />
               </div>
             </motion.div>
           )}

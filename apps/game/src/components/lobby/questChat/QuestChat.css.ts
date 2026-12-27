@@ -175,3 +175,7 @@ export const statusLine = style({
   fontSize: "12px",
   color: vars.text.muted,
 });
+
+export const recoveryWrap = style({
+  padding: "16px",
+});

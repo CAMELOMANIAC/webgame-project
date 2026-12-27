@@ -12,6 +12,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import yoonPortrait from "@/assets/yoon-portrait.png";
+import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import { useGeneLab } from "@/utils/hooks/useGeneLab";
@@ -19,6 +20,7 @@ import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useGetStash } from "@/utils/hooks/useGetStash";
 import { useMarket } from "@/utils/hooks/useMarket";
 import { useResultToast } from "@/utils/hooks/useResultToast";
+import { getLocalizedErrorMessage } from "@/utils/request";
 
 import * as styles from "./lab.css";
 
@@ -91,9 +93,36 @@ function GeneLabScreen() {
     ? getGeneById(activeSlotGeneId)
     : undefined;
 
+  const hasCharacterError = characterQuery.isError;
+  const hasStashError = stashQuery.isError;
+  const hasMarketError = marketQuery.isError;
+  const isStashUnavailable = stashQuery.isPending || hasStashError;
+  const isMarketUnavailable = marketQuery.isPending || hasMarketError;
+  const hasAnyQueryError = hasCharacterError || hasStashError || hasMarketError;
+  const isRetryingQueries =
+    (hasCharacterError && characterQuery.isFetching) ||
+    (hasStashError && stashQuery.isFetching) ||
+    (hasMarketError && marketQuery.isFetching);
+
+  const handleRetryQueries = () => {
+    if (hasCharacterError) void characterQuery.refetch();
+    if (hasStashError) void stashQuery.refetch();
+    if (hasMarketError) void marketQuery.refetch();
+  };
+
+  const queryErrorTitle = hasCharacterError
+    ? "생존자 정보를 불러오지 못했습니다."
+    : hasStashError && hasMarketError
+      ? "보관함 및 크레딧 정보를 불러오지 못했습니다."
+      : hasStashError
+        ? "보관함 정보를 불러오지 못했습니다."
+        : "크레딧 정보를 불러오지 못했습니다.";
+
   const canReroll =
     Boolean(character) &&
     !character?.isRaiding &&
+    !isMarketUnavailable &&
+    !isStashUnavailable &&
     slots.length > 0 &&
     !pendingReroll &&
     credits >= GENE_REROLL_CREDIT_COST &&
@@ -120,15 +149,17 @@ function GeneLabScreen() {
         <>
           <span className={baseStyles.headerChip}>
             <span className={baseStyles.headerChipLabel}>CR</span>
-            {credits.toLocaleString()}
+            {isMarketUnavailable ? "-" : credits.toLocaleString()}
           </span>
           <span className={baseStyles.headerChip}>
             <span className={baseStyles.headerChipLabel}>생체 젤</span>
-            {biogelQty}
+            {isStashUnavailable ? "-" : biogelQty}
           </span>
           <span className={baseStyles.headerChip}>
             <span className={baseStyles.headerChipLabel}>앰플</span>
-            {ownedAmpoules.reduce((acc, item) => acc + item.quantity, 0)}
+            {isStashUnavailable
+              ? "-"
+              : ownedAmpoules.reduce((acc, item) => acc + item.quantity, 0)}
           </span>
         </>
       }
@@ -137,7 +168,12 @@ function GeneLabScreen() {
       <div className={styles.topBar}>
         <div className={styles.npcMeta}>
           <strong className={styles.npcName}>
-            {character?.displayName ?? "생존자 미선택"}
+            {character?.displayName ??
+              (characterQuery.isLoading
+                ? "불러오는 중..."
+                : hasCharacterError
+                  ? "조회 실패"
+                  : "생존자 미선택")}
           </strong>
           {character && (
             <div className={styles.statsSummary}>
@@ -150,8 +186,25 @@ function GeneLabScreen() {
         </div>
       </div>
 
-      {!character ? (
-        <p className={styles.npcSubtitle}>선택된 생존자가 없습니다.</p>
+      {hasAnyQueryError && (
+        <div className={styles.recoveryWrap}>
+          <QueryRecoveryPanel
+            title={queryErrorTitle}
+            description={getLocalizedErrorMessage(
+              characterQuery.error ?? stashQuery.error ?? marketQuery.error,
+            )}
+            isRetrying={isRetryingQueries}
+            onRetry={handleRetryQueries}
+          />
+        </div>
+      )}
+
+      {characterQuery.isLoading ? (
+        <p className={styles.npcSubtitle}>생존자 정보를 불러오는 중입니다.</p>
+      ) : !character ? (
+        !hasCharacterError && (
+          <p className={styles.npcSubtitle}>선택된 생존자가 없습니다.</p>
+        )
       ) : slots.length === 0 ? (
         <div className={styles.panel}>
           <p className={styles.npcSubtitle}>

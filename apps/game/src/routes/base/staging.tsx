@@ -27,6 +27,7 @@ import {
   shortestPathAtom,
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
+import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import CharacterCollection from "@/components/lobby/CharacterCollection";
 import { LoadoutEditor } from "@/components/lobby/LoadoutEditor";
@@ -54,6 +55,7 @@ import {
   estimatePathTravelMinutes,
   findShortestPath,
 } from "@/utils/pathfinding";
+import { getLocalizedErrorMessage } from "@/utils/request";
 
 import mapData from "../../../../../packages/types/src/assets/map_graph.json";
 import * as styles from "./staging.css";
@@ -360,13 +362,13 @@ function ExpeditionStagingScreen() {
           <div className={styles.contentArea}>
             {rulesQuery.isPending && <p>진입 지점을 불러오는 중입니다.</p>}
             {rulesQuery.isError && (
-              <button
-                type="button"
-                className={baseStyles.smallAction}
-                onClick={() => void rulesQuery.refetch()}
-              >
-                진입 지점 다시 불러오기
-              </button>
+              <QueryRecoveryPanel
+                title="진입 지점 정보를 불러오지 못했습니다."
+                description={getLocalizedErrorMessage(rulesQuery.error)}
+                retryLabel="진입 지점 다시 불러오기"
+                isRetrying={rulesQuery.isFetching}
+                onRetry={() => void rulesQuery.refetch()}
+              />
             )}
             {(() => {
               const extractionNodeId =

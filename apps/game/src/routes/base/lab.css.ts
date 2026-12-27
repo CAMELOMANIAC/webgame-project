@@ -16,6 +16,10 @@ export const topBar = style({
   marginBottom: "16px",
 });
 
+export const recoveryWrap = style({
+  marginBottom: "16px",
+});
+
 export const npcMeta = style({
   display: "flex",
   flexDirection: "column",
