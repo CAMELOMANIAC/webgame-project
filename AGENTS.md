@@ -52,4 +52,4 @@
 - **구조**: `src/app.ts`(`buildApp({ database, logger })`)와 `src/index.ts`(포트 리스닝) 분리. `src/db/schema.ts`가 PostgreSQL 테이블·Enum·인덱스·관계의 단일 원본. `postgres` 드라이버 `prepare: false` 유지(Supabase Transaction Pooler 호환).
 - **계층 분리**: 트랜잭션 비즈니스 로직은 `src/services/`, 입력 검증과 HTTP 응답 매핑은 `src/routes/`.
 - **Vercel 배포 타입 주의**: Node 빌더가 `strictNullChecks: false`처럼 Zod 추론 타입을 재검사하므로 `.parse()` 결과를 엄격한 타입에 넘길 때는 명시적 단언(`as`) 또는 필드 매핑을 유지하세요.
-- **DB·테스트 안전**: 외부/운영 DB에 승인 없이 `db:push`하거나 파괴적 `db:seed`를 실행하지 마세요. `pnpm --filter server test`는 인메모리/모킹 단위 테스트, `pnpm --filter server test:integration`은 로컬 `webgame_test_*` DB 전용입니다.
+- **DB·테스트 안전**: 외부/운영 DB에 승인 없이 `db:push`하거나 파괴적 `db:seed`를 실행하지 마세요. `pnpm --filter server test`는 `apps/server/src/` 하위의 `*.integration.test.ts`를 제외한 모든 `*.test.ts` 인메모리/모킹 단위 테스트를 자동 탐색해 실행하며, `pnpm --filter server test:integration`은 로컬 `webgame_test_*` DB 전용입니다(PostgreSQL이 필요한 새 테스트는 반드시 `*.integration.test.ts` 접미사 사용).
