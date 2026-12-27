@@ -276,9 +276,16 @@ export const radioIndicator = recipe({
   },
 });
 
-export const cardName = style({
+export const nameRow = style({
   gridArea: "name",
-  fontSize: "13px",
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  minWidth: 0,
+});
+
+export const cardName = style({
+  fontSize: vars.fontSize.body,
   fontWeight: 600,
   color: vars.text.primary,
   minWidth: 0,
@@ -286,6 +293,25 @@ export const cardName = style({
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
+});
+
+export const recoveryBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "2px 6px",
+  borderRadius: vars.radius.badge,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 600,
+  lineHeight: 1.2,
+  color: vars.color.negative,
+  backgroundColor: vars.color.negativeBg,
+  border: `1px solid ${vars.border.negative}`,
+  whiteSpace: "nowrap",
+  flexShrink: 0,
+});
+
+export const statHpCritical = style({
+  color: vars.color.negative,
 });
 
 export const statBlock = recipe({
