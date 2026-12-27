@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/verify-bundle.mjs",
+    "verify:bundle": "node scripts/verify-bundle.mjs",
     "lint": "eslint .",
     "check-types": "tsc -b --noEmit",
     "preview": "vite preview"
