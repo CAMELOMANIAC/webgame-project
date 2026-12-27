@@ -5,7 +5,11 @@ import {
 } from "@webgame/types";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { simulateBattle } from "../logic/simulateBattle";
+import {
+  MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  MAX_SUMMON_COUNT_PER_USE,
+  simulateBattle,
+} from "../logic/simulateBattle";
 
 const WeaponTagSchema = z.enum([
   "MELEE",
@@ -54,8 +58,13 @@ const WeaponEffectSchema = z.object({
       damage: z.number().int().nonnegative(),
       cooldownTicks: z.number().int().positive(),
       tags: z.array(WeaponTagSchema).optional(),
-      count: z.number().int().positive().optional(),
-      maxActive: z.number().int().positive().optional(),
+      count: z.number().int().positive().max(MAX_SUMMON_COUNT_PER_USE).optional(),
+      maxActive: z
+        .number()
+        .int()
+        .positive()
+        .max(MAX_ACTIVE_SUMMONS_PER_SUMMONER)
+        .optional(),
       strategy: z.enum(["WEAKEST", "STRONGEST", "RANDOM"]).optional(),
       shieldOnSummon: z.number().int().nonnegative().optional(),
       respawnOnlyWhenEmpty: z.boolean().optional(),
@@ -112,20 +121,31 @@ const WeaponEffectSchema = z.object({
 });
 
 // 요청 데이터 스키마 정의
-const WeaponSchema = z.object({
-  id: z.string(),
-  masterId: z.string().optional(),
-  name: z.string(),
-  damage: z.number().int().nonnegative(),
-  staminaCost: z.number().int().nonnegative(),
-  cooldownTicks: z.number().int().nonnegative(),
-  castTicks: z.number().int().nonnegative(),
-  weight: z.number().nonnegative(),
-  value: z.number().nonnegative(),
-  strategy: z.enum(["WEAKEST", "STRONGEST", "RANDOM"]).optional(),
-  tags: z.array(WeaponTagSchema).optional(),
-  effect: WeaponEffectSchema.optional(),
-});
+const WeaponSchema = z
+  .object({
+    id: z.string(),
+    masterId: z.string().optional(),
+    name: z.string(),
+    damage: z.number().int().nonnegative(),
+    staminaCost: z.number().int().nonnegative(),
+    cooldownTicks: z.number().int().nonnegative(),
+    castTicks: z.number().int().nonnegative(),
+    weight: z.number().nonnegative(),
+    value: z.number().nonnegative(),
+    strategy: z.enum(["WEAKEST", "STRONGEST", "RANDOM"]).optional(),
+    tags: z.array(WeaponTagSchema).optional(),
+    effect: WeaponEffectSchema.optional(),
+  })
+  .refine(
+    (weapon) =>
+      !(weapon.effect?.type === "SUMMON" && weapon.effect.summon) ||
+      (weapon.cooldownTicks >= 1 &&
+        weapon.effect.summon.maxActive !== undefined),
+    {
+      message:
+        "Summon weapons must have cooldownTicks >= 1 and summon.maxActive",
+    },
+  );
 
 const UserSchema = z
   .object({
