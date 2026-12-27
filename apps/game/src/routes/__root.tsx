@@ -23,7 +23,7 @@ import { ToastViewport } from "@/components/common/toast/ToastViewport";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
-import { OUTRO_HUD_FADE_SECONDS } from "@/utils/raidOutro";
+import { OUTRO_HUD_FADE_SECONDS } from "@/utils/raidOutroConstants";
 
 import * as styles from "./__root.css";
 

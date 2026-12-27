@@ -13,7 +13,7 @@ import {
   STORY_BUILDING_EVENTS,
 } from "@webgame/types";
 
-import { BUILDING_CATEGORY_LABELS } from "./recommendedDestinations";
+import { BUILDING_CATEGORY_LABELS } from "./buildingCategoryLabels";
 
 const DISTRICT_KIND_LABELS: Record<DistrictKind, string> = {
   RESIDENTIAL: "주거 구역",
