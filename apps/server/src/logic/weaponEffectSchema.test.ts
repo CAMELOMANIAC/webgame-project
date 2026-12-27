@@ -1,0 +1,254 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  MAX_SUMMON_COUNT_PER_USE,
+} from "./simulateBattle";
+import {
+  BattleWeaponEffectSchema,
+  ConsumableEffectSchema,
+  SimulationWeaponEffectSchema,
+  SlotModifierSchema,
+  StatusIdSchema,
+  SynergyTargetRuleSchema,
+  WeaponTagSchema,
+} from "./weaponEffectSchema";
+
+test("공유 하위 스키마가 유효한 enum 및 discriminatedUnion 값을 파싱한다", () => {
+  assert.equal(WeaponTagSchema.safeParse("TECH").success, true);
+  assert.equal(WeaponTagSchema.safeParse("UNKNOWN").success, false);
+
+  assert.equal(SynergyTargetRuleSchema.safeParse("ADJACENT").success, true);
+  assert.equal(SynergyTargetRuleSchema.safeParse("SELF").success, false);
+
+  assert.equal(StatusIdSchema.safeParse("CORROSION").success, true);
+  assert.equal(StatusIdSchema.safeParse("BURN").success, false);
+
+  assert.equal(
+    SlotModifierSchema.safeParse({ kind: "SHIELD_PIERCE", ratio: 0 }).success,
+    true,
+  );
+  assert.equal(
+    SlotModifierSchema.safeParse({ kind: "INTERRUPT", bonusDamage: 0 }).success,
+    true,
+  );
+  assert.equal(
+    SlotModifierSchema.safeParse({ kind: "ECHO", powerRatio: 0 }).success,
+    false,
+  );
+
+  assert.equal(
+    ConsumableEffectSchema.safeParse({
+      category: "FOOD",
+      useMinutes: 0,
+      hpRestore: 20,
+      buff: {
+        critChanceBonus: 0.25,
+        tagDamageBonus: { tag: "MELEE", amount: 5 },
+      },
+    }).success,
+    true,
+  );
+});
+
+test("SimulationWeaponEffectSchema는 빈 객체와 0 값 경계 및 시뮬레이션 전용 필드를 허용한다", () => {
+  assert.deepEqual(SimulationWeaponEffectSchema.parse({}), {});
+
+  const zeroBoundaryEffect = {
+    shieldGain: 0,
+    hasteTicks: 0,
+    damageBonus: 0,
+    critChanceBonus: 0,
+    shieldBonus: 0,
+    shieldPierce: 0,
+    staminaRestore: 0,
+    summon: {
+      id: "drone-1",
+      name: "정찰 드론",
+      hp: 10,
+      damage: 0,
+      cooldownTicks: 5,
+      shieldOnSummon: 0,
+      healOnReactivate: 0,
+    },
+    perTag: {
+      tag: "TECH" as const,
+      damageBonus: 0,
+      shieldGain: 0,
+      healAmount: 0,
+      staminaRestore: 0,
+    },
+    grantModifier: {
+      kind: "INTERRUPT" as const,
+      bonusDamage: 0,
+    },
+    applyStatus: {
+      status: "OVERHEAT" as const,
+      stacks: 2,
+    },
+    detonate: {
+      statuses: ["CORROSION" as const, "JAM" as const],
+      damagePerStack: 4,
+    },
+    reactive: {
+      on: "ADJACENT_USE" as const,
+      every: 1,
+      damage: 0,
+      hasteTarget: "NEXT" as const,
+      hasteTicks: 0,
+      selfHasteTicks: 0,
+      staminaRestore: 0,
+      shieldGain: 0,
+    },
+  };
+
+  const parsed = SimulationWeaponEffectSchema.safeParse(zeroBoundaryEffect);
+  assert.equal(parsed.success, true);
+  assert.deepEqual(parsed.data, zeroBoundaryEffect);
+
+  // consumable은 시뮬레이션 스키마에 정의되어 있지 않으므로 strip된다
+  const withConsumable = SimulationWeaponEffectSchema.parse({
+    type: "CONSUMABLE",
+    consumable: { category: "MEDICAL", useMinutes: 5, hpRestore: 10 },
+  });
+  assert.equal("consumable" in withConsumable, false);
+
+  // summon.count 및 summon.maxActive 상한 검증
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      type: "SUMMON",
+      summon: {
+        id: "drone-1",
+        name: "정찰 드론",
+        hp: 10,
+        damage: 1,
+        cooldownTicks: 5,
+        count: MAX_SUMMON_COUNT_PER_USE,
+        maxActive: MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+      },
+    }).success,
+    true,
+  );
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      type: "SUMMON",
+      summon: {
+        id: "drone-1",
+        name: "정찰 드론",
+        hp: 10,
+        damage: 1,
+        cooldownTicks: 5,
+        count: MAX_SUMMON_COUNT_PER_USE + 1,
+      },
+    }).success,
+    false,
+  );
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      type: "SUMMON",
+      summon: {
+        id: "drone-1",
+        name: "정찰 드론",
+        hp: 10,
+        damage: 1,
+        cooldownTicks: 5,
+        maxActive: MAX_ACTIVE_SUMMONS_PER_SUMMONER + 1,
+      },
+    }).success,
+    false,
+  );
+});
+
+test("BattleWeaponEffectSchema는 consumable을 허용하고 빈 객체 및 .positive() 필드의 0 값을 거부한다", () => {
+  // 빈 객체 및 refine 대상 키가 없는 객체는 거부한다
+  assert.equal(BattleWeaponEffectSchema.safeParse({}).success, false);
+  assert.equal(
+    BattleWeaponEffectSchema.safeParse({ damageBonus: 5 }).success,
+    false,
+  );
+
+  // consumable을 허용한다
+  const consumableEffect = {
+    type: "CONSUMABLE" as const,
+    itemKind: "CONSUMABLE" as const,
+    consumable: {
+      category: "FOOD" as const,
+      useMinutes: 0,
+      hpRestore: 30,
+      fatigueRestore: 15,
+      buff: {
+        maxHpBonus: 20,
+        meleeDamageBonus: 4,
+        rangedCooldownReductionTicks: 2,
+        critChanceBonus: 0.15,
+        tagDamageBonus: {
+          tag: "BLADE" as const,
+          amount: 3,
+        },
+      },
+    },
+  };
+  const parsedConsumable =
+    BattleWeaponEffectSchema.safeParse(consumableEffect);
+  assert.equal(parsedConsumable.success, true);
+  assert.deepEqual(parsedConsumable.data, consumableEffect);
+
+  // .positive() 필드의 0 값을 거부한다
+  const zeroPositiveFields: Record<string, unknown>[] = [
+    { type: "SHIELD", shieldGain: 0 },
+    { type: "SYNERGY", hasteTicks: 0 },
+    { type: "SYNERGY", damageBonus: 0 },
+    { type: "SYNERGY", critChanceBonus: 0 },
+    { type: "SYNERGY", shieldBonus: 0 },
+    { type: "SYNERGY", staminaRestore: 0 },
+    {
+      type: "SUMMON",
+      summon: {
+        id: "drone-1",
+        name: "정찰 드론",
+        hp: 10,
+        damage: 0,
+        cooldownTicks: 5,
+        healOnReactivate: 0,
+      },
+    },
+    { perTag: { tag: "TECH", damageBonus: 0 } },
+    { perTag: { tag: "TECH", shieldGain: 0 } },
+    { perTag: { tag: "TECH", healAmount: 0 } },
+    { perTag: { tag: "TECH", staminaRestore: 0 } },
+  ];
+
+  for (const input of zeroPositiveFields) {
+    assert.equal(
+      BattleWeaponEffectSchema.safeParse(input).success,
+      false,
+      `Expected BattleWeaponEffectSchema to reject ${JSON.stringify(input)}`,
+    );
+  }
+
+  // nonnegative 허용 필드(shieldPierce, summon.damage, summon.shieldOnSummon)는 0을 허용한다
+  const allowedZeroFields = BattleWeaponEffectSchema.safeParse({
+    type: "SUMMON",
+    shieldPierce: 0,
+    summon: {
+      id: "drone-1",
+      name: "정찰 드론",
+      hp: 10,
+      damage: 0,
+      cooldownTicks: 5,
+      shieldOnSummon: 0,
+      healOnReactivate: 1,
+    },
+  });
+  assert.equal(allowedZeroFields.success, true);
+
+  // 시뮬레이션 전용 필드는 strip된다
+  const stripped = BattleWeaponEffectSchema.parse({
+    type: "SYNERGY",
+    grantModifier: { kind: "FREE_STAMINA" },
+    applyStatus: { status: "CORROSION", stacks: 1 },
+    detonate: { damagePerStack: 5 },
+    reactive: { on: "ALLY_CRIT", damage: 3 },
+  });
+  assert.deepEqual(stripped, { type: "SYNERGY" });
+});

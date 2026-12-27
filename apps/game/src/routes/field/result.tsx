@@ -7,7 +7,7 @@ import {
 } from "@webgame/types";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { resolveItemImageSrc } from "@/assets/items";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
@@ -19,7 +19,6 @@ import {
   unacknowledgedRaidResultsAtom,
 } from "@/atoms/raidAtom";
 import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
-import { RaidOutroBackdrop } from "@/components/field/RaidOutro";
 import { page } from "@/styles/theme.css";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
@@ -32,6 +31,12 @@ import * as styles from "./result.css";
 export const Route = createFileRoute("/field/result")({
   component: RaidResultRoute,
 });
+
+const RaidOutroBackdrop = lazy(() =>
+  import("@/components/field/RaidOutro").then((module) => ({
+    default: module.RaidOutroBackdrop,
+  })),
+);
 
 const results = {
   EXTRACTED: {
@@ -147,7 +152,9 @@ function RaidResultRoute() {
   return (
     <div className={styles.outroRoot}>
       {playOutro && (
-        <RaidOutroBackdrop result={result} stage={stage} onSkip={skip} />
+        <Suspense fallback={null}>
+          <RaidOutroBackdrop result={result} stage={stage} onSkip={skip} />
+        </Suspense>
       )}
     <div
       className={page}

@@ -16,6 +16,11 @@ import {
   type WeaponTag,
 } from "@webgame/types";
 
+export const MAX_SUMMON_COUNT_PER_USE = 10;
+export const MAX_ACTIVE_SUMMONS_PER_SUMMONER = 10;
+export const MAX_TOTAL_SUMMONS_PER_BATTLE = 64;
+export const MAX_TOTAL_COMBATANTS = 64;
+
 interface SimulationOptions {
   retreat?: {
     playerId: string;
@@ -144,10 +149,30 @@ function getActiveSummons(
   );
 }
 
+function getActiveSummonsBySummoner(
+  players: SimCombatant[],
+  summonerId: string,
+): SimCombatant[] {
+  return players.filter(
+    (p) => p.hp > 0 && p.isSummon && p.summonerId === summonerId,
+  );
+}
+
+function getEffectiveSummonMaxActive(maxActive?: number): number {
+  if (maxActive === undefined || !Number.isFinite(maxActive)) {
+    return MAX_ACTIVE_SUMMONS_PER_SUMMONER;
+  }
+  return Math.min(
+    Math.max(0, Math.floor(maxActive)),
+    MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  );
+}
+
 function canUseEffect(
   actor: SimCombatant,
   weapon: SimWeapon,
   players: SimCombatant[],
+  summonCounter: number,
 ) {
   const effect = weapon.effect;
   const hasAction =
@@ -176,11 +201,20 @@ function canUseEffect(
     if (effect.summon.respawnOnlyWhenEmpty && active.length > 0) {
       return false;
     }
-    if (
-      effect.summon.maxActive !== undefined &&
-      active.length >= effect.summon.maxActive
-    ) {
-      if (effect.summon.healOnReactivate) {
+    const effectiveMaxActive = getEffectiveSummonMaxActive(
+      effect.summon.maxActive,
+    );
+    const summonerActiveCount = getActiveSummonsBySummoner(
+      players,
+      actor.id,
+    ).length;
+    const isAtCapacity =
+      active.length >= effectiveMaxActive ||
+      summonerActiveCount >= MAX_ACTIVE_SUMMONS_PER_SUMMONER ||
+      summonCounter >= MAX_TOTAL_SUMMONS_PER_BATTLE ||
+      players.length >= MAX_TOTAL_COMBATANTS;
+    if (isAtCapacity) {
+      if (active.length > 0 && effect.summon.healOnReactivate) {
         const targetShield = effect.summon.shieldOnSummon ?? 0;
         const needsRefresh = active.some(
           (s) => s.hp < s.maxHp || s.shield < targetShield,
@@ -1015,18 +1049,42 @@ export function simulateBattle(
 
       if (eff?.type === "SUMMON" && eff.summon) {
         const summonDef = eff.summon;
+        const allUnits = [...simPlayers, ...pendingSummons];
         const activeSummons = getActiveSummons(
-          [...simPlayers, ...pendingSummons],
+          allUnits,
           actor.id,
           summonDef.id,
         );
         const currentActive = activeSummons.length;
         const canSpawn = !summonDef.respawnOnlyWhenEmpty || currentActive === 0;
-        const desiredCount = summonDef.count ?? 1;
-        const availableSlots =
-          summonDef.maxActive !== undefined
-            ? Math.max(0, summonDef.maxActive - currentActive)
-            : desiredCount;
+        const rawCount = summonDef.count ?? 1;
+        const desiredCount = Number.isFinite(rawCount)
+          ? Math.min(Math.max(0, Math.floor(rawCount)), MAX_SUMMON_COUNT_PER_USE)
+          : 0;
+        const effectiveMaxActive = getEffectiveSummonMaxActive(
+          summonDef.maxActive,
+        );
+        const availablePerType = Math.max(0, effectiveMaxActive - currentActive);
+        const summonerActiveCount = getActiveSummonsBySummoner(
+          allUnits,
+          actor.id,
+        ).length;
+        const availableForSummoner = Math.max(
+          0,
+          MAX_ACTIVE_SUMMONS_PER_SUMMONER - summonerActiveCount,
+        );
+        const availableGlobal = Math.max(
+          0,
+          Math.min(
+            MAX_TOTAL_SUMMONS_PER_BATTLE - summonCounter,
+            MAX_TOTAL_COMBATANTS - allUnits.length,
+          ),
+        );
+        const availableSlots = Math.min(
+          availablePerType,
+          availableForSummoner,
+          availableGlobal,
+        );
         const spawnCount = canSpawn ? Math.min(desiredCount, availableSlots) : 0;
 
         for (let i = 0; i < spawnCount; i++) {
@@ -1207,7 +1265,12 @@ export function simulateBattle(
           !weapon ||
           weapon.castingTicksRemaining > 0 ||
           weapon.currentCooldown > 0 ||
-          !canUseEffect(actor, weapon, [...simPlayers, ...pendingSummons])
+          !canUseEffect(
+            actor,
+            weapon,
+            [...simPlayers, ...pendingSummons],
+            summonCounter,
+          )
         )
           continue;
         const hasFreeStamina = weapon.pendingModifiers.some(

@@ -4,7 +4,10 @@ import {
   getNodeDistrict,
 } from "@webgame/types";
 
-import mapData from "../../../../packages/types/src/assets/map_graph.json";
+import {
+  edges as rawEdges,
+  nodes as rawNodes,
+} from "../../../../packages/types/src/assets/map_graph.json";
 
 interface Node {
   x: number;
@@ -17,8 +20,8 @@ interface Edge {
   type: "minor" | "major" | "main";
 }
 
-const nodes = mapData.nodes as Node[];
-const edges = mapData.edges as unknown as Edge[];
+const nodes = rawNodes as Node[];
+const edges = rawEdges as unknown as Edge[];
 
 interface Neighbor {
   id: number;
