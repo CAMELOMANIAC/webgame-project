@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
@@ -338,6 +338,11 @@ export const raidSessions = pgTable(
       table.characterId,
       table.startedAt,
     ),
+    index("RaidSession_active_pendingRetreat_deadline_idx")
+      .on(sql`((${table.pendingRetreat}->>'deadline')::bigint)`)
+      .where(
+        sql`${table.status} = 'ACTIVE' AND ${table.pendingRetreat} IS NOT NULL AND ${table.pendingRetreat}->'resolution' IS NULL`,
+      ),
   ],
 );
 
