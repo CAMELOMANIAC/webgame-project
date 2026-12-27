@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  MAX_SUMMON_COUNT_PER_USE,
+} from "./simulateBattle";
 
 export const WeaponTagSchema = z.enum([
   "MELEE",
@@ -94,6 +98,13 @@ const BaseWeaponEffectSchema = z.object({
 
 export const SimulationWeaponEffectSchema = BaseWeaponEffectSchema.extend({
   summon: BaseSummonSchema.extend({
+    count: z.number().int().positive().max(MAX_SUMMON_COUNT_PER_USE).optional(),
+    maxActive: z
+      .number()
+      .int()
+      .positive()
+      .max(MAX_ACTIVE_SUMMONS_PER_SUMMONER)
+      .optional(),
     healOnReactivate: z.number().int().nonnegative().optional(),
   }).optional(),
   shieldGain: z.number().int().nonnegative().optional(),

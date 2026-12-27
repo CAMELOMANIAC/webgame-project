@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BattleCombatant, WeaponData } from "@webgame/types";
-import { simulateBattle } from "./simulateBattle";
+import {
+  MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  MAX_TOTAL_COMBATANTS,
+  MAX_TOTAL_SUMMONS_PER_BATTLE,
+  simulateBattle,
+} from "./simulateBattle";
 
 function weapon(overrides: Partial<WeaponData> = {}): WeaponData {
   return {
@@ -1593,6 +1598,100 @@ test("반응형 트리거 SUMMON_DEATH는 소환수 파괴 시 소환 슬롯 쿨
   );
   assert.ok(proc);
   assert.equal(log.finalState.players[0]?.stamina, 58);
+});
+
+test("simulateBattle 직접 호출 시 maxActive 생략과 과도한 count·0쿨다운에도 소환자당 활성 상한을 강제한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 200,
+        maxHp: 200,
+        weapons: [
+          weapon({
+            id: "abused-summon",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 0,
+            castTicks: 0,
+            effect: {
+              type: "SUMMON",
+              summon: {
+                id: "abused-unit",
+                name: "폭주 드론",
+                hp: 50,
+                damage: 0,
+                cooldownTicks: 5,
+                count: 2000,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.5, maxTicks: 10 },
+  );
+
+  const summonEvents = log.timeline
+    .flatMap((entry) => entry.events)
+    .filter((e) => e.type === "SUMMON");
+  assert.equal(summonEvents.length, MAX_ACTIVE_SUMMONS_PER_SUMMONER);
+  assert.equal(
+    log.finalState.players.length,
+    2 + MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  );
+});
+
+test("다수의 전투원이 여러 소환 무기를 장착해도 전역 소환수 및 전체 전투원 상한을 넘지 않는다", () => {
+  const makeSummonSlot = (slotIdx: number) =>
+    weapon({
+      id: `summon-slot-${slotIdx}`,
+      damage: 0,
+      staminaCost: 0,
+      cooldownTicks: 1,
+      castTicks: 0,
+      effect: {
+        type: "SUMMON",
+        summon: {
+          id: `unit-slot-${slotIdx}`,
+          name: `유닛 ${slotIdx}`,
+          hp: 50,
+          damage: 0,
+          cooldownTicks: 5,
+          count: 10,
+          maxActive: 10,
+        },
+      },
+    });
+
+  const combatants: BattleCombatant[] = Array.from({ length: 16 }, (_, idx) =>
+    player(`p-${idx}`, idx < 8 ? "A" : "B", {
+      hp: 200,
+      maxHp: 200,
+      weapons: [
+        makeSummonSlot(0),
+        makeSummonSlot(1),
+        makeSummonSlot(2),
+        makeSummonSlot(3),
+        makeSummonSlot(4),
+        makeSummonSlot(5),
+      ],
+    }),
+  );
+
+  const log = simulateBattle(combatants, { random: () => 0.5, maxTicks: 10 });
+  const summonEvents = log.timeline
+    .flatMap((entry) => entry.events)
+    .filter((e) => e.type === "SUMMON");
+
+  assert.ok(summonEvents.length <= MAX_TOTAL_SUMMONS_PER_BATTLE);
+  assert.equal(log.finalState.players.length, MAX_TOTAL_COMBATANTS);
+  assert.equal(summonEvents.length, MAX_TOTAL_COMBATANTS - combatants.length);
 });
 
 

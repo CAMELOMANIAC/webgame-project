@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  MAX_SUMMON_COUNT_PER_USE,
+} from "./simulateBattle";
+import {
   BattleWeaponEffectSchema,
   ConsumableEffectSchema,
   SimulationWeaponEffectSchema,
@@ -108,6 +112,51 @@ test("SimulationWeaponEffectSchema는 빈 객체와 0 값 경계 및 시뮬레�
     consumable: { category: "MEDICAL", useMinutes: 5, hpRestore: 10 },
   });
   assert.equal("consumable" in withConsumable, false);
+
+  // summon.count 및 summon.maxActive 상한 검증
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      type: "SUMMON",
+      summon: {
+        id: "drone-1",
+        name: "정찰 드론",
+        hp: 10,
+        damage: 1,
+        cooldownTicks: 5,
+        count: MAX_SUMMON_COUNT_PER_USE,
+        maxActive: MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+      },
+    }).success,
+    true,
+  );
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      type: "SUMMON",
+      summon: {
+        id: "drone-1",
+        name: "정찰 드론",
+        hp: 10,
+        damage: 1,
+        cooldownTicks: 5,
+        count: MAX_SUMMON_COUNT_PER_USE + 1,
+      },
+    }).success,
+    false,
+  );
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      type: "SUMMON",
+      summon: {
+        id: "drone-1",
+        name: "정찰 드론",
+        hp: 10,
+        damage: 1,
+        cooldownTicks: 5,
+        maxActive: MAX_ACTIVE_SUMMONS_PER_SUMMONER + 1,
+      },
+    }).success,
+    false,
+  );
 });
 
 test("BattleWeaponEffectSchema는 consumable을 허용하고 빈 객체 및 .positive() 필드의 0 값을 거부한다", () => {

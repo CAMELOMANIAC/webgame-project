@@ -12,20 +12,31 @@ import {
 } from "../logic/weaponEffectSchema";
 
 // 요청 데이터 스키마 정의
-const WeaponSchema = z.object({
-  id: z.string(),
-  masterId: z.string().optional(),
-  name: z.string(),
-  damage: z.number().int().nonnegative(),
-  staminaCost: z.number().int().nonnegative(),
-  cooldownTicks: z.number().int().nonnegative(),
-  castTicks: z.number().int().nonnegative(),
-  weight: z.number().nonnegative(),
-  value: z.number().nonnegative(),
-  strategy: z.enum(["WEAKEST", "STRONGEST", "RANDOM"]).optional(),
-  tags: z.array(WeaponTagSchema).optional(),
-  effect: SimulationWeaponEffectSchema.optional(),
-});
+const WeaponSchema = z
+  .object({
+    id: z.string(),
+    masterId: z.string().optional(),
+    name: z.string(),
+    damage: z.number().int().nonnegative(),
+    staminaCost: z.number().int().nonnegative(),
+    cooldownTicks: z.number().int().nonnegative(),
+    castTicks: z.number().int().nonnegative(),
+    weight: z.number().nonnegative(),
+    value: z.number().nonnegative(),
+    strategy: z.enum(["WEAKEST", "STRONGEST", "RANDOM"]).optional(),
+    tags: z.array(WeaponTagSchema).optional(),
+    effect: SimulationWeaponEffectSchema.optional(),
+  })
+  .refine(
+    (weapon) =>
+      !(weapon.effect?.type === "SUMMON" && weapon.effect.summon) ||
+      (weapon.cooldownTicks >= 1 &&
+        weapon.effect.summon.maxActive !== undefined),
+    {
+      message:
+        "Summon weapons must have cooldownTicks >= 1 and summon.maxActive",
+    },
+  );
 
 const UserSchema = z
   .object({
