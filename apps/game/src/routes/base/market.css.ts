@@ -440,6 +440,11 @@ export const primaryBtn = style({
 });
 
 export const emptyState = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
   padding: "28px 16px",
   textAlign: "center",
   fontSize: "12px",
