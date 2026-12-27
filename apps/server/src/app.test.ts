@@ -4,6 +4,7 @@ import {
   STORY_BUILDING_EVENTS,
   calculateBaseRecovery,
   calculateLiveBaseRecovery,
+  getCatalogItemById,
   hasBuildingChoiceCondition,
   resolveBuildingIntroEvent,
 } from "@webgame/types";
@@ -376,4 +377,187 @@ test("임무 대화 진행 API는 잘못된 입력과 다른 계정의 요청을
     headers,
   });
   assert.equal(foreign.statusCode, 403);
+});
+
+test("전투 시뮬레이션 API는 상한을 초과하거나 무제한 소환을 유발하는 요청을 HTTP 400으로 거부한다", async (t) => {
+  const app = buildApp({ database: createTestDb(), logger: false });
+  t.after(() => app.close());
+
+  const makePayload = (weaponOverrides: Record<string, unknown>, summonOverrides: Record<string, unknown> = {}) => ({
+    players: [
+      {
+        id: "p1",
+        teamId: "A",
+        hp: 100,
+        maxHp: 100,
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 10,
+        weight: 0,
+        maxWeight: 60,
+        time: 0,
+        currentWeaponIndex: 0,
+        weapons: [
+          {
+            id: "custom-summon",
+            name: "테스트 소환기",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 3,
+            castTicks: 0,
+            weight: 1,
+            value: 1,
+            effect: {
+              type: "SUMMON",
+              summon: {
+                id: "summon-unit",
+                name: "소환 유닛",
+                hp: 10,
+                damage: 1,
+                cooldownTicks: 3,
+                count: 1,
+                maxActive: 2,
+                ...summonOverrides,
+              },
+            },
+            ...weaponOverrides,
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      },
+      {
+        id: "e1",
+        teamId: "B",
+        hp: 100,
+        maxHp: 100,
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 10,
+        weight: 0,
+        maxWeight: 60,
+        time: 0,
+        currentWeaponIndex: 0,
+        weapons: [null, null, null, null, null, null],
+      },
+    ],
+  });
+
+  // summon.count 상한 초과 (2000)
+  const hugeCount = await app.inject({
+    method: "POST",
+    url: "/battle/simulate",
+    payload: makePayload({}, { count: 2000 }),
+  });
+  assert.equal(hugeCount.statusCode, 400);
+
+  // summon.maxActive 상한 초과 (11)
+  const hugeMaxActive = await app.inject({
+    method: "POST",
+    url: "/battle/simulate",
+    payload: makePayload({}, { maxActive: 11 }),
+  });
+  assert.equal(hugeMaxActive.statusCode, 400);
+
+  // SUMMON 무기 cooldownTicks: 0 거부
+  const zeroCooldown = await app.inject({
+    method: "POST",
+    url: "/battle/simulate",
+    payload: makePayload({ cooldownTicks: 0 }),
+  });
+  assert.equal(zeroCooldown.statusCode, 400);
+
+  // SUMMON 무기 maxActive 생략 거부
+  const missingMaxActivePayload = makePayload({});
+  const summonObj = (
+    missingMaxActivePayload.players[0]!.weapons[0] as {
+      effect: { summon: { maxActive?: number } };
+    }
+  ).effect.summon;
+  delete summonObj.maxActive;
+  const missingMaxActive = await app.inject({
+    method: "POST",
+    url: "/battle/simulate",
+    payload: missingMaxActivePayload,
+  });
+  assert.equal(missingMaxActive.statusCode, 400);
+});
+
+test("전투 시뮬레이션 API는 정상 카탈로그 소환 무기를 정상 시뮬레이션한다", async (t) => {
+  const app = buildApp({ database: createTestDb(), logger: false });
+  t.after(() => app.close());
+
+  for (const catalogId of [
+    "eq-summon-drone",
+    "eq-summon-swarm",
+    "eq-summon-turret",
+  ]) {
+    const item = getCatalogItemById(catalogId);
+    assert.ok(item, `카탈로그 아이템 누락: ${catalogId}`);
+    const response = await app.inject({
+      method: "POST",
+      url: "/battle/simulate",
+      payload: {
+        players: [
+          {
+            id: "p1",
+            teamId: "A",
+            hp: 200,
+            maxHp: 200,
+            stamina: 100,
+            maxStamina: 100,
+            staminaRegen: 20,
+            weight: 0,
+            maxWeight: 60,
+            time: 0,
+            currentWeaponIndex: 0,
+            weapons: [
+              {
+                id: item.id,
+                name: item.name,
+                damage: item.damage,
+                staminaCost: item.staminaCost,
+                cooldownTicks: item.cooldownTicks,
+                castTicks: item.castTicks,
+                weight: item.weight,
+                value: item.value,
+                tags: [...item.tags],
+                effect: item.effect,
+              },
+              null,
+              null,
+              null,
+              null,
+              null,
+            ],
+          },
+          {
+            id: "e1",
+            teamId: "B",
+            hp: 100,
+            maxHp: 100,
+            stamina: 100,
+            maxStamina: 100,
+            staminaRegen: 0,
+            weight: 0,
+            maxWeight: 60,
+            time: 0,
+            currentWeaponIndex: 0,
+            weapons: [null, null, null, null, null, null],
+          },
+        ],
+      },
+    });
+    assert.equal(response.statusCode, 200, `${catalogId} 응답 실패`);
+    const body = response.json() as {
+      timeline: Array<{ events: Array<{ type: string }> }>;
+    };
+    const summonEvents = body.timeline
+      .flatMap((entry) => entry.events)
+      .filter((event) => event.type === "SUMMON");
+    assert.ok(summonEvents.length >= 1, `${catalogId} 소환 이벤트 누락`);
+  }
 });
