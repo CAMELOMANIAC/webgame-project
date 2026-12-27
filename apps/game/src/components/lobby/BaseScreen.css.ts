@@ -26,8 +26,7 @@ export const headerArea = style({
   marginBottom: "20px",
   paddingTop: "20px",
   paddingBottom: "16px",
-  backgroundColor: "rgba(9, 9, 11, 0.92)",
-  backdropFilter: "blur(12px)",
+  backgroundColor: vars.surface.base,
   borderBottom: `1px solid ${vars.border.subtle}`,
   transition: "padding 0.2s ease",
 });

@@ -152,7 +152,7 @@ export const messagePortraitFallback = style({
   alignItems: "center",
   justifyContent: "center",
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
   letterSpacing: "0.05em",
 });

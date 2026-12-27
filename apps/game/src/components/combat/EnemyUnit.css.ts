@@ -17,7 +17,7 @@ export const unit = style({
 export const nameLabel = style({
   position: "absolute",
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   borderRadius: vars.radius.badge,
   top: "16px",
   left: "50%",

@@ -32,9 +32,7 @@ export const headerTop = style({
   gap: "10px",
   margin: "0 -16px",
   padding: "16px 16px 14px",
-  backgroundColor: "rgba(9, 9, 11, 0.92)",
-  backdropFilter: "blur(12px)",
-  WebkitBackdropFilter: "blur(12px)",
+  backgroundColor: vars.surface.base,
   borderBottom: `1px solid ${vars.border.subtle}`,
 });
 
@@ -237,7 +235,7 @@ export const entryCode = style({
 
 export const entryBadge = style({
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 600,
   padding: "2px 6px",
   borderRadius: vars.radius.badge,
@@ -305,7 +303,7 @@ const entryMinimapChip = style({
   padding: "1px 4px",
   borderRadius: vars.radius.badge,
   fontFamily: vars.font.mono,
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 700,
   lineHeight: "14px",
   fontVariantNumeric: "tabular-nums",

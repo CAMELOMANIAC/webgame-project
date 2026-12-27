@@ -45,7 +45,7 @@ export const title = style({
 export const statusBadge = style({
   fontFamily: vars.font.mono,
   fontVariantNumeric: "tabular-nums",
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   padding: "2px 6px",
   borderRadius: vars.radius.badge,
   border: `1px solid ${vars.border.subtle}`,
@@ -119,7 +119,6 @@ export const presetButton = recipe({
         color: vars.text.primary,
       },
       "&:focus-visible": {
-        outline: "none",
         borderColor: vars.text.primary,
         color: vars.text.primary,
       },
@@ -186,7 +185,7 @@ export const slotRow = style({
 export const slotIndex = style({
   fontFamily: vars.font.mono,
   fontVariantNumeric: "tabular-nums",
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.secondary,
 });
 

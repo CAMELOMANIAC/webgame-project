@@ -1,5 +1,7 @@
 import { recipe } from "@vanilla-extract/recipes";
 
+import { vars } from "@/styles/theme.css";
+
 export const container = recipe({
   base: {
     position: "absolute",
@@ -31,7 +33,9 @@ export const redFlashOverlay = recipe({
     height: "100%",
     pointerEvents: "none",
     zIndex: 10,
-    boxShadow: "inset 0 0 40px rgba(255, 113, 108, 0.45)",
+    boxSizing: "border-box",
+    backgroundColor: vars.color.negativeBg,
+    border: `2px solid ${vars.color.negative}`,
     transition: "opacity 0.12s ease-out",
   },
   variants: {

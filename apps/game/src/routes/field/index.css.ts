@@ -34,7 +34,6 @@ export const backpackBackdrop = style({
   inset: 0,
   zIndex: 0,
   backgroundColor: "rgba(12, 12, 15, 0.92)",
-  backdropFilter: "blur(12px)",
 });
 
 export const fieldHeader = style({
@@ -55,7 +54,7 @@ export const backpackPanel = style({
 });
 
 export const slotOverlay = style([
-  cornerBrackets({ tone: "positive" }),
+  cornerBrackets({ tone: "default" }),
   {
     display: "flex",
     alignItems: "center",
@@ -64,7 +63,7 @@ export const slotOverlay = style([
     width: "72px",
     aspectRatio: "1 / 1",
     padding: "8px",
-    border: "1px solid rgba(133, 173, 255, 0.45)",
+    border: `1px solid ${vars.text.primary}`,
     borderRadius: "6px",
     color: vars.text.primary,
     fontSize: "12px",
@@ -72,7 +71,6 @@ export const slotOverlay = style([
     touchAction: "none",
     cursor: "grabbing",
     backgroundColor: "rgba(16, 16, 19, 0.94)",
-    backdropFilter: "blur(8px)",
     boxShadow: "0 12px 24px rgba(0, 0, 0, 0.45)",
     pointerEvents: "none",
     zIndex: 1000,
