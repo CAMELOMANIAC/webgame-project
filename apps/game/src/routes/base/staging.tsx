@@ -327,10 +327,10 @@ function ExpeditionStagingScreen() {
         {/* STEP 2: 장비창 및 장비 선택 (Loadout & Inventory) */}
         {step === 2 && character && (
           <div className={styles.contentArea}>
-            {stashQuery.isLoading && <p>창고를 불러오는 중입니다.</p>}
             <LoadoutEditor
               characterData={effectiveCharacterData}
               isLoading={characterQuery.isLoading}
+              isStashLoading={stashQuery.isLoading}
               stash={effectiveStash}
               disabled={
                 !canEditLoadout || startRaid.isPending || isMutatingInventory
@@ -412,15 +412,15 @@ function ExpeditionStagingScreen() {
                 };
               });
 
-                const selectedPathPoints = (
-                  entryDetails.find(
-                    (entry) => entry.nodeId === effectiveStartNodeId,
-                  )?.path ?? []
-                )
-                  .map((id) => mapNodes[id])
-                  .filter((node) => node !== undefined)
-                  .map((node) => `${node.x},${node.y}`)
-                  .join(" ");
+              const selectedPathPoints = (
+                entryDetails.find(
+                  (entry) => entry.nodeId === effectiveStartNodeId,
+                )?.path ?? []
+              )
+                .map((id) => mapNodes[id])
+                .filter((node) => node !== undefined)
+                .map((node) => `${node.x},${node.y}`)
+                .join(" ");
 
               return (
                 <>
@@ -601,7 +601,9 @@ function ExpeditionStagingScreen() {
             >
               <button
                 type="button"
-                disabled={!rulesQuery.data || startRaid.isPending || isMutatingInventory}
+                disabled={
+                  !rulesQuery.data || startRaid.isPending || isMutatingInventory
+                }
                 className={styles.floatingCtaButton}
                 onClick={handleConfirmDeploy}
               >

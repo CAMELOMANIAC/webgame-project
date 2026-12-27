@@ -13,17 +13,26 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import type { RecoveredStashDelta } from "@webgame/types";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  getCatalogItemById,
+  getItemKind,
+  isConsumableWeaponEffect,
+  type ItemKind,
+  type RecoveredStashDelta,
+} from "@webgame/types";
 import { useAtomValue, useSetAtom } from "jotai";
 import { LayoutGroup, motion } from "motion/react";
 import {
   type CSSProperties,
   type ReactNode,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
+import { selectedUserIdAtom } from "@/atoms/authAtom";
 import {
   activeDragIdAtom,
   animatingSlotIdsAtom,
@@ -45,7 +54,10 @@ import { useCharacterRoster } from "@/utils/hooks/useCharacterCollection";
 import { useBaseConsumable } from "@/utils/hooks/useConsumable";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import type { StashItemResponse } from "@/utils/hooks/useGetStash";
-import { useInventoryDrag } from "@/utils/hooks/useInventoryDrag";
+import {
+  buildCharacterDataFromRaw,
+  useInventoryDrag,
+} from "@/utils/hooks/useInventoryDrag";
 import { useMoveStashItem } from "@/utils/hooks/useMoveStashItem";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 import {
@@ -57,6 +69,7 @@ import {
   useUnequipAllEquipment,
   useUnequipOtherEquipment,
 } from "@/utils/hooks/useUnequipEquipment";
+import { applyInventoryAndStashSnapshot } from "@/utils/inventoryCache";
 import {
   CONSUMABLE_EQUIP_ERROR_MESSAGE,
   moveSlotToStashDraft,
@@ -64,11 +77,71 @@ import {
   moveStashToEquipmentDraft,
   unequipAllDraft,
 } from "@/utils/loadoutDraft";
+import { getLocalizedErrorMessage } from "@/utils/request";
 
 import * as styles from "./LoadoutEditor.css";
 
 const BACKPACK_DROPZONE_ID = "backpack-dropzone";
 const STASH_DROPZONE_ID = "stash-dropzone";
+const BACKPACK_SKELETON_SLOTS = [0, 1, 2, 3] as const;
+const STASH_SKELETON_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+type StashCategoryFilter = "ALL" | ItemKind;
+
+const STASH_CATEGORY_FILTERS: { id: StashCategoryFilter; label: string }[] = [
+  { id: "ALL", label: "전체" },
+  { id: "EQUIPMENT", label: "장비" },
+  { id: "CONSUMABLE", label: "소모품" },
+  { id: "MATERIAL", label: "재료" },
+];
+
+function resolveStashItemKind(item: StashItemResponse): ItemKind {
+  if (isConsumableWeaponEffect(item.weaponMaster.effect)) {
+    return "CONSUMABLE";
+  }
+  const catalog = getCatalogItemById(item.weaponMasterId);
+  if (catalog?.effect.itemKind === "CONSUMABLE") {
+    return "CONSUMABLE";
+  }
+  return getItemKind(item.weaponMaster);
+}
+
+function buildUnequipToBackpackCharacter(
+  characterData: CharacterData,
+  equipIndex: number,
+  targetBackpackSlot: number,
+): CharacterData {
+  const newRaw = JSON.parse(
+    JSON.stringify(characterData.raw),
+  ) as CharacterData["raw"];
+  const equipSlot = newRaw.equipment[equipIndex];
+  if (!equipSlot?.weaponMaster) return characterData;
+
+  while (newRaw.inventory.length <= targetBackpackSlot) {
+    const idx = newRaw.inventory.length;
+    newRaw.inventory.push({
+      id: `empty-inv-${idx}`,
+      slotIndex: idx,
+      weaponMaster: null,
+      quantity: 0,
+    });
+  }
+
+  const movedWeapon = { ...equipSlot.weaponMaster };
+  newRaw.equipment[equipIndex] = {
+    id: `empty-wpn-${equipIndex}`,
+    slotIndex: equipIndex,
+    weaponMaster: null,
+  };
+  newRaw.inventory[targetBackpackSlot] = {
+    id: `local-inv-${crypto.randomUUID()}`,
+    slotIndex: targetBackpackSlot,
+    weaponMaster: movedWeapon,
+    quantity: 1,
+  };
+
+  return buildCharacterDataFromRaw(characterData, newRaw);
+}
 
 function LoadoutDropZone({
   id,
@@ -100,6 +173,7 @@ function LoadoutDropZone({
 interface LoadoutEditorProps {
   characterData: CharacterData | undefined;
   isLoading: boolean;
+  isStashLoading?: boolean;
   stash: StashItemResponse[];
   disabled?: boolean;
   commitMode?: "immediate" | "deferred";
@@ -149,14 +223,21 @@ function StashItemCard({
 export function LoadoutEditor({
   characterData,
   isLoading,
+  isStashLoading = false,
   stash,
   disabled = false,
   commitMode = "immediate",
   onDraftChange,
   onRecoveredToStash,
 }: LoadoutEditorProps) {
+  const queryClient = useQueryClient();
+  const selectedUserId = useAtomValue(selectedUserIdAtom);
   const [localError, setLocalError] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  const [isChainedMutating, setIsChainedMutating] = useState(false);
+  const [stashCategory, setStashCategory] =
+    useState<StashCategoryFilter>("ALL");
+  const [stashSearchText, setStashSearchText] = useState("");
   const [inspectedTarget, setInspectedTarget] = useState<
     SlotInspectTarget | { source: "stash"; weaponMasterId: string } | null
   >(null);
@@ -195,6 +276,7 @@ export function LoadoutEditor({
   const isBusy = Boolean(
     disabled ||
     !character ||
+    isChainedMutating ||
     unequipOthersMutation.isPending ||
     baseConsumableMutation.isPending ||
     (commitMode === "immediate" &&
@@ -202,6 +284,37 @@ export function LoadoutEditor({
         syncMutation.isPending ||
         unequipAllMutation.isPending)),
   );
+
+  const totalStashQuantity = useMemo(
+    () => stash.reduce((sum, item) => sum + item.quantity, 0),
+    [stash],
+  );
+  const normalizedStashQuery = stashSearchText.trim().toLowerCase();
+  const hasActiveStashFilter =
+    stashCategory !== "ALL" || normalizedStashQuery.length > 0;
+  const filteredStash = useMemo(() => {
+    return stash.filter((item) => {
+      if (
+        stashCategory !== "ALL" &&
+        resolveStashItemKind(item) !== stashCategory
+      ) {
+        return false;
+      }
+      if (
+        normalizedStashQuery &&
+        !item.weaponMaster.name.toLowerCase().includes(normalizedStashQuery) &&
+        !item.weaponMasterId.toLowerCase().includes(normalizedStashQuery)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [stash, stashCategory, normalizedStashQuery]);
+
+  const handleResetStashFilters = () => {
+    setStashCategory("ALL");
+    setStashSearchText("");
+  };
 
   const clearErrors = () => {
     setLocalError(null);
@@ -250,8 +363,7 @@ export function LoadoutEditor({
   );
 
   const canDropInBackpack = isDraggingStash || isDraggingEquipment;
-  const canDropInStash =
-    isDraggingBackpack || (commitMode === "deferred" && isDraggingEquipment);
+  const canDropInStash = isDraggingBackpack || isDraggingEquipment;
 
   const isBackpackOver =
     canDropInBackpack &&
@@ -300,7 +412,7 @@ export function LoadoutEditor({
     weaponMasterId: string,
     equipSlotIndex: number,
   ) => {
-    if (!characterData || isBusy) return;
+    if (!characterData || !character || isBusy) return;
     const result = moveStashToEquipmentDraft(
       characterData,
       stash,
@@ -317,25 +429,59 @@ export function LoadoutEditor({
       onDraftChange?.(result.characterData, result.stash);
       return;
     }
-    const firstEmptySlot = backpack.find((slot) => slot.weaponMaster === null);
     const targetBackpackSlot = firstEmptySlot?.slotIndex ?? backpack.length;
+    const displaced =
+      characterData.raw.equipment[equipSlotIndex]?.weaponMaster ?? null;
+    const previousCharacter = characterData;
+    const previousStash = stash;
+    setIsChainedMutating(true);
     try {
+      if (displaced) {
+        const unequippedCharacter = buildUnequipToBackpackCharacter(
+          characterData,
+          equipSlotIndex,
+          targetBackpackSlot,
+        );
+        await syncMutation.mutateAsync({
+          characterId: character.id,
+          data: unequippedCharacter,
+        });
+        await moveItemMutation.mutateAsync({
+          characterId: character.id,
+          direction: "to_stash",
+          weaponMasterId: displaced.id,
+          slotIndex: targetBackpackSlot,
+        });
+      }
       await moveItemMutation.mutateAsync({
-        characterId: characterData.raw.id,
+        characterId: character.id,
         direction: "to_backpack",
         weaponMasterId,
         slotIndex: targetBackpackSlot,
       });
-      syncMutation.mutate({
-        characterId: characterData.raw.id,
+      await syncMutation.mutateAsync({
+        characterId: character.id,
         data: result.characterData,
       });
-    } catch {
-      // Error state is handled by moveItemMutation / syncMutation
+    } catch (error) {
+      if (selectedUserId) {
+        applyInventoryAndStashSnapshot(
+          queryClient,
+          selectedUserId,
+          character.id,
+          previousCharacter.raw,
+          previousStash,
+        );
+      }
+      setLocalError(
+        getLocalizedErrorMessage(error, "장비를 장착하지 못했습니다."),
+      );
+    } finally {
+      setIsChainedMutating(false);
     }
   };
 
-  const handleMoveToStash = (
+  const handleMoveToStash = async (
     slotId: string,
     weaponMasterId?: string,
     slotIndex?: number,
@@ -350,6 +496,51 @@ export function LoadoutEditor({
       }
       clearErrors();
       onDraftChange?.(result.characterData, result.stash);
+      return;
+    }
+
+    const equipIndex = equipment.findIndex((slot) => slot.id === slotId);
+    if (equipIndex !== -1) {
+      const equipSlot = equipment[equipIndex];
+      if (!equipSlot?.weaponMaster) return;
+
+      const targetBackpackSlot = firstEmptySlot?.slotIndex ?? backpack.length;
+      const intermediateCharacter = buildUnequipToBackpackCharacter(
+        characterData,
+        equipIndex,
+        targetBackpackSlot,
+      );
+      const previousCharacter = characterData;
+      const previousStash = stash;
+      clearErrors();
+      setIsChainedMutating(true);
+      try {
+        await syncMutation.mutateAsync({
+          characterId: character.id,
+          data: intermediateCharacter,
+        });
+        await moveItemMutation.mutateAsync({
+          characterId: character.id,
+          direction: "to_stash",
+          weaponMasterId: equipSlot.weaponMaster.id,
+          slotIndex: targetBackpackSlot,
+        });
+      } catch (error) {
+        if (selectedUserId) {
+          applyInventoryAndStashSnapshot(
+            queryClient,
+            selectedUserId,
+            character.id,
+            previousCharacter.raw,
+            previousStash,
+          );
+        }
+        setLocalError(
+          getLocalizedErrorMessage(error, "창고로 보관하지 못했습니다."),
+        );
+      } finally {
+        setIsChainedMutating(false);
+      }
       return;
     }
 
@@ -403,13 +594,9 @@ export function LoadoutEditor({
       droppableContainers: args.droppableContainers.filter(({ id }) => {
         if (id === BACKPACK_DROPZONE_ID) return fromStash || fromEquipment;
         if (id === STASH_DROPZONE_ID) {
-          return fromBackpack || (fromEquipment && commitMode === "deferred");
+          return fromBackpack || fromEquipment;
         }
-        return (
-          !fromStash ||
-          commitMode === "deferred" ||
-          !equipment.some((slot) => slot.id === id)
-        );
+        return true;
       }),
     };
     const collisions = args.pointerCoordinates
@@ -467,13 +654,11 @@ export function LoadoutEditor({
         return;
       }
 
-      if (commitMode === "deferred") {
-        const equipIndex = equipment.findIndex(
-          (slot) => slot.id === dropTargetId,
-        );
-        if (equipIndex !== -1) {
-          handleMoveToEquipment(weaponMasterId, equipIndex);
-        }
+      const equipIndex = equipment.findIndex(
+        (slot) => slot.id === dropTargetId,
+      );
+      if (equipIndex !== -1) {
+        void handleMoveToEquipment(weaponMasterId, equipIndex);
       }
       return;
     }
@@ -484,7 +669,7 @@ export function LoadoutEditor({
         (slot) => slot.id === draggedId,
       );
       if (draggedBackpackSlot?.weaponMaster) {
-        handleMoveToStash(
+        void handleMoveToStash(
           draggedId,
           draggedBackpackSlot.weaponMaster.id,
           draggedBackpackSlot.slotIndex,
@@ -492,13 +677,9 @@ export function LoadoutEditor({
         return;
       }
 
-      if (commitMode === "deferred") {
-        const draggedEquipSlot = equipment.find(
-          (slot) => slot.id === draggedId,
-        );
-        if (draggedEquipSlot?.weaponMaster) {
-          handleMoveToStash(draggedId);
-        }
+      const draggedEquipSlot = equipment.find((slot) => slot.id === draggedId);
+      if (draggedEquipSlot?.weaponMaster) {
+        void handleMoveToStash(draggedId);
       }
       return;
     }
@@ -529,7 +710,9 @@ export function LoadoutEditor({
     activeSlotItem?.name || activeStashItem?.weaponMaster.name;
 
   const isSlotAnimating = animatingSlotIds.length > 0;
-  useResultToast(localError, clearErrors);
+  useResultToast(localError, clearErrors, "negative", {
+    key: "loadout-mutation-error",
+  });
 
   const inspectedItem: InspectedItem | null = (() => {
     if (!inspectedTarget) return null;
@@ -546,7 +729,7 @@ export function LoadoutEditor({
 
       const isConsumable = Boolean(
         stashItem.weaponMaster.effect?.itemKind === "CONSUMABLE" ||
-          stashItem.weaponMaster.effect?.consumable,
+        stashItem.weaponMaster.effect?.consumable,
       );
       if (!isConsumable) {
         stashActions.push({
@@ -585,9 +768,6 @@ export function LoadoutEditor({
 
       stashActions.push({
         label: "가방에 넣기",
-        ...(!isConsumable && commitMode !== "deferred"
-          ? { tone: "primary" as const }
-          : {}),
         disabled: isBusy,
         onClick: () => {
           handleMoveToBackpack(stashItem.weaponMasterId);
@@ -625,22 +805,24 @@ export function LoadoutEditor({
             setInspectedTarget(null);
           },
         });
-        if (commitMode === "deferred") {
-          actions.push({
-            label: "창고로 보관",
-            disabled: isBusy,
-            onClick: () => {
-              handleMoveToStash(inspectedTarget.item.id);
-              setInspectedTarget(null);
-            },
-          });
-        }
+        actions.push({
+          label: "창고로 보관",
+          disabled: isBusy,
+          onClick: () => {
+            void handleMoveToStash(inspectedTarget.item.id);
+            setInspectedTarget(null);
+          },
+        });
       } else {
         const isConsumable = Boolean(
           baseItem.weaponData?.effect?.itemKind === "CONSUMABLE" ||
-            baseItem.weaponData?.effect?.consumable,
+          baseItem.weaponData?.effect?.consumable,
         );
-        if (isConsumable && commitMode !== "deferred" && rawSlotIndex !== undefined) {
+        if (
+          isConsumable &&
+          commitMode !== "deferred" &&
+          rawSlotIndex !== undefined
+        ) {
           actions.push({
             label: "사용",
             tone: "primary",
@@ -689,140 +871,217 @@ export function LoadoutEditor({
 
   return (
     <>
-    <DndContext
-      sensors={sensors}
-      collisionDetection={collisionDetection}
-      onDragStart={handleDragStart}
-      onDragOver={handleDragOver}
-      onDragEnd={handleDragEnd}
-      onDragCancel={handleDragCancel}
-    >
-      <SlotInteractionProvider
-        onInspectSlot={(target) => setInspectedTarget(target)}
-        isClickSuppressed={() => suppressClickRef.current}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={collisionDetection}
+        onDragStart={handleDragStart}
+        onDragOver={handleDragOver}
+        onDragEnd={handleDragEnd}
+        onDragCancel={handleDragCancel}
       >
-      <LayoutGroup id="base-inventory-group">
-
-        <div className={baseStyles.inventoryStashArea}>
-          {/* 1. 배치 장비 (6슬롯 고정, 3×2 + 일괄 해제 액션) */}
-          <div className={baseStyles.sectionPanel}>
-            <h2 className={baseStyles.sectionHeader}>
-              <span>배치 장비</span>
-              <span className={baseStyles.sectionCode}>
-                {equippedCount}/{equipment.length || 6} ·{" "}
-                {character?.weight ?? 0}/{character?.maxWeight ?? 0}kg
-              </span>
-            </h2>
-            <div className={styles.equipmentRow}>
-              <Equipment
-                characterData={characterData}
-                isLoading={isLoading}
-                layout="grid"
-              />
-              <div className={styles.equipmentActions}>
-                <button
-                  type="button"
-                  className={styles.equipmentActionButton}
-                  disabled={isBusy || equippedCount === 0}
-                  onClick={handleUnequipAll}
-                >
-                  장비 일괄 해제
-                </button>
-                <button
-                  type="button"
-                  className={styles.equipmentActionButton}
-                  disabled={isBusy || !hasOtherSurvivors}
-                  onClick={handleUnequipOthers}
-                >
-                  {unequipOthersMutation.isPending
-                    ? "해제 중…"
-                    : "타 생존자 장비 해제"}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* 2. 배치 가방 (아이템에 따라 동적 확장) */}
-          <LoadoutDropZone
-            id={BACKPACK_DROPZONE_ID}
-            enabled={!isBusy}
-            over={isBackpackOver}
-            ready={canDropInBackpack && !isBackpackOver}
-            style={{ overflow: isSlotAnimating ? "visible" : undefined }}
-          >
-            <h2 className={baseStyles.sectionHeader}>
-              <span>배치 가방</span>
-            </h2>
-            {filledInventoryItems.length === 0 ? (
-              <div className={styles.emptyDropArea({ over: isBackpackOver })}>
-                가방이 비어 있습니다.
-              </div>
-            ) : (
-              <div className={styles.slotGrid}>
-                <SlotManager items={filledInventoryItems}>
-                  {(item) => (
-                    <BackpackSlot
-                      item={item}
-                      index={
-                        backpack.find((slot) => slot.id === item.id)?.slotIndex
-                      }
-                    />
-                  )}
-                </SlotManager>
-              </div>
-            )}
-          </LoadoutDropZone>
-
-          {/* 3. 거점 공용 창고 */}
-          <LoadoutDropZone
-            id={STASH_DROPZONE_ID}
-            enabled={!isBusy}
-            over={isStashOver}
-            ready={canDropInStash && !isStashOver}
-          >
-            <h2 className={baseStyles.sectionHeader}>
-              <span>거점 공용 창고</span>
-              <span className={baseStyles.sectionCode}>
-                {stash.length}개
-              </span>
-            </h2>
-            {stash.length === 0 ? (
-              <div className={styles.emptyDropArea({ over: isStashOver })}>
-                보관 중인 물품이 없습니다.
-              </div>
-            ) : (
-              <div className={styles.slotGrid}>
-                {stash.map((item) => (
-                  <StashItemCard
-                    key={item.id}
-                    item={item}
-                    disabled={isBusy}
-                    onInspect={(targetItem) => {
-                      if (suppressClickRef.current) return;
-                      setInspectedTarget({
-                        source: "stash",
-                        weaponMasterId: targetItem.weaponMasterId,
-                      });
-                    }}
+        <SlotInteractionProvider
+          onInspectSlot={(target) => setInspectedTarget(target)}
+          isClickSuppressed={() => suppressClickRef.current}
+        >
+          <LayoutGroup id="base-inventory-group">
+            <div className={baseStyles.inventoryStashArea}>
+              {/* 1. 배치 장비 (6슬롯 고정, 3×2 + 일괄 해제 액션) */}
+              <div className={baseStyles.sectionPanel}>
+                <h2 className={baseStyles.sectionHeader}>
+                  <span>배치 장비</span>
+                  <span className={baseStyles.sectionCode}>
+                    {equippedCount}/{equipment.length || 6} ·{" "}
+                    {character?.weight ?? 0}/{character?.maxWeight ?? 0}kg
+                  </span>
+                </h2>
+                <div className={styles.equipmentRow}>
+                  <Equipment
+                    characterData={characterData}
+                    isLoading={isLoading}
+                    layout="grid"
                   />
-                ))}
+                  <div className={styles.equipmentActions}>
+                    <button
+                      type="button"
+                      className={styles.equipmentActionButton}
+                      disabled={isBusy || equippedCount === 0}
+                      onClick={handleUnequipAll}
+                    >
+                      장비 일괄 해제
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.equipmentActionButton}
+                      disabled={isBusy || !hasOtherSurvivors}
+                      onClick={handleUnequipOthers}
+                    >
+                      {unequipOthersMutation.isPending
+                        ? "해제 중…"
+                        : "타 생존자 장비 해제"}
+                    </button>
+                  </div>
+                </div>
               </div>
-            )}
-          </LoadoutDropZone>
-        </div>
 
-        <DragOverlay dropAnimation={null}>
-          {activeOverlayName && (
-            <div className={styles.slotOverlay}>{activeOverlayName}</div>
-          )}
-        </DragOverlay>
-      </LayoutGroup>
-      </SlotInteractionProvider>
-    </DndContext>
-    <ItemDetailModal
-      item={inspectedItem}
-      onClose={() => setInspectedTarget(null)}
-    />
+              {/* 2. 배치 가방 (아이템에 따라 동적 확장) */}
+              <LoadoutDropZone
+                id={BACKPACK_DROPZONE_ID}
+                enabled={!isBusy}
+                over={isBackpackOver}
+                ready={canDropInBackpack && !isBackpackOver}
+                style={{ overflow: isSlotAnimating ? "visible" : undefined }}
+              >
+                <h2 className={baseStyles.sectionHeader}>
+                  <span>배치 가방</span>
+                </h2>
+                {isLoading ? (
+                  <div
+                    className={styles.slotGrid}
+                    aria-busy="true"
+                    aria-label="배치 가방 불러오는 중"
+                  >
+                    {BACKPACK_SKELETON_SLOTS.map((slotIndex) => (
+                      <div
+                        key={slotIndex}
+                        className={styles.skeletonSlot}
+                        aria-hidden="true"
+                      />
+                    ))}
+                  </div>
+                ) : filledInventoryItems.length === 0 ? (
+                  <div
+                    className={styles.emptyDropArea({ over: isBackpackOver })}
+                  >
+                    가방이 비어 있습니다.
+                  </div>
+                ) : (
+                  <div className={styles.slotGrid}>
+                    <SlotManager items={filledInventoryItems}>
+                      {(item) => (
+                        <BackpackSlot
+                          item={item}
+                          index={
+                            backpack.find((slot) => slot.id === item.id)
+                              ?.slotIndex
+                          }
+                        />
+                      )}
+                    </SlotManager>
+                  </div>
+                )}
+              </LoadoutDropZone>
+
+              {/* 3. 거점 공용 창고 */}
+              <LoadoutDropZone
+                id={STASH_DROPZONE_ID}
+                enabled={!isBusy}
+                over={isStashOver}
+                ready={canDropInStash && !isStashOver}
+              >
+                <h2 className={baseStyles.sectionHeader}>
+                  <span>거점 공용 창고</span>
+                  <span className={baseStyles.sectionCode}>
+                    {isStashLoading
+                      ? "—"
+                      : `${stash.length.toLocaleString()}종 · 총 ${totalStashQuantity.toLocaleString()}개`}
+                  </span>
+                </h2>
+                <div className={styles.stashToolbar}>
+                  <div
+                    className={styles.filterTabGroup}
+                    role="tablist"
+                    aria-label="창고 품목 분류"
+                  >
+                    {STASH_CATEGORY_FILTERS.map((filter) => (
+                      <button
+                        key={filter.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={stashCategory === filter.id}
+                        disabled={isStashLoading}
+                        className={styles.filterTab({
+                          active: stashCategory === filter.id,
+                        })}
+                        onClick={() => setStashCategory(filter.id)}
+                      >
+                        {filter.label}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="search"
+                    className={styles.searchInput}
+                    placeholder="품목명 검색..."
+                    value={stashSearchText}
+                    disabled={isStashLoading}
+                    onChange={(event) => setStashSearchText(event.target.value)}
+                    aria-label="창고 품목명 검색"
+                  />
+                </div>
+                {isStashLoading ? (
+                  <div
+                    className={styles.slotGrid}
+                    aria-busy="true"
+                    aria-label="거점 공용 창고 불러오는 중"
+                  >
+                    {STASH_SKELETON_SLOTS.map((slotIndex) => (
+                      <div
+                        key={slotIndex}
+                        className={styles.skeletonSlot}
+                        aria-hidden="true"
+                      />
+                    ))}
+                  </div>
+                ) : stash.length === 0 ? (
+                  <div className={styles.emptyDropArea({ over: isStashOver })}>
+                    보관 중인 물품이 없습니다.
+                  </div>
+                ) : filteredStash.length === 0 ? (
+                  <div className={styles.emptyDropArea({ over: isStashOver })}>
+                    <span>조건에 일치하는 물품이 없습니다.</span>
+                    {hasActiveStashFilter && (
+                      <button
+                        type="button"
+                        className={styles.resetFilterButton}
+                        onClick={handleResetStashFilters}
+                      >
+                        필터 초기화
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className={styles.slotGrid}>
+                    {filteredStash.map((item) => (
+                      <StashItemCard
+                        key={item.id}
+                        item={item}
+                        disabled={isBusy}
+                        onInspect={(targetItem) => {
+                          if (suppressClickRef.current) return;
+                          setInspectedTarget({
+                            source: "stash",
+                            weaponMasterId: targetItem.weaponMasterId,
+                          });
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </LoadoutDropZone>
+            </div>
+
+            <DragOverlay dropAnimation={null}>
+              {activeOverlayName && (
+                <div className={styles.slotOverlay}>{activeOverlayName}</div>
+              )}
+            </DragOverlay>
+          </LayoutGroup>
+        </SlotInteractionProvider>
+      </DndContext>
+      <ItemDetailModal
+        item={inspectedItem}
+        onClose={() => setInspectedTarget(null)}
+      />
     </>
   );
 }
