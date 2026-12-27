@@ -5,6 +5,7 @@ import { battleLogAtom, processedEventsAtom } from "@/atoms/globalAtom";
 import { focusPlayerTriggerAtom } from "@/atoms/raidAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
+import { formatFoodBuffLabel, STAT_LABELS } from "@/utils/uiCopy";
 
 import defaultSurvivorPortrait from "../../assets/survivor-portrait-tranparent.png";
 import * as styles from "./FieldCharacterInfo.css";
@@ -73,25 +74,7 @@ const FieldCharacterInfo = () => {
   const hpTone = hpRatio <= 0.3 ? "negative" : "positive";
 
   const activeBuff = characterData?.raw.activeFoodBuff;
-  const buffLabel = activeBuff
-    ? [
-        activeBuff.maxHpBonus ? `MAXHP +${activeBuff.maxHpBonus}` : null,
-        activeBuff.meleeDamageBonus
-          ? `MELEE +${activeBuff.meleeDamageBonus}`
-          : null,
-        activeBuff.rangedCooldownReductionTicks
-          ? `RANGED -${activeBuff.rangedCooldownReductionTicks}t`
-          : null,
-        activeBuff.critChanceBonus
-          ? `CRIT +${Math.round(activeBuff.critChanceBonus * 100)}%`
-          : null,
-        activeBuff.tagDamageBonus
-          ? `[${activeBuff.tagDamageBonus.tag}] +${activeBuff.tagDamageBonus.amount}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : null;
+  const buffLabel = formatFoodBuffLabel(activeBuff);
   const isBuffActive = (characterData?.raw.fatigue ?? 0) > 0;
 
   return (
@@ -118,7 +101,7 @@ const FieldCharacterInfo = () => {
 
       <div className={styles.gaugeSection}>
         <div className={styles.labelRow}>
-          <p className={styles.metricLabel}>HP</p>
+          <p className={styles.metricLabel}>{STAT_LABELS.hp}</p>
           <div className={styles.metricValueGroup}>
             {stats.shield > 0 && (
               <p className={styles.shieldValue}>SHD +{stats.shield}</p>
@@ -142,7 +125,7 @@ const FieldCharacterInfo = () => {
 
       <div className={styles.gaugeSection}>
         <div className={styles.labelRow}>
-          <p className={styles.metricLabel}>STM</p>
+          <p className={styles.metricLabel}>{STAT_LABELS.stamina}</p>
           <p className={styles.metricValue({ critical: false })}>
             <RollingNumber value={stats.stamina} />/{stats.maxStamina}
           </p>

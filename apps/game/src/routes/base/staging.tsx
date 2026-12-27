@@ -56,6 +56,7 @@ import {
   findShortestPath,
 } from "@/utils/pathfinding";
 import { getLocalizedErrorMessage } from "@/utils/request";
+import { STAT_LABELS } from "@/utils/uiCopy";
 
 import { nodes as mapNodes } from "../../../../../packages/types/src/assets/map_graph.json";
 import * as styles from "./staging.css";
@@ -412,15 +413,15 @@ function ExpeditionStagingScreen() {
                 };
               });
 
-                const selectedPathPoints = (
-                  entryDetails.find(
-                    (entry) => entry.nodeId === effectiveStartNodeId,
-                  )?.path ?? []
-                )
-                  .map((id) => mapNodes[id])
-                  .filter((node) => node !== undefined)
-                  .map((node) => `${node.x},${node.y}`)
-                  .join(" ");
+              const selectedPathPoints = (
+                entryDetails.find(
+                  (entry) => entry.nodeId === effectiveStartNodeId,
+                )?.path ?? []
+              )
+                .map((id) => mapNodes[id])
+                .filter((node) => node !== undefined)
+                .map((node) => `${node.x},${node.y}`)
+                .join(" ");
 
               return (
                 <>
@@ -515,7 +516,7 @@ function ExpeditionStagingScreen() {
                             </div>
                             <span className={styles.entryMeta}>
                               탈출구까지 +{formatRaidTime(travelMinutes)} · -
-                              {fatigueCost} ENG
+                              {fatigueCost} {STAT_LABELS.fatigue}
                             </span>
                             {materialNames.length > 0 && (
                               <span className={styles.entryMaterials}>
@@ -601,7 +602,9 @@ function ExpeditionStagingScreen() {
             >
               <button
                 type="button"
-                disabled={!rulesQuery.data || startRaid.isPending || isMutatingInventory}
+                disabled={
+                  !rulesQuery.data || startRaid.isPending || isMutatingInventory
+                }
                 className={styles.floatingCtaButton}
                 onClick={handleConfirmDeploy}
               >

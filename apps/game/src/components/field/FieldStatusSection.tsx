@@ -14,6 +14,7 @@ import { RollingNumber } from "@/components/common/RollingValue";
 import FieldCharacterInfo from "@/components/field/FieldCharacterInfo";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { estimateSpentFatigueAtProgress } from "@/utils/pathfinding";
+import { STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./FieldStatusSection.css";
 
@@ -23,7 +24,9 @@ interface FieldStatusSectionProps {
   discardMode?: boolean;
 }
 
-const FieldStatusSection = ({ discardMode = false }: FieldStatusSectionProps) => {
+const FieldStatusSection = ({
+  discardMode = false,
+}: FieldStatusSectionProps) => {
   const { data } = useGetCharacter();
   const log = useAtomValue(battleLogAtom);
   const isCombat = useAtomValue(isCombatAtom);
@@ -76,7 +79,7 @@ const FieldStatusSection = ({ discardMode = false }: FieldStatusSectionProps) =>
           aria-hidden={discardMode}
         >
           <div className={styles.cellHeader}>
-            <p className={styles.widgetLabel}>ENG</p>
+            <p className={styles.widgetLabel}>{STAT_LABELS.fatigue}</p>
           </div>
           <p
             className={styles.capacityText({

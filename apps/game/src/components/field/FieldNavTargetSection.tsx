@@ -94,6 +94,7 @@ import {
   resolveBuildingImage,
   STATIC_RECOMMENDED_DESTINATIONS,
 } from "@/utils/recommendedDestinations";
+import { STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./FieldNavTargetSection.css";
 
@@ -238,7 +239,10 @@ const FieldNavTargetSection = () => {
     const list: { id: string; name: string }[] = [];
     for (const eqItem of character?.equipment ?? []) {
       if (eqItem.weaponMaster) {
-        list.push({ id: eqItem.weaponMaster.id, name: eqItem.weaponMaster.name });
+        list.push({
+          id: eqItem.weaponMaster.id,
+          name: eqItem.weaponMaster.name,
+        });
       }
     }
     for (const invItem of character?.inventory ?? []) {
@@ -371,7 +375,9 @@ const FieldNavTargetSection = () => {
   }, [playerCoords, nodeId]);
 
   const targetBuilding =
-    targetBuildingId !== null ? ALL_BUILDINGS_BY_ID.get(targetBuildingId) : undefined;
+    targetBuildingId !== null
+      ? ALL_BUILDINGS_BY_ID.get(targetBuildingId)
+      : undefined;
   const targetLandmark =
     targetBuilding?.name !== undefined
       ? targetBuilding
@@ -454,7 +460,13 @@ const FieldNavTargetSection = () => {
   ) => {
     if (!character || !activeBuilding || !canAct) return;
     buildingAction.mutate(
-      { characterId: character.id, action, recipeId, choiceId, materialItemIds },
+      {
+        characterId: character.id,
+        action,
+        recipeId,
+        choiceId,
+        materialItemIds,
+      },
       {
         onSuccess: (res) => {
           if (res.battleLog) {
@@ -521,7 +533,9 @@ const FieldNavTargetSection = () => {
     let minMinutes = Infinity;
     for (const dest of matchingLandmarks) {
       const path =
-        dest.nodeId === nodeId ? [nodeId] : findShortestPath(nodeId, dest.nodeId);
+        dest.nodeId === nodeId
+          ? [nodeId]
+          : findShortestPath(nodeId, dest.nodeId);
       const minutes = estimatePathTravelMinutes(
         path,
         dest.buildingId !== undefined,
@@ -647,13 +661,17 @@ const FieldNavTargetSection = () => {
   );
 
   const hasBuildingEvent = Boolean(
-    activeBuilding && activeDistrict && !isMoving && !isCombat && character?.isRaiding,
+    activeBuilding &&
+    activeDistrict &&
+    !isMoving &&
+    !isCombat &&
+    character?.isRaiding,
   );
   const canReenterBuilding = Boolean(
     hasBuildingEvent &&
-      isBuildingDismissed &&
-      !isCurrentBuildingCompleted &&
-      !isActiveBuildingUnsearchable,
+    isBuildingDismissed &&
+    !isCurrentBuildingCompleted &&
+    !isActiveBuildingUnsearchable,
   );
   const hasPendingLoot = Boolean(
     pendingLoot.length > 0 && !isMoving && !isCombat && character?.isRaiding,
@@ -672,7 +690,11 @@ const FieldNavTargetSection = () => {
 
   const handleClaimItem = (lootId: string) => {
     if (!character || !canAct) return;
-    lootAction.mutate({ characterId: character.id, action: "CLAIM_ITEM", lootId });
+    lootAction.mutate({
+      characterId: character.id,
+      action: "CLAIM_ITEM",
+      lootId,
+    });
   };
 
   const handleClaimAll = () => {
@@ -726,578 +748,740 @@ const FieldNavTargetSection = () => {
               </div>
             </div>
 
-      <div>
-        <div
-          id={recommendListId}
-          className={styles.bodySection({ visible: isRecommendOpen })}
-          inert={!isRecommendOpen}
-        >
-          <div className={styles.bodyContent}>
-            <div className={styles.modeSwitch} role="tablist" aria-label="목록 전환">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={navListMode === "BUILDING"}
-                className={styles.modeSwitchBtn({
-                  active: navListMode === "BUILDING",
-                })}
-                onClick={() => setNavListMode("BUILDING")}
-              >
-                {navListMode === "BUILDING" && (
-                  <motion.span
-                    layoutId={modeSwitchLayoutId}
-                    className={styles.modeSwitchIndicator}
-                    transition={
-                      reduceMotion
-                        ? { duration: 0 }
-                        : { type: "spring", stiffness: 460, damping: 34 }
-                    }
-                    aria-hidden="true"
-                  />
-                )}
-                <span className={styles.modeSwitchBtnInner}>
-                  <RiBuilding2Line aria-hidden="true" />
-                  <span>건물</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={navListMode === "ITEM"}
-                className={styles.modeSwitchBtn({
-                  active: navListMode === "ITEM",
-                })}
-                onClick={() => setNavListMode("ITEM")}
-              >
-                {navListMode === "ITEM" && (
-                  <motion.span
-                    layoutId={modeSwitchLayoutId}
-                    className={styles.modeSwitchIndicator}
-                    transition={
-                      reduceMotion
-                        ? { duration: 0 }
-                        : { type: "spring", stiffness: 460, damping: 34 }
-                    }
-                    aria-hidden="true"
-                  />
-                )}
-                <span className={styles.modeSwitchBtnInner}>
-                  <RiHammerLine aria-hidden="true" />
-                  <span>아이템</span>
-                </span>
-              </button>
-            </div>
-            <div className={styles.recommendList}>
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={navListMode}
-                  className={styles.recommendTabPanel}
-                  initial={
-                    reduceMotion
-                      ? false
-                      : { opacity: 0, x: navListMode === "ITEM" ? 16 : -16 }
-                  }
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={
-                    reduceMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, x: navListMode === "ITEM" ? -16 : 16 }
-                  }
-                  transition={
-                    reduceMotion
-                      ? { duration: 0 }
-                      : { duration: 0.16, ease: "easeOut" }
-                  }
-                >
-                  {navListMode === "BUILDING" ? (
-                recommendedDestinations.length === 0 ? (
-                  <p className={styles.recommendEmpty}>
-                    표시할 추천 목적지가 없습니다.
-                  </p>
-                ) : (() => {
-                  const usedCraftSet = new Set(
-                    exploration?.usedCraftBuildingIds ?? [],
-                  );
-                  const seenFacilityCategories = new Set<string>();
-                  const coreDestinations = recommendedDestinations.filter(
-                    (d) => {
-                      if (
-                        d.category === "MISSION" ||
-                        d.category === "EXTRACTION" ||
-                        d.isCurrent
-                      ) {
-                        return true;
-                      }
-                      if (d.buildingCategory) {
-                        if (
-                          d.buildingId !== undefined &&
-                          usedCraftSet.has(d.buildingId)
-                        ) {
-                          return false;
-                        }
-                        if (seenFacilityCategories.has(d.buildingCategory)) {
-                          return false;
-                        }
-                        seenFacilityCategories.add(d.buildingCategory);
-                        return true;
-                      }
-                      return false;
-                    },
-                  );
-                  const hiddenCount =
-                    recommendedDestinations.length - coreDestinations.length;
-                  const visibleDestinations = showAllDestinations
-                    ? recommendedDestinations
-                    : coreDestinations;
-                  return (
-                    <>
-                      {visibleDestinations.map((dest) => {
-                    const isCurrent = dest.isCurrent;
-                    const isSelected =
-                      dest.buildingId !== undefined
-                        ? targetBuildingId === dest.buildingId
-                        : targetBuildingId === null && targetNodeId === dest.nodeId;
-                    const categoryLabel =
-                      dest.category === "MISSION"
-                        ? "임무"
-                        : dest.category === "EXTRACTION"
-                          ? "탈출"
-                          : dest.category === "DISTRICT"
-                            ? "재료구역"
-                            : dest.buildingCategory
-                              ? BUILDING_CATEGORY_LABELS[dest.buildingCategory]
-                              : "거점";
-                    const backdropImage = dest.buildingCategory
-                      ? BUILDING_CATEGORY_IMAGES[dest.buildingCategory]
-                      : undefined;
-                    const targetBuilding = dest.buildingId
-                      ? ALL_BUILDINGS_BY_ID.get(dest.buildingId)
-                      : undefined;
-                    const craftTierBadge =
-                      targetBuilding && dest.buildingCategory
-                        ? resolveBuildingMaxCraftTier(targetBuilding) === 2
-                          ? "T1·T2"
-                          : "T1"
-                        : null;
-                    const lockdownMinute = targetBuilding
-                      ? resolveBuildingLockdownMinute(
-                          targetBuilding,
-                          character?.activeRaid?.id ?? "",
-                        )
-                      : Number.POSITIVE_INFINITY;
-                    const remainingLockdown = Number.isFinite(lockdownMinute)
-                      ? lockdownMinute - (character?.activeRaid?.time ?? 0)
-                      : Number.POSITIVE_INFINITY;
-                    const isDestLocked =
-                      Number.isFinite(remainingLockdown) &&
-                      remainingLockdown <= 0;
-                    const isDestWarning =
-                      !isDestLocked &&
-                      Number.isFinite(remainingLockdown) &&
-                      remainingLockdown <= LOCKDOWN_WARNING_MINUTES;
-                    return (
-                      <button
-                        key={dest.id}
-                        type="button"
-                        className={styles.recommendItem({ active: isSelected })}
-                        aria-pressed={isSelected}
-                        disabled={!canAct || isCurrent || isDestLocked}
-                        onClick={() => handleSelectRecommendation(dest)}
-                      >
-                        {backdropImage && (
-                          <span
-                            aria-hidden="true"
-                            className={styles.recommendBackdrop}
-                            style={{ backgroundImage: `url(${backdropImage})` }}
-                          />
-                        )}
-                        <div className={styles.recommendInfo}>
-                          <div className={styles.recommendMeta}>
-                            <span className={styles.recommendTag}>
-                              {categoryLabel}
-                            </span>
-                            {craftTierBadge && (
-                              <span className={styles.recommendTag}>
-                                {craftTierBadge}
-                              </span>
-                            )}
-                            {isDestLocked && (
-                              <span className={styles.lockdownWarningBadge}>
-                                봉쇄됨
-                              </span>
-                            )}
-                            {isDestWarning && (
-                              <span className={styles.lockdownWarningBadge}>
-                                봉쇄 {Math.max(1, remainingLockdown)}분 전
-                              </span>
-                            )}
-                          </div>
-                          <span className={styles.recommendName}>
-                            {dest.name}
-                          </span>
-                        </div>
-                        <span className={styles.recommendTime}>
-                          {isCurrent
-                            ? "현재 위치"
-                            : dest.fatigueCost > 0
-                              ? `+${formatRaidTime(dest.travelMinutes)} · -${dest.fatigueCost} ENG`
-                              : `+${formatRaidTime(dest.travelMinutes)}`}
-                        </span>
-                      </button>
-                    );
-                      })}
-                      {hiddenCount > 0 && (
-                        <button
-                          type="button"
-                          className={styles.showMoreBtn}
-                          onClick={() =>
-                            setShowAllDestinations((prev) => !prev)
-                          }
-                        >
-                          {showAllDestinations
-                            ? "핵심 목적지만 보기"
-                            : `전체 목적지 보기 (+${hiddenCount})`}
-                        </button>
-                      )}
-                    </>
-                  );
-                })()
-              ) : (() => {
-                const sortedRecipes = [...CRAFTING_RECIPES].sort((a, b) => {
-                  const aBase = ownedWeapons.some((w) =>
-                    matchesRecipeBase(a, w),
-                  );
-                  const bBase = ownedWeapons.some((w) =>
-                    matchesRecipeBase(b, w),
-                  );
-                  const aMats =
-                    pickDefaultCraftMaterials(a, materialStock) !== null;
-                  const bMats =
-                    pickDefaultCraftMaterials(b, materialStock) !== null;
-                  const aScore = (aBase ? 2 : 0) + (aBase && aMats ? 1 : 0);
-                  const bScore = (bBase ? 2 : 0) + (bBase && bMats ? 1 : 0);
-                  return bScore - aScore;
-                });
-                const upgradeableRecipes = sortedRecipes.filter((recipe) =>
-                  ownedWeapons.some((w) => matchesRecipeBase(recipe, w)),
-                );
-                const visibleRecipes = showAllRecipes
-                  ? sortedRecipes
-                  : upgradeableRecipes;
-                const hasHiddenRecipes =
-                  sortedRecipes.length > upgradeableRecipes.length;
-
-                return (
-                  <>
-                    {visibleRecipes.length === 0 ? (
-                      <p className={styles.recommendEmpty}>
-                        현재 보유 장비로 업그레이드 가능한 레시피가 없습니다.
-                      </p>
-                    ) : (
-                      visibleRecipes.map((recipe) => {
-                  const resultCatalog = getCatalogItemById(
-                    recipe.resultEquipmentId,
-                  );
-                  const resultName =
-                    resultCatalog?.name ?? recipe.resultEquipmentId;
-                  const baseName =
-                    getCatalogItemById(recipe.baseEquipmentId)?.name ??
-                    recipe.baseEquipmentId;
-                  const itemBackdrop = resolveItemImageSrc(
-                    recipe.resultEquipmentId,
-                    resultName,
-                  );
-                  const hasBase = ownedWeapons.some((w) =>
-                    matchesRecipeBase(recipe, w),
-                  );
-                  const isCardSelected = pinnedRecipeId === recipe.id;
-
-                  return (
-                    <div
-                      key={recipe.id}
-                      role="button"
-                      tabIndex={0}
-                      className={styles.recipeCard({ active: isCardSelected })}
-                      onClick={() => handleSelectRecipeCard(recipe)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          handleSelectRecipeCard(recipe);
-                        }
-                      }}
-                    >
-                      {itemBackdrop && (
-                        <span
-                          aria-hidden="true"
-                          className={styles.recipeBackdropWrap}
-                        >
-                          <span
-                            className={styles.recipeBackdrop}
-                            style={{ backgroundImage: `url(${itemBackdrop})` }}
-                          />
-                        </span>
-                      )}
-                      <div className={styles.recipeCardContent}>
-                        <div className={styles.recipeHeader}>
-                          <div className={styles.recipeTitleGroup}>
-                            <span className={styles.recommendTag}>
-                              T{recipe.tier} ·{" "}
-                              {BUILDING_CATEGORY_LABELS[recipe.buildingCategory]}
-                            </span>
-                            <span className={styles.recipeName}>
-                              {resultName}
-                            </span>
-                          </div>
-                          {resultCatalog && (
-                            <button
-                              type="button"
-                              className={styles.recipeDetailBtn}
-                              aria-label={`${resultName} 상세 보기`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setInspectedRecipeItem({
-                                  id: resultCatalog.id,
-                                  masterId: resultCatalog.id,
-                                  name: resultCatalog.name,
-                                  iconKey: resultCatalog.iconKey,
-                                  weight: resultCatalog.weight,
-                                  value: resultCatalog.value,
-                                  weaponData: resultCatalog,
-                                });
-                              }}
-                            >
-                              <RiSearchLine size={14} aria-hidden="true" />
-                            </button>
-                          )}
-                        </div>
-                        <div className={styles.recipeIngredientsRow}>
-                          <button
-                            type="button"
-                            className={styles.recipeBaseBadge({
-                              owned: hasBase,
-                              selected:
-                                isCardSelected &&
-                                selectedMaterialId === recipe.baseEquipmentId,
-                            })}
-                            onClick={(e) => handleSelectBaseEquipment(e, recipe)}
-                          >
-                            {baseName}
-                          </button>
-                          {recipe.materialSlots.map((tag, slotIndex) => {
-                            const hasMat = isCraftSlotOwned(
-                              recipe,
-                              slotIndex,
-                              materialStock,
-                            );
-                            const isMatSelected =
-                              isCardSelected &&
-                              selectedMaterialId === `slot:${slotIndex}`;
-                            return (
-                              <button
-                                key={`${tag}-${slotIndex}`}
-                                type="button"
-                                className={styles.ingredientChip({
-                                  owned: hasMat,
-                                  selected: isMatSelected,
-                                })}
-                                onClick={(e) =>
-                                  handleSelectIngredient(e, recipe, slotIndex)
-                                }
-                              >
-                                {CRAFT_TAG_LABELS[tag]}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                      })
-                    )}
-                    {hasHiddenRecipes && (
-                      <button
-                        type="button"
-                        className={styles.showMoreBtn}
-                        onClick={() => setShowAllRecipes((prev) => !prev)}
-                      >
-                        {showAllRecipes
-                          ? "보유 장비 업그레이드만 보기"
-                          : `전체 레시피 보기 (${sortedRecipes.length})`}
-                      </button>
-                    )}
-                  </>
-                );
-              })()}
-                </motion.div>
-              </AnimatePresence>
-            </div>
-          </div>
-        </div>
-        <div
-          className={styles.bodySection({ visible: !isRecommendOpen })}
-          inert={isRecommendOpen}
-        >
-          <div className={styles.bodyContent}>
-            <div className={styles.telemetryGroup}>
-              <div className={styles.telemetryGrid}>
-                <div className={styles.telemetryCell}>
-                  <span className={styles.cellLabel}>경과 시간</span>
-                  <RollingText
-                    className={styles.cellValue}
-                    value={formatRaidTime(displayCurrentTime)}
-                    direction={isMoving ? "up" : undefined}
-                  />
-                </div>
-                <div className={styles.telemetryCell}>
-                  <span className={styles.cellLabel}>예상 소모</span>
-                  <span className={styles.cellValueRow}>
-                    <RollingText
-                      className={styles.cellValue}
-                      value={
-                        travelMinutes > 0
-                          ? `+${formatRaidTime(
-                              isExhausted && !isMoving
-                                ? baseTravelMinutes
-                                : displayRemainingMinutes,
-                            )}`
-                          : "—"
-                      }
-                      direction={isMoving && travelMinutes > 0 ? "down" : undefined}
-                    />
-                    {isExhausted && !isMoving && travelMinutes > 0 && (
-                      <span className={styles.exhaustedMultiplier}>×1.5</span>
-                    )}
-                  </span>
-                </div>
-                <div className={styles.telemetryCell}>
-                  <span className={styles.cellLabel}>예상 도착</span>
-                  <span className={styles.cellValue}>
-                    {travelMinutes > 0 ? formatRaidTime(estimatedTime) : "—"}
-                  </span>
-                </div>
-              </div>
-
+            <div>
               <div
-                className={styles.pathRiskLegendWrap({
-                  visible: targetNodeId !== null && travelMinutes > 0,
-                })}
-                aria-hidden={!(targetNodeId !== null && travelMinutes > 0)}
+                id={recommendListId}
+                className={styles.bodySection({ visible: isRecommendOpen })}
+                inert={!isRecommendOpen}
               >
-                <div className={styles.pathRiskLegendInner}>
-                  <div className={styles.pathRiskLegend} aria-label="경로 위험도 범례">
-                    <span className={styles.pathRiskItem}>
-                      <span className={styles.pathRiskSwatch({ tier: "safe" })} aria-hidden="true" />
-                      안전 구간
-                    </span>
-                    <span className={styles.pathRiskItem}>
-                      <span className={styles.pathRiskSwatch({ tier: "medium" })} aria-hidden="true" />
-                      보통 구간
-                    </span>
-                    <span className={styles.pathRiskItem}>
-                      <span className={styles.pathRiskSwatch({ tier: "high" })} aria-hidden="true" />
-                      높은 위험
-                    </span>
+                <div className={styles.bodyContent}>
+                  <div
+                    className={styles.modeSwitch}
+                    role="tablist"
+                    aria-label="목록 전환"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={navListMode === "BUILDING"}
+                      className={styles.modeSwitchBtn({
+                        active: navListMode === "BUILDING",
+                      })}
+                      onClick={() => setNavListMode("BUILDING")}
+                    >
+                      {navListMode === "BUILDING" && (
+                        <motion.span
+                          layoutId={modeSwitchLayoutId}
+                          className={styles.modeSwitchIndicator}
+                          transition={
+                            reduceMotion
+                              ? { duration: 0 }
+                              : { type: "spring", stiffness: 460, damping: 34 }
+                          }
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className={styles.modeSwitchBtnInner}>
+                        <RiBuilding2Line aria-hidden="true" />
+                        <span>건물</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={navListMode === "ITEM"}
+                      className={styles.modeSwitchBtn({
+                        active: navListMode === "ITEM",
+                      })}
+                      onClick={() => setNavListMode("ITEM")}
+                    >
+                      {navListMode === "ITEM" && (
+                        <motion.span
+                          layoutId={modeSwitchLayoutId}
+                          className={styles.modeSwitchIndicator}
+                          transition={
+                            reduceMotion
+                              ? { duration: 0 }
+                              : { type: "spring", stiffness: 460, damping: 34 }
+                          }
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className={styles.modeSwitchBtnInner}>
+                        <RiHammerLine aria-hidden="true" />
+                        <span>아이템</span>
+                      </span>
+                    </button>
+                  </div>
+                  <div className={styles.recommendList}>
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={navListMode}
+                        className={styles.recommendTabPanel}
+                        initial={
+                          reduceMotion
+                            ? false
+                            : {
+                                opacity: 0,
+                                x: navListMode === "ITEM" ? 16 : -16,
+                              }
+                        }
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : {
+                                opacity: 0,
+                                x: navListMode === "ITEM" ? -16 : 16,
+                              }
+                        }
+                        transition={
+                          reduceMotion
+                            ? { duration: 0 }
+                            : { duration: 0.16, ease: "easeOut" }
+                        }
+                      >
+                        {navListMode === "BUILDING" ? (
+                          recommendedDestinations.length === 0 ? (
+                            <p className={styles.recommendEmpty}>
+                              표시할 추천 목적지가 없습니다.
+                            </p>
+                          ) : (
+                            (() => {
+                              const usedCraftSet = new Set(
+                                exploration?.usedCraftBuildingIds ?? [],
+                              );
+                              const seenFacilityCategories = new Set<string>();
+                              const coreDestinations =
+                                recommendedDestinations.filter((d) => {
+                                  if (
+                                    d.category === "MISSION" ||
+                                    d.category === "EXTRACTION" ||
+                                    d.isCurrent
+                                  ) {
+                                    return true;
+                                  }
+                                  if (d.buildingCategory) {
+                                    if (
+                                      d.buildingId !== undefined &&
+                                      usedCraftSet.has(d.buildingId)
+                                    ) {
+                                      return false;
+                                    }
+                                    if (
+                                      seenFacilityCategories.has(
+                                        d.buildingCategory,
+                                      )
+                                    ) {
+                                      return false;
+                                    }
+                                    seenFacilityCategories.add(
+                                      d.buildingCategory,
+                                    );
+                                    return true;
+                                  }
+                                  return false;
+                                });
+                              const hiddenCount =
+                                recommendedDestinations.length -
+                                coreDestinations.length;
+                              const visibleDestinations = showAllDestinations
+                                ? recommendedDestinations
+                                : coreDestinations;
+                              return (
+                                <>
+                                  {visibleDestinations.map((dest) => {
+                                    const isCurrent = dest.isCurrent;
+                                    const isSelected =
+                                      dest.buildingId !== undefined
+                                        ? targetBuildingId === dest.buildingId
+                                        : targetBuildingId === null &&
+                                          targetNodeId === dest.nodeId;
+                                    const categoryLabel =
+                                      dest.category === "MISSION"
+                                        ? "임무"
+                                        : dest.category === "EXTRACTION"
+                                          ? "탈출"
+                                          : dest.category === "DISTRICT"
+                                            ? "재료구역"
+                                            : dest.buildingCategory
+                                              ? BUILDING_CATEGORY_LABELS[
+                                                  dest.buildingCategory
+                                                ]
+                                              : "거점";
+                                    const backdropImage = dest.buildingCategory
+                                      ? BUILDING_CATEGORY_IMAGES[
+                                          dest.buildingCategory
+                                        ]
+                                      : undefined;
+                                    const targetBuilding = dest.buildingId
+                                      ? ALL_BUILDINGS_BY_ID.get(dest.buildingId)
+                                      : undefined;
+                                    const craftTierBadge =
+                                      targetBuilding && dest.buildingCategory
+                                        ? resolveBuildingMaxCraftTier(
+                                            targetBuilding,
+                                          ) === 2
+                                          ? "T1·T2"
+                                          : "T1"
+                                        : null;
+                                    const lockdownMinute = targetBuilding
+                                      ? resolveBuildingLockdownMinute(
+                                          targetBuilding,
+                                          character?.activeRaid?.id ?? "",
+                                        )
+                                      : Number.POSITIVE_INFINITY;
+                                    const remainingLockdown = Number.isFinite(
+                                      lockdownMinute,
+                                    )
+                                      ? lockdownMinute -
+                                        (character?.activeRaid?.time ?? 0)
+                                      : Number.POSITIVE_INFINITY;
+                                    const isDestLocked =
+                                      Number.isFinite(remainingLockdown) &&
+                                      remainingLockdown <= 0;
+                                    const isDestWarning =
+                                      !isDestLocked &&
+                                      Number.isFinite(remainingLockdown) &&
+                                      remainingLockdown <=
+                                        LOCKDOWN_WARNING_MINUTES;
+                                    return (
+                                      <button
+                                        key={dest.id}
+                                        type="button"
+                                        className={styles.recommendItem({
+                                          active: isSelected,
+                                        })}
+                                        aria-pressed={isSelected}
+                                        disabled={
+                                          !canAct || isCurrent || isDestLocked
+                                        }
+                                        onClick={() =>
+                                          handleSelectRecommendation(dest)
+                                        }
+                                      >
+                                        {backdropImage && (
+                                          <span
+                                            aria-hidden="true"
+                                            className={styles.recommendBackdrop}
+                                            style={{
+                                              backgroundImage: `url(${backdropImage})`,
+                                            }}
+                                          />
+                                        )}
+                                        <div className={styles.recommendInfo}>
+                                          <div className={styles.recommendMeta}>
+                                            <span
+                                              className={styles.recommendTag}
+                                            >
+                                              {categoryLabel}
+                                            </span>
+                                            {craftTierBadge && (
+                                              <span
+                                                className={styles.recommendTag}
+                                              >
+                                                {craftTierBadge}
+                                              </span>
+                                            )}
+                                            {isDestLocked && (
+                                              <span
+                                                className={
+                                                  styles.lockdownWarningBadge
+                                                }
+                                              >
+                                                봉쇄됨
+                                              </span>
+                                            )}
+                                            {isDestWarning && (
+                                              <span
+                                                className={
+                                                  styles.lockdownWarningBadge
+                                                }
+                                              >
+                                                봉쇄{" "}
+                                                {Math.max(1, remainingLockdown)}
+                                                분 전
+                                              </span>
+                                            )}
+                                          </div>
+                                          <span
+                                            className={styles.recommendName}
+                                          >
+                                            {dest.name}
+                                          </span>
+                                        </div>
+                                        <span className={styles.recommendTime}>
+                                          {isCurrent
+                                            ? "현재 위치"
+                                            : dest.fatigueCost > 0
+                                              ? `+${formatRaidTime(dest.travelMinutes)} · -${dest.fatigueCost} ${STAT_LABELS.fatigue}`
+                                              : `+${formatRaidTime(dest.travelMinutes)}`}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                  {hiddenCount > 0 && (
+                                    <button
+                                      type="button"
+                                      className={styles.showMoreBtn}
+                                      onClick={() =>
+                                        setShowAllDestinations((prev) => !prev)
+                                      }
+                                    >
+                                      {showAllDestinations
+                                        ? "핵심 목적지만 보기"
+                                        : `전체 목적지 보기 (+${hiddenCount})`}
+                                    </button>
+                                  )}
+                                </>
+                              );
+                            })()
+                          )
+                        ) : (
+                          (() => {
+                            const sortedRecipes = [...CRAFTING_RECIPES].sort(
+                              (a, b) => {
+                                const aBase = ownedWeapons.some((w) =>
+                                  matchesRecipeBase(a, w),
+                                );
+                                const bBase = ownedWeapons.some((w) =>
+                                  matchesRecipeBase(b, w),
+                                );
+                                const aMats =
+                                  pickDefaultCraftMaterials(
+                                    a,
+                                    materialStock,
+                                  ) !== null;
+                                const bMats =
+                                  pickDefaultCraftMaterials(
+                                    b,
+                                    materialStock,
+                                  ) !== null;
+                                const aScore =
+                                  (aBase ? 2 : 0) + (aBase && aMats ? 1 : 0);
+                                const bScore =
+                                  (bBase ? 2 : 0) + (bBase && bMats ? 1 : 0);
+                                return bScore - aScore;
+                              },
+                            );
+                            const upgradeableRecipes = sortedRecipes.filter(
+                              (recipe) =>
+                                ownedWeapons.some((w) =>
+                                  matchesRecipeBase(recipe, w),
+                                ),
+                            );
+                            const visibleRecipes = showAllRecipes
+                              ? sortedRecipes
+                              : upgradeableRecipes;
+                            const hasHiddenRecipes =
+                              sortedRecipes.length > upgradeableRecipes.length;
+
+                            return (
+                              <>
+                                {visibleRecipes.length === 0 ? (
+                                  <p className={styles.recommendEmpty}>
+                                    현재 보유 장비로 업그레이드 가능한 레시피가
+                                    없습니다.
+                                  </p>
+                                ) : (
+                                  visibleRecipes.map((recipe) => {
+                                    const resultCatalog = getCatalogItemById(
+                                      recipe.resultEquipmentId,
+                                    );
+                                    const resultName =
+                                      resultCatalog?.name ??
+                                      recipe.resultEquipmentId;
+                                    const baseName =
+                                      getCatalogItemById(recipe.baseEquipmentId)
+                                        ?.name ?? recipe.baseEquipmentId;
+                                    const itemBackdrop = resolveItemImageSrc(
+                                      recipe.resultEquipmentId,
+                                      resultName,
+                                    );
+                                    const hasBase = ownedWeapons.some((w) =>
+                                      matchesRecipeBase(recipe, w),
+                                    );
+                                    const isCardSelected =
+                                      pinnedRecipeId === recipe.id;
+
+                                    return (
+                                      <div
+                                        key={recipe.id}
+                                        role="button"
+                                        tabIndex={0}
+                                        className={styles.recipeCard({
+                                          active: isCardSelected,
+                                        })}
+                                        onClick={() =>
+                                          handleSelectRecipeCard(recipe)
+                                        }
+                                        onKeyDown={(e) => {
+                                          if (
+                                            e.key === "Enter" ||
+                                            e.key === " "
+                                          ) {
+                                            e.preventDefault();
+                                            handleSelectRecipeCard(recipe);
+                                          }
+                                        }}
+                                      >
+                                        {itemBackdrop && (
+                                          <span
+                                            aria-hidden="true"
+                                            className={
+                                              styles.recipeBackdropWrap
+                                            }
+                                          >
+                                            <span
+                                              className={styles.recipeBackdrop}
+                                              style={{
+                                                backgroundImage: `url(${itemBackdrop})`,
+                                              }}
+                                            />
+                                          </span>
+                                        )}
+                                        <div
+                                          className={styles.recipeCardContent}
+                                        >
+                                          <div className={styles.recipeHeader}>
+                                            <div
+                                              className={
+                                                styles.recipeTitleGroup
+                                              }
+                                            >
+                                              <span
+                                                className={styles.recommendTag}
+                                              >
+                                                T{recipe.tier} ·{" "}
+                                                {
+                                                  BUILDING_CATEGORY_LABELS[
+                                                    recipe.buildingCategory
+                                                  ]
+                                                }
+                                              </span>
+                                              <span
+                                                className={styles.recipeName}
+                                              >
+                                                {resultName}
+                                              </span>
+                                            </div>
+                                            {resultCatalog && (
+                                              <button
+                                                type="button"
+                                                className={
+                                                  styles.recipeDetailBtn
+                                                }
+                                                aria-label={`${resultName} 상세 보기`}
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  setInspectedRecipeItem({
+                                                    id: resultCatalog.id,
+                                                    masterId: resultCatalog.id,
+                                                    name: resultCatalog.name,
+                                                    iconKey:
+                                                      resultCatalog.iconKey,
+                                                    weight:
+                                                      resultCatalog.weight,
+                                                    value: resultCatalog.value,
+                                                    weaponData: resultCatalog,
+                                                  });
+                                                }}
+                                              >
+                                                <RiSearchLine
+                                                  size={14}
+                                                  aria-hidden="true"
+                                                />
+                                              </button>
+                                            )}
+                                          </div>
+                                          <div
+                                            className={
+                                              styles.recipeIngredientsRow
+                                            }
+                                          >
+                                            <button
+                                              type="button"
+                                              className={styles.recipeBaseBadge(
+                                                {
+                                                  owned: hasBase,
+                                                  selected:
+                                                    isCardSelected &&
+                                                    selectedMaterialId ===
+                                                      recipe.baseEquipmentId,
+                                                },
+                                              )}
+                                              onClick={(e) =>
+                                                handleSelectBaseEquipment(
+                                                  e,
+                                                  recipe,
+                                                )
+                                              }
+                                            >
+                                              {baseName}
+                                            </button>
+                                            {recipe.materialSlots.map(
+                                              (tag, slotIndex) => {
+                                                const hasMat = isCraftSlotOwned(
+                                                  recipe,
+                                                  slotIndex,
+                                                  materialStock,
+                                                );
+                                                const isMatSelected =
+                                                  isCardSelected &&
+                                                  selectedMaterialId ===
+                                                    `slot:${slotIndex}`;
+                                                return (
+                                                  <button
+                                                    key={`${tag}-${slotIndex}`}
+                                                    type="button"
+                                                    className={styles.ingredientChip(
+                                                      {
+                                                        owned: hasMat,
+                                                        selected: isMatSelected,
+                                                      },
+                                                    )}
+                                                    onClick={(e) =>
+                                                      handleSelectIngredient(
+                                                        e,
+                                                        recipe,
+                                                        slotIndex,
+                                                      )
+                                                    }
+                                                  >
+                                                    {CRAFT_TAG_LABELS[tag]}
+                                                  </button>
+                                                );
+                                              },
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })
+                                )}
+                                {hasHiddenRecipes && (
+                                  <button
+                                    type="button"
+                                    className={styles.showMoreBtn}
+                                    onClick={() =>
+                                      setShowAllRecipes((prev) => !prev)
+                                    }
+                                  >
+                                    {showAllRecipes
+                                      ? "보유 장비 업그레이드만 보기"
+                                      : `전체 레시피 보기 (${sortedRecipes.length})`}
+                                  </button>
+                                )}
+                              </>
+                            );
+                          })()
+                        )}
+                      </motion.div>
+                    </AnimatePresence>
                   </div>
                 </div>
               </div>
-            </div>
+              <div
+                className={styles.bodySection({ visible: !isRecommendOpen })}
+                inert={isRecommendOpen}
+              >
+                <div className={styles.bodyContent}>
+                  <div className={styles.telemetryGroup}>
+                    <div className={styles.telemetryGrid}>
+                      <div className={styles.telemetryCell}>
+                        <span className={styles.cellLabel}>경과 시간</span>
+                        <RollingText
+                          className={styles.cellValue}
+                          value={formatRaidTime(displayCurrentTime)}
+                          direction={isMoving ? "up" : undefined}
+                        />
+                      </div>
+                      <div className={styles.telemetryCell}>
+                        <span className={styles.cellLabel}>예상 소모</span>
+                        <span className={styles.cellValueRow}>
+                          <RollingText
+                            className={styles.cellValue}
+                            value={
+                              travelMinutes > 0
+                                ? `+${formatRaidTime(
+                                    isExhausted && !isMoving
+                                      ? baseTravelMinutes
+                                      : displayRemainingMinutes,
+                                  )}`
+                                : "—"
+                            }
+                            direction={
+                              isMoving && travelMinutes > 0 ? "down" : undefined
+                            }
+                          />
+                          {isExhausted && !isMoving && travelMinutes > 0 && (
+                            <span className={styles.exhaustedMultiplier}>
+                              ×1.5
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className={styles.telemetryCell}>
+                        <span className={styles.cellLabel}>예상 도착</span>
+                        <span className={styles.cellValue}>
+                          {travelMinutes > 0
+                            ? formatRaidTime(estimatedTime)
+                            : "—"}
+                        </span>
+                      </div>
+                    </div>
 
-            {character?.isRaiding || isMoving || hasPending || Boolean(outro) ? (
-              atExtraction && !canMove && !isMoving && !canReenterBuilding ? (
-                <button
-                  type="button"
-                  className={styles.primaryAction}
-                  disabled={!canAct}
-                  onClick={leave}
-                >
-                  {extractRaid.isPending ? "탈출 처리 중…" : "탈출하기"}
-                </button>
-              ) : (() => {
-                const isReenter =
-                  isReenteringCurrentBuilding || (canReenterBuilding && !canMove);
-                const selectedDestBuilding =
-                  targetBuildingId !== null
-                    ? ALL_BUILDINGS_BY_ID.get(targetBuildingId)
-                    : undefined;
-                const willTargetLockBeforeArrival =
-                  !isMoving &&
-                  canMove &&
-                  !isReenter &&
-                  !!selectedDestBuilding &&
-                  isBuildingLockedDown(
-                    selectedDestBuilding,
-                    estimatedTime,
-                    raidId,
-                  );
-                const showFatigueCost =
-                  !isMoving &&
-                  !isReenter &&
-                  !willTargetLockBeforeArrival &&
-                  estimatedFatigueCost > 0;
-                return (
-                  <button
-                    type="button"
-                    className={
-                      showFatigueCost
-                        ? styles.primaryActionWithCost
-                        : styles.primaryAction
-                    }
-                    disabled={
-                      !canAct ||
-                      (!canMove && !canReenterBuilding) ||
-                      willTargetLockBeforeArrival
-                    }
-                    onClick={() => {
-                      if (
-                        canReenterBuilding &&
-                        (!canMove ||
-                          (shortestPath.length === 1 &&
-                            targetBuildingId === activeBuildingId))
-                      ) {
-                        if (activeBuildingDismissKey) {
-                          setDismissedBuildingKeys((prev) => {
-                            if (!prev[activeBuildingDismissKey]) return prev;
-                            const next = { ...prev };
-                            delete next[activeBuildingDismissKey];
-                            return next;
-                          });
-                        }
-                        return;
+                    <div
+                      className={styles.pathRiskLegendWrap({
+                        visible: targetNodeId !== null && travelMinutes > 0,
+                      })}
+                      aria-hidden={
+                        !(targetNodeId !== null && travelMinutes > 0)
                       }
-                      triggerStartNavigation((prev) => prev + 1);
-                    }}
-                  >
-                    <span>
-                      {isMoving
-                        ? "이동 중…"
-                        : isReenter
-                          ? "건물 진입"
-                          : willTargetLockBeforeArrival
-                            ? "도착 전 봉쇄됨"
-                            : "이동"}
-                    </span>
-                    {showFatigueCost && (
-                      <span className={styles.actionCode}>
-                        -{estimatedFatigueCost} ENG
-                      </span>
-                    )}
-                  </button>
-                );
-              })()
-            ) : (
-              character && (
-                <button
-                  type="button"
-                  className={styles.primaryAction}
-                  onClick={() => void navigate({ to: "/base" })}
-                >
-                  거점으로 돌아가기
-                </button>
-              )
-            )}
-          </div>
-        </div>
-      </div>
+                    >
+                      <div className={styles.pathRiskLegendInner}>
+                        <div
+                          className={styles.pathRiskLegend}
+                          aria-label="경로 위험도 범례"
+                        >
+                          <span className={styles.pathRiskItem}>
+                            <span
+                              className={styles.pathRiskSwatch({
+                                tier: "safe",
+                              })}
+                              aria-hidden="true"
+                            />
+                            안전 구간
+                          </span>
+                          <span className={styles.pathRiskItem}>
+                            <span
+                              className={styles.pathRiskSwatch({
+                                tier: "medium",
+                              })}
+                              aria-hidden="true"
+                            />
+                            보통 구간
+                          </span>
+                          <span className={styles.pathRiskItem}>
+                            <span
+                              className={styles.pathRiskSwatch({
+                                tier: "high",
+                              })}
+                              aria-hidden="true"
+                            />
+                            높은 위험
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {character?.isRaiding ||
+                  isMoving ||
+                  hasPending ||
+                  Boolean(outro) ? (
+                    atExtraction &&
+                    !canMove &&
+                    !isMoving &&
+                    !canReenterBuilding ? (
+                      <button
+                        type="button"
+                        className={styles.primaryAction}
+                        disabled={!canAct}
+                        onClick={leave}
+                      >
+                        {extractRaid.isPending ? "탈출 처리 중…" : "탈출하기"}
+                      </button>
+                    ) : (
+                      (() => {
+                        const isReenter =
+                          isReenteringCurrentBuilding ||
+                          (canReenterBuilding && !canMove);
+                        const selectedDestBuilding =
+                          targetBuildingId !== null
+                            ? ALL_BUILDINGS_BY_ID.get(targetBuildingId)
+                            : undefined;
+                        const willTargetLockBeforeArrival =
+                          !isMoving &&
+                          canMove &&
+                          !isReenter &&
+                          !!selectedDestBuilding &&
+                          isBuildingLockedDown(
+                            selectedDestBuilding,
+                            estimatedTime,
+                            raidId,
+                          );
+                        const showFatigueCost =
+                          !isMoving &&
+                          !isReenter &&
+                          !willTargetLockBeforeArrival &&
+                          estimatedFatigueCost > 0;
+                        return (
+                          <button
+                            type="button"
+                            className={
+                              showFatigueCost
+                                ? styles.primaryActionWithCost
+                                : styles.primaryAction
+                            }
+                            disabled={
+                              !canAct ||
+                              (!canMove && !canReenterBuilding) ||
+                              willTargetLockBeforeArrival
+                            }
+                            onClick={() => {
+                              if (
+                                canReenterBuilding &&
+                                (!canMove ||
+                                  (shortestPath.length === 1 &&
+                                    targetBuildingId === activeBuildingId))
+                              ) {
+                                if (activeBuildingDismissKey) {
+                                  setDismissedBuildingKeys((prev) => {
+                                    if (!prev[activeBuildingDismissKey])
+                                      return prev;
+                                    const next = { ...prev };
+                                    delete next[activeBuildingDismissKey];
+                                    return next;
+                                  });
+                                }
+                                return;
+                              }
+                              triggerStartNavigation((prev) => prev + 1);
+                            }}
+                          >
+                            <span>
+                              {isMoving
+                                ? "이동 중…"
+                                : isReenter
+                                  ? "건물 진입"
+                                  : willTargetLockBeforeArrival
+                                    ? "도착 전 봉쇄됨"
+                                    : "이동"}
+                            </span>
+                            {showFatigueCost && (
+                              <span className={styles.actionCode}>
+                                -{estimatedFatigueCost} {STAT_LABELS.fatigue}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })()
+                    )
+                  ) : (
+                    character && (
+                      <button
+                        type="button"
+                        className={styles.primaryAction}
+                        onClick={() => void navigate({ to: "/base" })}
+                      >
+                        거점으로 돌아가기
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+            </div>
           </motion.div>
         ) : currentCard === "loot" && character ? (
           <motion.div
@@ -1392,7 +1576,8 @@ const FieldNavTargetSection = () => {
                       {activeBuilding.name ?? activeDistrict.name}
                       {activeBuilding.category
                         ? ` · ${BUILDING_CATEGORY_LABELS[activeBuilding.category]} (${activeBuildingMaxCraftTier >= 2 ? "T1·T2" : "T1"})`
-                        : isActiveBuildingUnsearchable && activeIntroEvent?.title
+                        : isActiveBuildingUnsearchable &&
+                            activeIntroEvent?.title
                           ? ` · ${activeIntroEvent.title}`
                           : ""}
                     </span>
@@ -1406,379 +1591,102 @@ const FieldNavTargetSection = () => {
                   </div>
                 </div>
 
-              {!isActiveBuildingLockedDown &&
-                isActiveBuildingUnsearchable &&
-                activeIntroEvent && (
-                  <p className={styles.buildingEventText}>
-                    {activeEventState?.text ?? activeIntroEvent.introText}
-                  </p>
-                )}
+                {!isActiveBuildingLockedDown &&
+                  isActiveBuildingUnsearchable &&
+                  activeIntroEvent && (
+                    <p className={styles.buildingEventText}>
+                      {activeEventState?.text ?? activeIntroEvent.introText}
+                    </p>
+                  )}
 
-              {!isActiveBuildingLockedDown &&
-                !isActiveBuildingUnsearchable &&
-                !activeBuilding.category &&
-                !isActiveBuildingLooted &&
-                activeIntroEvent?.choices &&
-                activeIntroEvent.choices.length > 0 && (
-                  <div className={styles.buildingChoiceList}>
-                    {activeIntroEvent.choices.map((choice) => {
-                      const ownedItemIds = [...ownedItemCounts.keys()];
-                      const conditionMet = hasBuildingChoiceCondition(
-                        choice,
-                        ownedItemIds,
-                        backpackItemCount,
-                      );
-                      const fatigueCost = choice.fatigueCost ?? 0;
-                      const isLowFatigue =
-                        fatigueCost > 0 &&
-                        (character.fatigue ?? 0) < fatigueCost;
-                      const mins = choice.timeCostMinutes ?? 10;
-                      const timeLabel = `+${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
-                      const actionLabel =
-                        fatigueCost > 0
-                          ? `${timeLabel} · -${fatigueCost} ENG`
-                          : timeLabel;
-                      return (
-                        <button
-                          key={choice.id}
-                          type="button"
-                          className={styles.buildingActionBtn}
-                          disabled={!canAct || !conditionMet}
-                          onClick={() =>
-                            handleBuildingAction(
-                              "EVENT_CHOICE",
-                              undefined,
-                              choice.id,
-                            )
-                          }
-                        >
-                          <span className={styles.buildingChoiceTextGroup}>
-                            <span>{choice.label}</span>
-                            {choice.condition && (
-                              <span className={styles.buildingChoiceCondition}>
-                                조건: {choice.condition.label}
-                              </span>
-                            )}
-                          </span>
-                          <span className={styles.actionCode}>
-                            {actionLabel}
-                            {isLowFatigue && (
-                              <span className={styles.exhaustedMultiplier}>
-                                {" "}
-                                ×1.5
-                              </span>
-                            )}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-              {!isActiveBuildingLockedDown &&
-                !isActiveBuildingUnsearchable &&
-                !activeBuilding.category &&
-                !isActiveBuildingLooted &&
-                (!activeIntroEvent?.choices?.length ||
-                  activeIntroEvent.allowSearch) &&
-                (() => {
-                  const searchCost = FATIGUE_RULES.buildingActionCosts.SEARCH;
-                  const isLowSearchFatigue =
-                    (character.fatigue ?? 0) < searchCost;
-                  return (
-                    <button
-                      type="button"
-                      className={styles.buildingActionBtn}
-                      disabled={!canAct}
-                      onClick={() => handleBuildingAction("SEARCH")}
-                    >
-                      <span>
-                        {buildingAction.isPending
-                          ? "탐색 중…"
-                          : (activeIntroEvent?.searchLabel ?? "탐색하기")}
-                      </span>
-                      <span className={styles.actionCode}>
-                        +00:10 · -{searchCost} ENG
-                        {isLowSearchFatigue && (
-                          <span className={styles.exhaustedMultiplier}>
-                            {" "}
-                            ×1.5
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                  );
-                })()}
-
-              {!isActiveBuildingLockedDown &&
-                activeBuilding.category &&
-                !isActiveCraftUsed && (() => {
-                const craftEntries = activeCategoryRecipes.map((recipe) => {
-                  const resultItem = getCatalogItemById(
-                    recipe.resultEquipmentId,
-                  );
-                  const resultName =
-                    resultItem?.name ?? recipe.resultEquipmentId;
-                  const baseName =
-                    getCatalogItemById(recipe.baseEquipmentId)?.name ??
-                    recipe.compatibleBaseNames[0] ??
-                    recipe.baseEquipmentId;
-                  const itemBackdrop = resolveItemImageSrc(
-                    recipe.resultEquipmentId,
-                    resultName,
-                  );
-                  const hasBase =
-                    character.equipment.some((s) =>
-                      matchesRecipeBase(recipe, s.weaponMaster),
-                    ) ||
-                    character.inventory.some((s) =>
-                      matchesRecipeBase(recipe, s.weaponMaster),
-                    );
-                  const hasAllMats =
-                    pickDefaultCraftMaterials(recipe, materialStock) !== null;
-                  return {
-                    recipe,
-                    resultItem,
-                    resultName,
-                    baseName,
-                    itemBackdrop,
-                    hasBase,
-                    canCraft: hasBase && hasAllMats,
-                  };
-                });
-                const selectedEntry =
-                  craftEntries.find(
-                    (entry) => entry.recipe.id === selectedCraftRecipeId,
-                  ) ??
-                  craftEntries.find((entry) => entry.canCraft) ??
-                  craftEntries[0];
-                const hasEnoughCraftFatigue =
-                  (character.fatigue ?? 0) >=
-                  FATIGUE_RULES.buildingActionCosts.CRAFT;
-                const selectedRecipe = selectedEntry?.recipe;
-                const overridePicks =
-                  selectedRecipe &&
-                  craftMaterialOverride?.recipeId === selectedRecipe.id &&
-                  craftMaterialOverride.picks.every(
-                    (id) =>
-                      id === null ||
-                      materialStock.some((entry) => entry.id === id),
-                  )
-                    ? craftMaterialOverride.picks
-                    : null;
-                const craftPicks: CraftMaterialPicks =
-                  overridePicks ??
-                  (selectedRecipe
-                    ? pickDefaultCraftMaterials(selectedRecipe, materialStock)
-                    : null) ?? [null, null];
-                const isPickComplete =
-                  !!selectedRecipe &&
-                  isCraftPickComplete(selectedRecipe, craftPicks, materialStock);
-                const handlePickMaterial = (
-                  slotIndex: number,
-                  itemId: string,
-                ) => {
-                  if (!selectedRecipe) return;
-                  const next: CraftMaterialPicks = [...craftPicks];
-                  next[slotIndex] = itemId;
-                  const otherIndex = slotIndex === 0 ? 1 : 0;
-                  const quantity =
-                    materialStock.find((entry) => entry.id === itemId)
-                      ?.quantity ?? 0;
-                  if (next[otherIndex] === itemId && quantity < 2) {
-                    next[otherIndex] = null;
-                  }
-                  setCraftMaterialOverride({
-                    recipeId: selectedRecipe.id,
-                    picks: next,
-                  });
-                };
-                return (
-                  <>
-                    <div
-                      className={styles.craftList}
-                      role="radiogroup"
-                      aria-label="조합 레시피 선택"
-                    >
-                      {craftEntries.map((entry) => {
-                        const isSelected =
-                          selectedEntry?.recipe.id === entry.recipe.id;
+                {!isActiveBuildingLockedDown &&
+                  !isActiveBuildingUnsearchable &&
+                  !activeBuilding.category &&
+                  !isActiveBuildingLooted &&
+                  activeIntroEvent?.choices &&
+                  activeIntroEvent.choices.length > 0 && (
+                    <div className={styles.buildingChoiceList}>
+                      {activeIntroEvent.choices.map((choice) => {
+                        const ownedItemIds = [...ownedItemCounts.keys()];
+                        const conditionMet = hasBuildingChoiceCondition(
+                          choice,
+                          ownedItemIds,
+                          backpackItemCount,
+                        );
+                        const fatigueCost = choice.fatigueCost ?? 0;
+                        const isLowFatigue =
+                          fatigueCost > 0 &&
+                          (character.fatigue ?? 0) < fatigueCost;
+                        const mins = choice.timeCostMinutes ?? 10;
+                        const timeLabel = `+${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+                        const actionLabel =
+                          fatigueCost > 0
+                            ? `${timeLabel} · -${fatigueCost} ${STAT_LABELS.fatigue}`
+                            : timeLabel;
                         return (
-                          <label
-                            key={entry.recipe.id}
-                            className={styles.craftOption({
-                              selected: isSelected,
-                              unavailable: !entry.canCraft,
-                            })}
+                          <button
+                            key={choice.id}
+                            type="button"
+                            className={styles.buildingActionBtn}
+                            disabled={!canAct || !conditionMet}
+                            onClick={() =>
+                              handleBuildingAction(
+                                "EVENT_CHOICE",
+                                undefined,
+                                choice.id,
+                              )
+                            }
                           >
-                            <input
-                              type="radio"
-                              name={`craft-recipe-${activeBuilding.id}`}
-                              value={entry.recipe.id}
-                              checked={isSelected}
-                              disabled={!canAct}
-                              onChange={() =>
-                                setSelectedCraftRecipeId(entry.recipe.id)
-                              }
-                              className={styles.craftRadioInput}
-                            />
-                            {entry.itemBackdrop && (
-                              <span
-                                aria-hidden="true"
-                                className={styles.recipeBackdropWrap}
-                              >
+                            <span className={styles.buildingChoiceTextGroup}>
+                              <span>{choice.label}</span>
+                              {choice.condition && (
                                 <span
-                                  className={styles.recipeBackdrop}
-                                  style={{
-                                    backgroundImage: `url(${entry.itemBackdrop})`,
-                                  }}
-                                />
-                              </span>
-                            )}
-                            <span
-                              className={styles.craftRadioIndicator({
-                                selected: isSelected,
-                              })}
-                              aria-hidden="true"
-                            />
-                            <div className={styles.craftCardContent}>
-                              <div className={styles.recipeHeader}>
-                                <div className={styles.recipeTitleGroup}>
-                                  <span className={styles.recommendTag}>
-                                    T{entry.recipe.tier}
-                                  </span>
-                                  <span className={styles.recipeName}>
-                                    {entry.resultName}
-                                  </span>
-                                </div>
-                                {entry.resultItem && (
-                                  <button
-                                    type="button"
-                                    className={styles.recipeDetailBtn}
-                                    aria-label={`${entry.resultName} 상세 보기`}
-                                    onClick={(e) => {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      if (!entry.resultItem) return;
-                                      setInspectedRecipeItem({
-                                        id: entry.resultItem.id,
-                                        masterId: entry.resultItem.id,
-                                        name: entry.resultItem.name,
-                                        iconKey: entry.resultItem.iconKey,
-                                        weight: entry.resultItem.weight,
-                                        value: entry.resultItem.value,
-                                        weaponData: entry.resultItem,
-                                      });
-                                    }}
-                                  >
-                                    <RiSearchLine size={14} aria-hidden="true" />
-                                  </button>
-                                )}
-                              </div>
-                              <div className={styles.recipeIngredientsRow}>
-                                <span
-                                  className={styles.recipeBaseBadge({
-                                    owned: entry.hasBase,
-                                  })}
+                                  className={styles.buildingChoiceCondition}
                                 >
-                                  {entry.baseName}
+                                  조건: {choice.condition.label}
                                 </span>
-                                {entry.recipe.materialSlots.map((tag, idx) => (
-                                  <span
-                                    key={`${tag}-${idx}`}
-                                    className={styles.ingredientChip({
-                                      owned: isCraftSlotOwned(
-                                        entry.recipe,
-                                        idx,
-                                        materialStock,
-                                      ),
-                                    })}
-                                  >
-                                    {CRAFT_TAG_LABELS[tag]}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          </label>
+                              )}
+                            </span>
+                            <span className={styles.actionCode}>
+                              {actionLabel}
+                              {isLowFatigue && (
+                                <span className={styles.exhaustedMultiplier}>
+                                  {" "}
+                                  ×1.5
+                                </span>
+                              )}
+                            </span>
+                          </button>
                         );
                       })}
                     </div>
-                    {selectedEntry?.canCraft && (
-                      <div className={styles.craftMaterialPicker}>
-                        {selectedEntry.recipe.materialSlots.map(
-                          (tag, slotIndex) => (
-                            <div
-                              key={`${tag}-${slotIndex}`}
-                              className={styles.craftSlotRow}
-                              role="radiogroup"
-                              aria-label={CRAFT_TAG_LABELS[tag]}
-                            >
-                              <span className={styles.craftSlotLabel}>
-                                {CRAFT_TAG_LABELS[tag]}
-                              </span>
-                              {listCraftSlotCandidates(tag, materialStock).map(
-                                (candidate) => {
-                                  const isPicked =
-                                    craftPicks[slotIndex] === candidate.id;
-                                  return (
-                                    <button
-                                      key={candidate.id}
-                                      type="button"
-                                      role="radio"
-                                      aria-checked={isPicked}
-                                      disabled={!canAct}
-                                      className={styles.ingredientChip({
-                                        owned: true,
-                                        selected: isPicked,
-                                      })}
-                                      onClick={() =>
-                                        handlePickMaterial(
-                                          slotIndex,
-                                          candidate.id,
-                                        )
-                                      }
-                                    >
-                                      {getCatalogItemById(candidate.id)?.name ??
-                                        candidate.id}
-                                    </button>
-                                  );
-                                },
-                              )}
-                            </div>
-                          ),
-                        )}
-                      </div>
-                    )}
-                    {selectedEntry && (
+                  )}
+
+                {!isActiveBuildingLockedDown &&
+                  !isActiveBuildingUnsearchable &&
+                  !activeBuilding.category &&
+                  !isActiveBuildingLooted &&
+                  (!activeIntroEvent?.choices?.length ||
+                    activeIntroEvent.allowSearch) &&
+                  (() => {
+                    const searchCost = FATIGUE_RULES.buildingActionCosts.SEARCH;
+                    const isLowSearchFatigue =
+                      (character.fatigue ?? 0) < searchCost;
+                    return (
                       <button
                         type="button"
-                        className={styles.craftSubmitBtn}
-                        disabled={
-                          !canAct || !selectedEntry.canCraft || !isPickComplete
-                        }
-                        onClick={() => {
-                          if (!isCraftPickComplete(
-                            selectedEntry.recipe,
-                            craftPicks,
-                            materialStock,
-                          )) {
-                            return;
-                          }
-                          handleBuildingAction(
-                            "CRAFT",
-                            selectedEntry.recipe.id,
-                            undefined,
-                            craftPicks,
-                          );
-                        }}
+                        className={styles.buildingActionBtn}
+                        disabled={!canAct}
+                        onClick={() => handleBuildingAction("SEARCH")}
                       >
                         <span>
-                          {buildingAction.isPending ? "조합 중…" : "조합하기"}
+                          {buildingAction.isPending
+                            ? "탐색 중…"
+                            : (activeIntroEvent?.searchLabel ?? "탐색하기")}
                         </span>
                         <span className={styles.actionCode}>
-                          +00:10 · -{FATIGUE_RULES.buildingActionCosts.CRAFT}{" "}
-                          ENG
-                          {!hasEnoughCraftFatigue && (
+                          +00:10 · -{searchCost} {STAT_LABELS.fatigue}
+                          {isLowSearchFatigue && (
                             <span className={styles.exhaustedMultiplier}>
                               {" "}
                               ×1.5
@@ -1786,31 +1694,331 @@ const FieldNavTargetSection = () => {
                           )}
                         </span>
                       </button>
-                    )}
-                  </>
-                );
-              })()}
+                    );
+                  })()}
 
-              <button
-                type="button"
-                className={styles.buildingDismissBtn}
-                disabled={!canAct}
-                onClick={() => {
-                  if (activeBuildingDismissKey) {
-                    setDismissedBuildingKeys((prev) => ({
-                      ...prev,
-                      [activeBuildingDismissKey]: true,
-                    }));
-                  }
-                }}
-              >
-                {isActiveBuildingLockedDown ||
-                isActiveBuildingUnsearchable ||
-                (!activeBuilding.category && isActiveBuildingLooted) ||
-                (Boolean(activeBuilding.category) && isActiveCraftUsed)
-                  ? "빠져나간다"
-                  : "그냥 넘어간다"}
-              </button>
+                {!isActiveBuildingLockedDown &&
+                  activeBuilding.category &&
+                  !isActiveCraftUsed &&
+                  (() => {
+                    const craftEntries = activeCategoryRecipes.map((recipe) => {
+                      const resultItem = getCatalogItemById(
+                        recipe.resultEquipmentId,
+                      );
+                      const resultName =
+                        resultItem?.name ?? recipe.resultEquipmentId;
+                      const baseName =
+                        getCatalogItemById(recipe.baseEquipmentId)?.name ??
+                        recipe.compatibleBaseNames[0] ??
+                        recipe.baseEquipmentId;
+                      const itemBackdrop = resolveItemImageSrc(
+                        recipe.resultEquipmentId,
+                        resultName,
+                      );
+                      const hasBase =
+                        character.equipment.some((s) =>
+                          matchesRecipeBase(recipe, s.weaponMaster),
+                        ) ||
+                        character.inventory.some((s) =>
+                          matchesRecipeBase(recipe, s.weaponMaster),
+                        );
+                      const hasAllMats =
+                        pickDefaultCraftMaterials(recipe, materialStock) !==
+                        null;
+                      return {
+                        recipe,
+                        resultItem,
+                        resultName,
+                        baseName,
+                        itemBackdrop,
+                        hasBase,
+                        canCraft: hasBase && hasAllMats,
+                      };
+                    });
+                    const selectedEntry =
+                      craftEntries.find(
+                        (entry) => entry.recipe.id === selectedCraftRecipeId,
+                      ) ??
+                      craftEntries.find((entry) => entry.canCraft) ??
+                      craftEntries[0];
+                    const hasEnoughCraftFatigue =
+                      (character.fatigue ?? 0) >=
+                      FATIGUE_RULES.buildingActionCosts.CRAFT;
+                    const selectedRecipe = selectedEntry?.recipe;
+                    const overridePicks =
+                      selectedRecipe &&
+                      craftMaterialOverride?.recipeId === selectedRecipe.id &&
+                      craftMaterialOverride.picks.every(
+                        (id) =>
+                          id === null ||
+                          materialStock.some((entry) => entry.id === id),
+                      )
+                        ? craftMaterialOverride.picks
+                        : null;
+                    const craftPicks: CraftMaterialPicks = overridePicks ??
+                      (selectedRecipe
+                        ? pickDefaultCraftMaterials(
+                            selectedRecipe,
+                            materialStock,
+                          )
+                        : null) ?? [null, null];
+                    const isPickComplete =
+                      !!selectedRecipe &&
+                      isCraftPickComplete(
+                        selectedRecipe,
+                        craftPicks,
+                        materialStock,
+                      );
+                    const handlePickMaterial = (
+                      slotIndex: number,
+                      itemId: string,
+                    ) => {
+                      if (!selectedRecipe) return;
+                      const next: CraftMaterialPicks = [...craftPicks];
+                      next[slotIndex] = itemId;
+                      const otherIndex = slotIndex === 0 ? 1 : 0;
+                      const quantity =
+                        materialStock.find((entry) => entry.id === itemId)
+                          ?.quantity ?? 0;
+                      if (next[otherIndex] === itemId && quantity < 2) {
+                        next[otherIndex] = null;
+                      }
+                      setCraftMaterialOverride({
+                        recipeId: selectedRecipe.id,
+                        picks: next,
+                      });
+                    };
+                    return (
+                      <>
+                        <div
+                          className={styles.craftList}
+                          role="radiogroup"
+                          aria-label="조합 레시피 선택"
+                        >
+                          {craftEntries.map((entry) => {
+                            const isSelected =
+                              selectedEntry?.recipe.id === entry.recipe.id;
+                            return (
+                              <label
+                                key={entry.recipe.id}
+                                className={styles.craftOption({
+                                  selected: isSelected,
+                                  unavailable: !entry.canCraft,
+                                })}
+                              >
+                                <input
+                                  type="radio"
+                                  name={`craft-recipe-${activeBuilding.id}`}
+                                  value={entry.recipe.id}
+                                  checked={isSelected}
+                                  disabled={!canAct}
+                                  onChange={() =>
+                                    setSelectedCraftRecipeId(entry.recipe.id)
+                                  }
+                                  className={styles.craftRadioInput}
+                                />
+                                {entry.itemBackdrop && (
+                                  <span
+                                    aria-hidden="true"
+                                    className={styles.recipeBackdropWrap}
+                                  >
+                                    <span
+                                      className={styles.recipeBackdrop}
+                                      style={{
+                                        backgroundImage: `url(${entry.itemBackdrop})`,
+                                      }}
+                                    />
+                                  </span>
+                                )}
+                                <span
+                                  className={styles.craftRadioIndicator({
+                                    selected: isSelected,
+                                  })}
+                                  aria-hidden="true"
+                                />
+                                <div className={styles.craftCardContent}>
+                                  <div className={styles.recipeHeader}>
+                                    <div className={styles.recipeTitleGroup}>
+                                      <span className={styles.recommendTag}>
+                                        T{entry.recipe.tier}
+                                      </span>
+                                      <span className={styles.recipeName}>
+                                        {entry.resultName}
+                                      </span>
+                                    </div>
+                                    {entry.resultItem && (
+                                      <button
+                                        type="button"
+                                        className={styles.recipeDetailBtn}
+                                        aria-label={`${entry.resultName} 상세 보기`}
+                                        onClick={(e) => {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          if (!entry.resultItem) return;
+                                          setInspectedRecipeItem({
+                                            id: entry.resultItem.id,
+                                            masterId: entry.resultItem.id,
+                                            name: entry.resultItem.name,
+                                            iconKey: entry.resultItem.iconKey,
+                                            weight: entry.resultItem.weight,
+                                            value: entry.resultItem.value,
+                                            weaponData: entry.resultItem,
+                                          });
+                                        }}
+                                      >
+                                        <RiSearchLine
+                                          size={14}
+                                          aria-hidden="true"
+                                        />
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className={styles.recipeIngredientsRow}>
+                                    <span
+                                      className={styles.recipeBaseBadge({
+                                        owned: entry.hasBase,
+                                      })}
+                                    >
+                                      {entry.baseName}
+                                    </span>
+                                    {entry.recipe.materialSlots.map(
+                                      (tag, idx) => (
+                                        <span
+                                          key={`${tag}-${idx}`}
+                                          className={styles.ingredientChip({
+                                            owned: isCraftSlotOwned(
+                                              entry.recipe,
+                                              idx,
+                                              materialStock,
+                                            ),
+                                          })}
+                                        >
+                                          {CRAFT_TAG_LABELS[tag]}
+                                        </span>
+                                      ),
+                                    )}
+                                  </div>
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        {selectedEntry?.canCraft && (
+                          <div className={styles.craftMaterialPicker}>
+                            {selectedEntry.recipe.materialSlots.map(
+                              (tag, slotIndex) => (
+                                <div
+                                  key={`${tag}-${slotIndex}`}
+                                  className={styles.craftSlotRow}
+                                  role="radiogroup"
+                                  aria-label={CRAFT_TAG_LABELS[tag]}
+                                >
+                                  <span className={styles.craftSlotLabel}>
+                                    {CRAFT_TAG_LABELS[tag]}
+                                  </span>
+                                  {listCraftSlotCandidates(
+                                    tag,
+                                    materialStock,
+                                  ).map((candidate) => {
+                                    const isPicked =
+                                      craftPicks[slotIndex] === candidate.id;
+                                    return (
+                                      <button
+                                        key={candidate.id}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={isPicked}
+                                        disabled={!canAct}
+                                        className={styles.ingredientChip({
+                                          owned: true,
+                                          selected: isPicked,
+                                        })}
+                                        onClick={() =>
+                                          handlePickMaterial(
+                                            slotIndex,
+                                            candidate.id,
+                                          )
+                                        }
+                                      >
+                                        {getCatalogItemById(candidate.id)
+                                          ?.name ?? candidate.id}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              ),
+                            )}
+                          </div>
+                        )}
+                        {selectedEntry && (
+                          <button
+                            type="button"
+                            className={styles.craftSubmitBtn}
+                            disabled={
+                              !canAct ||
+                              !selectedEntry.canCraft ||
+                              !isPickComplete
+                            }
+                            onClick={() => {
+                              if (
+                                !isCraftPickComplete(
+                                  selectedEntry.recipe,
+                                  craftPicks,
+                                  materialStock,
+                                )
+                              ) {
+                                return;
+                              }
+                              handleBuildingAction(
+                                "CRAFT",
+                                selectedEntry.recipe.id,
+                                undefined,
+                                craftPicks,
+                              );
+                            }}
+                          >
+                            <span>
+                              {buildingAction.isPending
+                                ? "조합 중…"
+                                : "조합하기"}
+                            </span>
+                            <span className={styles.actionCode}>
+                              +00:10 · -
+                              {FATIGUE_RULES.buildingActionCosts.CRAFT}{" "}
+                              {STAT_LABELS.fatigue}
+                              {!hasEnoughCraftFatigue && (
+                                <span className={styles.exhaustedMultiplier}>
+                                  {" "}
+                                  ×1.5
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()}
+
+                <button
+                  type="button"
+                  className={styles.buildingDismissBtn}
+                  disabled={!canAct}
+                  onClick={() => {
+                    if (activeBuildingDismissKey) {
+                      setDismissedBuildingKeys((prev) => ({
+                        ...prev,
+                        [activeBuildingDismissKey]: true,
+                      }));
+                    }
+                  }}
+                >
+                  {isActiveBuildingLockedDown ||
+                  isActiveBuildingUnsearchable ||
+                  (!activeBuilding.category && isActiveBuildingLooted) ||
+                  (Boolean(activeBuilding.category) && isActiveCraftUsed)
+                    ? "빠져나간다"
+                    : "그냥 넘어간다"}
+                </button>
               </div>
             </motion.div>
           )
