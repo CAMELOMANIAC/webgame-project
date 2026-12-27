@@ -55,7 +55,7 @@ import {
   findShortestPath,
 } from "@/utils/pathfinding";
 
-import mapData from "../../../../../packages/types/src/assets/map_graph.json";
+import { nodes as mapNodes } from "../../../../../packages/types/src/assets/map_graph.json";
 import * as styles from "./staging.css";
 
 /** 구역 외곽선 전체(약 x -108~1670, y -56~694)에 마커 여백을 더한 진입 지도 범위 */
@@ -372,9 +372,9 @@ function ExpeditionStagingScreen() {
               const extractionNodeId =
                 rulesQuery.data?.extractionNodeIds[0] ??
                 CENTRAL_EXTRACTION_NODE_ID;
-              const extractionNode = mapData.nodes[extractionNodeId];
+              const extractionNode = mapNodes[extractionNodeId];
               const entryDetails = startNodeCandidates.map((nodeId) => {
-                const node = mapData.nodes[nodeId];
+                const node = mapNodes[nodeId];
                 const nearestDistrict = node
                   ? [...MAP_DISTRICTS].sort(
                       (a, b) =>
@@ -412,7 +412,7 @@ function ExpeditionStagingScreen() {
                     (entry) => entry.nodeId === effectiveStartNodeId,
                   )?.path ?? []
                 )
-                  .map((id) => mapData.nodes[id])
+                  .map((id) => mapNodes[id])
                   .filter((node) => node !== undefined)
                   .map((node) => `${node.x},${node.y}`)
                   .join(" ");
