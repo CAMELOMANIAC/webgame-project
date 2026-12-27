@@ -18,11 +18,12 @@ import {
   raidOutroAtom,
   unacknowledgedRaidResultsAtom,
 } from "@/atoms/raidAtom";
+import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import { page } from "@/styles/theme.css";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { lastRaidSummaryKey } from "@/utils/hooks/useRaidSession";
-import { readApiResponse } from "@/utils/request";
+import { getLocalizedErrorMessage, readApiResponse } from "@/utils/request";
 import { useRaidOutroSequence } from "@/utils/useRaidOutroSequence";
 
 import * as styles from "./result.css";
@@ -67,7 +68,8 @@ function RaidResultRoute() {
   const navigate = useNavigate();
   const userId = useAtomValue(selectedUserIdAtom);
   const [raidResults, setRaidResults] = useAtom(unacknowledgedRaidResultsAtom);
-  const { data: characterData } = useGetCharacter();
+  const characterQuery = useGetCharacter();
+  const characterData = characterQuery.data;
   const characterId = characterData?.raw.id;
 
   const result = userId ? raidResults[userId] : undefined;
@@ -83,7 +85,14 @@ function RaidResultRoute() {
   const { stage, skip } = useRaidOutroSequence(playOutro);
   const showPanel = stage === "panel";
 
-  const { data: summary } = useQuery<RaidSettlementSummary | null>({
+  const {
+    data: summary,
+    isPending: isSummaryPending,
+    isError: isSummaryQueryError,
+    isFetching: isSummaryQueryFetching,
+    error: summaryError,
+    refetch: refetchSummary,
+  } = useQuery<RaidSettlementSummary | null>({
     queryKey: lastRaidSummaryKey(userId, characterId),
     enabled: Boolean(userId && characterId && result),
     staleTime: 60_000,
@@ -102,6 +111,19 @@ function RaidResultRoute() {
   if (!result || !userId) {
     return null;
   }
+
+  const isSummaryLoading =
+    characterQuery.isLoading || (Boolean(characterId) && isSummaryPending);
+  const isSummaryError = characterQuery.isError || isSummaryQueryError;
+  const isSummaryFetching = characterQuery.isFetching || isSummaryQueryFetching;
+
+  const handleRetrySummary = () => {
+    if (characterQuery.isError || !characterId) {
+      void characterQuery.refetch();
+      return;
+    }
+    void refetchSummary();
+  };
 
   const isDead = result === "DEAD";
   const { title, itemSectionTitle, emptyItemsLabel } =
@@ -217,9 +239,36 @@ function RaidResultRoute() {
           <div className={styles.sectionBox}>
             <div className={styles.sectionHeader}>
               <span className={styles.sectionTitle}>{itemSectionTitle}</span>
-              <span className={styles.sectionMeta}>{items.length}종</span>
+              <span
+                className={
+                  isSummaryError && !isSummaryFetching
+                    ? `${styles.sectionMeta} ${styles.sectionMetaNegative}`
+                    : styles.sectionMeta
+                }
+              >
+                {isSummaryLoading || (isSummaryError && isSummaryFetching)
+                  ? "조회 중"
+                  : isSummaryError
+                    ? "조회 실패"
+                    : `${items.length}종`}
+              </span>
             </div>
-            {items.length > 0 ? (
+            {isSummaryLoading ? (
+              <div className={styles.loadingRow} role="status" aria-live="polite">
+                정산 기록을 불러오는 중입니다.
+              </div>
+            ) : isSummaryError ? (
+              <div className={styles.recoveryContainer}>
+                <QueryRecoveryPanel
+                  title="정산 기록을 불러오지 못했습니다"
+                  description={getLocalizedErrorMessage(
+                    characterQuery.error ?? summaryError,
+                  )}
+                  isRetrying={isSummaryFetching}
+                  onRetry={handleRetrySummary}
+                />
+              </div>
+            ) : items.length > 0 ? (
               items.map((item) => {
                 const imgSrc = resolveItemImageSrc(
                   item.weaponMasterId,

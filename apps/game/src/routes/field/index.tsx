@@ -81,7 +81,13 @@ function RouteComponent() {
   const reduceMotion = useReducedMotion();
   const exitOffset = reduceMotion ? 0 : 12;
   // 같은 데이터로 두 슬롯 목록을 함께 갱신해야 layoutId 이동 전환이 이어진다.
-  const { data: characterData, isLoading, isError } = useGetCharacter();
+  const {
+    data: characterData,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useGetCharacter();
 
   useRaidNoise();
 
@@ -438,6 +444,8 @@ function RouteComponent() {
                     characterData={characterData}
                     isLoading={isLoading}
                     isError={isError}
+                    isRetrying={isFetching}
+                    onRetry={() => void refetch()}
                   />
                 </motion.div>
               )}

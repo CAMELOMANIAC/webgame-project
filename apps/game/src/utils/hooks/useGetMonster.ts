@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Monster } from "@webgame/types";
 
-import { API_BASE_URL,apiFetch } from "../api";
+import { API_BASE_URL, apiFetch } from "../api";
+import { readApiResponse } from "../request";
 
 export interface MonsterWeaponResponse {
   id: string;
@@ -42,14 +43,12 @@ export const useGetMonster = (level: number) => {
         `${API_BASE_URL}/monster/match?level=${level}`,
       );
 
-      if (!response.ok) {
-        if (response.status === 404) {
-          throw new Error("No monster found for this level");
-        }
-        throw new Error("Failed to fetch monster data");
-      }
-
-      const data: MonsterMasterResponse = await response.json();
+      const data = await readApiResponse<MonsterMasterResponse>(
+        response,
+        response.status === 404
+          ? "해당 레벨의 적 정보를 찾을 수 없습니다."
+          : "적 정보를 불러오지 못했습니다.",
+      );
 
       // 서버의 WeaponMaster 데이터를 게임 엔진에서 사용하는 Weapon 규격으로 변환
       const weapons: Monster["weapons"] = [null, null, null, null, null, null];
