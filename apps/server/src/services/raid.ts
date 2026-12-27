@@ -52,7 +52,7 @@ import {
   UNSEARCHABLE_BUILDING_EVENT,
   type WeaponEffect,
 } from "@webgame/types";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import {
@@ -1505,20 +1505,46 @@ export async function decideRaidBattle(
   });
 }
 
+const EXPIRE_RAID_BATCH_LIMIT = 20;
+const EXPIRE_RAID_BATCH_CONCURRENCY = 5;
+
 export async function expireRaidBattles(database: Database) {
   const expired = await database.query.raidSessions.findMany({
     columns: { id: true, pendingRetreat: true },
     with: { character: { columns: { id: true, userId: true } } },
     where: and(
       eq(raidSessions.status, "ACTIVE"),
-      sql`${raidSessions.pendingRetreat}->'resolution' IS NULL
-        AND (${raidSessions.pendingRetreat}->>'deadline')::bigint <= ${Date.now()}`,
+      isNotNull(raidSessions.pendingRetreat),
+      sql`${raidSessions.pendingRetreat}->'resolution' IS NULL`,
+      sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint) <= ${Date.now()}`,
     ),
-    limit: 20,
+    orderBy: [asc(sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint)`)],
+    limit: EXPIRE_RAID_BATCH_LIMIT,
   });
-  for (const { id, character, pendingRetreat } of expired) {
-    if (pendingRetreat) {
-      await decideRaidBattle(database, character.userId, character.id, id, pendingRetreat.id, "EXPIRE");
+
+  for (let i = 0; i < expired.length; i += EXPIRE_RAID_BATCH_CONCURRENCY) {
+    const chunk = expired.slice(i, i + EXPIRE_RAID_BATCH_CONCURRENCY);
+    const results = await Promise.allSettled(
+      chunk.map(async ({ id, character, pendingRetreat }) => {
+        if (!pendingRetreat) return;
+        await decideRaidBattle(
+          database,
+          character.userId,
+          character.id,
+          id,
+          pendingRetreat.id,
+          "EXPIRE",
+        );
+      }),
+    );
+    for (const [index, result] of results.entries()) {
+      if (result.status === "rejected") {
+        const entry = chunk[index];
+        console.error(
+          `[expireRaidBattles] failed to settle raid=${entry?.id ?? "unknown"} battle=${entry?.pendingRetreat?.id ?? "unknown"}`,
+          result.reason,
+        );
+      }
     }
   }
 }
