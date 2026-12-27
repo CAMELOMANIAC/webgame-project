@@ -6,7 +6,11 @@ import {
   ensureCharacterGeneProfile,
   rerollCharacterGeneSlot,
 } from "../services/genes";
-import { InventoryError, withInventoryTransaction } from "../services/inventory";
+import {
+  InventoryError,
+  withInventoryTransaction,
+} from "../services/inventory";
+import { sendApiError } from "./errorResponse";
 
 export function registerGeneRoutes(app: FastifyInstance, db: Database) {
   app.post<{ Params: { characterId: string } }>(
@@ -19,7 +23,12 @@ export function registerGeneRoutes(app: FastifyInstance, db: Database) {
         return { geneProfile };
       } catch (error) {
         if (error instanceof InventoryError) {
-          return reply.status(error.statusCode).send({ error: error.message });
+          return sendApiError(
+            reply,
+            error.statusCode,
+            error.code,
+            error.message,
+          );
         }
         throw error;
       }
@@ -32,7 +41,12 @@ export function registerGeneRoutes(app: FastifyInstance, db: Database) {
       try {
         const userId = request.headers["x-dev-user-id"];
         if (typeof userId !== "string" || !userId) {
-          return reply.status(401).send({ error: "User header required" });
+          return sendApiError(
+            reply,
+            401,
+            "AUTH_REQUIRED",
+            "User header required",
+          );
         }
         const body = z
           .object({
@@ -49,10 +63,20 @@ export function registerGeneRoutes(app: FastifyInstance, db: Database) {
         );
       } catch (error) {
         if (error instanceof z.ZodError) {
-          return reply.status(400).send({ error: "Invalid gene reroll input" });
+          return sendApiError(
+            reply,
+            400,
+            "INVALID_REQUEST",
+            "Invalid gene reroll input",
+          );
         }
         if (error instanceof InventoryError) {
-          return reply.status(error.statusCode).send({ error: error.message });
+          return sendApiError(
+            reply,
+            error.statusCode,
+            error.code,
+            error.message,
+          );
         }
         throw error;
       }
@@ -65,7 +89,12 @@ export function registerGeneRoutes(app: FastifyInstance, db: Database) {
       try {
         const userId = request.headers["x-dev-user-id"];
         if (typeof userId !== "string" || !userId) {
-          return reply.status(401).send({ error: "User header required" });
+          return sendApiError(
+            reply,
+            401,
+            "AUTH_REQUIRED",
+            "User header required",
+          );
         }
         const body = z
           .object({
@@ -80,10 +109,20 @@ export function registerGeneRoutes(app: FastifyInstance, db: Database) {
         );
       } catch (error) {
         if (error instanceof z.ZodError) {
-          return reply.status(400).send({ error: "Invalid gene commit input" });
+          return sendApiError(
+            reply,
+            400,
+            "INVALID_REQUEST",
+            "Invalid gene commit input",
+          );
         }
         if (error instanceof InventoryError) {
-          return reply.status(error.statusCode).send({ error: error.message });
+          return sendApiError(
+            reply,
+            error.statusCode,
+            error.code,
+            error.message,
+          );
         }
         throw error;
       }

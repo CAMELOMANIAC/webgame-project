@@ -10,6 +10,7 @@ import {
   SimulationWeaponEffectSchema,
   WeaponTagSchema,
 } from "../logic/weaponEffectSchema";
+import { sendApiError } from "./errorResponse";
 
 // 요청 데이터 스키마 정의
 const WeaponSchema = z
@@ -94,7 +95,12 @@ export function registerSimulationRoutes(fastify: FastifyInstance) {
       return result;
     } catch (error) {
       fastify.log.error(error);
-      return reply.status(400).send({ error: "Invalid request data" });
+      return sendApiError(
+        reply,
+        400,
+        "SIMULATION_INVALID_REQUEST",
+        "Invalid request data",
+      );
     }
   });
 }

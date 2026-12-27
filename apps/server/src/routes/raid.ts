@@ -33,17 +33,25 @@ import {
   UseRaidConsumableSchema,
   useRaidConsumable,
 } from "../services/raid";
+import { sendApiError } from "./errorResponse";
 import { sendInventoryError } from "./inventory";
 
 const startRaidSchema = SlotsSchema.partial()
   .extend({ entryNodeId: z.number().int().nonnegative().optional() })
-  .refine((data) => (data.equipment === undefined) === (data.inventory === undefined), {
-    message: "Equipment and inventory must be sent together",
-  });
+  .refine(
+    (data) => (data.equipment === undefined) === (data.inventory === undefined),
+    {
+      message: "Equipment and inventory must be sent together",
+    },
+  );
 
 function actor(request: FastifyRequest) {
   if (!request.actorUserId)
-    throw new InventoryError("Select a development account", 401);
+    throw new InventoryError(
+      "Select a development account",
+      401,
+      "AUTH_REQUIRED",
+    );
   return request.actorUserId;
 }
 
@@ -72,7 +80,11 @@ export function registerRaidRoutes(
     async (request, reply) => {
       try {
         reply.header("Cache-Control", "no-store");
-        return await getPendingRaidBattle(database, actor(request), request.params.characterId);
+        return await getPendingRaidBattle(
+          database,
+          actor(request),
+          request.params.characterId,
+        );
       } catch (error) {
         return sendInventoryError(reply, error);
       }
@@ -82,13 +94,22 @@ export function registerRaidRoutes(
     "/character/:characterId/raid/battle/decision",
     async (request, reply) => {
       try {
-        const { raidId, battleId, action } = z.object({
-          raidId: z.string().uuid(),
-          battleId: z.string().uuid(),
-          action: z.enum(["OPEN", "RETREAT", "CONTINUE"]),
-        }).parse(request.body);
+        const { raidId, battleId, action } = z
+          .object({
+            raidId: z.string().uuid(),
+            battleId: z.string().uuid(),
+            action: z.enum(["OPEN", "RETREAT", "CONTINUE"]),
+          })
+          .parse(request.body);
         reply.header("Cache-Control", "no-store");
-        return await decideRaidBattle(database, actor(request), request.params.characterId, raidId, battleId, action);
+        return await decideRaidBattle(
+          database,
+          actor(request),
+          request.params.characterId,
+          raidId,
+          battleId,
+          action,
+        );
       } catch (error) {
         return sendInventoryError(reply, error);
       }
@@ -106,8 +127,15 @@ export function registerRaidRoutes(
       const { entryNodeId, equipment, inventory } = startRaidSchema.parse(
         request.body ?? {},
       );
-      const loadout = equipment && inventory ? { equipment, inventory } : undefined;
-      return await startRaid(database, actor(request), characterId, loadout, entryNodeId);
+      const loadout =
+        equipment && inventory ? { equipment, inventory } : undefined;
+      return await startRaid(
+        database,
+        actor(request),
+        characterId,
+        loadout,
+        entryNodeId,
+      );
     } catch (error) {
       fastify.log.error(error);
       return sendInventoryError(reply, error);
@@ -136,7 +164,11 @@ export function registerRaidRoutes(
           })
           .safeParse(request.body ?? {});
         if (!parsed.success) {
-          throw new InventoryError("Invalid path payload", 400);
+          throw new InventoryError(
+            "Invalid path payload",
+            400,
+            "RAID_INVALID_PATH",
+          );
         }
         return await getRaidPathRisks(
           database,
@@ -297,15 +329,20 @@ export function registerRaidRoutes(
   fastify.patch(
     "/character/:characterId/raid/status",
     async (_request, reply) => {
-      return reply.status(405).send({
-        error:
-          "Use raid start or extraction; direct state changes are disabled",
-      });
+      return sendApiError(
+        reply,
+        405,
+        "METHOD_NOT_ALLOWED",
+        "Use raid start or extraction; direct state changes are disabled",
+      );
     },
   );
   fastify.post("/character/:characterId/raid/die", async (_request, reply) => {
-    return reply
-      .status(405)
-      .send({ error: "Death is resolved by server combat results" });
+    return sendApiError(
+      reply,
+      405,
+      "METHOD_NOT_ALLOWED",
+      "Death is resolved by server combat results",
+    );
   });
 }
