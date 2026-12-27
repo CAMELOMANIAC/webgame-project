@@ -23,7 +23,7 @@
 
 ## 환경 준비
 
-- **필수 환경**: pnpm 9, Node.js (`--env-file` 지원, 검증 기준 Node.js 24), Docker(로컬 테스트 DB용)
+- **필수 환경**: pnpm 9, Node.js (`--env-file` 지원, 루트 `.node-version` 기준 Node.js 24, `engines.node >=22`), Docker(로컬 테스트 DB용)
 - 루트에서 `pnpm install` 실행 (`@webgame/types` 빌드 포함).
 - 서버 환경변수는 `apps/server/.env.example`을 참고해 `apps/server/.env`에 `DATABASE_URL`·`DIRECT_URL`을 설정한다. Supabase Transaction Pooler 호환을 위해 `postgres` 드라이버 `prepare: false` 옵션을 유지한다.
 - 외부/운영 데이터베이스는 사용자 승인 없이 스키마를 푸시하거나 시드하지 않는다.
@@ -67,8 +67,15 @@ pnpm check-types                         # 전체 워크스페이스 TypeScript 
 pnpm test                                # 서버 단위/API 테스트 (DB 접속 없음)
 pnpm build                               # 전체 빌드 (^build 의존성 순서 준수)
 pnpm lint                                # 전체 워크스페이스 ESLint 검사
+pnpm --filter @webgame/types build && pnpm --filter server build  # Vercel 서버 사전 빌드 동일 검증
 pnpm --filter server test:integration    # 실제 DB 통합 테스트 (로컬 webgame_test_* 전용)
 pnpm --filter server story:generate      # docs/quest-story-dialogue.md 수정 후 서버 대화 정의 갱신
 ```
 
 > `test:integration`은 `.env`를 읽지 않으며 `TEST_DATABASE_URL`이 로컬 주소와 `webgame_test_*` 이름을 가리킬 때만 실행된다.
+
+## Vercel 서버 배포
+
+- `apps/server/vercel.json`은 `pnpm --filter @webgame/types build && pnpm --filter server build`로 엄격한 TypeScript 사전 빌드를 수행하고, `apps/server/api/index.js`를 통해 컴파일된 `apps/server/dist/apps/server/src/app.js` 서버리스 핸들러를 서빙한다.
+- Vercel 프로젝트 대시보드에서 서버 프로젝트의 **Root Directory**를 `apps/server`로 설정하고 **Build Command**는 기본값(`vercel.json` 우선)을 유지한다.
+- 로컬에서 `pnpm --filter @webgame/types build && pnpm --filter server build`가 통과하면 Vercel에서도 동일한 엄격 컴파일 산출물로 배포된다.
