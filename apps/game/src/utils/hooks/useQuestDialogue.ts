@@ -64,7 +64,6 @@ export function useAdvanceQuestDialogue(questId: string | null) {
         client.invalidateQueries({ queryKey: ["market"] }),
       ]);
     },
-    onError: (error) => toast.negative(error.message),
   });
 }
 
@@ -72,6 +71,7 @@ export function useMarkQuestDialogueRead(questId: string | null) {
   const userId = useAtomValue(selectedUserIdAtom);
   const client = useQueryClient();
   return useMutation({
+    meta: { suppressErrorToast: true },
     mutationFn: async (seq: number) =>
       readApiResponse<JournalView>(
         await apiFetch(`${API_BASE_URL}/user/${userId}/quests/${questId}/dialogue/read`, {

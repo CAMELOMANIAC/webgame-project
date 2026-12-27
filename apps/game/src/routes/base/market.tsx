@@ -194,9 +194,6 @@ function MarketScreen() {
             message: `${res.listing.name}에 ${amount.toLocaleString()} CR 입찰 완료`,
           });
         },
-        onError: (error) => {
-          setFeedback({ tone: "negative", message: error.message });
-        },
       },
     );
   };
@@ -226,9 +223,6 @@ function MarketScreen() {
               : `${res.listing.name} ×${res.listing.quantity} 경매 등록 완료 (시작가 ${res.listing.startingBid.toLocaleString()} CR)`,
           });
         },
-        onError: (error) => {
-          setFeedback({ tone: "negative", message: error.message });
-        },
       },
     );
   };
@@ -245,9 +239,6 @@ function MarketScreen() {
             message: `${res.soldItem.name} ×${res.soldItem.quantity} 즉시 매각 완료 (+${res.soldItem.totalPrice.toLocaleString()} CR)`,
           });
         },
-        onError: (error) => {
-          setFeedback({ tone: "negative", message: error.message });
-        },
       },
     );
   };
@@ -260,9 +251,6 @@ function MarketScreen() {
           tone: "positive",
           message: "경매가 취소되어 품목이 창고로 반환되었습니다.",
         });
-      },
-      onError: (error) => {
-        setFeedback({ tone: "negative", message: error.message });
       },
     });
   };

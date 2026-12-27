@@ -64,7 +64,9 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
   const setNoiseSignals = useSetAtom(enemyNoiseSignalsAtom);
   const [pendingNavigation, setPendingNavigation] = useAtom(pendingNavigationAtom);
   const isMoving = useAtomValue(isNavigatingAtom);
-  const [retreatExpired, setRetreatExpired] = useState(false);
+  const [retreatClosedState, setRetreatClosedState] = useState<
+    "CONTINUED" | "EXPIRED" | null
+  >(null);
   const [retreatWindow, setRetreatWindow] = useState<{ endsAt: number; durationMs: number }>();
   const [retreatOpened, setRetreatOpened] = useState(false);
   const [retreatPending, setRetreatPending] = useState(false);
@@ -72,6 +74,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
   const [retreatOutcome, setRetreatOutcome] = useState<{
     battleId: string;
     resolution: RetreatResolution;
+    closedState: "CONTINUED" | "EXPIRED";
     continuation: Awaited<ReturnType<typeof openBattleTimeline>> | null;
   }>();
 
@@ -90,7 +93,13 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
   const battleEndpoint = `${API_BASE_URL}/character/${characterId}/raid/battle`;
 
   const decision = useMutation({
-    mutationFn: (action: "OPEN" | "RETREAT" | "CONTINUE") =>
+    meta: { errorToastKey: "combat-retreat-decision-error" },
+    mutationFn: ({
+      action,
+    }: {
+      action: "OPEN" | "RETREAT" | "CONTINUE";
+      reason?: "CONTINUED" | "EXPIRED";
+    }) =>
       requestJsonWithTimeout<RetreatDecisionResult>(
         (signal) => apiFetch(`${battleEndpoint}/decision`, {
           method: "POST",
@@ -99,7 +108,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
           signal,
         }),
       ),
-    onSuccess: async (decisionResult, action) => {
+    onSuccess: async (decisionResult, variables) => {
       const store = getDefaultStore();
       const isCurrentBattle = () =>
         store.get(selectedUserIdAtom) === userId &&
@@ -111,11 +120,15 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
           endsAt: performance.now() + decisionResult.remainingMs,
           durationMs: decisionResult.windowMs,
         });
-        if (action === "OPEN" && queuedDecisionRef.current) {
+        if (variables.action === "OPEN" && queuedDecisionRef.current) {
           const queuedAction = queuedDecisionRef.current;
           queuedDecisionRef.current = null;
-          decision.mutate(queuedAction);
-        } else if (action !== "OPEN") {
+          decision.mutate(
+            queuedAction === "CONTINUE"
+              ? { action: "CONTINUE", reason: "CONTINUED" }
+              : { action: queuedAction },
+          );
+        } else if (variables.action !== "OPEN") {
           setRetreatPending(false);
         }
         return;
@@ -125,7 +138,12 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
         : null;
       if (isCurrentBattle()) {
         setRetreatPending(false);
-        setRetreatOutcome({ battleId: retreat.battleId, resolution: decisionResult.resolution, continuation });
+        setRetreatOutcome({
+          battleId: retreat.battleId,
+          resolution: decisionResult.resolution,
+          closedState: variables.reason ?? "EXPIRED",
+          continuation,
+        });
       }
     },
     onError: () => {
@@ -139,7 +157,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     if (!waitingForRetreat || !battleLog || !retreatOutcome ||
         retreatOutcome.battleId !== retreat?.battleId ||
         getDefaultStore().get(selectedUserIdAtom) !== userId) return;
-    const { resolution, continuation } = retreatOutcome;
+    const { resolution, closedState, continuation } = retreatOutcome;
     const { raid } = resolution;
     queryClient.setQueryData(characterKey(userId, characterId), (old: CharacterData | undefined) =>
       old ? { ...old, raw: {
@@ -160,7 +178,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
       return;
     }
     if (!continuation) return;
-    setRetreatExpired(true);
+    setRetreatClosedState(closedState);
     const firstTick = continuation.timeline[0];
     if (firstTick) {
       pendingEventsRef.current = [...firstTick.events];
@@ -177,16 +195,16 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
   const { mutate: sendDecision, isPending: sendingDecision, isError: decisionFailed } = decision;
 
   useEffect(() => {
-    if (!atRetreatCheckpoint || retreatWindow || retreatOutcome || retreatExpired) return;
+    if (!atRetreatCheckpoint || retreatWindow || retreatOutcome || retreatClosedState) return;
     // 게이지가 100%에 도달하자마자 낙관적 카운트다운을 시작한다.
     setRetreatWindow({ endsAt: performance.now() + 5_000, durationMs: 5_000 });
-  }, [atRetreatCheckpoint, retreatExpired, retreatOutcome, retreatWindow]);
+  }, [atRetreatCheckpoint, retreatClosedState, retreatOutcome, retreatWindow]);
 
   useEffect(() => {
     if (!atRetreatCheckpoint || sendingDecision || retreatOutcome || (retreatOpened && retreatPending)) return;
     if (!retreatOpened) {
       const timer = setTimeout(
-        () => sendDecision("OPEN"),
+        () => sendDecision({ action: "OPEN" }),
         decisionFailed ? 1_000 : 0,
       );
       return () => clearTimeout(timer);
@@ -194,7 +212,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     if (!retreatWindow) return;
     const delay = Math.max(0, retreatWindow.endsAt - performance.now());
     const timer = setTimeout(
-      () => sendDecision("CONTINUE"),
+      () => sendDecision({ action: "CONTINUE", reason: "EXPIRED" }),
       Math.max(delay, decisionFailed ? 1_000 : 0),
     );
     return () => clearTimeout(timer);
@@ -408,7 +426,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
       setRetreatPending(false);
       queuedDecisionRef.current = null;
       setRetreatOutcome(undefined);
-      setRetreatExpired(false);
+      setRetreatClosedState(null);
       setBattleLog(log);
       setTime(0);
       setPlaybackSpeed((prev) => (prev === 0 ? 1 : prev));
@@ -461,7 +479,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     navigateRaid,
     triggerCombat,
     retreatGauge,
-    retreatExpired,
+    retreatClosedState,
     retreatWindow: retreat ? retreatWindow : undefined,
     retreatPending,
     retreatReady: atRetreatCheckpoint && !!retreatWindow &&
@@ -473,7 +491,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
         queuedDecisionRef.current = "RETREAT";
         return;
       }
-      sendDecision("RETREAT");
+      sendDecision({ action: "RETREAT" });
     },
     continueCombat: () => {
       if (!atRetreatCheckpoint || retreatPending || retreatOutcome) return;
@@ -482,7 +500,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
         queuedDecisionRef.current = "CONTINUE";
         return;
       }
-      sendDecision("CONTINUE");
+      sendDecision({ action: "CONTINUE", reason: "CONTINUED" });
     },
   };
 }

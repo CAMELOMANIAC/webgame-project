@@ -29,6 +29,8 @@ import {
   RaidLootActionSchema,
   resetRaidWithoutSession,
   startRaid,
+  type UseRaidConsumableInput,
+  UseRaidConsumableSchema,
   useRaidConsumable,
 } from "../services/raid";
 import { sendInventoryError } from "./inventory";
@@ -258,14 +260,12 @@ export function registerRaidRoutes(
     async (request, reply) => {
       try {
         const { characterId } = request.params as { characterId: string };
-        const body = RaidActionSchema.extend({
-          slotIndex: z.number().int().min(0),
-        }).parse(request.body);
+        const body = UseRaidConsumableSchema.parse(request.body);
         return await useRaidConsumable(
           database,
           actor(request),
           characterId,
-          body as RaidActionInput & { slotIndex: number },
+          body as UseRaidConsumableInput,
         );
       } catch (error) {
         fastify.log.error(error);

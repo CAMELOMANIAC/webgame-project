@@ -24,6 +24,7 @@ export const useNavigateRaid = () => {
   const queryClient = useQueryClient();
   const userId = useAtomValue(selectedUserIdAtom);
   return useMutation<NavigateRaidResponse, Error, NavigateRaidParams>({
+    meta: { suppressErrorToast: true },
     mutationFn: async (params) => {
       if (
         !params.raidId ||

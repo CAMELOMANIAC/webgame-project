@@ -9,7 +9,6 @@ import {
   useCharacterRoster,
 } from "@/utils/hooks/useCharacterCollection";
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
-import { useResultToast } from "@/utils/hooks/useResultToast";
 
 import defaultSurvivorPortrait from "../../assets/survivor-portrait-tranparent.png";
 import * as styles from "./CharacterCollection.css";
@@ -63,7 +62,6 @@ export default function CharacterCollection({
     key: "character-roster-error",
     onRetry: () => void roster.refetch(),
   });
-  useResultToast(readOnly ? null : select.error?.message, select.reset);
   const Card = readOnly ? "div" : "button";
   return (
     <section className={styles.collection} aria-label={title}>

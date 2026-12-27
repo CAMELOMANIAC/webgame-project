@@ -196,6 +196,7 @@ export function LoadoutEditor({
     disabled ||
     !character ||
     unequipOthersMutation.isPending ||
+    baseConsumableMutation.isPending ||
     (commitMode === "immediate" &&
       (moveItemMutation.isPending ||
         syncMutation.isPending ||
@@ -208,6 +209,7 @@ export function LoadoutEditor({
     syncMutation.reset();
     unequipAllMutation.reset();
     unequipOthersMutation.reset();
+    baseConsumableMutation.reset();
   };
 
   const sensors = useSensors(
@@ -527,16 +529,7 @@ export function LoadoutEditor({
     activeSlotItem?.name || activeStashItem?.weaponMaster.name;
 
   const isSlotAnimating = animatingSlotIds.length > 0;
-  const errorMessage =
-    localError ??
-    unequipOthersMutation.error?.message ??
-    (commitMode === "immediate"
-      ? (moveItemMutation.error?.message ??
-        syncMutation.error?.message ??
-        unequipAllMutation.error?.message ??
-        null)
-      : null);
-  useResultToast(errorMessage, clearErrors);
+  useResultToast(localError, clearErrors);
 
   const inspectedItem: InspectedItem | null = (() => {
     if (!inspectedTarget) return null;
@@ -576,8 +569,10 @@ export function LoadoutEditor({
         stashActions.push({
           label: "사용",
           tone: "primary",
-          disabled: isBusy || baseConsumableMutation.isPending,
+          disabled: isBusy,
           onClick: () => {
+            if (isBusy) return;
+            clearErrors();
             baseConsumableMutation.mutate({
               characterId: characterData.raw.id,
               source: "stash",
@@ -649,8 +644,10 @@ export function LoadoutEditor({
           actions.push({
             label: "사용",
             tone: "primary",
-            disabled: isBusy || baseConsumableMutation.isPending,
+            disabled: isBusy,
             onClick: () => {
+              if (isBusy) return;
+              clearErrors();
               baseConsumableMutation.mutate({
                 characterId: characterData.raw.id,
                 source: "backpack",

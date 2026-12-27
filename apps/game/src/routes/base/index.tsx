@@ -9,7 +9,6 @@ import { CharacterCard } from "@/components/lobby/CharacterCard";
 import { useBaseRecovery } from "@/utils/hooks/useBaseRecovery";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useRaidSession } from "@/utils/hooks/useRaidSession";
-import { useResultToast } from "@/utils/hooks/useResultToast";
 
 export const Route = createFileRoute("/base/")({ component: BaseHome });
 
@@ -17,7 +16,6 @@ function BaseHome() {
   const navigate = useNavigate();
   const { data } = useGetCharacter();
   const { startRaid } = useRaidSession();
-  useResultToast(startRaid.error?.message, startRaid.reset);
   const character = data?.raw;
   const recovery = useBaseRecovery(character);
 

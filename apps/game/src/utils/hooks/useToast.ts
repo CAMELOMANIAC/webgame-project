@@ -1,4 +1,4 @@
-import { useSetAtom } from "jotai";
+import { getDefaultStore, useSetAtom } from "jotai";
 import { useMemo } from "react";
 
 import {
@@ -10,7 +10,7 @@ import {
   type ToastTone,
 } from "@/atoms/toastAtom";
 
-interface StatusOptions {
+export interface StatusOptions {
   key?: string;
   durationMs?: number;
   action?: StatusToast["action"];
@@ -27,6 +27,23 @@ interface MessageOptions {
 
 let sequence = 0;
 const nextId = () => `toast-${Date.now()}-${++sequence}`;
+
+export function createStatusToast(
+  tone: ToastTone,
+  message: string,
+  options?: StatusOptions,
+): StatusToast {
+  return {
+    kind: "status",
+    id: nextId(),
+    key: options?.key,
+    tone,
+    message,
+    action: options?.action,
+    durationMs: options?.durationMs ?? (tone === "negative" ? 5000 : 3500),
+    createdAt: Date.now(),
+  };
+}
 
 export function upsertToast(list: ToastItem[], toast: ToastItem): ToastItem[] {
   if (toast.key) {
@@ -48,23 +65,23 @@ export function upsertToast(list: ToastItem[], toast: ToastItem): ToastItem[] {
   });
 }
 
+export function pushStatusToast(
+  tone: ToastTone,
+  message: string,
+  options?: StatusOptions,
+): string {
+  const toast = createStatusToast(tone, message, options);
+  getDefaultStore().set(toastsAtom, (list) => upsertToast(list, toast));
+  return toast.id;
+}
+
 export function useToast() {
   const setToasts = useSetAtom(toastsAtom);
   return useMemo(() => {
     const status = (tone: ToastTone, message: string, options?: StatusOptions) => {
-      const id = nextId();
-      const toast: StatusToast = {
-        kind: "status",
-        id,
-        key: options?.key,
-        tone,
-        message,
-        action: options?.action,
-        durationMs: options?.durationMs ?? (tone === "negative" ? 5000 : 3500),
-        createdAt: Date.now(),
-      };
+      const toast = createStatusToast(tone, message, options);
       setToasts((list) => upsertToast(list, toast));
-      return id;
+      return toast.id;
     };
     return {
       positive: (message: string, options?: StatusOptions) =>
