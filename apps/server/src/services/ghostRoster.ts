@@ -15,10 +15,10 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
+  type DbOrTx,
   ghostSnapshots,
   raidCommands,
   type RaidSession,
-  type TransactionClient,
 } from "../db";
 import { findEnemyNoiseSignals } from "../logic/ghostNoise";
 import { patrolsForRaid } from "../logic/ghostPatrols";
@@ -45,7 +45,7 @@ const routeColumns = {
 };
 
 export async function loadGhostRoster(
-  tx: TransactionClient,
+  tx: DbOrTx,
   raid: RaidSession,
 ) {
   if (raid.ghostRoster) return raid.ghostRoster;
@@ -83,7 +83,7 @@ export async function loadGhostRoster(
 }
 
 export function createGhostTracker(
-  tx: TransactionClient,
+  tx: DbOrTx,
   roster: GhostRoster,
   _userId: string,
   lastTravelTime: number,

@@ -60,6 +60,7 @@ import {
   characters,
   characterWeapons,
   type Database,
+  type DbOrTx,
   raidCommands,
   raidInventoryItems,
   type RaidSession,
@@ -104,6 +105,7 @@ import {
   syncSlotsInTransaction,
   withInventoryTransaction,
 } from "./inventory";
+import { lockUser } from "./locks";
 import {
   finishMissionRaid,
   getActiveObjectives,
@@ -265,16 +267,12 @@ function view(raid: RaidSession): RaidView {
   };
 }
 
-async function ownedCharacter(
-  tx: TransactionClient,
+async function readOwnedCharacter(
+  db: DbOrTx,
   userId: string,
   characterId: string,
 ) {
-  // 세션 생성의 FK 검사와 활성 세션 갱신이 서로 잠금을 기다리지 않도록 먼저 잠근다.
-  await tx.execute(
-    sql`SELECT "id" FROM "Character" WHERE "id" = ${characterId} AND "userId" = ${userId} FOR UPDATE`,
-  );
-  const character = await tx.query.characters.findFirst({
+  const character = await db.query.characters.findFirst({
     where: eq(characters.id, characterId),
     with: { activeRaid: true },
   });
@@ -284,12 +282,25 @@ async function ownedCharacter(
   return character;
 }
 
+async function ownedCharacter(
+  tx: TransactionClient,
+  userId: string,
+  characterId: string,
+) {
+  // 세션 생성의 FK 검사와 활성 세션 갱신이 서로 잠금을 기다리지 않도록 먼저 잠근다.
+  await tx.execute(
+    sql`SELECT "id" FROM "Character" WHERE "id" = ${characterId} AND "userId" = ${userId} FOR UPDATE`,
+  );
+  return readOwnedCharacter(tx, userId, characterId);
+}
+
 export async function resetRaidWithoutSession(
   database: Database,
   userId: string,
   characterId: string,
 ) {
   await withInventoryTransaction(database, async (tx) => {
+    await lockUser(tx, userId);
     const character = await ownedCharacter(tx, userId, characterId);
     if (!character.isRaiding || character.activeRaid?.status === "ACTIVE")
       return;
@@ -324,9 +335,7 @@ export async function startRaid(
   entryNodeId = gameRules.startNodeId,
 ): Promise<StartRaidResult> {
   return withInventoryTransaction(database, async (tx) => {
-    await tx.execute(
-      sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`,
-    );
+    await lockUser(tx, userId);
     const character = await ownedCharacter(tx, userId, characterId);
     if (character.activeRaid?.status === "ACTIVE") {
       const ghostRoster = await loadGhostRoster(tx, character.activeRaid);
@@ -493,28 +502,26 @@ export async function getRaidNoiseSignals(
   userId: string,
   characterId: string,
 ): Promise<RaidNoiseResult> {
-  return withInventoryTransaction(database, async (tx) => {
-    const character = await ownedCharacter(tx, userId, characterId);
-    if (!character.activeRaid || character.activeRaid.status !== "ACTIVE") {
-      return { noiseSignals: [], raidId: null };
-    }
-    const ghostRoster = await loadGhostRoster(tx, character.activeRaid);
-    const tracker = createGhostTracker(
-      tx,
-      ghostRoster,
-      userId,
-      character.activeRaid.time,
-      character.activeRaid,
-    );
-    if (!character.activeRaid.ghostRoster && character.activeRaid.time === 0) {
-      await tracker.initialize(character.activeRaid.entryNodeId);
-    }
-    const noiseSignals = await tracker.noiseSignalsAt(
-      character.activeRaid.currentNodeId,
-      character.activeRaid.time,
-    );
-    return { noiseSignals, raidId: character.activeRaid.id };
-  });
+  const character = await readOwnedCharacter(database, userId, characterId);
+  if (!character.activeRaid || character.activeRaid.status !== "ACTIVE") {
+    return { noiseSignals: [], raidId: null };
+  }
+  const ghostRoster = await loadGhostRoster(database, character.activeRaid);
+  const tracker = createGhostTracker(
+    database,
+    ghostRoster,
+    userId,
+    character.activeRaid.time,
+    character.activeRaid,
+  );
+  if (!character.activeRaid.ghostRoster && character.activeRaid.time === 0) {
+    await tracker.initialize(character.activeRaid.entryNodeId);
+  }
+  const noiseSignals = await tracker.noiseSignalsAt(
+    character.activeRaid.currentNodeId,
+    character.activeRaid.time,
+  );
+  return { noiseSignals, raidId: character.activeRaid.id };
 }
 
 export async function getRaidPathRisks(
@@ -523,52 +530,50 @@ export async function getRaidPathRisks(
   characterId: string,
   path: number[],
 ): Promise<RaidPathRiskResult> {
-  return withInventoryTransaction(database, async (tx) => {
-    const character = await ownedCharacter(tx, userId, characterId);
-    if (!character.activeRaid || character.activeRaid.status !== "ACTIVE") {
-      return { raidId: null, segmentRisks: [] };
+  const character = await readOwnedCharacter(database, userId, characterId);
+  if (!character.activeRaid || character.activeRaid.status !== "ACTIVE") {
+    return { raidId: null, segmentRisks: [] };
+  }
+  const raid = character.activeRaid;
+  if (path.length < 2) {
+    return { raidId: raid.id, segmentRisks: [] };
+  }
+  const plannedVisits = pathTravelVisits(path, raid.time, character.fatigue);
+  const lastTravelTime = plannedVisits.at(-1)?.time ?? raid.time;
+  const ghostRoster = await loadGhostRoster(database, raid);
+  const tracker = createGhostTracker(
+    database,
+    ghostRoster,
+    userId,
+    lastTravelTime,
+    raid,
+  );
+  if (!raid.ghostRoster && raid.time === 0) {
+    await tracker.initialize(raid.entryNodeId);
+  }
+  const segmentRisks: PathSegmentRisk[] = [];
+  for (let stopIndex = 1; stopIndex < path.length; stopIndex++) {
+    const fromNode = mapData.nodes[path[stopIndex - 1]!];
+    const toNode = mapData.nodes[path[stopIndex]!];
+    const visit = plannedVisits[stopIndex - 1];
+    // 실제 이동(match)과 같은 순서로 고스트 목록을 갱신한다. 결과는 저장하지 않는다.
+    if (visit) await tracker.advance(visit.nodeId, visit.time);
+    if (!fromNode || !toNode || !visit) {
+      segmentRisks.push("safe");
+      continue;
     }
-    const raid = character.activeRaid;
-    if (path.length < 2) {
-      return { raidId: raid.id, segmentRisks: [] };
-    }
-    const plannedVisits = pathTravelVisits(path, raid.time, character.fatigue);
-    const lastTravelTime = plannedVisits.at(-1)?.time ?? raid.time;
-    const ghostRoster = await loadGhostRoster(tx, raid);
-    const tracker = createGhostTracker(
-      tx,
-      ghostRoster,
-      userId,
-      lastTravelTime,
-      raid,
+    const hopAreas = await tracker.noiseSignalsAt(visit.nodeId, visit.time);
+    segmentRisks.push(
+      classifyPathSegmentRisk(
+        fromNode.x,
+        fromNode.y,
+        toNode.x,
+        toNode.y,
+        hopAreas,
+      ),
     );
-    if (!raid.ghostRoster && raid.time === 0) {
-      await tracker.initialize(raid.entryNodeId);
-    }
-    const segmentRisks: PathSegmentRisk[] = [];
-    for (let stopIndex = 1; stopIndex < path.length; stopIndex++) {
-      const fromNode = mapData.nodes[path[stopIndex - 1]!];
-      const toNode = mapData.nodes[path[stopIndex]!];
-      const visit = plannedVisits[stopIndex - 1];
-      // 실제 이동(match)과 같은 순서로 고스트 목록을 갱신한다. 결과는 저장하지 않는다.
-      if (visit) await tracker.advance(visit.nodeId, visit.time);
-      if (!fromNode || !toNode || !visit) {
-        segmentRisks.push("safe");
-        continue;
-      }
-      const hopAreas = await tracker.noiseSignalsAt(visit.nodeId, visit.time);
-      segmentRisks.push(
-        classifyPathSegmentRisk(
-          fromNode.x,
-          fromNode.y,
-          toNode.x,
-          toNode.y,
-          hopAreas,
-        ),
-      );
-    }
-    return { raidId: raid.id, segmentRisks };
-  });
+  }
+  return { raidId: raid.id, segmentRisks };
 }
 
 interface ActionResult<T> {
@@ -597,6 +602,7 @@ async function performRaidAction<T>(
 ): Promise<T & { raid: RaidView }> {
   const fingerprint = JSON.stringify({ kind, payload });
   return withInventoryTransaction(database, async (tx) => {
+    await lockUser(tx, userId);
     const character = await ownedCharacter(tx, userId, characterId);
     const raid = await tx.query.raidSessions.findFirst({
       where: eq(raidSessions.id, input.raidId),
@@ -687,45 +693,43 @@ export async function getRaidNavigationResult(
   characterId: string,
   input: RaidActionInput,
 ): Promise<RaidNavigationLookup> {
-  return withInventoryTransaction(database, async (tx) => {
-    const character = await ownedCharacter(tx, userId, characterId);
-    const raid = await tx.query.raidSessions.findFirst({
-      where: and(
-        eq(raidSessions.id, input.raidId),
-        eq(raidSessions.characterId, characterId),
-      ),
-    });
-    if (!raid) throw new InventoryError("Raid not found", 404);
-
-    const command = await tx.query.raidCommands.findFirst({
-      where: and(
-        eq(raidCommands.raidId, raid.id),
-        eq(raidCommands.requestId, input.requestId),
-        eq(raidCommands.kind, "NAVIGATE"),
-      ),
-    });
-    if (command) {
-      const result = command.response as unknown as RaidNavigationResult;
-      if (
-        (result.raid.version === raid.version ||
-          (result.battleLog?.retreat && result.battleLog.retreat.battleId === raid.pendingRetreat?.id)) &&
-        (!character.activeRaidId || character.activeRaidId === raid.id)
-      ) {
-        return { status: "APPLIED", result };
-      }
-      // 이미 반영된 요청이며, 이후 다른 행동으로 탐사 상태가 바뀌었다.
-      return { status: "SUPERSEDED", result: null };
-    }
-    if (
-      raid.status === "ACTIVE" &&
-      character.activeRaidId === raid.id &&
-      character.isRaiding &&
-      raid.version === input.expectedVersion
-    ) {
-      return { status: "NOT_PROCESSED", result: null };
-    }
-    throw new InventoryError("탐사 상태가 변경되었습니다.", 409);
+  const character = await readOwnedCharacter(database, userId, characterId);
+  const raid = await database.query.raidSessions.findFirst({
+    where: and(
+      eq(raidSessions.id, input.raidId),
+      eq(raidSessions.characterId, characterId),
+    ),
   });
+  if (!raid) throw new InventoryError("Raid not found", 404);
+
+  const command = await database.query.raidCommands.findFirst({
+    where: and(
+      eq(raidCommands.raidId, raid.id),
+      eq(raidCommands.requestId, input.requestId),
+      eq(raidCommands.kind, "NAVIGATE"),
+    ),
+  });
+  if (command) {
+    const result = command.response as unknown as RaidNavigationResult;
+    if (
+      (result.raid.version === raid.version ||
+        (result.battleLog?.retreat && result.battleLog.retreat.battleId === raid.pendingRetreat?.id)) &&
+      (!character.activeRaidId || character.activeRaidId === raid.id)
+    ) {
+      return { status: "APPLIED", result };
+    }
+    // 이미 반영된 요청이며, 이후 다른 행동으로 탐사 상태가 바뀌었다.
+    return { status: "SUPERSEDED", result: null };
+  }
+  if (
+    raid.status === "ACTIVE" &&
+    character.activeRaidId === raid.id &&
+    character.isRaiding &&
+    raid.version === input.expectedVersion
+  ) {
+    return { status: "NOT_PROCESSED", result: null };
+  }
+  throw new InventoryError("탐사 상태가 변경되었습니다.", 409);
 }
 
 export async function navigateRaid(
@@ -1387,11 +1391,9 @@ function prepareRetreat(
 }
 
 export async function getPendingRaidBattle(database: Database, userId: string, characterId: string) {
-  return withInventoryTransaction(database, async (tx) => {
-    const character = await ownedCharacter(tx, userId, characterId);
-    const pending = character.activeRaid?.pendingRetreat;
-    return { battleLog: pending && !pending.resolution ? pending.openingLog : null };
-  });
+  const character = await readOwnedCharacter(database, userId, characterId);
+  const pending = character.activeRaid?.pendingRetreat;
+  return { battleLog: pending && !pending.resolution ? pending.openingLog : null };
 }
 
 export async function decideRaidBattle(
@@ -1403,6 +1405,7 @@ export async function decideRaidBattle(
   action: "OPEN" | "RETREAT" | "CONTINUE" | "EXPIRE",
 ): Promise<RetreatDecisionResult> {
   return withInventoryTransaction(database, async (tx): Promise<RetreatDecisionResult> => {
+    await lockUser(tx, userId);
     const character = await ownedCharacter(tx, userId, characterId);
     const raid = await tx.query.raidSessions.findFirst({
       where: and(eq(raidSessions.id, raidId), eq(raidSessions.characterId, characterId)),
