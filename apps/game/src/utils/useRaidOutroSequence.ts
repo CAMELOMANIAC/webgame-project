@@ -2,7 +2,7 @@ import { useSetAtom } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { raidOutroAtom } from "@/atoms/raidAtom";
-import { OUTRO_HOLD_SECONDS, OUTRO_ZOOM_SECONDS } from "@/utils/raidOutro";
+import { OUTRO_HOLD_SECONDS, OUTRO_ZOOM_SECONDS } from "@/utils/raidOutroConstants";
 
 export type RaidOutroStage = "hold" | "zoom" | "panel";
 

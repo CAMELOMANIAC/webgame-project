@@ -57,7 +57,7 @@ import {
   type SlotInspectTarget,
 } from "@/utils/hooks/useSlotInteraction";
 import { CONSUMABLE_EQUIP_ERROR_MESSAGE } from "@/utils/loadoutDraft";
-import { OUTRO_HUD_FADE_SECONDS } from "@/utils/raidOutro";
+import { OUTRO_HUD_FADE_SECONDS } from "@/utils/raidOutroConstants";
 
 import * as styles from "./index.css";
 

@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const gameDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const distDir = path.join(gameDir, "dist");
+const assetsDir = path.join(distDir, "assets");
+const mapGraphPath = path.resolve(
+  gameDir,
+  "../../packages/types/src/assets/map_graph.json",
+);
+
+const mapGraph = JSON.parse(fs.readFileSync(mapGraphPath, "utf8"));
+
+const BUILDING_IMAGE_PATTERN =
+  /(apartment|commercial_street|commercial|cultural|factory|infra|lab_building|logistics|luxury_house|medical|office_building|public|utility_facility|villa|warehouse)-[A-Za-z0-9_-]+\.jpg/;
+
+function getStaticImports(code) {
+  const imports = new Set();
+  for (const match of code.matchAll(/from\s*["']\.\/([^"']+\.js)["']/g)) {
+    imports.add(match[1]);
+  }
+  for (const match of code.matchAll(
+    /(?:^|[;,\n])\s*import\s*["']\.\/([^"']+\.js)["']/g,
+  )) {
+    imports.add(match[1]);
+  }
+  return [...imports];
+}
+
+function getDynamicImports(code) {
+  const imports = new Set();
+  for (const match of code.matchAll(/import\(\s*["']\.\/([^"']+\.js)["']\s*\)/g)) {
+    imports.add(match[1]);
+  }
+  return [...imports];
+}
+
+function collectStaticGraph(rootChunkName) {
+  const visited = new Map();
+  const queue = [rootChunkName];
+  while (queue.length > 0) {
+    const name = queue.shift();
+    if (visited.has(name)) continue;
+    const code = fs.readFileSync(path.join(assetsDir, name), "utf8");
+    visited.set(name, code);
+    for (const dep of getStaticImports(code)) {
+      if (!visited.has(dep)) queue.push(dep);
+    }
+  }
+  return visited;
+}
+
+function combinedCode(chunkMap) {
+  return [...chunkMap.values()].join("\n");
+}
+
+function countOccurrences(haystack, needle) {
+  let count = 0;
+  let pos = 0;
+  while ((pos = haystack.indexOf(needle, pos)) !== -1) {
+    count++;
+    pos += needle.length;
+  }
+  return count;
+}
+
+// Unique literal fingerprints from map_graph.json
+const sampleNode = mapGraph.nodes[169];
+const nodeFingerprint = `${sampleNode.x}`;
+const sampleBuilding = mapGraph.buildings.find((b) => b.name && b.category);
+const buildingFingerprint = sampleBuilding.name;
+const buildingHeightFingerprint = `${sampleBuilding.height}`;
+const sampleWater = mapGraph.water.find(
+  (pt) => String(pt.y).length >= 12,
+);
+const waterFingerprint = `${sampleWater.y}`;
+const edgeFingerprint = `{source:${mapGraph.edges[0].source},target:${mapGraph.edges[0].target},type:"${mapGraph.edges[0].type}"}`;
+
+// 1. Entry chunk check
+const indexHtml = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
+const entryMatch = indexHtml.match(/src="\.\/assets\/(index-[^"]+\.js)"/);
+assert.ok(entryMatch, "Could not find entry script in dist/index.html");
+const entryChunkName = entryMatch[1];
+
+const entryGraph = collectStaticGraph(entryChunkName);
+const entryCombined = combinedCode(entryGraph);
+
+assert.ok(
+  countOccurrences(entryCombined, "roadNodeId") < 10,
+  `Entry chunk (${entryChunkName}) must not contain map_graph.json buildings`,
+);
+assert.ok(
+  !entryCombined.includes(buildingFingerprint) &&
+    !entryCombined.includes(buildingHeightFingerprint),
+  `Entry chunk (${entryChunkName}) must not contain landmark building "${buildingFingerprint}"`,
+);
+assert.ok(
+  !entryCombined.includes(nodeFingerprint),
+  `Entry chunk (${entryChunkName}) must not contain map_graph.json nodes`,
+);
+assert.ok(
+  !entryCombined.includes(edgeFingerprint),
+  `Entry chunk (${entryChunkName}) must not contain map_graph.json edges`,
+);
+assert.ok(
+  !entryCombined.includes(waterFingerprint),
+  `Entry chunk (${entryChunkName}) must not contain map_graph.json water`,
+);
+assert.ok(
+  !BUILDING_IMAGE_PATTERN.test(entryCombined),
+  `Entry chunk (${entryChunkName}) must not reference building .jpg assets`,
+);
+
+// 2. /base/staging chunk check
+const allJsFiles = fs.readdirSync(assetsDir).filter((f) => f.endsWith(".js"));
+const stagingChunkName = allJsFiles.find((f) => /^staging-[^/]+\.js$/.test(f));
+assert.ok(stagingChunkName, "Could not find staging-*.js route chunk");
+
+const stagingGraph = collectStaticGraph(stagingChunkName);
+const stagingCombined = combinedCode(stagingGraph);
+
+assert.ok(
+  stagingCombined.includes(nodeFingerprint),
+  `/base/staging (${stagingChunkName}) should include map_graph.json nodes`,
+);
+assert.ok(
+  stagingCombined.includes(edgeFingerprint),
+  `/base/staging (${stagingChunkName}) should include map_graph.json edges`,
+);
+assert.ok(
+  countOccurrences(stagingCombined, "roadNodeId") < 10,
+  `/base/staging (${stagingChunkName}) must not include map_graph.json buildings`,
+);
+assert.ok(
+  !stagingCombined.includes(buildingFingerprint) &&
+    !stagingCombined.includes(buildingHeightFingerprint),
+  `/base/staging (${stagingChunkName}) must not include landmark building "${buildingFingerprint}"`,
+);
+assert.ok(
+  !stagingCombined.includes(waterFingerprint),
+  `/base/staging (${stagingChunkName}) must not include map_graph.json water`,
+);
+assert.ok(
+  !stagingCombined.includes("THREE.WebGLRenderer") &&
+    !stagingCombined.includes("PerspectiveCamera"),
+  `/base/staging (${stagingChunkName}) must not statically import Three.js`,
+);
+
+// 3. /field/result chunk check
+const resultChunkName = allJsFiles.find((f) => /^result-[^/]+\.js$/.test(f));
+assert.ok(resultChunkName, "Could not find result-*.js route chunk");
+
+const resultGraph = collectStaticGraph(resultChunkName);
+const resultCombined = combinedCode(resultGraph);
+const resultDynamicImports = getDynamicImports(
+  resultGraph.get(resultChunkName),
+);
+
+assert.ok(
+  !resultCombined.includes("THREE.WebGLRenderer") &&
+    !resultCombined.includes("PerspectiveCamera"),
+  `/field/result (${resultChunkName}) must not statically import Three.js`,
+);
+assert.ok(
+  countOccurrences(resultCombined, "roadNodeId") < 10,
+  `/field/result (${resultChunkName}) must not statically include map_graph.json buildings`,
+);
+assert.ok(
+  !resultCombined.includes(waterFingerprint),
+  `/field/result (${resultChunkName}) must not statically include map_graph.json water`,
+);
+assert.ok(
+  resultDynamicImports.some((dep) => dep.startsWith("RaidOutro-")),
+  `/field/result (${resultChunkName}) must dynamically import RaidOutro chunk`,
+);
+
+console.log(
+  `Bundle verification passed: entry=${entryChunkName} (${entryGraph.get(entryChunkName).length} B), staging=${stagingChunkName}, result=${resultChunkName} (lazy=${resultDynamicImports.join(", ")})`,
+);
