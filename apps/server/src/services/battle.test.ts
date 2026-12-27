@@ -124,6 +124,7 @@ function fixture({ armed = true, enemyArmed = false, hp = 35 } = {}) {
     async (callback: (tx: TransactionClient) => Promise<unknown>) =>
       callback(database as unknown as TransactionClient),
   );
+  Reflect.set(database, "execute", async () => []);
   Reflect.set(database, "transaction", transaction);
   return {
     database,
