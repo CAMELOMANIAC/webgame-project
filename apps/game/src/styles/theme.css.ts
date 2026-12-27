@@ -1,40 +1,65 @@
 import { createGlobalTheme, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
+import {
+  pixiColors,
+  rawColors,
+  rawFontSizePx,
+  rawFontSizes,
+  rawFontWeights,
+} from "./tokens";
+
+export { pixiColors, rawColors, rawFontSizePx, rawFontSizes, rawFontWeights };
+
 export const vars = createGlobalTheme(":root", {
   font: {
     sans: '"Pretendard Variable", "Inter", -apple-system, BlinkMacSystemFont, sans-serif',
     mono: '"JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, monospace',
   },
+  fontSize: {
+    micro: rawFontSizes.micro,
+    ui: rawFontSizes.ui,
+    body: rawFontSizes.body,
+    subhead: rawFontSizes.subhead,
+    title: rawFontSizes.title,
+    heading: rawFontSizes.heading,
+    display: rawFontSizes.display,
+  },
+  fontWeight: {
+    regular: rawFontWeights.regular,
+    medium: rawFontWeights.medium,
+    semibold: rawFontWeights.semibold,
+    bold: rawFontWeights.bold,
+  },
   surface: {
-    base: "#09090b",
-    low: "#0c0c0f",
-    mid: "#101013",
-    high: "#141418",
-    selected: "#141418",
-    hud: "rgba(16, 16, 19, 0.9)",
+    base: rawColors.surfaceBase,
+    low: rawColors.surfaceLow,
+    mid: rawColors.surfaceMid,
+    high: rawColors.surfaceHigh,
+    selected: rawColors.surfaceHigh,
+    hud: rawColors.surfaceHud,
   },
   border: {
-    subtle: "rgba(255, 255, 255, 0.07)",
-    grid: "#27272a",
-    strong: "rgba(255, 255, 255, 0.16)",
-    positive: "rgba(133, 173, 255, 0.35)",
-    negative: "rgba(255, 113, 98, 0.35)",
+    subtle: rawColors.borderSubtle,
+    grid: rawColors.borderGrid,
+    strong: rawColors.borderStrong,
+    positive: rawColors.borderPositive,
+    negative: rawColors.borderNegative,
   },
   text: {
-    primary: "#fafafa",
-    secondary: "#a1a1aa",
-    muted: "#71717a",
-    disabled: "#52525b",
+    primary: rawColors.textPrimary,
+    secondary: rawColors.textSecondary,
+    muted: rawColors.textMuted,
+    disabled: rawColors.textDisabled,
   },
   color: {
-    positive: "#85adff",
-    positiveBg: "rgba(133, 173, 255, 0.12)",
-    negative: "#ff7162",
-    negativeBg: "rgba(255, 113, 98, 0.14)",
-    ctaBg: "#fafafa",
-    ctaHover: "#e4e4e7",
-    ctaFg: "#09090b",
+    positive: rawColors.positive,
+    positiveBg: rawColors.positiveBg,
+    negative: rawColors.negative,
+    negativeBg: rawColors.negativeBg,
+    ctaBg: rawColors.ctaBg,
+    ctaHover: rawColors.ctaHover,
+    ctaFg: rawColors.ctaFg,
   },
   radius: {
     panel: "10px",
@@ -44,9 +69,9 @@ export const vars = createGlobalTheme(":root", {
   },
 });
 
-export const negativeMutedColor = "#843d37";
+export const negativeMutedColor = rawColors.negativeMuted;
 
-export type TacticalTone = "default" | "positive" | "negative" | "none";
+export type TacticalTone = "default" | "negative" | "none";
 
 export const cornerBrackets = recipe({
   base: {
@@ -81,18 +106,6 @@ export const cornerBrackets = recipe({
           "&::after": {
             borderRight: `1.5px solid ${vars.text.primary}`,
             borderBottom: `1.5px solid ${vars.text.primary}`,
-          },
-        },
-      },
-      positive: {
-        selectors: {
-          "&::before": {
-            borderTop: `1.5px solid ${vars.color.positive}`,
-            borderLeft: `1.5px solid ${vars.color.positive}`,
-          },
-          "&::after": {
-            borderRight: `1.5px solid ${vars.color.positive}`,
-            borderBottom: `1.5px solid ${vars.color.positive}`,
           },
         },
       },
@@ -159,12 +172,6 @@ export const fieldWidget = recipe({
     tone: {
       default: {
         border: "1px solid rgba(255, 255, 255, 0.12)",
-      },
-      positive: {
-        border: `1px solid ${vars.border.positive}`,
-      },
-      negative: {
-        border: `1px solid ${vars.border.negative}`,
       },
     },
   },

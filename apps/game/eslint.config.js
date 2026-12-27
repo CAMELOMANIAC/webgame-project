@@ -6,6 +6,8 @@ import tseslint from "typescript-eslint";
 import importPlugin from "eslint-plugin-import";
 import eslintPluginSimpleImportSort from "eslint-plugin-simple-import-sort";
 
+import { designTokensPlugin } from "./eslint-design-tokens.js";
+
 export default tseslint.config(
   { ignores: ["dist"] },
   {
@@ -16,6 +18,7 @@ export default tseslint.config(
       globals: globals.browser,
     },
     plugins: {
+      "design-tokens": designTokensPlugin,
       import: importPlugin,
       "simple-import-sort": eslintPluginSimpleImportSort,
       "react-hooks": reactHooks,
@@ -31,6 +34,7 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       ...importPlugin.configs.recommended.rules,
+      "design-tokens/enforce-design-tokens": "error",
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
       "simple-import-sort/imports": "error",
       "simple-import-sort/exports": "error",

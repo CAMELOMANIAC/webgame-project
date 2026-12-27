@@ -1432,7 +1432,7 @@ const MapGraphCanvas = ({
               <div style="color: ${isLocked ? "#ff7162" : "#fafafa"}; font-size: 11px; font-weight: 700; margin-bottom: 2px; letter-spacing: 0.4px;">
                 ${title}
               </div>
-              <div style="font-size: 10px; color: #b0b3be; font-family: monospace; line-height: 1.4;">
+              <div style="font-size: 11px; color: #b0b3be; font-family: monospace; line-height: 1.4;">
                 ${district.name}<br />
                 Height: ${b.height.toFixed(1)}m · Road #${b.roadNodeId}${statusFlags ? `<br /><span style="color: ${isLocked ? "#ff7162" : "#e2e4ea"};">${statusFlags}</span>` : ""}
               </div>

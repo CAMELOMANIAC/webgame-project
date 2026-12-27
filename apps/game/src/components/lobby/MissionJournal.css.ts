@@ -360,9 +360,7 @@ export const chatHeader = style({
   gap: "10px",
   margin: "0 -16px",
   padding: "16px 16px 14px",
-  backgroundColor: "rgba(9, 9, 11, 0.92)",
-  backdropFilter: "blur(12px)",
-  WebkitBackdropFilter: "blur(12px)",
+  backgroundColor: vars.surface.base,
   borderBottom: `1px solid ${vars.border.subtle}`,
 });
 

@@ -128,7 +128,7 @@ export const hpMax = style({
 });
 
 export const hpUnit = style({
-  fontSize: "10px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 700,
   color: "rgba(9, 9, 11, 0.5)",
   letterSpacing: "0.04em",

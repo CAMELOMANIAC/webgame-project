@@ -1,6 +1,7 @@
 import { Circle, Container, Graphics, Sprite, Text, TextStyle, Ticker } from "pixi.js";
 import { useEffect, useRef, useState } from "react";
 
+import { rawColors, rawFontSizePx, rawFontWeights } from "@/styles/theme.css";
 import { runMeleeLunge } from "@/utils/meleeLunge";
 import { usePixiParent } from "@/utils/pixiContext";
 import { getGlowingDotTexture } from "@/utils/pixiTextures";
@@ -75,7 +76,7 @@ const CanvasEnemyUnit = ({
     });
     hitGroup.addChild(innerGroup);
 
-    const unitColor = tone === "ally" ? "#fafafa" : "#ff716c";
+    const unitColor = tone === "ally" ? rawColors.textPrimary : rawColors.negative;
 
     const selectionBrackets = new Graphics();
     const half = 16;
@@ -117,9 +118,9 @@ const CanvasEnemyUnit = ({
     const tagBg = new Graphics();
     const textStyle = new TextStyle({
       fontFamily: "Inter, sans-serif",
-      fontSize: 8,
+      fontSize: rawFontSizePx.micro,
       fill: unitColor,
-      fontWeight: "300",
+      fontWeight: rawFontWeights.medium,
     });
     const nameText = new Text({
       text: name,
