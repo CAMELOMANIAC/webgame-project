@@ -25,8 +25,44 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - name: Enable auto-merge (squash)
+      - name: Enable auto-merge or immediate squash merge
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge "$PR_URL" --auto --squash
+        run: |
+          set -euo pipefail
+
+          PR_STATE="$(gh pr view "$PR_URL" --json state --jq '.state')"
+          if [ "$PR_STATE" != "OPEN" ]; then
+            echo "PR is already ${PR_STATE}; skipping merge."
+            exit 0
+          fi
+
+          if gh pr merge "$PR_URL" --auto --squash; then
+            echo "Auto-merge (squash) enabled for PR."
+            exit 0
+          fi
+
+          echo "Auto-merge could not be enabled (e.g., no branch protection rules or auto-merge is disabled). Falling back to immediate squash merge..."
+
+          PR_STATE="$(gh pr view "$PR_URL" --json state --jq '.state')"
+          if [ "$PR_STATE" != "OPEN" ]; then
+            echo "PR is already ${PR_STATE}; skipping fallback merge."
+            exit 0
+          fi
+
+          AUTO_MERGE_ENABLED="$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')"
+          if [ "$AUTO_MERGE_ENABLED" = "true" ]; then
+            echo "Auto-merge is already enabled for this PR; skipping immediate merge."
+            exit 0
+          fi
+
+          if ! gh pr merge "$PR_URL" --squash; then
+            PR_STATE="$(gh pr view "$PR_URL" --json state --jq '.state')"
+            if [ "$PR_STATE" = "MERGED" ]; then
+              echo "PR was already merged concurrently; exiting cleanly."
+              exit 0
+            fi
+            exit 1
+          fi
