@@ -7,7 +7,7 @@
     "preview:test": "node --require tsx/cjs src/testing/previewServer.ts",
     "build": "tsc",
     "start": "node dist/apps/server/src/index.js",
-    "lint": "eslint src",
+    "lint": "eslint src --max-warnings 0",
     "check-types": "tsc --noEmit",
     "db:push": "drizzle-kit push",
     "db:seed": "tsx src/db/seed.ts",
