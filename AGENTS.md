@@ -29,14 +29,16 @@
 1. **엄격한 TypeScript (`any` 금지)**: 명시적 `any`를 사용하지 마세요. 클라이언트·서버 공유 타입은 `packages/types`에 정의합니다.
 2. **검증 절차 (Definition of Done)**:
    - **문서(`*.md`, 단 `docs/quest-story-dialogue.md` 제외)·주석/포맷팅·단순 텍스트 리터럴·CSS 수치 변경(속성·임포트·토큰·타입 변경 없음)·임포트/타입 변경 없는 정적 에셋 교체·비빌드 메타 파일(`.gitignore`, 에디터 설정, `.env.example` 등)**: 테스트·빌드·린트 등 검증을 실행하지 않습니다(최종 커밋 전 포함).
-   - **그 외 `apps/game` UI·스타일 변경(로직·API·공유 타입 변경 없음)**: `pnpm --filter game check-types && pnpm --filter game lint && pnpm --filter game build`.
-   - **로직·API·공유 타입(`apps/server`, `packages/types`, `docs/quest-story-dialogue.md` 코드 생성 결과) 변경 또는 해당 변경의 최종 커밋 전**: 별도 확인 없이 순서대로 `pnpm check-types` → `pnpm test` → `pnpm build` → `pnpm lint` 통과 필수.
-   - **GitHub Actions CI (`.github/workflows/ci.yml`)**: `main` 대상 `pull_request` 및 `push`에서 아래 5개 병렬 잡이 자동 실행되며, 로컬 검증 명령어 및 `apps/server` 통합 테스트 경계(로컬 `webgame_test_*` DB 전용)와 정확히 일치합니다.
-     - `check-types` → `pnpm check-types`
-     - `lint` → `pnpm lint`
-     - `test` → `pnpm test`
-     - `build` → `pnpm build`
-     - `integration-test` → `postgres:16-alpine`(`127.0.0.1:5432/webgame_test_ci`) 기동 후 `pnpm --filter server db:push --force` → `pnpm --filter server test:integration`
+   - **PR 작업 시 에이전트 로컬 검증과 CI 역할 분리**: GitHub Actions CI가 실행되는 PR 작업에서는 코딩 에이전트가 로컬에서 전체 모노레포 `pnpm check-types`, `pnpm test`, `pnpm build`, `pnpm lint` 및 전체 `pnpm --filter server test:integration`을 중복 실행하지 않습니다.
+     - **코딩 에이전트(로컬 타깃 확인)**: 수정한 파일·패키지 범위의 타깃 확인만 수행합니다(예: 수정한 테스트 파일 실행, 변경 패키지의 `pnpm --filter <workspace> check-types`/린트, `docs/quest-story-dialogue.md` 수정 시 `pnpm --filter server story:generate` 등 특화 스크립트).
+     - **GitHub Actions CI(전체 워크스페이스 최종 검증)**: 전체 모노레포 최종 검증(`Check Types`, `Lint`, `Test`, `Build`, `Integration Test`)은 GitHub Actions CI에 위임합니다. CI가 실패하면 실패 잡의 로그를 확인해 원인을 수정하고 재검증합니다.
+   - **CI가 실행되지 않는 로컬 전용 작업**: 필요 시 변경 범위에 맞춰 패키지 단위(`pnpm --filter <workspace> ...`) 또는 전체 검증(`pnpm check-types`, `pnpm test`, `pnpm build`, `pnpm lint`)을 선택 실행합니다.
+   - **GitHub Actions CI (`.github/workflows/ci.yml`)**: `dev` 및 `main` 대상 `pull_request`와 `push`에서 아래 5개 병렬 잡이 자동 실행되며, `apps/server` 통합 테스트 경계(로컬 `webgame_test_*` DB 전용)를 포함한 전체 워크스페이스 최종 검증을 담당합니다.
+     - `Check Types` (`check-types`) → `pnpm check-types`
+     - `Lint` (`lint`) → `pnpm lint`
+     - `Test` (`test`) → `pnpm test`
+     - `Build` (`build`) → `pnpm build`
+     - `Integration Test` (`integration-test`) → `postgres:16-alpine`(`127.0.0.1:5432/webgame_test_ci`) 기동 후 `pnpm --filter server db:push --force` → `pnpm --filter server test:integration`
 3. **커밋 단위**: 서로 다른 작업을 거대한 단일 커밋으로 묶지 말고 논리적 단위로 잘게 나눕니다.
 4. **커밋 메시지**: Conventional Commits(`type(scope): 요약`), **요약과 본문은 한국어**로 작성합니다.
 
