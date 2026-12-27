@@ -84,7 +84,7 @@ export default function DevelopmentAccountGate({
   if (userId)
     return (
       <>
-        <div className={styles.accountBar}>
+        <header className={styles.accountBar}>
           <div className={styles.accountIdentity}>
             <span className={styles.monoCode}>
               {users.data?.find((user) => user.id === userId)?.nickname ??
@@ -99,50 +99,56 @@ export default function DevelopmentAccountGate({
           >
             계정 변경
           </button>
-        </div>
+        </header>
         {children}
       </>
     );
 
   return (
-    <section className={styles.accountPanel}>
-      <div className={styles.headerBlock}>
-        <h1 className={styles.panelTitle}>생존자 선택</h1>
-      </div>
-      {users.isPending && (
-        <p className={styles.panelText}>계정을 불러오는 중입니다.</p>
-      )}
-      {users.isError && (
-        <p className={styles.errorText} role="alert">
-          {users.error.message}
-        </p>
-      )}
-      {users.data?.length === 0 && (
-        <p className={styles.panelText}>
-          준비된 계정이 없습니다. 개발용 데이터를 먼저 준비하세요.
-        </p>
-      )}
-      <div className={styles.userList}>
-        {users.data?.map((user) => (
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className={styles.unauthenticatedMain}
+    >
+      <section className={styles.accountPanel}>
+        <div className={styles.headerBlock}>
+          <h1 className={styles.panelTitle}>생존자 선택</h1>
+        </div>
+        {users.isPending && (
+          <p className={styles.panelText}>계정을 불러오는 중입니다.</p>
+        )}
+        {users.isError && (
+          <p className={styles.errorText} role="alert">
+            {users.error.message}
+          </p>
+        )}
+        {users.data?.length === 0 && (
+          <p className={styles.panelText}>
+            준비된 계정이 없습니다. 개발용 데이터를 먼저 준비하세요.
+          </p>
+        )}
+        <div className={styles.userList}>
+          {users.data?.map((user) => (
+            <button
+              key={user.id}
+              type="button"
+              className={styles.userButton}
+              onClick={() => void selectUser(user.id)}
+            >
+              <span>{user.nickname}</span>
+            </button>
+          ))}
+        </div>
+        {users.isError && (
           <button
-            key={user.id}
             type="button"
-            className={styles.userButton}
-            onClick={() => void selectUser(user.id)}
+            className={styles.retryButton}
+            onClick={() => void users.refetch()}
           >
-            <span>{user.nickname}</span>
+            다시 불러오기
           </button>
-        ))}
-      </div>
-      {users.isError && (
-        <button
-          type="button"
-          className={styles.retryButton}
-          onClick={() => void users.refetch()}
-        >
-          다시 불러오기
-        </button>
-      )}
-    </section>
+        )}
+      </section>
+    </main>
   );
 }
