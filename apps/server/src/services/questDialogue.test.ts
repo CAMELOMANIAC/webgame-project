@@ -24,6 +24,7 @@ import {
   loadWorking,
   performDefaultChoice,
   settleQuestDeliveries,
+  toQuestProgressSummary,
 } from "./questDialogue";
 import {
   acceptMission,
@@ -68,6 +69,7 @@ interface QueryCounters {
   storyFlagsFindMany: number;
   questProgressesFindFirst: number;
   questProgressesFindMany: number;
+  questProgressesSelect: number;
   stashItemsFindMany: number;
   storyDisclosuresFindMany: number;
   questProgressesInsert: number;
@@ -94,6 +96,7 @@ function emptyCounters(): QueryCounters {
     storyFlagsFindMany: 0,
     questProgressesFindFirst: 0,
     questProgressesFindMany: 0,
+    questProgressesSelect: 0,
     stashItemsFindMany: 0,
     storyDisclosuresFindMany: 0,
     questProgressesInsert: 0,
@@ -139,7 +142,35 @@ function makeQuestRow(
   };
 }
 
-function createMockQuestEnv(initial?: Partial<MockDbState>) {
+function extractMatchingStrings(
+  node: unknown,
+  candidates: ReadonlySet<string>,
+  found: Set<string> = new Set(),
+): Set<string> {
+  if (typeof node === "string") {
+    if (candidates.has(node)) found.add(node);
+    return found;
+  }
+  if (!node || typeof node !== "object") return found;
+  if (Array.isArray(node)) {
+    for (const item of node) extractMatchingStrings(item, candidates, found);
+    return found;
+  }
+  const record = node as Record<string, unknown>;
+  if ("value" in record) {
+    extractMatchingStrings(record.value, candidates, found);
+  }
+  if ("queryChunks" in record) {
+    extractMatchingStrings(record.queryChunks, candidates, found);
+  }
+  return found;
+}
+
+function createMockQuestEnv(
+  initial?: Partial<MockDbState> & {
+    onUsersFindFirst?: () => Promise<void>;
+  },
+) {
   const userId = initial?.user?.id ?? "u-test";
   const state: MockDbState = {
     user:
@@ -159,6 +190,8 @@ function createMockQuestEnv(initial?: Partial<MockDbState>) {
   let inTransaction = false;
   let txTotal = 0;
   const capturedQuestColumns: unknown[] = [];
+  const capturedQuestSelections: Record<string, unknown>[] = [];
+  const onUsersFindFirst = initial?.onUsersFindFirst;
 
   const inc = (key: keyof Omit<QueryCounters, "total">) => {
     counters[key] += 1;
@@ -171,6 +204,32 @@ function createMockQuestEnv(initial?: Partial<MockDbState>) {
       inc("execute");
       return state.user ? [state.user] : [];
     },
+    select: (fields: Record<string, unknown>) => ({
+      from: (table: unknown) => ({
+        where: async () => {
+          if (table === questProgresses) {
+            inc("questProgressesSelect");
+            capturedQuestSelections.push(fields);
+            const hasTranscriptField = "transcript" in fields;
+            const questIds = new Set(state.questRows.keys());
+            const matchedTargets = hasTranscriptField
+              ? extractMatchingStrings(fields.transcript, questIds)
+              : new Set<string>();
+            return [...state.questRows.values()].map((row) => {
+              const summary = toQuestProgressSummary(row);
+              if (!hasTranscriptField) return summary;
+              return {
+                ...summary,
+                transcript: matchedTargets.has(row.questId)
+                  ? [...row.transcript]
+                  : null,
+              };
+            });
+          }
+          return [];
+        },
+      }),
+    }),
     query: {
       characters: {
         findFirst: async () => {
@@ -193,6 +252,7 @@ function createMockQuestEnv(initial?: Partial<MockDbState>) {
       users: {
         findFirst: async () => {
           inc("usersFindFirst");
+          if (onUsersFindFirst) await onUsersFindFirst();
           return state.user ? { ...state.user } : undefined;
         },
       },
@@ -209,15 +269,44 @@ function createMockQuestEnv(initial?: Partial<MockDbState>) {
         },
       },
       questProgresses: {
-        findFirst: async () => {
+        findFirst: async (args?: { where?: unknown }) => {
           inc("questProgressesFindFirst");
+          const questIds = new Set(state.questRows.keys());
+          const matched = args?.where
+            ? extractMatchingStrings(args.where, questIds)
+            : new Set<string>();
+          if (matched.size > 0) {
+            const targetId = [...matched][0]!;
+            const row = state.questRows.get(targetId);
+            return row
+              ? { ...row, transcript: [...row.transcript] }
+              : undefined;
+          }
           const first = [...state.questRows.values()][0];
-          return first ? { ...first } : undefined;
+          return first
+            ? { ...first, transcript: [...first.transcript] }
+            : undefined;
         },
-        findMany: async (args?: { columns?: Record<string, boolean> }) => {
+        findMany: async (args?: {
+          columns?: Record<string, boolean>;
+          where?: unknown;
+        }) => {
           inc("questProgressesFindMany");
           capturedQuestColumns.push(args?.columns);
-          return [...state.questRows.values()].map((row) => ({ ...row }));
+          const questIds = new Set(state.questRows.keys());
+          const matched = args?.where
+            ? extractMatchingStrings(args.where, questIds)
+            : new Set<string>();
+          const rows =
+            matched.size > 0
+              ? [...matched]
+                  .map((id) => state.questRows.get(id))
+                  .filter((row): row is QuestProgress => !!row)
+              : [...state.questRows.values()];
+          return rows.map((row) => ({
+            ...row,
+            transcript: [...row.transcript],
+          }));
         },
       },
       stashItems: {
@@ -318,7 +407,7 @@ function createMockQuestEnv(initial?: Partial<MockDbState>) {
     }),
     update: (table: unknown) => ({
       set: (values: Record<string, unknown>) => ({
-        where: () => {
+        where: (whereClause?: unknown) => {
           const applyUpdate = () => {
             if (table === questProgresses) {
               inc("questProgressesUpdate");
@@ -326,7 +415,17 @@ function createMockQuestEnv(initial?: Partial<MockDbState>) {
                 typeof values.dialogueSeq === "number" &&
                 typeof values.dialogueNodeId !== "undefined"
               ) {
-                for (const row of state.questRows.values()) {
+                const questIds = new Set(state.questRows.keys());
+                const matched = whereClause
+                  ? extractMatchingStrings(whereClause, questIds)
+                  : new Set<string>();
+                const targets =
+                  matched.size > 0
+                    ? [...matched]
+                        .map((id) => state.questRows.get(id))
+                        .filter((row): row is QuestProgress => !!row)
+                    : [...state.questRows.values()];
+                for (const row of targets) {
                   Object.assign(row, values);
                 }
                 return [];
@@ -394,6 +493,7 @@ function createMockQuestEnv(initial?: Partial<MockDbState>) {
     },
   );
   Reflect.set(database, "query", tx.query);
+  Reflect.set(database, "select", tx.select);
   Reflect.set(database, "insert", tx.insert);
   Reflect.set(database, "update", tx.update);
   Reflect.set(database, "delete", tx.delete);
@@ -409,6 +509,7 @@ function createMockQuestEnv(initial?: Partial<MockDbState>) {
       txTotal = 0;
     },
     capturedQuestColumns,
+    capturedQuestSelections,
   };
 }
 
@@ -450,7 +551,8 @@ test("POST /user/:userId/quests/:questId/dialogue/advance 단일 호출은 7회 
   );
   // 상태 테이블 중복 조회 금지 확인
   assert.equal(askCounts.storyFlagsFindMany, 1);
-  assert.equal(askCounts.questProgressesFindMany, 1);
+  assert.equal(askCounts.questProgressesSelect, 1);
+  assert.equal(askCounts.questProgressesFindMany, 0);
   assert.equal(askCounts.stashItemsFindMany, 1);
   assert.equal(askCounts.questProgressesFindFirst, 0);
   assert.equal(askCounts.storyDisclosuresFindMany, 1);
@@ -868,7 +970,8 @@ test("acceptMission·reportMission·finishMissionRaid는 트랜잭션 내 상태
   assert.equal(acceptedJournal.mission.status, "ACTIVE");
   const acceptCounts = env.getCounters();
   assert.equal(acceptCounts.storyFlagsFindMany, 1);
-  assert.equal(acceptCounts.questProgressesFindMany, 1);
+  assert.equal(acceptCounts.questProgressesSelect, 1);
+  assert.equal(acceptCounts.questProgressesFindMany, 0);
   assert.equal(acceptCounts.stashItemsFindMany, 1);
   assert.equal(acceptCounts.usersFindFirst, 1);
   assert.equal(acceptCounts.charactersFindFirst, 0);
@@ -881,7 +984,8 @@ test("acceptMission·reportMission·finishMissionRaid는 트랜잭션 내 상태
   await finishMissionRaid(env.tx, env.userId, "raid-extract", "EXTRACTED");
   const finishCounts = env.getCounters();
   assert.equal(finishCounts.storyFlagsFindMany, 1);
-  assert.equal(finishCounts.questProgressesFindMany, 1);
+  assert.equal(finishCounts.questProgressesSelect, 1);
+  assert.equal(finishCounts.questProgressesFindMany, 0);
   assert.equal(finishCounts.stashItemsFindMany, 1);
 
   // reportMission (보고 완료 + 보상 지급 + journalView)
@@ -895,7 +999,8 @@ test("acceptMission·reportMission·finishMissionRaid는 트랜잭션 내 상태
   assert.equal(reportedJournal.storyTier, firstMission.grantsStoryTier);
   const reportCounts = env.getCounters();
   assert.equal(reportCounts.storyFlagsFindMany, 1);
-  assert.equal(reportCounts.questProgressesFindMany, 1);
+  assert.equal(reportCounts.questProgressesSelect, 1);
+  assert.equal(reportCounts.questProgressesFindMany, 0);
   assert.equal(reportCounts.usersFindFirst, 1);
   assert.equal(reportCounts.charactersFindFirst, 0);
 });
@@ -928,4 +1033,207 @@ test("advanceQuestDialogue는 연속 호출(질문 → 수락)에서도 매 트�
     },
   );
   assert.equal(res.ok, true);
+});
+
+test("loadDialogueTxContext는 targetQuestId 미지정 시 transcript를 제외하고, 지정 시 대상 퀘스트만 fullQuestRows에 적재한다", async (t) => {
+  const otherQuestId = "hanlim-tier2-ration-audit";
+  const questRows = new Map<string, QuestProgress>([
+    [
+      firstMission.id,
+      makeQuestRow("u-proj", firstMission.id, {
+        status: "COMPLETE",
+        dialogueSeq: 3,
+        readSeq: 3,
+        transcript: [
+          {
+            seq: 1,
+            speaker: { kind: "NPC", contactId: firstMission.issuerContactId },
+            text: "첫 번째 임무 기록",
+            pace: "NORMAL",
+            pauseBeforeMs: 0,
+            context: "BASE",
+          },
+        ],
+      }),
+    ],
+    [
+      otherQuestId,
+      makeQuestRow("u-proj", otherQuestId, {
+        status: "ACTIVE",
+        dialogueSeq: 2,
+        readSeq: 1,
+        transcript: [
+          {
+            seq: 2,
+            speaker: { kind: "NPC", contactId: firstMission.issuerContactId },
+            text: "두 번째 임무 최신 대사",
+            pace: "NORMAL",
+            pauseBeforeMs: 0,
+            context: "BASE",
+          },
+        ],
+      }),
+    ],
+  ]);
+
+  const env = createMockQuestEnv({
+    user: { id: "u-proj", credits: 100, storyTier: 1 },
+    questRows,
+  });
+  t.after(() => env.database.$disconnect());
+
+  // 1) targetQuestId 없음: transcript 필드 없이 요약 프로젝션만 수행
+  const summaryOnly = await loadDialogueTxContext(env.tx, env.userId);
+  assert.equal(env.capturedQuestSelections.length, 1);
+  assert.equal("transcript" in env.capturedQuestSelections[0]!, false);
+  assert.ok("unreadCount" in env.capturedQuestSelections[0]!);
+  assert.ok("lastMessagePreview" in env.capturedQuestSelections[0]!);
+  assert.ok("latestUnreadNpcEntry" in env.capturedQuestSelections[0]!);
+  assert.equal(summaryOnly.questRows.size, 2);
+  assert.equal(summaryOnly.fullQuestRows.size, 0);
+  assert.equal(summaryOnly.questRows.get(firstMission.id)?.unreadCount, 0);
+  assert.equal(summaryOnly.questRows.get(otherQuestId)?.unreadCount, 1);
+  assert.equal(
+    summaryOnly.questRows.get(otherQuestId)?.lastMessagePreview,
+    "두 번째 임무 최신 대사",
+  );
+
+  // 2) targetQuestId 지정: 대상 퀘스트만 fullQuestRows에 적재
+  const targeted = await loadDialogueTxContext(
+    env.tx,
+    env.userId,
+    undefined,
+    otherQuestId,
+  );
+  assert.equal(targeted.questRows.size, 2);
+  assert.equal(targeted.fullQuestRows.size, 1);
+  assert.equal(targeted.fullQuestRows.has(otherQuestId), true);
+  assert.equal(targeted.fullQuestRows.has(firstMission.id), false);
+  assert.equal(
+    targeted.fullQuestRows.get(otherQuestId)?.transcript[0]?.text,
+    "두 번째 임무 최신 대사",
+  );
+});
+
+test("비-트랜잭션 journalView는 users.findFirst를 questProgresses·storyFlags·storyDisclosures와 병렬 실행하고 미존재 유저는 404를 반환한다", async (t) => {
+  let releaseUser!: () => void;
+  const userGate = new Promise<void>((resolve) => {
+    releaseUser = resolve;
+  });
+
+  const env = createMockQuestEnv({
+    user: { id: "u-parallel", credits: 0, storyTier: 0 },
+    questRows: new Map([
+      [
+        firstMission.id,
+        makeQuestRow("u-parallel", firstMission.id, {
+          status: "ACTIVE",
+          dialogueSeq: 2,
+          readSeq: 1,
+          transcript: [
+            {
+              seq: 2,
+              speaker: { kind: "SYSTEM" },
+              text: "[시스템 전용 로그]",
+              pace: "INSTANT",
+              pauseBeforeMs: 0,
+              context: "BASE",
+            },
+          ],
+        }),
+      ],
+    ]),
+    onUsersFindFirst: () => userGate,
+  });
+  t.after(() => env.database.$disconnect());
+
+  const pending = journalView(env.database, env.userId);
+  // users.findFirst가 아직 완료되기 전에 나머지 3개 조회가 이미 병렬 시작되어야 한다.
+  await Promise.resolve();
+  const inFlight = env.getCounters();
+  assert.equal(inFlight.usersFindFirst, 1);
+  assert.equal(inFlight.questProgressesSelect, 1);
+  assert.equal(inFlight.storyFlagsFindMany, 1);
+  assert.equal(inFlight.storyDisclosuresFindMany, 1);
+
+  releaseUser();
+  const view = await pending;
+  // SYSTEM 대사만 있으면 lastMessagePreview는 NULL이므로 offerFirstLine으로 폴백한다.
+  assert.equal(view.missions[0]?.unread, 1);
+  assert.equal(view.unreadMessages.length, 0);
+  assert.ok(view.missions[0]!.lastMessagePreview.length > 0);
+  assert.notEqual(view.missions[0]?.lastMessagePreview, "[시스템 전용 로그]");
+
+  // 유저가 없으면 404 InventoryError
+  const missingEnv = createMockQuestEnv({ user: null });
+  t.after(() => missingEnv.database.$disconnect());
+  await assert.rejects(
+    () => journalView(missingEnv.database, "missing-user"),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message === "User not found" &&
+      (error as { statusCode?: number }).statusCode === 404,
+  );
+});
+
+test("settleQuestDeliveries는 txState에 transcript가 미로드된 비-moved 퀘스트의 기존 대화 기록을 보충 조회해 유실 없이 보존한다", async (t) => {
+  const existingEntry = {
+    seq: 1,
+    speaker: {
+      kind: "NPC" as const,
+      contactId: firstMission.issuerContactId,
+    },
+    text: "기존 대화 기록이 보존되어야 합니다.",
+    pace: "NORMAL" as const,
+    pauseBeforeMs: 0,
+    context: "BASE" as const,
+  };
+  const questRow = makeQuestRow("u-lazy-settle", firstMission.id, {
+    status: "ACTIVE",
+    dialogueSeq: 1,
+    readSeq: 1,
+    dialogueNodeId: firstMission.dialogue.entry,
+    transcript: [existingEntry],
+  });
+  const env = createMockQuestEnv({
+    user: { id: "u-lazy-settle", credits: 0, storyTier: 0 },
+    questRows: new Map([[firstMission.id, questRow]]),
+    deliveries: [
+      {
+        id: "del-lazy-1",
+        userId: "u-lazy-settle",
+        questId: firstMission.id,
+        raidId: "raid-lazy",
+        items: [{ weaponId: firstMission.supplyWeaponId, quantity: 1 }],
+        credits: 50,
+        deliveredAt: null,
+        createdAt: new Date(),
+      },
+    ],
+  });
+  t.after(() => env.database.$disconnect());
+
+  // targetQuestId 없이 로드하여 fullQuestRows가 비어 있는 상태를 만든다.
+  const txState = await loadDialogueTxContext(env.tx, env.userId);
+  assert.equal(txState.fullQuestRows.size, 0);
+  env.resetCounters();
+
+  await settleQuestDeliveries(env.tx, env.userId, "raid-lazy", txState);
+
+  const counts = env.getCounters();
+  // 미로드된 대상 퀘스트만 보충 조회(1회) 후 persist
+  assert.equal(counts.questProgressesFindMany, 1);
+  assert.equal(counts.questProgressesUpdate, 1);
+  const saved = env.state.questRows.get(firstMission.id)!;
+  assert.equal(saved.transcript.length, 3);
+  assert.equal(saved.transcript[0]?.text, existingEntry.text);
+  assert.ok(saved.transcript[1]?.text.startsWith("[지급]"));
+  assert.equal(saved.transcript[2]?.text, "[지급] 50 CR");
+  // txState 요약도 최신 상태로 동기화되어야 한다.
+  assert.equal(txState.questRows.get(firstMission.id)?.dialogueSeq, 2);
+  assert.equal(txState.questRows.get(firstMission.id)?.unreadCount, 2);
+  assert.equal(
+    txState.questRows.get(firstMission.id)?.lastMessagePreview,
+    existingEntry.text,
+  );
 });

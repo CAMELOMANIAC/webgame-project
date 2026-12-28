@@ -48,6 +48,30 @@ export const dangerVignette = style({
   },
 });
 
+export const deathVignette = recipe({
+  base: {
+    position: "absolute",
+    inset: 0,
+    background:
+      "radial-gradient(ellipse at 50% 46%, rgba(16, 16, 20, 0.22) 24%, rgba(9, 9, 11, 0.88) 100%)",
+    transition: "opacity 320ms ease",
+    "@media": {
+      "(prefers-reduced-motion: reduce)": {
+        transition: "none",
+      },
+    },
+  },
+  variants: {
+    active: {
+      true: { opacity: 1 },
+      false: { opacity: 0 },
+    },
+  },
+  defaultVariants: {
+    active: false,
+  },
+});
+
 export const hitFlash = recipe({
   base: {
     position: "absolute",

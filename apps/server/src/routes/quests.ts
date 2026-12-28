@@ -32,7 +32,19 @@ const ReadSchema = z.object({
 export function registerQuestRoutes(app: FastifyInstance, db: Database) {
   app.get<{ Params: { userId: string } }>(
     "/user/:userId/journal",
-    async (request) => journalView(db, request.params.userId),
+    async (request) => {
+      const actorUser = request.actorContext?.user;
+      const storyTier =
+        actorUser?.id === request.params.userId
+          ? actorUser.storyTier
+          : undefined;
+      return journalView(
+        db,
+        request.params.userId,
+        undefined,
+        typeof storyTier === "number" ? { storyTier } : undefined,
+      );
+    },
   );
   for (const [action, handler] of [
     ["accept", acceptMission],

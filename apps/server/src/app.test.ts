@@ -143,11 +143,23 @@ test("건물 이벤트 API는 잘못된 액션을 거부하고 exploration 추�
   );
 
   const database = createTestDb();
-  Reflect.set(database.query.users, "findFirst", async () => ({
-    id: "test-user",
-  }));
-  Reflect.set(database.query.characters, "findFirst", async () => ({
-    userId: "test-user",
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      leftJoin: () => ({
+        where: () => ({
+          limit: async () => [
+            {
+              userId: "test-user",
+              storyTier: 0,
+              credits: 0,
+              selectedCharacterId: "char-1",
+              characterId: "char-1",
+              characterOwnerUserId: "test-user",
+            },
+          ],
+        }),
+      }),
+    }),
   }));
   const app = buildApp({ database, logger: false });
   t.after(() => app.close());
@@ -1028,8 +1040,8 @@ test("GET /user/:userId/credits는 본인 크레딧만 경량 조회하고 타 �
   assert.equal(ok.statusCode, 200);
   assert.deepEqual(ok.json(), { credits: 4500 });
   assert.equal(marketCalls, 0);
-  // auth preHandler 1회 + credits route 1회
-  assert.equal(userLookupCalls, 2);
+  // auth preHandler 1회(credits route는 actorContext 재사용)
+  assert.equal(userLookupCalls, 1);
 
   const forbidden = await app.inject({
     method: "GET",

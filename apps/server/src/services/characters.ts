@@ -99,12 +99,19 @@ export const characterDetails = {
   },
 } as const;
 
-export async function selectedCharacterId(db: Database, userId: string) {
-  const user = await db.query.users.findFirst({
-    where: eq(users.id, userId),
-    columns: { selectedCharacterId: true },
-  });
-  if (user?.selectedCharacterId) return user.selectedCharacterId;
+export async function selectedCharacterId(
+  db: Database,
+  userId: string,
+  knownSelectedCharacterId?: string | null,
+) {
+  if (knownSelectedCharacterId) return knownSelectedCharacterId;
+  if (knownSelectedCharacterId === undefined) {
+    const user = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { selectedCharacterId: true },
+    });
+    if (user?.selectedCharacterId) return user.selectedCharacterId;
+  }
   return (
     (
       await db.query.characters.findFirst({
