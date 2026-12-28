@@ -44,21 +44,26 @@ jobs:
     steps:
       - name: Determine deploy environment and targets
         id: config
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+          INPUT_TARGET: ${{ inputs.target }}
+          GITHUB_REF_VALUE: ${{ github.ref }}
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            echo "environment=${{ inputs.environment }}" >> "$GITHUB_OUTPUT"
-            if [[ "${{ inputs.target }}" == "all" || "${{ inputs.target }}" == "server" ]]; then
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "environment=${INPUT_ENVIRONMENT}" >> "$GITHUB_OUTPUT"
+            if [[ "${INPUT_TARGET}" == "all" || "${INPUT_TARGET}" == "server" ]]; then
               echo "deploy_server=true" >> "$GITHUB_OUTPUT"
             else
               echo "deploy_server=false" >> "$GITHUB_OUTPUT"
             fi
-            if [[ "${{ inputs.target }}" == "all" || "${{ inputs.target }}" == "game" ]]; then
+            if [[ "${INPUT_TARGET}" == "all" || "${INPUT_TARGET}" == "game" ]]; then
               echo "deploy_game=true" >> "$GITHUB_OUTPUT"
             else
               echo "deploy_game=false" >> "$GITHUB_OUTPUT"
             fi
           else
-            if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            if [[ "${GITHUB_REF_VALUE}" == refs/tags/v* ]]; then
               echo "environment=production" >> "$GITHUB_OUTPUT"
             else
               echo "environment=preview" >> "$GITHUB_OUTPUT"
@@ -67,12 +72,19 @@ jobs:
             echo "deploy_game=true" >> "$GITHUB_OUTPUT"
           fi
 
+  verify:
+    name: Verify
+    uses: ./.github/workflows/ci.yml
+
   deploy-server:
     name: Deploy Server
-    needs: resolve-config
-    if: needs.resolve-config.outputs.deploy_server == 'true'
+    needs: [resolve-config, verify]
+    if: needs.verify.result == 'success' && needs.resolve-config.outputs.deploy_server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment:
+      name: ${{ needs.resolve-config.outputs.environment }}
+      url: ${{ steps.deploy.outputs.url }}
     outputs:
       url: ${{ steps.deploy.outputs.url }}
     env:
@@ -107,11 +119,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Warm Vercel CLI cache
-        run: pnpm dlx vercel@latest --version
+      - name: Check Vercel CLI version
+        run: pnpm exec vercel --version
 
       - name: Pull Vercel environment
-        run: pnpm dlx vercel@latest pull --yes --environment="${DEPLOY_ENV}" --token="${VERCEL_TOKEN}"
+        run: pnpm exec vercel pull --yes --environment="${DEPLOY_ENV}" --token="${VERCEL_TOKEN}"
 
       - name: Build server artifact
         run: |
@@ -119,7 +131,7 @@ jobs:
           if [[ "${DEPLOY_ENV}" == "production" ]]; then
             PROD_FLAG="--prod"
           fi
-          pnpm dlx vercel@latest build ${PROD_FLAG} --token="${VERCEL_TOKEN}"
+          pnpm exec vercel build ${PROD_FLAG} --token="${VERCEL_TOKEN}"
 
       - name: Deploy server prebuilt artifact
         id: deploy
@@ -128,7 +140,7 @@ jobs:
           if [[ "${DEPLOY_ENV}" == "production" ]]; then
             PROD_FLAG="--prod"
           fi
-          OUTPUT="$(pnpm dlx vercel@latest deploy --prebuilt ${PROD_FLAG} --token="${VERCEL_TOKEN}")"
+          OUTPUT="$(pnpm exec vercel deploy --prebuilt ${PROD_FLAG} --token="${VERCEL_TOKEN}")"
           echo "${OUTPUT}"
           DEPLOY_URL="$(echo "${OUTPUT}" | grep -E '^https://' | tail -n 1)"
           if [[ -z "${DEPLOY_URL}" ]]; then
@@ -143,10 +155,15 @@ jobs:
 
   deploy-game:
     name: Deploy Game
-    needs: [resolve-config, deploy-server]
-    if: always() && needs.resolve-config.outputs.deploy_game == 'true' && (needs.deploy-server.result == 'success' || needs.deploy-server.result == 'skipped')
+    needs: [resolve-config, verify, deploy-server]
+    if: always() && needs.resolve-config.result == 'success' && needs.verify.result == 'success' && needs.resolve-config.outputs.deploy_game == 'true' && (needs.deploy-server.result == 'success' || needs.deploy-server.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment:
+      name: ${{ needs.resolve-config.outputs.environment }}
+      url: ${{ steps.deploy.outputs.url }}
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
     env:
       DEPLOY_ENV: ${{ needs.resolve-config.outputs.environment }}
       SERVER_URL: ${{ needs.deploy-server.outputs.url }}
@@ -180,11 +197,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Warm Vercel CLI cache
-        run: pnpm dlx vercel@latest --version
+      - name: Check Vercel CLI version
+        run: pnpm exec vercel --version
 
       - name: Pull Vercel environment
-        run: pnpm dlx vercel@latest pull --yes --environment="${DEPLOY_ENV}" --token="${VERCEL_TOKEN}"
+        run: pnpm exec vercel pull --yes --environment="${DEPLOY_ENV}" --token="${VERCEL_TOKEN}"
 
       - name: Inject preview server URL when unset
         if: env.DEPLOY_ENV == 'preview' && env.SERVER_URL != ''
@@ -205,21 +222,23 @@ jobs:
           if [[ "${DEPLOY_ENV}" == "production" ]]; then
             PROD_FLAG="--prod"
           fi
-          pnpm dlx vercel@latest build ${PROD_FLAG} --token="${VERCEL_TOKEN}"
+          pnpm exec vercel build ${PROD_FLAG} --token="${VERCEL_TOKEN}"
 
       - name: Deploy game prebuilt artifact
+        id: deploy
         run: |
           PROD_FLAG=""
           if [[ "${DEPLOY_ENV}" == "production" ]]; then
             PROD_FLAG="--prod"
           fi
-          OUTPUT="$(pnpm dlx vercel@latest deploy --prebuilt ${PROD_FLAG} --token="${VERCEL_TOKEN}")"
+          OUTPUT="$(pnpm exec vercel deploy --prebuilt ${PROD_FLAG} --token="${VERCEL_TOKEN}")"
           echo "${OUTPUT}"
           DEPLOY_URL="$(echo "${OUTPUT}" | grep -E '^https://' | tail -n 1)"
           if [[ -z "${DEPLOY_URL}" ]]; then
             echo "::error::Vercel 배포 URL을 추출하지 못했습니다."
             exit 1
           fi
+          echo "url=${DEPLOY_URL}" >> "$GITHUB_OUTPUT"
           {
             echo "### Game Deploy (${DEPLOY_ENV})"
             echo "- URL: ${DEPLOY_URL}"
