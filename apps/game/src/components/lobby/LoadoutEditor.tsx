@@ -65,6 +65,7 @@ import {
   useUnequipAllEquipment,
   useUnequipOtherEquipment,
 } from "@/utils/hooks/useUnequipEquipment";
+import { formatSlotAriaLabel } from "@/utils/itemSlotLabel";
 import {
   CONSUMABLE_EQUIP_ERROR_MESSAGE,
   moveSlotToStashDraft,
@@ -163,6 +164,7 @@ function StashItemCard({
       onClick={() => onInspect(item)}
       {...attributes}
       {...listeners}
+      aria-label={formatSlotAriaLabel(item.weaponMaster.name, item.quantity)}
     >
       <ItemSlotContent
         name={item.weaponMaster.name}
