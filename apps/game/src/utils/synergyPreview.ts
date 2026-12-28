@@ -6,6 +6,7 @@ const {
   getGeneById,
   getWeaponTags,
   resolveSynergyTargets,
+  STAT_LABELS,
   WEAPON_TAG_LABELS,
 } = webgameTypes;
 
@@ -36,11 +37,17 @@ function formatOutgoingEffectBadge(effect?: WeaponEffect): string | undefined {
   const parts: string[] = [];
   if (effect.target) {
     if (effect.hasteTicks) parts.push(`-${effect.hasteTicks}t`);
-    if (effect.damageBonus) parts.push(`+${effect.damageBonus}DMG`);
-    if (effect.critChanceBonus) {
-      parts.push(`+${Math.round(effect.critChanceBonus * 100)}%CRIT`);
+    if (effect.damageBonus) {
+      parts.push(`+${effect.damageBonus} ${STAT_LABELS.damage}`);
     }
-    if (effect.shieldBonus) parts.push(`+${effect.shieldBonus}SHD`);
+    if (effect.critChanceBonus) {
+      parts.push(
+        `+${Math.round(effect.critChanceBonus * 100)}% ${STAT_LABELS.crit}`,
+      );
+    }
+    if (effect.shieldBonus) {
+      parts.push(`+${effect.shieldBonus} ${STAT_LABELS.shield}`);
+    }
     if (effect.grantModifier) {
       parts.push(formatSlotModifierLabel(effect.grantModifier));
     }
@@ -324,11 +331,17 @@ export function computeLoadoutSynergySummary({
     if (!weapon || !perTag) continue;
     const count = countTag(perTag.tag);
     const parts: string[] = [];
-    if (perTag.damageBonus) parts.push(`+${perTag.damageBonus * count}DMG`);
-    if (perTag.shieldGain) parts.push(`+${perTag.shieldGain * count}SHD`);
-    if (perTag.healAmount) parts.push(`+${perTag.healAmount * count}HP`);
+    if (perTag.damageBonus) {
+      parts.push(`+${perTag.damageBonus * count} ${STAT_LABELS.damage}`);
+    }
+    if (perTag.shieldGain) {
+      parts.push(`+${perTag.shieldGain * count} ${STAT_LABELS.shield}`);
+    }
+    if (perTag.healAmount) {
+      parts.push(`+${perTag.healAmount * count} ${STAT_LABELS.hp}`);
+    }
     if (perTag.staminaRestore) {
-      parts.push(`+${perTag.staminaRestore * count}ENG`);
+      parts.push(`+${perTag.staminaRestore * count} ${STAT_LABELS.stamina}`);
     }
     if (parts.length === 0) continue;
     const dedupeKey = `${weapon.id}:${perTag.tag}:${parts.join("/")}`;
@@ -356,7 +369,9 @@ export function computeLoadoutSynergySummary({
       const count = countTag(rule.tag);
       const parts: string[] = [];
       if (rule.critChanceBonus) {
-        parts.push(`+${Math.round(rule.critChanceBonus * count * 100)}%CRIT`);
+        parts.push(
+          `+${Math.round(rule.critChanceBonus * count * 100)}% ${STAT_LABELS.crit}`,
+        );
       }
       if (rule.meleeDamageBonus) {
         parts.push(`근접 +${rule.meleeDamageBonus * count}`);
@@ -365,7 +380,7 @@ export function computeLoadoutSynergySummary({
         parts.push(`원거리 +${rule.rangedDamageBonus * count}`);
       }
       if (rule.startingShield) {
-        parts.push(`+${rule.startingShield * count}SHD`);
+        parts.push(`+${rule.startingShield * count} ${STAT_LABELS.shield}`);
       }
       if (parts.length > 0) {
         const tagLabel = WEAPON_TAG_LABELS[rule.tag] ?? rule.tag;
@@ -385,7 +400,9 @@ export function computeLoadoutSynergySummary({
       const currentPct = Math.round(weightRatio * 100);
       const minPct = Math.round(rule.minWeightRatio * 100);
       const parts: string[] = [];
-      if (rule.startingShield) parts.push(`+${rule.startingShield}SHD`);
+      if (rule.startingShield) {
+        parts.push(`+${rule.startingShield} ${STAT_LABELS.shield}`);
+      }
       if (rule.meleeDamageBonus) parts.push(`근접 +${rule.meleeDamageBonus}`);
       if (rule.rangedDamageBonus) {
         parts.push(`원거리 +${rule.rangedDamageBonus}`);
@@ -393,7 +410,7 @@ export function computeLoadoutSynergySummary({
       items.push({
         id: `gene-weight-${gene.id}`,
         kind: "WEIGHT_RATIO",
-        label: `적재 ${currentPct}%/${minPct}%`,
+        label: `${STAT_LABELS.weight} ${currentPct}%/${minPct}%`,
         detail: met ? parts.join(" ") : "미달",
         met,
       });

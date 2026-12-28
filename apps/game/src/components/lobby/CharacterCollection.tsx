@@ -151,7 +151,8 @@ export default function CharacterCollection({
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      적재 {character.weight}/{character.maxWeight}kg
+                      {STAT_LABELS.weight} {character.weight}/
+                      {character.maxWeight}kg
                     </span>
                   </div>
                 </Card>
@@ -283,7 +284,8 @@ export default function CharacterCollection({
                     ·
                   </span>
                   <span className={styles.statWeight}>
-                    적재 {character.weight}/{character.maxWeight}kg
+                    {STAT_LABELS.weight} {character.weight}/
+                    {character.maxWeight}kg
                   </span>
                 </div>
               </div>

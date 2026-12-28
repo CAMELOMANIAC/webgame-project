@@ -12,6 +12,7 @@ import {
   GENE_GRADE_CAPS,
   GENE_REROLL_CHOICE_COUNT,
   GENE_SLOT_COUNT,
+  getCatalogItemById,
   getGeneById,
   rollGeneRerollCandidates,
   rollInitialCharacterGenes,
@@ -19,7 +20,10 @@ import {
   type WeaponData,
 } from "@webgame/types";
 
-import { simulateBattle } from "./simulateBattle";
+import {
+  MAX_GENE_ACTIVE_USES_PER_TICK,
+  simulateBattle,
+} from "./simulateBattle";
 
 function makeWeapon(
   overrides: Partial<WeaponData> & Pick<WeaponData, "id">,
@@ -1555,5 +1559,379 @@ describe("공통 유전자 아키타입 브릿지 리워크 및 detonate 반응 
     assert.ok(events.some((e) => e.type === "STATUS_APPLY"));
     assert.ok(events.some((e) => e.type === "DETONATE"));
     assert.ok(events.some((e) => e.type === "REACTIVE_PROC"));
+  });
+});
+
+describe("유전자 액티브 독립 실행 패스 및 장착 슬롯 전용 순환·JAM 격리", () => {
+  it("장착 무기와 액티브 유전자가 같은 틱에 모두 준비되면 둘 다 발동하고 장착 슬롯 순환이 0으로 되돌아가지 않는다", () => {
+    // gene-u-jiwon-r: initialCooldownTicks = 6 -> 틱 1~6 쿨다운 감소 후 틱 6에 준비 완료
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          hp: 150,
+          maxHp: 250,
+          geneIds: ["gene-u-jiwon-r"],
+          weapons: [
+            makeWeapon({
+              id: "slot-0",
+              damage: 10,
+              cooldownTicks: 5,
+              tags: ["MELEE"],
+            }),
+            makeWeapon({
+              id: "slot-1",
+              damage: 12,
+              cooldownTicks: 4,
+              tags: ["MELEE"],
+            }),
+            makeWeapon({
+              id: "slot-2",
+              damage: 14,
+              cooldownTicks: 4,
+              tags: ["MELEE"],
+            }),
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "dummy",
+          teamId: "TeamB",
+          hp: 500,
+          maxHp: 500,
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 10 },
+    );
+
+    const events = collectEvents(result.timeline);
+    // 틱 1: slot-0 (cd=5), 틱 2: slot-1 (cd=4), 틱 3: slot-2 (cd=4)
+    // 틱 6: slot-0 (1+5)과 slot-1 (2+4) 모두 준비, currentWeaponIndex는 3->0이므로 slot-0 발동 + gene-u-jiwon-r(slot 6) 동시 발동
+    // 틱 7: currentWeaponIndex가 0으로 리셋되지 않고 1로 전진했으므로 slot-1 발동
+    const tick6Cooldowns = events.filter(
+      (e): e is Extract<BattleEvent, { type: "COOLDOWN" }> =>
+        e.type === "COOLDOWN" && e.actorId === "p1" && e.timestamp === 6,
+    );
+    assert.ok(
+      tick6Cooldowns.some((e) => e.weaponIndex === 0),
+      "틱 6에 장착 무기(slot 0)가 밀리지 않고 정상 발동해야 함",
+    );
+    assert.ok(
+      tick6Cooldowns.some((e) => e.weaponIndex === 6),
+      "틱 6에 액티브 유전자(slot 6)도 같은 틱에 독립 발동해야 함",
+    );
+
+    const tick7Attacks = events.filter(
+      (e): e is Extract<BattleEvent, { type: "ATTACK" }> =>
+        e.type === "ATTACK" && e.actorId === "p1" && e.timestamp === 7,
+    );
+    assert.ok(
+      tick7Attacks.some((e) => e.weaponIndex === 1),
+      "유전자 발동 후에도 장착 슬롯 순환 인덱스가 유지되어 틱 7에 slot 1이 발동해야 함",
+    );
+  });
+
+  it("장착 무기가 스태미나 부족으로 중단되어도 같은 틱의 액티브 유전자는 독립적으로 발동한다", () => {
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          hp: 100,
+          maxHp: 200,
+          stamina: 0,
+          maxStamina: 100,
+          staminaRegen: 0,
+          geneIds: ["gene-u-doyun-r"],
+          weapons: [
+            makeWeapon({
+              id: "expensive-gun",
+              damage: 20,
+              staminaCost: 50,
+              cooldownTicks: 4,
+              tags: ["RANGED", "FIREARM"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "dummy",
+          teamId: "TeamB",
+          hp: 300,
+          maxHp: 300,
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 8 },
+    );
+
+    const events = collectEvents(result.timeline);
+    const equippedAttacks = events.filter(
+      (e) => e.type === "ATTACK" && e.actorId === "p1" && e.weaponIndex === 0,
+    );
+    const geneAttacks = events.filter(
+      (e) => e.type === "ATTACK" && e.actorId === "p1" && e.weaponIndex === 6,
+    );
+    assert.equal(
+      equippedAttacks.length,
+      0,
+      "스태미나 부족으로 장착 무기는 발동하지 않아야 함",
+    );
+    assert.ok(
+      geneAttacks.length >= 1,
+      "장착 무기가 스태미나 부족으로 중단되어도 액티브 유전자는 정상 발동해야 함",
+    );
+  });
+
+  it("JAM은 장착 슬롯에만 동결을 적용하고 가상 유전자 슬롯의 쿨다운은 동결하지 않는다", () => {
+    // p1: slot 0 무기(cd=4), slot 6 gene-u-jiwon-r(initialCooldownTicks=6, hp 150/300 <= 92%)
+    // jammer: 틱 1에 JAM 2스택 부여
+    // 틱 2·3: slot 0(cd=4)과 slot 6(cd=5->4->3) 모두 쿨다운 중 -> JAM이 slot 0만 동결, slot 6은 정상 감소
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          hp: 150,
+          maxHp: 300,
+          geneIds: ["gene-u-jiwon-r"],
+          weapons: [
+            makeWeapon({
+              id: "main-wpn",
+              damage: 10,
+              cooldownTicks: 4,
+              tags: ["RANGED"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "jammer",
+          teamId: "TeamB",
+          hp: 300,
+          maxHp: 300,
+          weapons: [
+            makeWeapon({
+              id: "jam-gun",
+              damage: 1,
+              cooldownTicks: 10,
+              effect: {
+                applyStatus: { status: "JAM", stacks: 2 },
+              },
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 8 },
+    );
+
+    const events = collectEvents(result.timeline);
+    const slot0AttackTicks = events
+      .filter(
+        (e) => e.type === "ATTACK" && e.actorId === "p1" && e.weaponIndex === 0,
+      )
+      .map((e) => e.timestamp);
+    const geneCooldownTicks = events
+      .filter(
+        (e) =>
+          e.type === "COOLDOWN" && e.actorId === "p1" && e.weaponIndex === 6,
+      )
+      .map((e) => e.timestamp);
+
+    // 틱 1 발동(cd=4), 틱 2·3에 JAM 2스택이 slot 0을 동결 -> 틱 4(cd 4->3), 5(3->2), 6(2->1), 7(1->0 & 발동)
+    assert.deepEqual(
+      slot0AttackTicks,
+      [1, 7],
+      "JAM 2스택이 장착 슬롯(slot 0)의 재발동을 2틱 지연시켜야 함",
+    );
+    // gene-u-jiwon-r(initialCooldownTicks=6): 틱 1..6 매 틱 감소해 틱 6에 지연 없이 발동
+    assert.equal(
+      geneCooldownTicks[0],
+      6,
+      "가상 유전자 슬롯(slot 6)은 JAM 동결 대상에서 제외되어 틱 6에 지연 없이 발동해야 함",
+    );
+  });
+
+  it("장착 슬롯 중 쿨다운 중인 무기가 없으면 가상 유전자 쿨다운만으로 JAM이 소모되지 않는다", () => {
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "unarmed-p1",
+          teamId: "TeamA",
+          hp: 300,
+          maxHp: 300,
+          geneIds: ["gene-u-doyun-r"],
+          weapons: [null, null, null, null, null, null],
+        }),
+        makeCombatant({
+          id: "jammer",
+          teamId: "TeamB",
+          hp: 300,
+          maxHp: 300,
+          weapons: [
+            makeWeapon({
+              id: "jam-gun",
+              damage: 1,
+              cooldownTicks: 10,
+              effect: {
+                applyStatus: { status: "JAM", stacks: 2 },
+              },
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 6 },
+    );
+
+    const events = collectEvents(result.timeline);
+    const jamTicks = events.filter(
+      (e) =>
+        e.type === "STATUS_TICK" &&
+        e.targetId === "unarmed-p1" &&
+        e.status === "JAM",
+    );
+    assert.equal(
+      jamTicks.length,
+      0,
+      "쿨다운 중인 장착 무기가 없으면 가상 유전자 쿨다운만으로 JAM이 소모되지 않아야 함",
+    );
+  });
+
+  it("다중 액티브 유전자가 같은 틱에 동시 준비되어도 틱당 상한(1회)을 준수하고 순차 분산 발동한다", () => {
+    // hp 35/100으로 시작 -> 위기형 액티브 2종(gene-r-adrenaline, gene-u-doyun-e) 모두 틱 1에 동시 준비
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          hp: 35,
+          maxHp: 100,
+          geneIds: ["gene-r-adrenaline", "gene-u-doyun-e"],
+          weapons: [
+            makeWeapon({
+              id: "rifle",
+              damage: 10,
+              cooldownTicks: 8,
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "dummy",
+          teamId: "TeamB",
+          hp: 300,
+          maxHp: 300,
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 5 },
+    );
+
+    const events = collectEvents(result.timeline);
+    const geneCooldownEvents = events.filter(
+      (e): e is Extract<BattleEvent, { type: "COOLDOWN" }> =>
+        e.type === "COOLDOWN" && e.actorId === "p1" && e.weaponIndex >= 6,
+    );
+    const byTick = new Map<number, number[]>();
+    for (const e of geneCooldownEvents) {
+      const list = byTick.get(e.timestamp) ?? [];
+      list.push(e.weaponIndex);
+      byTick.set(e.timestamp, list);
+    }
+
+    for (const [tick, indices] of byTick) {
+      assert.ok(
+        indices.length <= MAX_GENE_ACTIVE_USES_PER_TICK,
+        `틱 ${tick}에서 유전자 액티브는 틱당 최대 ${MAX_GENE_ACTIVE_USES_PER_TICK}회만 발동해야 함 (실제: ${indices.join(",")})`,
+      );
+    }
+    assert.deepEqual(byTick.get(1), [6]);
+    assert.deepEqual(byTick.get(2), [7]);
+  });
+
+  it("eq-pub-t2b와 gene-u-jiwon-r이 같은 틱에 겹쳐도 장착 무기 eq-pub-t2b가 정상 발동한다", () => {
+    const pubT2b = getCatalogItemById("eq-pub-t2b");
+    assert.ok(pubT2b, "eq-pub-t2b 카탈로그 아이템이 존재해야 함");
+
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "shield-p1",
+          teamId: "TeamA",
+          hp: 150,
+          maxHp: 220,
+          geneIds: ["gene-u-jiwon-r"],
+          weapons: [
+            makeWeapon({
+              id: "opener",
+              damage: 8,
+              cooldownTicks: 8,
+              tags: ["MELEE"],
+            }),
+            {
+              ...pubT2b,
+              cooldownTicks: 4,
+            },
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "dummy",
+          teamId: "TeamB",
+          hp: 500,
+          maxHp: 500,
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 8 },
+    );
+
+    const events = collectEvents(result.timeline);
+    // 틱 1: slot 0(cd=8), 틱 2: slot 1(eq-pub-t2b, cd=4)
+    // 틱 6: slot 1(eq-pub-t2b, cd=0)과 slot 6(gene-u-jiwon-r, initialCd=6->0)이 같은 틱에 동시 발동
+    const tick6Gene = events.some(
+      (e) =>
+        e.type === "COOLDOWN" &&
+        e.actorId === "shield-p1" &&
+        e.timestamp === 6 &&
+        e.weaponIndex === 6,
+    );
+    const tick6PubT2b = events.some(
+      (e) =>
+        e.type === "ATTACK" &&
+        e.actorId === "shield-p1" &&
+        e.timestamp === 6 &&
+        e.weaponIndex === 1,
+    );
+    assert.ok(tick6Gene, "틱 6에 gene-u-jiwon-r이 발동해야 함");
+    assert.ok(
+      tick6PubT2b,
+      "틱 6에 gene-u-jiwon-r 발동과 무관하게 eq-pub-t2b도 같은 틱에 정상 발동해야 함",
+    );
   });
 });
