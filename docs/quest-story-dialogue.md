@@ -2,6 +2,7 @@
 
 > 기준 문서: `quest-dialogue-plan.md` (2026-11-23, 8판 / A안), `docs/STORY-WRITING-GUIDE.md`, `docs/SF-생존-게임-세계관.md`
 > 작성 원칙:
+>
 > 1. **고유명사 배제**: 인게임 노출 텍스트에서 도시·기업 고유명사를 배제하고 `도시`, `기업`, `본사`, `거점` 등 일반 명칭만 사용합니다.
 > 2. **호흡 압축 및 속도 연출**: 모든 대사는 1~2문장으로 압축하고 `[즉시]`(`INSTANT`), `[빠르게]`(`FAST`), `[보통]`(`NORMAL`), `[느리게]`(`SLOW`)와 `[n초 쉼]`(`pauseBeforeMs`)을 명시합니다.
 > 3. **서버 검증 규칙(§2.5) 준수**:
@@ -12,15 +13,15 @@
 
 ## 1. 전체 임무 체인 및 분기 구조 요약
 
-| 막 | 임무 ID | 차수·제목 | 발령자 | 해금 조건 (`unlock`) | 목표 노드 (`objectives`) | 임무 적 (`enemyArchetypeId`) | 핵심 분기·플래그 및 공개 기록 |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1막 | `hanlim-first-recovery` | 1차 · 중계 시설 기록 회수 | 조 시설과장 (`relief-contact`) | 초기 해금 (`ALWAYS`) | `obj-relay-26`: 기록 중계 시설 (`#26`) | `npc-hanlim-control` (탈주한 통제요원) | 선형 합류 / 기록 `return-observation` 공개 |
-| 1막 | `hanlim-tier2-ration-audit` | 2차 · 상가 배급 단말기 대장 회수 | 최 사장 (`market-contact`) | `QUEST_OUTCOME(hanlim-first-recovery, COMPLETE)` | `obj-ration-73`: 상가 비상 배급창구 (`#73`) | `npc-com-scout` (조직폭력배) | 선형 합류 (거점 추가 정산 선택지) / 기록 `ration-discrepancy-log` 공개 |
-| 2막 | `hanlim-tier3-ward-manifest` | 3차 · 응급 병동 생체 이송 내역 회수 | 윤 책임연구원 (`lab-contact`) | `QUEST_OUTCOME(hanlim-tier2-ration-audit, COMPLETE)` | `obj-ward-741`: 남부 응급 병동 (`#741`) | `npc-med-medic` (폭주한 생체실험체) | 보고 대상 분기: `ward-manifest-to = yun / jo` / 기록 `medical-transfer-manifest` 공개 |
-| 2막 | `hanlim-second-contraband` | 4차(최 루트) · 물류 봉쇄선 적하목록 회수 | 최 사장 (`market-contact`) | `QUEST_OUTCOME(hanlim-tier3-ward-manifest, COMPLETE)` | `obj-logistics-91`: 물류센터 봉쇄 중계점 (`#91`) | `npc-ind-enforcer` (과격한 노조원) | 수락(`tier4-route = choi`) vs 조 과장 제보(`DECLINED` + 4차 대체 해금) / 완료 시 `single-executive-directive`·`executive-contact` 공개 |
-| 2막 | `hanlim-tier4-official-audit` | 4차(조 루트) · 보급 집하장 결재 원부 감사 | 조 시설과장 (`relief-contact`) | `QUEST_OUTCOME(hanlim-second-contraband, DECLINED)` | `obj-depot-305`: 중앙 보급 집하장 (`#305`) 또는 `obj-depot-842`: 서포 물류 중계창 (`#842`) | `#305`: `npc-ind-enforcer` / `#842`: `npc-hanlim-control` | 목표 시설 선택 가능 (`ACCEPT_OBJECTIVE`) / 완료 시 `single-executive-directive`·`executive-contact` 공개 |
-| 3막 | `hanlim-tier5-border-alarm` | 5차 · 외곽 검문소 중복 경보 로그 회수 | 조 시설과장 (`relief-contact`) | `ANY(COMPLETE(4차 최 루트), COMPLETE(4차 조 루트))` | `obj-border-90`: 물류단지 외곽 검문소 (`#90`) | `npc-patrol-mid` (무장 생존자 잔상) | `BRANCH`로 3·4차 플래그별 대사 변주 / 기록 `duplicate-gate-alarm` 공개 |
-| 3막 | `hanlim-third-anomaly` | 6차 · 변전소 중첩 관측 로그 회수 | 윤 책임연구원 (`lab-contact`) | `QUEST_OUTCOME(hanlim-tier5-border-alarm, COMPLETE)` | `obj-substation-609`: 중앙 전력 변전소 (`#609`) | `npc-inf-drone-op` (오작동 드론 통제체) | 최종 보고 대상(조/윤/최) 분기 → 공통 `divergent-owner-audit`·`executive-contact-b` + 결말 기록 3종 중 1종 공개 |
+| 막  | 임무 ID                       | 차수·제목                                 | 발령자                         | 해금 조건 (`unlock`)                                  | 목표 노드 (`objectives`)                                                                   | 임무 적 (`enemyArchetypeId`)                              | 핵심 분기·플래그 및 공개 기록                                                                                                          |
+| :-- | :---------------------------- | :---------------------------------------- | :----------------------------- | :---------------------------------------------------- | :----------------------------------------------------------------------------------------- | :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
+| 1막 | `hanlim-first-recovery`       | 1차 · 중계 시설 기록 회수                 | 조 시설과장 (`relief-contact`) | 초기 해금 (`ALWAYS`)                                  | `obj-relay-26`: 기록 중계 시설 (`#26`)                                                     | `npc-hanlim-control` (탈주한 통제요원)                    | 선형 합류 / 기록 `return-observation` 공개                                                                                             |
+| 1막 | `hanlim-tier2-ration-audit`   | 2차 · 상가 배급 단말기 대장 회수          | 최 사장 (`market-contact`)     | `QUEST_OUTCOME(hanlim-first-recovery, COMPLETE)`      | `obj-ration-73`: 상가 비상 배급창구 (`#73`)                                                | `npc-com-scout` (조직폭력배)                              | 선형 합류 (거점 추가 정산 선택지) / 기록 `ration-discrepancy-log` 공개                                                                 |
+| 2막 | `hanlim-tier3-ward-manifest`  | 3차 · 응급 병동 생체 이송 내역 회수       | 윤 책임연구원 (`lab-contact`)  | `QUEST_OUTCOME(hanlim-tier2-ration-audit, COMPLETE)`  | `obj-ward-741`: 남부 응급 병동 (`#741`)                                                    | `npc-med-medic` (폭주한 생체실험체)                       | 보고 대상 분기: `ward-manifest-to = yun / jo` / 기록 `medical-transfer-manifest` 공개                                                  |
+| 2막 | `hanlim-second-contraband`    | 4차(최 루트) · 물류 봉쇄선 적하목록 회수  | 최 사장 (`market-contact`)     | `QUEST_OUTCOME(hanlim-tier3-ward-manifest, COMPLETE)` | `obj-logistics-91`: 물류센터 봉쇄 중계점 (`#91`)                                           | `npc-ind-enforcer` (과격한 노조원)                        | 수락(`tier4-route = choi`) vs 조 과장 제보(`DECLINED` + 4차 대체 해금) / 완료 시 `single-executive-directive`·`executive-contact` 공개 |
+| 2막 | `hanlim-tier4-official-audit` | 4차(조 루트) · 보급 집하장 결재 원부 감사 | 조 시설과장 (`relief-contact`) | `QUEST_OUTCOME(hanlim-second-contraband, DECLINED)`   | `obj-depot-305`: 중앙 보급 집하장 (`#305`) 또는 `obj-depot-842`: 서포 물류 중계창 (`#842`) | `#305`: `npc-ind-enforcer` / `#842`: `npc-hanlim-control` | 목표 시설 선택 가능 (`ACCEPT_OBJECTIVE`) / 완료 시 `single-executive-directive`·`executive-contact` 공개                               |
+| 3막 | `hanlim-tier5-border-alarm`   | 5차 · 외곽 검문소 중복 경보 로그 회수     | 조 시설과장 (`relief-contact`) | `ANY(COMPLETE(4차 최 루트), COMPLETE(4차 조 루트))`   | `obj-border-90`: 물류단지 외곽 검문소 (`#90`)                                              | `npc-patrol-mid` (무장 생존자 잔상)                       | `BRANCH`로 3·4차 플래그별 대사 변주 / 기록 `duplicate-gate-alarm` 공개                                                                 |
+| 3막 | `hanlim-third-anomaly`        | 6차 · 변전소 중첩 관측 로그 회수          | 윤 책임연구원 (`lab-contact`)  | `QUEST_OUTCOME(hanlim-tier5-border-alarm, COMPLETE)`  | `obj-substation-609`: 중앙 전력 변전소 (`#609`)                                            | `npc-inf-drone-op` (오작동 드론 통제체)                   | 최종 보고 대상(조/윤/최) 분기 → 공통 `divergent-owner-audit`·`executive-contact-b` + 결말 기록 3종 중 1종 공개                         |
 
 ## 2. 임무별 대화 그래프 상세 원고 (§11.7 양식)
 
@@ -576,24 +577,24 @@ onReady → report-1
 
 ### 3.1 공개 기록 목록 (기존 6종 + 6차 결말 기록 3종)
 
-| 기록 ID | 제목 | 공개 시점 (`DISCLOSE`) | 본문 (고유명사 배제 · 보고서 문체) |
-| :--- | :--- | :--- | :--- |
-| `return-observation` | 복귀 개체 관측 기록 | 1차 완료 시 | 구호 장비 지급과 도시 설비 유지가 계속되고 있다. 같은 문서의 부록에는 생존자의 탐사 경로와 복귀 후 신체 검사 결과가 관측 항목으로 기재되어 있다. 구호와 실험은 같은 운영 체계 안에서 진행된다. |
-| `ration-discrepancy-log` | 배급 단말기 재고 대조표 | 2차 완료 시 | 상가 무인 배급창구에서 회수한 출고 기록을 대조한 결과, 거점에 등록된 인원 수보다 실제 배급 수령 건수가 매일 일정 비율만큼 초과 집계되고 있다. 일부 수령 서명은 이미 귀환 보고를 마친 인원과 같은 날짜로 찍혀 있다. |
-| `medical-transfer-manifest` | 비표준 생체 이관 내역 | 3차 완료 시 | 남부 응급 병동의 구호 환자 이송 명단 일부가 일반 치료 시설이 아닌 기업 연구동 격리 구역으로 분류되어 있었다. 분류 사유란에는 '비표준 생체 파형 - 대조 표본 지정'이라는 짧은 문구만 남아 있다. |
-| `single-executive-directive` | 단일 결재선과 봉쇄 지시서 | 4차(최 루트 또는 조 루트) 완료 시 | 물류 거점에서 회수한 적하목록과 격리 명령서는 모두 기업의 단일 경영 책임자 명의로 직접 결재되어 있었다. 구호 물자 배정과 통제 구역 봉쇄가 서로 다른 부서의 충돌이 아니라, 동일한 최상위 지휘 계통에서 동시에 내려오고 있다. |
-| `duplicate-gate-alarm` | 중복 통행 경보 이력 | 5차 완료 시 | 물류단지 외곽 검문소의 출입 로그에 동일한 생체 인식 번호를 가진 인원이 같은 시각 다른 구획에서 동시에 통과한 기록이 남아 있다. 시스템은 매뉴얼에 따라 후순위 기록을 자동으로 '미등록 개체 오류'로 덮어쓰고 있었다. |
-| `divergent-owner-audit` | 중첩 개체 대조 보고서 | 6차 완료 시 (공통) | 중앙 전력 변전소 관측 로그와 결재 생체 서명을 대조한 결과, 동일한 경영 책임자의 서명이 서로 다른 구획에서 동시각에 승인된 흔적이 확인되었다. 유전자 염기 미세 편차 분석에 따라 두 지시는 서로 다른 세계선에서 유입된 별도 개체가 발행한 것으로 판별된다. |
-| `ending-jo-protocol` | 구호 통제망 특별 보안 인가서 | 6차 조 시설과장 인계 시 | 변전소 관측 드라이브는 거점 운영부 보안 금고에 봉인되었다. 상부 결재선의 분열로 인한 혼란을 막기 위해 현장 운영부는 자율 통제 등급을 격상했으며, 보고자는 거점 특별 보안 인력으로 편입되어 정기 동력 보급 권한을 부여받았다. |
-| `ending-yun-divergence` | 비공식 중첩 파형 대조 초안 | 6차 윤 책임연구원 인계 시 | 변전소 관리자 인증 키를 확보한 연구실은 본사 관측망의 역추적 채널을 개설했다. 복수의 경영 책임자 개체가 서로 다른 실험 지시를 내리는 틈을 이용해, 생존자를 단순 표본에서 벗어나 중첩 경계를 추적하는 독자 관측 주체로 전환하는 연구가 시작되었다. |
-| `ending-choi-arbitrage` | 이중 결재선 차익 통행권 | 6차 최 사장 인계 시 | 두 명의 경영 책임자가 각기 발주하는 중복 결재 코드가 거점 거래소의 비공식 물류망에 연동되었다. 본사 지휘 계통의 상호 간섭으로 감시 사각지대가 넓어진 사이, 봉쇄선을 넘나드는 독립 보급 루트가 거점 생존자들의 새로운 생명선으로 자리 잡았다. |
+| 기록 ID                      | 제목                         | 공개 시점 (`DISCLOSE`)            | 본문 (고유명사 배제 · 보고서 문체)                                                                                                                                                                                                                       |
+| :--------------------------- | :--------------------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `return-observation`         | 복귀 개체 관측 기록          | 1차 완료 시                       | 구호 장비 지급과 도시 설비 유지가 계속되고 있다. 같은 문서의 부록에는 생존자의 탐사 경로와 복귀 후 신체 검사 결과가 관측 항목으로 기재되어 있다. 구호와 실험은 같은 운영 체계 안에서 진행된다.                                                           |
+| `ration-discrepancy-log`     | 배급 단말기 재고 대조표      | 2차 완료 시                       | 상가 무인 배급창구에서 회수한 출고 기록을 대조한 결과, 거점에 등록된 인원 수보다 실제 배급 수령 건수가 매일 일정 비율만큼 초과 집계되고 있다. 일부 수령 서명은 이미 귀환 보고를 마친 인원과 같은 날짜로 찍혀 있다.                                       |
+| `medical-transfer-manifest`  | 비표준 생체 이관 내역        | 3차 완료 시                       | 남부 응급 병동의 구호 환자 이송 명단 일부가 일반 치료 시설이 아닌 기업 연구동 격리 구역으로 분류되어 있었다. 분류 사유란에는 '비표준 생체 파형 - 대조 표본 지정'이라는 짧은 문구만 남아 있다.                                                            |
+| `single-executive-directive` | 단일 결재선과 봉쇄 지시서    | 4차(최 루트 또는 조 루트) 완료 시 | 물류 거점에서 회수한 적하목록과 격리 명령서는 모두 기업의 단일 경영 책임자 명의로 직접 결재되어 있었다. 구호 물자 배정과 통제 구역 봉쇄가 서로 다른 부서의 충돌이 아니라, 동일한 최상위 지휘 계통에서 동시에 내려오고 있다.                              |
+| `duplicate-gate-alarm`       | 중복 통행 경보 이력          | 5차 완료 시                       | 물류단지 외곽 검문소의 출입 로그에 동일한 생체 인식 번호를 가진 인원이 같은 시각 다른 구획에서 동시에 통과한 기록이 남아 있다. 시스템은 매뉴얼에 따라 후순위 기록을 자동으로 '미등록 개체 오류'로 덮어쓰고 있었다.                                       |
+| `divergent-owner-audit`      | 중첩 개체 대조 보고서        | 6차 완료 시 (공통)                | 중앙 전력 변전소 관측 로그와 결재 생체 서명을 대조한 결과, 동일한 경영 책임자의 서명이 서로 다른 구획에서 동시각에 승인된 흔적이 확인되었다. 유전자 염기 미세 편차 분석에 따라 두 지시는 서로 다른 세계선에서 유입된 별도 개체가 발행한 것으로 판별된다. |
+| `ending-jo-protocol`         | 구호 통제망 특별 보안 인가서 | 6차 조 시설과장 인계 시           | 변전소 관측 드라이브는 거점 운영부 보안 금고에 봉인되었다. 상부 결재선의 분열로 인한 혼란을 막기 위해 현장 운영부는 자율 통제 등급을 격상했으며, 보고자는 거점 특별 보안 인력으로 편입되어 정기 동력 보급 권한을 부여받았다.                             |
+| `ending-yun-divergence`      | 비공식 중첩 파형 대조 초안   | 6차 윤 책임연구원 인계 시         | 변전소 관리자 인증 키를 확보한 연구실은 본사 관측망의 역추적 채널을 개설했다. 복수의 경영 책임자 개체가 서로 다른 실험 지시를 내리는 틈을 이용해, 생존자를 단순 표본에서 벗어나 중첩 경계를 추적하는 독자 관측 주체로 전환하는 연구가 시작되었다.        |
+| `ending-choi-arbitrage`      | 이중 결재선 차익 통행권      | 6차 최 사장 인계 시               | 두 명의 경영 책임자가 각기 발주하는 중복 결재 코드가 거점 거래소의 비공식 물류망에 연동되었다. 본사 지휘 계통의 상호 간섭으로 감시 사각지대가 넓어진 사이, 봉쇄선을 넘나드는 독립 보급 루트가 거점 생존자들의 새로운 생명선으로 자리 잡았다.             |
 
 ### 3.2 담당자 (`contacts`) 공개 기준
 
-| 담당자 ID (`publicId`) | 표시 이름 | 직함 (`role`) | 소속 (`affiliation`) | 개체 표식 (`entityId`) | 공개 조건 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `relief-contact` | 조 시설과장 | 구호·시설 운영 | 기업 구호 운영부 | — | 초기 공개 |
-| `market-contact` | 최 사장 | 비공식 물자 거래 · 거래소 | 거점 자영업자 | — | 초기 공개 |
-| `lab-contact` | 윤 책임연구원 | 연구·유전자 분석 · 연구실 | 기업 연구부문 | — | 초기 공개 |
-| `executive-contact` | 기업 경영 책임자 | 경영 지시 | 기업 본사 | `owner-instance-a` (6차 완료 시 노출) | 4차(최 루트 또는 조 루트) 완료 시 `DISCLOSE` |
-| `executive-contact-b` | 기업 경영 책임자 | 별도 개체 확인 | 기업 본사 (중첩 개체) | `owner-instance-b` (6차 완료 시 노출) | 6차 완료 시 `DISCLOSE` |
+| 담당자 ID (`publicId`) | 표시 이름        | 직함 (`role`)             | 소속 (`affiliation`)  | 개체 표식 (`entityId`)                | 공개 조건                                    |
+| :--------------------- | :--------------- | :------------------------ | :-------------------- | :------------------------------------ | :------------------------------------------- |
+| `relief-contact`       | 조 시설과장      | 구호·시설 운영            | 기업 구호 운영부      | —                                     | 초기 공개                                    |
+| `market-contact`       | 최 사장          | 비공식 물자 거래 · 거래소 | 거점 자영업자         | —                                     | 초기 공개                                    |
+| `lab-contact`          | 윤 책임연구원    | 연구·유전자 분석 · 연구실 | 기업 연구부문         | —                                     | 초기 공개                                    |
+| `executive-contact`    | 기업 경영 책임자 | 경영 지시                 | 기업 본사             | `owner-instance-a` (6차 완료 시 노출) | 4차(최 루트 또는 조 루트) 완료 시 `DISCLOSE` |
+| `executive-contact-b`  | 기업 경영 책임자 | 별도 개체 확인            | 기업 본사 (중첩 개체) | `owner-instance-b` (6차 완료 시 노출) | 6차 완료 시 `DISCLOSE`                       |

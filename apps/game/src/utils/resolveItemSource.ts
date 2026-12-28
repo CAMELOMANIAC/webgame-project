@@ -30,7 +30,8 @@ export function resolveItemSource(itemId: string | undefined): string | null {
   if (recipe) {
     const categoryLabel = BUILDING_CATEGORY_LABELS[recipe.buildingCategory];
     const baseName =
-      getCatalogItemById(recipe.baseEquipmentId)?.name ?? recipe.baseEquipmentId;
+      getCatalogItemById(recipe.baseEquipmentId)?.name ??
+      recipe.baseEquipmentId;
     const materialNames = recipe.materialSlots
       .map((tag) => CRAFT_TAG_LABELS[tag])
       .join(" + ");

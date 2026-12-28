@@ -78,8 +78,10 @@ export function resolveRaidSearchableBuildingIds(
       if (districtPicked >= quota) break;
       const farEnough = chosen.every(
         (c) =>
-          Math.hypot(c.center.x - candidate.center.x, c.center.y - candidate.center.y) >=
-          SEARCHABLE_BUILDING_MIN_SPACING,
+          Math.hypot(
+            c.center.x - candidate.center.x,
+            c.center.y - candidate.center.y,
+          ) >= SEARCHABLE_BUILDING_MIN_SPACING,
       );
       if (farEnough) {
         chosen.push(candidate);
@@ -117,8 +119,10 @@ export function resolveRaidSearchableBuildingIds(
         .filter(
           (c) =>
             !chosenIds.has(c.id) &&
-            Math.hypot(c.center.x - entryNodePos.x, c.center.y - entryNodePos.y) <=
-              BUILDING_SCAN_RADIUS,
+            Math.hypot(
+              c.center.x - entryNodePos.x,
+              c.center.y - entryNodePos.y,
+            ) <= BUILDING_SCAN_RADIUS,
         )
         .sort((a, b) => a.hash - b.hash || a.id - b.id);
 
@@ -127,8 +131,10 @@ export function resolveRaidSearchableBuildingIds(
         if (nearCount >= MIN_ENTRY_SCAN_BUILDINGS) break;
         const farEnough = chosen.every(
           (c) =>
-            Math.hypot(c.center.x - candidate.center.x, c.center.y - candidate.center.y) >=
-            ENTRY_FALLBACK_MIN_SPACING,
+            Math.hypot(
+              c.center.x - candidate.center.x,
+              c.center.y - candidate.center.y,
+            ) >= ENTRY_FALLBACK_MIN_SPACING,
         );
         if (farEnough) {
           chosen.push(candidate);

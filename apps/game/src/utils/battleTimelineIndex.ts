@@ -73,8 +73,7 @@ export function buildBattleTimelineIndex(log: BattleLog | null): {
     for (let i = count - 1; i >= 0; i--) {
       const current = tickEvents[i];
       const next = tickEvents[i + 1];
-      const isImmediate =
-        current?.type === "DEATH" || next?.type === "DEATH";
+      const isImmediate = current?.type === "DEATH" || next?.type === "DEATH";
       if (!isImmediate) {
         runningDelay += 0.25;
       }

@@ -3,9 +3,7 @@ const HANGUL_SYLLABLE_END = 0xd7a3;
 const JONGSEONG_COUNT = 28;
 const RIEUL_JONGSEONG_INDEX = 8;
 
-export function formatMessageToastTitle(
-  speakerName?: string | null,
-): string {
+export function formatMessageToastTitle(speakerName?: string | null): string {
   const trimmed = speakerName?.trim() ?? "";
   if (trimmed.length === 0) {
     return "새 메시지";

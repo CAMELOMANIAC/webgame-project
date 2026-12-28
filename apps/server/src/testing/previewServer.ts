@@ -125,7 +125,9 @@ async function main() {
   try {
     const characterId = source.characters[0]!.id;
     const sourceEntry = gameRules.entryNodeIds[1]!;
-    const raid = (await startRaid(db, source.id, characterId, undefined, sourceEntry)).raid;
+    const raid = (
+      await startRaid(db, source.id, characterId, undefined, sourceEntry)
+    ).raid;
     const path = pathToNode(firstMission.targetNodeId);
     // 임무 시설에서 고스트 전투를 검증할 수 있도록 해당 시간대의 기록을 준비한다.
     await db.transaction((tx) =>

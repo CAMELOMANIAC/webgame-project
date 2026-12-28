@@ -27,7 +27,10 @@ export function CharacterCard({
   const liveHp = character ? recovery.hp : 0;
 
   // 장착된 무기 목록 추출
-  const equippedWeapons = character?.equipment.filter((e) => e.weaponMaster).map((e) => e.weaponMaster!.name) ?? [];
+  const equippedWeapons =
+    character?.equipment
+      .filter((e) => e.weaponMaster)
+      .map((e) => e.weaponMaster!.name) ?? [];
 
   return (
     <motion.button
@@ -42,10 +45,16 @@ export function CharacterCard({
         {character ? (
           <>
             <div className={styles.portraitWrap} aria-hidden="true">
-              <img src={portraitSrc} alt="" className={styles.portraitImage({ dead: liveHp <= 0 })} />
+              <img
+                src={portraitSrc}
+                alt=""
+                className={styles.portraitImage({ dead: liveHp <= 0 })}
+              />
             </div>
             <div className={styles.cardContent}>
-              <h2 className={styles.characterName}>{character.displayName || "미확인 생존자"}</h2>
+              <h2 className={styles.characterName}>
+                {character.displayName || "미확인 생존자"}
+              </h2>
               {/* 체력만 숫자로 크게 표현 */}
               <div className={styles.hpNumber}>
                 <RollingNumber value={liveHp} />
@@ -55,7 +64,9 @@ export function CharacterCard({
               <p className={styles.loadoutText}>
                 {equippedWeapons.length > 0
                   ? `장비: ${equippedWeapons.slice(0, 3).join(" · ")}${
-                      equippedWeapons.length > 3 ? ` 외 ${equippedWeapons.length - 3}개` : ""
+                      equippedWeapons.length > 3
+                        ? ` 외 ${equippedWeapons.length - 3}개`
+                        : ""
                     }`
                   : "장착 장비 없음 (비무장)"}
               </p>
@@ -71,9 +82,15 @@ export function CharacterCard({
       {/* 카드 하단: 제목이 아래로 내려와 "탐사 준비"가 됨 */}
       <div className={styles.cardFooter}>
         <h3 className={styles.footerTitle}>
-          {pendingResult ? "탐사 결과 확인" : isRaiding ? "진행 중인 탐사로 복귀" : "탐사 준비"}
+          {pendingResult
+            ? "탐사 결과 확인"
+            : isRaiding
+              ? "진행 중인 탐사로 복귀"
+              : "탐사 준비"}
         </h3>
-        <span className={styles.footerCode} aria-hidden="true">→</span>
+        <span className={styles.footerCode} aria-hidden="true">
+          →
+        </span>
       </div>
     </motion.button>
   );

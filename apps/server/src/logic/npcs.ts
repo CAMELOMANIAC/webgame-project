@@ -1,7 +1,4 @@
-import {
-  type EnemyArchetype,
-  getEnemyArchetypeById,
-} from "@webgame/types";
+import { type EnemyArchetype, getEnemyArchetypeById } from "@webgame/types";
 
 const controlArchetype: EnemyArchetype =
   getEnemyArchetypeById("npc-hanlim-control")!;

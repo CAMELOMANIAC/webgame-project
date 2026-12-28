@@ -6,7 +6,10 @@ import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { pendingNavigationAtom } from "@/atoms/pendingNavigationAtom";
 import { isCombatAtom, isNavigatingAtom } from "@/atoms/raidAtom";
 import { selectedQuestIdAtom } from "@/atoms/toastAtom";
-import { resolveMissionContactId, resolvePortrait } from "@/components/lobby/missionThreads";
+import {
+  resolveMissionContactId,
+  resolvePortrait,
+} from "@/components/lobby/missionThreads";
 import { useJournal } from "@/utils/hooks/useJournal";
 import { useToast } from "@/utils/hooks/useToast";
 
@@ -69,7 +72,10 @@ export function QuestMessageNotifier({ inRaid }: { inRaid: boolean }) {
       changed = true;
       if (onQuestPage) continue;
       const matched = missions?.find((item) => item.id === message.questId);
-      const contactId = matched && contacts ? resolveMissionContactId(matched, contacts) : undefined;
+      const contactId =
+        matched && contacts
+          ? resolveMissionContactId(matched, contacts)
+          : undefined;
       const portraitSrc = resolvePortrait(contactId ?? "", message.speakerName);
       toast.message({
         key: `quest-message:${message.questId}`,
@@ -78,7 +84,8 @@ export function QuestMessageNotifier({ inRaid }: { inRaid: boolean }) {
         preview: message.preview,
         onOpen: () => {
           if (matched && contacts) {
-            const targetContactId = contactId ?? resolveMissionContactId(matched, contacts);
+            const targetContactId =
+              contactId ?? resolveMissionContactId(matched, contacts);
             void navigate({
               to: inRaid ? "/field/quest/$contactId" : "/base/quest/$contactId",
               params: { contactId: targetContactId },
@@ -92,7 +99,18 @@ export function QuestMessageNotifier({ inRaid }: { inRaid: boolean }) {
       });
     }
     if (changed) writeNotified({ ...notified, [userId]: mine });
-  }, [busy, contacts, inRaid, messages, missions, navigate, onQuestPage, setSelectedQuest, toast, userId]);
+  }, [
+    busy,
+    contacts,
+    inRaid,
+    messages,
+    missions,
+    navigate,
+    onQuestPage,
+    setSelectedQuest,
+    toast,
+    userId,
+  ]);
 
   return null;
 }
