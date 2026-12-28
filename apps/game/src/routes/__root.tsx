@@ -6,13 +6,14 @@ import {
   useBlocker,
   useLocation,
 } from "@tanstack/react-router";
-import { getDefaultStore, useAtomValue } from "jotai";
+import { getDefaultStore, useAtom, useAtomValue } from "jotai";
 import { motion, useReducedMotion } from "motion/react";
 import { type MouseEvent, useEffect } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { pendingNavigationAtom } from "@/atoms/pendingNavigationAtom";
 import {
+  faultRecoveryModeAtom,
   isCombatAtom,
   isNavigatingAtom,
   raidOutroAtom,
@@ -27,6 +28,7 @@ import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import { prefetchBootstrapQueries } from "@/utils/bootstrapPrefetch";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { OUTRO_HUD_FADE_SECONDS } from "@/utils/raidOutroConstants";
+import { resolveRaidRouteRedirect } from "@/utils/raidRouteGuard";
 
 import * as styles from "./__root.css";
 
@@ -140,6 +142,7 @@ function GameLayout() {
   const pending = useAtomValue(pendingNavigationAtom);
   const isCombat = useAtomValue(isCombatAtom);
   const isNavigating = useAtomValue(isNavigatingAtom);
+  const [isFaultRecovery, setIsFaultRecovery] = useAtom(faultRecoveryModeAtom);
   const outro = useAtomValue(raidOutroAtom);
   const raidResults = useAtomValue(unacknowledgedRaidResultsAtom);
   const result = userId ? raidResults[userId] : undefined;
@@ -151,6 +154,13 @@ function GameLayout() {
   const inRaid =
     activeRaid || hasPendingResult || isCombat || isNavigating || !!result;
   const fieldRoute = path === "/field" || path.startsWith("/field/");
+
+  useEffect(() => {
+    if (!isFaultRecovery) return;
+    if (!inRaid || path === "/field") {
+      setIsFaultRecovery(false);
+    }
+  }, [inRaid, isFaultRecovery, path, setIsFaultRecovery]);
 
   useBlocker({
     enableBeforeUnload: false,
@@ -204,30 +214,17 @@ function GameLayout() {
   }
 
   const isFadingOutroHud = outro?.phase === "fadeHud";
+  const redirectTarget = resolveRaidRouteRedirect({
+    path,
+    inRaid,
+    activeRaid,
+    hasResult: Boolean(result),
+    isFadingOutroHud,
+    isFaultRecovery,
+  });
 
-  if (result && !isFadingOutroHud && path !== "/field/result") {
-    return <Navigate to="/field/result" replace />;
-  }
-  if (
-    inRaid &&
-    !result &&
-    (!fieldRoute ||
-      path === "/field/result" ||
-      (!activeRaid && path !== "/field"))
-  ) {
-    return <Navigate to="/field" replace />;
-  }
-  if (!inRaid && fieldRoute) {
-    return (
-      <Navigate
-        to={
-          path.startsWith("/field/quest")
-            ? path.replace("/field/quest", "/base/quest")
-            : "/base"
-        }
-        replace
-      />
-    );
+  if (redirectTarget) {
+    return <Navigate to={redirectTarget} replace />;
   }
 
   const animateRouteTransition = !reduceMotion && !fieldRoute;

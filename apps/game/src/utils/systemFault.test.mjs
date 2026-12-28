@@ -4,9 +4,9 @@ import { describe, test } from "node:test";
 import {
   formatFaultPath,
   formatFaultTimestamp,
-  isWebglOrPixiError,
-  PixiInitError,
+  isWebGLError,
   resolveSystemFaultInfo,
+  WebGLInitError,
 } from "./systemFault.ts";
 
 describe("resolveSystemFaultInfo", () => {
@@ -35,21 +35,23 @@ describe("resolveSystemFaultInfo", () => {
     assert.equal(info.title, "예기치 않은 시스템 오류가 발생했습니다");
   });
 
-  test("PixiInitError 또는 WebGL 오류는 ERR-WEBGL로 분류한다", () => {
-    const pixiInfo = resolveSystemFaultInfo(
+  test("WebGLInitError 또는 WebGL 오류는 ERR-WEBGL과 3D 그래픽 안내 문구로 분류한다", () => {
+    const webglInfo = resolveSystemFaultInfo(
       "runtime-error",
-      new PixiInitError("WebGL context unavailable"),
+      new WebGLInitError("WebGL context unavailable"),
     );
-    assert.equal(pixiInfo.code, "ERR-WEBGL");
-    assert.equal(pixiInfo.title, "전투 그래픽 초기화에 실패했습니다");
+    assert.equal(webglInfo.code, "ERR-WEBGL");
+    assert.equal(webglInfo.title, "3D 그래픽 초기화에 실패했습니다");
+    assert.equal(/pixi|전투 그래픽/i.test(webglInfo.title), false);
+    assert.equal(/pixi|전투 캔버스/i.test(webglInfo.description), false);
 
     const routeWebglInfo = resolveSystemFaultInfo(
       "route-error",
       new Error("Failed to create WebGL2 context"),
     );
     assert.equal(routeWebglInfo.code, "ERR-WEBGL");
-    assert.equal(isWebglOrPixiError("Pixi renderer failed"), true);
-    assert.equal(isWebglOrPixiError(new Error("Network timeout")), false);
+    assert.equal(isWebGLError("GPU canvas context unavailable"), true);
+    assert.equal(isWebGLError(new Error("Network timeout")), false);
   });
 });
 

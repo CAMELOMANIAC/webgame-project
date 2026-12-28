@@ -6,29 +6,28 @@ export interface SystemFaultInfo {
   description: string;
 }
 
-export class PixiInitError extends Error {
+export class WebGLInitError extends Error {
   constructor(cause: unknown) {
     const message =
       cause instanceof Error && cause.message.trim()
         ? cause.message
         : String(cause);
     super(message);
-    this.name = "PixiInitError";
+    this.name = "WebGLInitError";
   }
 }
 
-const WEBGL_OR_PIXI_ERROR_RE = /webgl|pixi|canvas context|gpu/i;
+const WEBGL_ERROR_RE = /webgl|canvas context|gpu/i;
 
-export function isWebglOrPixiError(error: unknown): boolean {
-  if (error instanceof PixiInitError) return true;
+export function isWebGLError(error: unknown): boolean {
+  if (error instanceof WebGLInitError) return true;
   if (error instanceof Error) {
     return (
-      error.name === "PixiInitError" ||
-      WEBGL_OR_PIXI_ERROR_RE.test(error.message)
+      error.name === "WebGLInitError" || WEBGL_ERROR_RE.test(error.message)
     );
   }
   if (typeof error === "string") {
-    return WEBGL_OR_PIXI_ERROR_RE.test(error);
+    return WEBGL_ERROR_RE.test(error);
   }
   return false;
 }
@@ -46,12 +45,12 @@ export function resolveSystemFaultInfo(
     };
   }
 
-  if (isWebglOrPixiError(error)) {
+  if (isWebGLError(error)) {
     return {
       code: "ERR-WEBGL",
-      title: "전투 그래픽 초기화에 실패했습니다",
+      title: "3D 그래픽 초기화에 실패했습니다",
       description:
-        "전투 캔버스 렌더링을 초기화할 수 없어 안전 복구 화면으로 전환했습니다.",
+        "3D 캔버스(WebGL) 렌더링을 초기화할 수 없어 안전 복구 화면으로 전환했습니다.",
     };
   }
 
