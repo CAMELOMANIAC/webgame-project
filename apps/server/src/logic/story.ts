@@ -253,7 +253,9 @@ function briefingLines(seed: MissionSeed) {
   const body = seed.briefing.startsWith(`${seed.issuerName}:`)
     ? seed.briefing.slice(seed.issuerName.length + 1).trim()
     : seed.briefing;
-  const sentences = body.match(/[^.?!]+[.?!]+/g)?.map((text) => text.trim()) ?? [body];
+  const sentences = body
+    .match(/[^.?!]+[.?!]+/g)
+    ?.map((text) => text.trim()) ?? [body];
   return sentences.map((text) => ({ speaker: "issuer" as const, text }));
 }
 
@@ -315,7 +317,10 @@ export function buildLinearMission(
               id: "report",
               label: REPORT_LABEL,
               effects: [
-                { type: "GRANT_ITEMS", items: [...seed.rewardItems, ...seed.supplyItems] },
+                {
+                  type: "GRANT_ITEMS",
+                  items: [...seed.rewardItems, ...seed.supplyItems],
+                },
                 { type: "GRANT_CREDITS", amount: seed.rewardCredits },
                 { type: "RAISE_STORY_TIER", tier: seed.grantsStoryTier },
               ],
@@ -354,7 +359,10 @@ const MANUSCRIPT_BY_ID = new Map(
 
 export const MISSION_CHAIN: readonly MissionDefinition[] = MISSION_SEEDS.map(
   (seed, index, seeds) =>
-    applyManuscript(buildLinearMission(seed, index, seeds), MANUSCRIPT_BY_ID.get(seed.id)),
+    applyManuscript(
+      buildLinearMission(seed, index, seeds),
+      MANUSCRIPT_BY_ID.get(seed.id),
+    ),
 );
 
 export const firstMission = {
@@ -483,7 +491,11 @@ const contacts = [
 export function disclosedStory(tier: number) {
   return {
     records: records
-      .filter((record) => tier >= record.minimumTier && !("revealByTier" in record && record.revealByTier === false))
+      .filter(
+        (record) =>
+          tier >= record.minimumTier &&
+          !("revealByTier" in record && record.revealByTier === false),
+      )
       .map(({ id, title, content, minimumTier }) => ({
         id,
         title,
@@ -513,7 +525,9 @@ export interface StoryContact {
   entityId?: string;
 }
 
-export function getStoryContactById(contactId: string): StoryContact | undefined {
+export function getStoryContactById(
+  contactId: string,
+): StoryContact | undefined {
   const contact = contacts.find((item) => item.publicId === contactId);
   if (!contact) return undefined;
   return {

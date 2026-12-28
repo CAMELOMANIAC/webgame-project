@@ -109,25 +109,6 @@ export const widgetLabel = style({
   whiteSpace: "nowrap",
 });
 
-export const metricDot = recipe({
-  base: {
-    width: "6px",
-    height: "6px",
-    borderRadius: "50%",
-    flexShrink: 0,
-  },
-  variants: {
-    tone: {
-      positive: { backgroundColor: vars.color.positive },
-      negative: { backgroundColor: vars.color.negative },
-      neutral: { backgroundColor: vars.text.muted },
-    },
-  },
-  defaultVariants: {
-    tone: "neutral",
-  },
-});
-
 export const capacityText = recipe({
   base: {
     fontFamily: vars.font.mono,
@@ -160,7 +141,8 @@ export const discardWidget = recipe({
       justifyContent: "center",
       gap: "6px",
       padding: "10px 12px",
-      transition: "border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease",
+      transition:
+        "border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease",
     },
   ],
   variants: {

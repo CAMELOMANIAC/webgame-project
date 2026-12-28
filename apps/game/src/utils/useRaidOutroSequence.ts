@@ -2,7 +2,10 @@ import { useSetAtom } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { raidOutroAtom } from "@/atoms/raidAtom";
-import { OUTRO_HOLD_SECONDS, OUTRO_ZOOM_SECONDS } from "@/utils/raidOutroConstants";
+import {
+  OUTRO_HOLD_SECONDS,
+  OUTRO_ZOOM_SECONDS,
+} from "@/utils/raidOutroConstants";
 
 export type RaidOutroStage = "hold" | "zoom" | "panel";
 
@@ -49,7 +52,11 @@ export function useRaidOutroSequence(active: boolean) {
   useEffect(() => {
     if (!active || stage === "panel") return;
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" || event.key === "Enter" || event.key === " ") {
+      if (
+        event.key === "Escape" ||
+        event.key === "Enter" ||
+        event.key === " "
+      ) {
         skip();
       }
     };

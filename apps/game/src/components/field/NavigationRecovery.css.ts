@@ -19,13 +19,6 @@ export const title = style({
   color: vars.text.primary,
 });
 
-export const description = style({
-  fontSize: "12px",
-  color: vars.text.secondary,
-  lineHeight: 1.5,
-  margin: "8px 0 12px",
-});
-
 export const button = style({
   padding: "9px 14px",
   marginRight: "8px",

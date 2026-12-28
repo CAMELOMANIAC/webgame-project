@@ -10,52 +10,6 @@ export const layout = style({
   width: "100%",
 });
 
-export const telemetryGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-  gap: "1px",
-  backgroundColor: vars.border.grid,
-  border: `1px solid ${vars.border.grid}`,
-  borderRadius: vars.radius.control,
-  overflow: "hidden",
-});
-
-export const telemetryCell = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "4px",
-  padding: "12px 14px",
-  backgroundColor: vars.surface.mid,
-});
-
-export const telemetryLabel = style({
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: vars.text.muted,
-});
-
-export const telemetryValue = recipe({
-  base: {
-    fontFamily: vars.font.mono,
-    fontSize: "18px",
-    fontWeight: 700,
-    fontVariantNumeric: "tabular-nums",
-    color: vars.text.primary,
-  },
-  variants: {
-    tone: {
-      default: { color: vars.text.primary },
-      positive: { color: vars.color.positive },
-      negative: { color: vars.color.negative },
-    },
-  },
-  defaultVariants: {
-    tone: "default",
-  },
-});
-
 export const toolbar = style({
   display: "flex",
   flexWrap: "wrap",

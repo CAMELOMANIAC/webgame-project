@@ -43,33 +43,6 @@ export const npcSubtitle = style({
   color: vars.text.secondary,
 });
 
-export const resourceRow = style({
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  gap: "8px",
-});
-
-export const resourceChip = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  padding: "5px 10px",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.subtle}`,
-  backgroundColor: vars.surface.low,
-  fontFamily: vars.font.mono,
-  fontSize: "12px",
-  fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-  color: vars.text.primary,
-});
-
-export const resourceMuted = style({
-  color: vars.text.muted,
-  fontWeight: 500,
-});
-
 export const workspace = style({
   display: "grid",
   gridTemplateColumns: "minmax(0, 1.35fr) minmax(280px, 1fr)",

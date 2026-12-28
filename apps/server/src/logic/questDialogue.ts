@@ -43,7 +43,11 @@ export type Effect =
   | { type: "GRANT_CREDITS"; amount: number }
   | { type: "SPEND_CREDITS"; amount: number }
   | { type: "SET_FLAG"; key: string; value: FlagValue }
-  | { type: "DISCLOSE"; recordIds?: readonly string[]; contactIds?: readonly string[] }
+  | {
+      type: "DISCLOSE";
+      recordIds?: readonly string[];
+      contactIds?: readonly string[];
+    }
   | { type: "RAISE_STORY_TIER"; tier: number }
   | { type: "UNLOCK_QUEST"; questId: string }
   | { type: "LOCK_QUEST"; questId: string };
@@ -130,18 +134,27 @@ export function evaluateCondition(
 ): boolean {
   switch (condition.type) {
     case "HAS_ITEM":
-      return (state.stash.get(condition.itemId) ?? 0) >= (condition.quantity ?? 1);
+      return (
+        (state.stash.get(condition.itemId) ?? 0) >= (condition.quantity ?? 1)
+      );
     case "CREDITS_GTE":
       return state.credits >= condition.amount;
     case "FLAG": {
       const value = state.flags.get(condition.key);
-      if (condition.equals === undefined) return value !== undefined && value !== false;
+      if (condition.equals === undefined)
+        return value !== undefined && value !== false;
       return value === condition.equals;
     }
     case "CHOSE":
-      return state.quests.get(condition.questId)?.choices.has(condition.choiceId) ?? false;
+      return (
+        state.quests.get(condition.questId)?.choices.has(condition.choiceId) ??
+        false
+      );
     case "QUEST_STATUS":
-      return (state.quests.get(condition.questId)?.status ?? "OFFERED") === condition.status;
+      return (
+        (state.quests.get(condition.questId)?.status ?? "OFFERED") ===
+        condition.status
+      );
     case "QUEST_OUTCOME":
       return state.quests.get(condition.questId)?.outcome === condition.outcome;
     case "ALL":
@@ -197,8 +210,8 @@ export function runToStop(
         continue;
       case "BRANCH":
         nodeId =
-          node.cases.find((item) => evaluateCondition(item.when, local))?.next ??
-          node.otherwise;
+          node.cases.find((item) => evaluateCondition(item.when, local))
+            ?.next ?? node.otherwise;
         continue;
       case "CHOICE":
       case "AWAIT_OBJECTIVE":
@@ -221,13 +234,16 @@ export function presentChoices(
 ): DialogueChoiceView[] {
   const blockedByRaid = state.inRaid && node.availability === "BASE_ONLY";
   return node.choices.map((choice) => {
-    const conditionMet = !choice.condition || evaluateCondition(choice.condition, state);
+    const conditionMet =
+      !choice.condition || evaluateCondition(choice.condition, state);
     const accept = choice.effects?.find(
       (effect): effect is Extract<Effect, { type: "ACCEPT_OBJECTIVE" }> =>
         effect.type === "ACCEPT_OBJECTIVE",
     );
     const target = accept ? objectives[accept.objectiveId] : undefined;
-    const sameTarget = target ? state.occupiedTargetNodeIds.has(target.targetNodeId) : false;
+    const sameTarget = target
+      ? state.occupiedTargetNodeIds.has(target.targetNodeId)
+      : false;
     const enabled = conditionMet && !sameTarget && !blockedByRaid;
     const conditionLabel = sameTarget
       ? SAME_TARGET_LABEL
@@ -248,7 +264,10 @@ export function presentChoices(
 // ---------------------------------------------------------------------------
 // 정의 검증
 
-const BASE_ONLY_EFFECTS = new Set<Effect["type"]>(["CONSUME_ITEMS", "SPEND_CREDITS"]);
+const BASE_ONLY_EFFECTS = new Set<Effect["type"]>([
+  "CONSUME_ITEMS",
+  "SPEND_CREDITS",
+]);
 const CHAIN_EFFECTS = new Set<Effect["type"]>(["UNLOCK_QUEST", "LOCK_QUEST"]);
 
 function conditionNeedsBase(condition: Condition): boolean {
@@ -298,17 +317,26 @@ export function validateMissionDialogue(
   for (const [key, node] of Object.entries(nodes)) {
     if (node.id !== key) errors.push(`${at(key)}: 노드 ID가 키와 다릅니다.`);
     for (const next of nextIds(node))
-      if (!nodes[next]) errors.push(`${at(key)}: 없는 노드 ${next}로 이어집니다.`);
+      if (!nodes[next])
+        errors.push(`${at(key)}: 없는 노드 ${next}로 이어집니다.`);
     if (node.kind === "CHOICE") {
-      if (node.choices.length === 0) errors.push(`${at(key)}: 선택지가 없습니다.`);
+      if (node.choices.length === 0)
+        errors.push(`${at(key)}: 선택지가 없습니다.`);
       if (!node.choices.some((choice) => !choice.condition))
         errors.push(`${at(key)}: 조건 없는 선택지가 최소 1개 필요합니다.`);
       const ids = new Set<string>();
       for (const choice of node.choices) {
-        if (ids.has(choice.id)) errors.push(`${at(key)}: 선택지 ID ${choice.id}가 중복됩니다.`);
+        if (ids.has(choice.id))
+          errors.push(`${at(key)}: 선택지 ID ${choice.id}가 중복됩니다.`);
         ids.add(choice.id);
-        if (choice.condition && conditionNeedsBase(choice.condition) && node.availability !== "BASE_ONLY")
-          errors.push(`${at(key)}: 보유 조건은 BASE_ONLY 노드에서만 쓸 수 있습니다.`);
+        if (
+          choice.condition &&
+          conditionNeedsBase(choice.condition) &&
+          node.availability !== "BASE_ONLY"
+        )
+          errors.push(
+            `${at(key)}: 보유 조건은 BASE_ONLY 노드에서만 쓸 수 있습니다.`,
+          );
       }
     }
     const effects =
@@ -318,15 +346,29 @@ export function validateMissionDialogue(
           ? node.choices.flatMap((choice) => choice.effects ?? [])
           : [];
     for (const effect of effects) {
-      if (BASE_ONLY_EFFECTS.has(effect.type) && !(node.kind === "CHOICE" && node.availability === "BASE_ONLY"))
-        errors.push(`${at(key)}: 전달 효과(${effect.type})는 BASE_ONLY 선택 노드에서만 쓸 수 있습니다.`);
+      if (
+        BASE_ONLY_EFFECTS.has(effect.type) &&
+        !(node.kind === "CHOICE" && node.availability === "BASE_ONLY")
+      )
+        errors.push(
+          `${at(key)}: 전달 효과(${effect.type})는 BASE_ONLY 선택 노드에서만 쓸 수 있습니다.`,
+        );
       if (mission.act <= 1 && CHAIN_EFFECTS.has(effect.type))
-        errors.push(`${at(key)}: 1막 임무는 임무 체인을 바꿀 수 없습니다(${effect.type}).`);
-      if (effect.type === "ACCEPT_OBJECTIVE" && !mission.objectives[effect.objectiveId])
+        errors.push(
+          `${at(key)}: 1막 임무는 임무 체인을 바꿀 수 없습니다(${effect.type}).`,
+        );
+      if (
+        effect.type === "ACCEPT_OBJECTIVE" &&
+        !mission.objectives[effect.objectiveId]
+      )
         errors.push(`${at(key)}: 없는 목표 ${effect.objectiveId}입니다.`);
-      if ((effect.type === "GRANT_ITEMS" || effect.type === "CONSUME_ITEMS") && knownItemIds)
+      if (
+        (effect.type === "GRANT_ITEMS" || effect.type === "CONSUME_ITEMS") &&
+        knownItemIds
+      )
         for (const item of effect.items)
-          if (!knownItemIds.has(item.weaponId)) errors.push(`${at(key)}: 없는 아이템 ${item.weaponId}입니다.`);
+          if (!knownItemIds.has(item.weaponId))
+            errors.push(`${at(key)}: 없는 아이템 ${item.weaponId}입니다.`);
     }
   }
   if (!nodes[entry]) {
@@ -344,16 +386,30 @@ export function validateMissionDialogue(
     stack.push(...nextIds(nodes[id]!));
   }
   for (const id of Object.keys(nodes))
-    if (!reachable.has(id)) errors.push(`${at(id)}: 시작 노드에서 도달할 수 없습니다.`);
+    if (!reachable.has(id))
+      errors.push(`${at(id)}: 시작 노드에서 도달할 수 없습니다.`);
 
   // 경로 규칙: 수락은 AWAIT 전에 정확히 한 번, 이후 재수락 금지, 거절은 수락 선택지와 같은 노드에서만,
   // 모든 경로는 END에 도달.
   const acceptNodeIds = new Set(
     Object.values(nodes)
-      .filter((node) => node.kind === "CHOICE" && node.choices.some((choice) => choice.effects?.some((effect) => effect.type === "ACCEPT_OBJECTIVE")))
+      .filter(
+        (node) =>
+          node.kind === "CHOICE" &&
+          node.choices.some((choice) =>
+            choice.effects?.some(
+              (effect) => effect.type === "ACCEPT_OBJECTIVE",
+            ),
+          ),
+      )
       .map((node) => node.id),
   );
-  const walk = (nodeId: string, accepted: number, depth: number, onPath: Set<string>) => {
+  const walk = (
+    nodeId: string,
+    accepted: number,
+    depth: number,
+    onPath: Set<string>,
+  ) => {
     if (depth > 200) {
       errors.push(`${at(nodeId)}: 경로가 너무 깁니다.`);
       return;
@@ -361,13 +417,18 @@ export function validateMissionDialogue(
     const node = nodes[nodeId];
     if (!node) return;
     if (onPath.has(nodeId)) {
-      if (node.kind !== "CHOICE" && ![...onPath].some((id) => nodes[id]?.kind === "CHOICE"))
+      if (
+        node.kind !== "CHOICE" &&
+        ![...onPath].some((id) => nodes[id]?.kind === "CHOICE")
+      )
         errors.push(`${at(nodeId)}: 선택 없이 순환합니다.`);
       return;
     }
     const path = new Set(onPath).add(nodeId);
     if (node.kind === "AWAIT_OBJECTIVE" && accepted !== 1)
-      errors.push(`${at(nodeId)}: 목표 대기 전에 수락이 정확히 한 번 있어야 합니다(현재 ${accepted}).`);
+      errors.push(
+        `${at(nodeId)}: 목표 대기 전에 수락이 정확히 한 번 있어야 합니다(현재 ${accepted}).`,
+      );
     if (node.kind === "END") {
       if (node.outcome === "DECLINED" && accepted > 0)
         errors.push(`${at(nodeId)}: 수락 뒤에는 거절로 끝날 수 없습니다.`);
@@ -375,19 +436,29 @@ export function validateMissionDialogue(
     }
     if (node.kind === "CHOICE") {
       for (const choice of node.choices) {
-        const accepts = choice.effects?.filter((effect) => effect.type === "ACCEPT_OBJECTIVE").length ?? 0;
+        const accepts =
+          choice.effects?.filter((effect) => effect.type === "ACCEPT_OBJECTIVE")
+            .length ?? 0;
         const target = nodes[choice.next];
-        if (target?.kind === "END" && target.outcome === "DECLINED" && !acceptNodeIds.has(node.id))
-          errors.push(`${at(node.id)}: 거절은 수락 선택지가 있는 마지막 선택 노드에만 둘 수 있습니다.`);
+        if (
+          target?.kind === "END" &&
+          target.outcome === "DECLINED" &&
+          !acceptNodeIds.has(node.id)
+        )
+          errors.push(
+            `${at(node.id)}: 거절은 수락 선택지가 있는 마지막 선택 노드에만 둘 수 있습니다.`,
+          );
         walk(choice.next, accepted + accepts, depth + 1, path);
       }
       return;
     }
     const accepts =
       node.kind === "LINES"
-        ? (node.effects?.filter((effect) => effect.type === "ACCEPT_OBJECTIVE").length ?? 0)
+        ? (node.effects?.filter((effect) => effect.type === "ACCEPT_OBJECTIVE")
+            .length ?? 0)
         : 0;
-    for (const next of nextIds(node)) walk(next, accepted + accepts, depth + 1, path);
+    for (const next of nextIds(node))
+      walk(next, accepted + accepts, depth + 1, path);
   };
   walk(entry, 0, 0, new Set());
   return [...new Set(errors)];
@@ -414,7 +485,10 @@ export function isMissionUnlocked(
   state: DialogueState,
 ): boolean {
   if (state.flags.get(`lock:${mission.id}`) === true) return false;
-  return state.flags.get(`unlock:${mission.id}`) === true || evaluateCondition(mission.unlock, state);
+  return (
+    state.flags.get(`unlock:${mission.id}`) === true ||
+    evaluateCondition(mission.unlock, state)
+  );
 }
 
 interface PathResult {
@@ -423,15 +497,28 @@ interface PathResult {
   outcome: QuestOutcome;
 }
 
-function enumeratePaths(mission: ChainMission, state: DialogueState): PathResult[] {
+function enumeratePaths(
+  mission: ChainMission,
+  state: DialogueState,
+): PathResult[] {
   const results: PathResult[] = [];
-  const visit = (nodeId: string, flags: Map<string, FlagValue>, choices: Set<string>, depth: number) => {
+  const visit = (
+    nodeId: string,
+    flags: Map<string, FlagValue>,
+    choices: Set<string>,
+    depth: number,
+  ) => {
     if (depth > 100 || results.length > 256) return;
-    const applyEffects = (effects: readonly Effect[] | undefined, target: Map<string, FlagValue>) => {
+    const applyEffects = (
+      effects: readonly Effect[] | undefined,
+      target: Map<string, FlagValue>,
+    ) => {
       for (const effect of effects ?? []) {
         if (effect.type === "SET_FLAG") target.set(effect.key, effect.value);
-        if (effect.type === "UNLOCK_QUEST") target.set(`unlock:${effect.questId}`, true);
-        if (effect.type === "LOCK_QUEST") target.set(`lock:${effect.questId}`, true);
+        if (effect.type === "UNLOCK_QUEST")
+          target.set(`unlock:${effect.questId}`, true);
+        if (effect.type === "LOCK_QUEST")
+          target.set(`lock:${effect.questId}`, true);
       }
     };
     const node = getNode(mission.dialogue, nodeId);
@@ -444,7 +531,13 @@ function enumeratePaths(mission: ChainMission, state: DialogueState): PathResult
       }
       case "BRANCH": {
         const local = { ...state, flags };
-        visit(node.cases.find((item) => evaluateCondition(item.when, local))?.next ?? node.otherwise, flags, choices, depth + 1);
+        visit(
+          node.cases.find((item) => evaluateCondition(item.when, local))
+            ?.next ?? node.otherwise,
+          flags,
+          choices,
+          depth + 1,
+        );
         return;
       }
       case "AWAIT_OBJECTIVE":
@@ -465,7 +558,10 @@ function enumeratePaths(mission: ChainMission, state: DialogueState): PathResult
   return results;
 }
 
-export function validateChain(missions: readonly ChainMission[], maxStates = 20_000): string[] {
+export function validateChain(
+  missions: readonly ChainMission[],
+  maxStates = 20_000,
+): string[] {
   const errors: string[] = [];
   const seen = new Set<string>();
   const start: DialogueState = {
@@ -476,7 +572,9 @@ export function validateChain(missions: readonly ChainMission[], maxStates = 20_
     credits: 0,
     occupiedTargetNodeIds: new Set(),
   };
-  const stack: { state: DialogueState; trail: string[] }[] = [{ state: start, trail: [] }];
+  const stack: { state: DialogueState; trail: string[] }[] = [
+    { state: start, trail: [] },
+  ];
   while (stack.length) {
     if (seen.size > maxStates) {
       errors.push(`체인 상태가 ${maxStates}개를 넘어 탐색을 중단했습니다.`);
@@ -485,7 +583,9 @@ export function validateChain(missions: readonly ChainMission[], maxStates = 20_
     const { state, trail } = stack.pop()!;
     const key = JSON.stringify([
       [...state.flags.entries()].sort(),
-      [...state.quests.entries()].map(([id, q]) => [id, q.outcome, [...q.choices].sort()]).sort(),
+      [...state.quests.entries()]
+        .map(([id, q]) => [id, q.outcome, [...q.choices].sort()])
+        .sort(),
     ]);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -493,10 +593,20 @@ export function validateChain(missions: readonly ChainMission[], maxStates = 20_
       const quest = state.quests.get(id);
       return quest?.outcome !== null && quest?.outcome !== undefined;
     };
-    if (missions.some((mission) => mission.final && state.quests.get(mission.id)?.outcome === "COMPLETE")) continue;
-    const open = missions.filter((mission) => !finished(mission.id) && isMissionUnlocked(mission, state));
+    if (
+      missions.some(
+        (mission) =>
+          mission.final && state.quests.get(mission.id)?.outcome === "COMPLETE",
+      )
+    )
+      continue;
+    const open = missions.filter(
+      (mission) => !finished(mission.id) && isMissionUnlocked(mission, state),
+    );
     if (open.length === 0) {
-      errors.push(`열린 임무 없이 체인이 멈춥니다: ${trail.join(" → ") || "(시작)"}`);
+      errors.push(
+        `열린 임무 없이 체인이 멈춥니다: ${trail.join(" → ") || "(시작)"}`,
+      );
       continue;
     }
     for (const mission of open) {
@@ -549,11 +659,16 @@ export interface StoredPresentedChoices {
 }
 
 function acceptsHere(choice: DialogueChoice) {
-  return (choice.effects ?? []).some((effect) => effect.type === "ACCEPT_OBJECTIVE");
+  return (choice.effects ?? []).some(
+    (effect) => effect.type === "ACCEPT_OBJECTIVE",
+  );
 }
 
 /** 이 선택지를 고르면 (질문 등을 거쳐) 수락 선택지에 다시 닿는지. 호환 수락 API가 사용한다. */
-export function choiceReachesAccept(graph: DialogueGraph, choice: DialogueChoice): boolean {
+export function choiceReachesAccept(
+  graph: DialogueGraph,
+  choice: DialogueChoice,
+): boolean {
   if (acceptsHere(choice)) return true;
   const seen = new Set<string>();
   const stack = [choice.next];
@@ -567,7 +682,8 @@ export function choiceReachesAccept(graph: DialogueGraph, choice: DialogueChoice
       if (node.choices.some(acceptsHere)) return true;
       stack.push(...node.choices.map((item) => item.next));
     } else if (node.kind === "LINES") stack.push(node.next);
-    else if (node.kind === "BRANCH") stack.push(...node.cases.map((item) => item.next), node.otherwise);
+    else if (node.kind === "BRANCH")
+      stack.push(...node.cases.map((item) => item.next), node.otherwise);
   }
   return false;
 }

@@ -3,8 +3,6 @@ import { recipe } from "@vanilla-extract/recipes";
 
 import { fieldWidget, vars } from "@/styles/theme.css";
 
-import survivorPortrait from "../../assets/survivor-portrait-tranparent.png";
-
 export const combatWidget = style([
   fieldWidget({ tone: "default" }),
   {
@@ -255,13 +253,6 @@ export const enemyWeaponChip = recipe({
   },
 });
 
-export const enemyWeaponSlotIndex = style({
-  fontFamily: vars.font.mono,
-  fontVariantNumeric: "tabular-nums",
-  fontSize: vars.fontSize.micro,
-  color: vars.text.muted,
-});
-
 export const actionLogList = style({
   listStyle: "none",
   padding: 0,
@@ -302,27 +293,6 @@ export const actionLogItem = recipe({
   },
   defaultVariants: {
     role: "enemy",
-  },
-});
-
-export const actionLogPortrait = style({
-  width: "46px",
-  height: "46px",
-  backgroundImage: `url(${survivorPortrait})`,
-  backgroundSize: "cover",
-  backgroundPosition: "top center",
-  backgroundRepeat: "no-repeat",
-  position: "absolute",
-  top: 0,
-  left: "-6px",
-  flexShrink: 0,
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      inset: 0,
-      background: `linear-gradient(to right, rgba(12, 12, 15, 0) 0%, ${vars.surface.low} 100%)`,
-    },
   },
 });
 

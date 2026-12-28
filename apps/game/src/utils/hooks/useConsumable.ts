@@ -10,6 +10,7 @@ import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { enemyNoiseSignalsAtom, isInventoryDirtyAtom } from "@/atoms/raidAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
+import { serializeLoadoutSlots } from "../characterData";
 import {
   ApiError,
   requestJsonWithTimeout,
@@ -102,21 +103,7 @@ export function useRaidConsumable(options?: {
       const isInventoryDirty = getDefaultStore().get(isInventoryDirtyAtom);
       const dirtySlots =
         isInventoryDirty && characterData
-          ? {
-              equipment: characterData.raw.equipment
-                .filter((w) => w.weaponMaster !== null)
-                .map((w) => ({
-                  weaponMasterId: w.weaponMaster!.id,
-                  slotIndex: w.slotIndex,
-                })),
-              inventory: characterData.raw.inventory
-                .filter((i) => i.weaponMaster !== null)
-                .map((i) => ({
-                  weaponMasterId: i.weaponMaster!.id,
-                  slotIndex: i.slotIndex,
-                  quantity: i.quantity,
-                })),
-            }
+          ? serializeLoadoutSlots(characterData.raw)
           : undefined;
       const res = await requestJsonWithTimeout<UseRaidConsumableResult>(
         (signal) =>

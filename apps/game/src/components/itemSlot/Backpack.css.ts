@@ -32,13 +32,6 @@ export const title = style({
   margin: 0,
 });
 
-export const subCode = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  color: vars.text.muted,
-  fontVariantNumeric: "tabular-nums",
-});
-
 export const statusBox = style({
   display: "flex",
   alignItems: "center",

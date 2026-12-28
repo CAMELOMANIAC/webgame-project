@@ -37,14 +37,6 @@ export const chatPageContainer = style({
   padding: "0 16px",
 });
 
-export const headerTopRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  marginBottom: "4px",
-});
-
 export const headerTitleRow = style({
   display: "flex",
   alignItems: "center",

@@ -59,9 +59,7 @@ export function upsertToast(list: ToastItem[], toast: ToastItem): ToastItem[] {
   return next.map((item) => {
     if (item.exiting) return item;
     activeCount += 1;
-    return activeCount > MAX_VISIBLE_TOASTS
-      ? { ...item, exiting: true }
-      : item;
+    return activeCount > MAX_VISIBLE_TOASTS ? { ...item, exiting: true } : item;
   });
 }
 
@@ -78,7 +76,11 @@ export function pushStatusToast(
 export function useToast() {
   const setToasts = useSetAtom(toastsAtom);
   return useMemo(() => {
-    const status = (tone: ToastTone, message: string, options?: StatusOptions) => {
+    const status = (
+      tone: ToastTone,
+      message: string,
+      options?: StatusOptions,
+    ) => {
       const toast = createStatusToast(tone, message, options);
       setToasts((list) => upsertToast(list, toast));
       return toast.id;
@@ -108,7 +110,9 @@ export function useToast() {
       },
       dismiss: (id: string) =>
         setToasts((list) =>
-          list.map((item) => (item.id === id ? { ...item, exiting: true } : item)),
+          list.map((item) =>
+            item.id === id ? { ...item, exiting: true } : item,
+          ),
         ),
     };
   }, [setToasts]);

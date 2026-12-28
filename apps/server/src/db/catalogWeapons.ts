@@ -1,7 +1,4 @@
-import {
-  type CatalogWeaponMaster,
-  getCatalogItemById,
-} from "@webgame/types";
+import { type CatalogWeaponMaster, getCatalogItemById } from "@webgame/types";
 import { sql } from "drizzle-orm";
 import type { DbOrTx } from "../db";
 import { weaponMasters } from "./schema";

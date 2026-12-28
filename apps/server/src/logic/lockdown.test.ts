@@ -42,7 +42,10 @@ describe("중앙 단일 탈출구 및 점진적 외곽 건물 봉쇄 규칙", ()
       isBuildingLockedDown(b, 360, seed),
     );
 
-    assert.ok(lockedAt120.length > 0, "2시간(120분) 무렵부터 외곽 건물이 점진적으로 봉쇄 시작");
+    assert.ok(
+      lockedAt120.length > 0,
+      "2시간(120분) 무렵부터 외곽 건물이 점진적으로 봉쇄 시작",
+    );
     assert.ok(
       lockedAt120.length < lockedAt180.length &&
         lockedAt180.length < lockedAt360.length,
@@ -64,9 +67,13 @@ describe("중앙 단일 탈출구 및 점진적 외곽 건물 봉쇄 규칙", ()
 
     // 외곽 점찍기 확인: 120분 시점에 봉쇄된 건물들의 평균 거리는 아직 남아있는 건물들보다 더 외곽이어야 함
     const avgLockedDist =
-      lockedAt120.reduce((acc, b) => acc + getBuildingNormalizedDistance(b), 0) /
-      lockedAt120.length;
-    const openAt120 = buildings.filter((b) => !isBuildingLockedDown(b, 120, seed));
+      lockedAt120.reduce(
+        (acc, b) => acc + getBuildingNormalizedDistance(b),
+        0,
+      ) / lockedAt120.length;
+    const openAt120 = buildings.filter(
+      (b) => !isBuildingLockedDown(b, 120, seed),
+    );
     const avgOpenDist =
       openAt120.reduce((acc, b) => acc + getBuildingNormalizedDistance(b), 0) /
       openAt120.length;
@@ -75,7 +82,9 @@ describe("중앙 단일 탈출구 및 점진적 외곽 건물 봉쇄 규칙", ()
 
   it("조합 설비 건물은 동일 좌표의 일반 건물보다 정확히 120분 느리게 봉쇄된다", () => {
     const seed = "raid-grace-check";
-    const coords = [{ x: CENTRAL_EXTRACTION_POS.x + 700, y: CENTRAL_EXTRACTION_POS.y }];
+    const coords = [
+      { x: CENTRAL_EXTRACTION_POS.x + 700, y: CENTRAL_EXTRACTION_POS.y },
+    ];
     const normalMin = resolveBuildingLockdownMinute(
       { id: 999, coordinates: coords },
       seed,
@@ -90,9 +99,14 @@ describe("중앙 단일 탈출구 및 점진적 외곽 건물 봉쇄 규칙", ()
   it("중앙 안전 반경 내부 건물은 봉쇄되지 않는다", () => {
     const coreBuilding = {
       id: 1,
-      coordinates: [{ x: CENTRAL_EXTRACTION_POS.x + 10, y: CENTRAL_EXTRACTION_POS.y }],
+      coordinates: [
+        { x: CENTRAL_EXTRACTION_POS.x + 10, y: CENTRAL_EXTRACTION_POS.y },
+      ],
     };
-    assert.equal(resolveBuildingLockdownMinute(coreBuilding, "seed"), Number.POSITIVE_INFINITY);
+    assert.equal(
+      resolveBuildingLockdownMinute(coreBuilding, "seed"),
+      Number.POSITIVE_INFINITY,
+    );
     assert.equal(isBuildingLockedDown(coreBuilding, 9999, "seed"), false);
   });
 
@@ -107,9 +121,7 @@ describe("중앙 단일 탈출구 및 점진적 외곽 건물 봉쇄 규칙", ()
     ];
 
     for (const cat of categories) {
-      const catBuildings = mapBuildings.filter(
-        (b) => b.category === cat,
-      );
+      const catBuildings = mapBuildings.filter((b) => b.category === cat);
       const t2Buildings = catBuildings.filter(
         (b) => resolveBuildingMaxCraftTier(b) === 2,
       );
@@ -120,11 +132,15 @@ describe("중앙 단일 탈출구 및 점진적 외곽 건물 봉쇄 규칙", ()
     }
 
     const outerCraft = {
-      coordinates: [{ x: CENTRAL_EXTRACTION_POS.x + 700, y: CENTRAL_EXTRACTION_POS.y }],
+      coordinates: [
+        { x: CENTRAL_EXTRACTION_POS.x + 700, y: CENTRAL_EXTRACTION_POS.y },
+      ],
       category: "LOGISTICS" as const,
     };
     const innerCraft = {
-      coordinates: [{ x: CENTRAL_EXTRACTION_POS.x + 100, y: CENTRAL_EXTRACTION_POS.y }],
+      coordinates: [
+        { x: CENTRAL_EXTRACTION_POS.x + 100, y: CENTRAL_EXTRACTION_POS.y },
+      ],
       category: "LOGISTICS" as const,
     };
     assert.equal(resolveBuildingMaxCraftTier(outerCraft), 1);

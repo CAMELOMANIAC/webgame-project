@@ -1,4 +1,4 @@
-import { keyframes, style } from "@vanilla-extract/css";
+import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
 import {
@@ -62,22 +62,6 @@ export const destinationText = style({
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-});
-
-export const statusHint = recipe({
-  base: {
-    fontSize: "12px",
-    margin: 0,
-  },
-  variants: {
-    positive: {
-      true: { color: vars.color.positive },
-      false: { color: vars.text.secondary },
-    },
-  },
-  defaultVariants: {
-    positive: false,
-  },
 });
 
 export const telemetryGrid = style({
@@ -203,53 +187,6 @@ export const pathRiskSwatch = recipe({
   },
 });
 
-export const accessibleValue = style({
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  overflow: "hidden",
-  clipPath: "inset(50%)",
-  whiteSpace: "nowrap",
-});
-
-export const digitRow = style({
-  display: "flex",
-});
-
-export const digitWindow = style({
-  width: "1ch",
-  height: "1lh",
-  overflow: "hidden",
-});
-
-const slideDigit = keyframes({
-  from: { transform: "translateY(0)" },
-  to: { transform: "translateY(-50%)" },
-});
-
-export const digitRoll = recipe({
-  base: {
-    display: "flex",
-    flexDirection: "column",
-    animationName: slideDigit,
-    animationDuration: "140ms",
-    animationTimingFunction: "ease-out",
-    animationFillMode: "both",
-    "@media": {
-      "(prefers-reduced-motion: reduce)": { animationDuration: "0ms" },
-    },
-  },
-  variants: {
-    direction: {
-      up: { animationDirection: "normal" },
-      down: {
-        animationDirection: "reverse",
-        animationTimingFunction: "ease-in",
-      },
-    },
-  },
-});
-
 export const primaryAction = style({
   width: "100%",
   padding: "10px 12px",
@@ -281,27 +218,6 @@ export const primaryActionWithCost = style([
     justifyContent: "space-between",
   },
 ]);
-
-export const secondaryAction = style({
-  width: "100%",
-  padding: "9px 12px",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.positive}`,
-  backgroundColor: vars.color.positiveBg,
-  color: vars.color.positive,
-  fontSize: "12px",
-  fontWeight: 600,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": {
-      opacity: 0.4,
-      cursor: "default",
-    },
-  },
-});
 
 export const actionCode = style({
   fontFamily: vars.font.mono,
@@ -498,13 +414,6 @@ export const lockdownWarningBadge = style({
   padding: "1px 5px",
   borderRadius: "2px",
   border: `1px solid ${vars.border.negative}`,
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const recommendCode = style({
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  color: vars.text.muted,
   fontVariantNumeric: "tabular-nums",
 });
 

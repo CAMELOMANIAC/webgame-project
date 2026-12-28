@@ -319,7 +319,3 @@ export const vitalsGroup = style({
 export const positiveText = style({
   color: vars.color.positive,
 });
-
-export const negativeText = style({
-  color: vars.color.negative,
-});

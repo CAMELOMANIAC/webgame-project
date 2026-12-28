@@ -18,7 +18,12 @@ export interface RTreeBBoxItem<T> {
  */
 export function createRTreeIndex<T extends { id: number }>(
   items: T[],
-  getBBox: (item: T) => { minX: number; minY: number; maxX: number; maxY: number }
+  getBBox: (item: T) => {
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+  },
 ): {
   tree: RBush<RTreeBBoxItem<T>>;
   buildTimeMs: number;
@@ -50,7 +55,7 @@ export function createRTreeIndex<T extends { id: number }>(
  */
 export function searchRTreeIndex<T>(
   tree: RBush<RTreeBBoxItem<T>>,
-  bounds: { minX: number; minY: number; maxX: number; maxY: number }
+  bounds: { minX: number; minY: number; maxX: number; maxY: number },
 ): {
   results: T[];
   searchTimeMs: number;

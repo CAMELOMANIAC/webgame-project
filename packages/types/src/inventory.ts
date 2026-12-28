@@ -240,8 +240,7 @@ export function calculateLoadoutTotalValue(
     0,
   );
   const invValue = inventory.reduce(
-    (sum, item) =>
-      sum + (item.weaponMaster?.value ?? 0) * (item.quantity ?? 1),
+    (sum, item) => sum + (item.weaponMaster?.value ?? 0) * (item.quantity ?? 1),
     0,
   );
   return equipValue + invValue;
@@ -256,4 +255,3 @@ export function formatRaidTime(minutes: number): string {
   const mins = String(safeMinutes % 60).padStart(2, "0");
   return `${hours}:${mins}`;
 }
-

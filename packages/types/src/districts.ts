@@ -4,25 +4,25 @@ import type { MapBuilding, MapDistrict } from "./world";
 // identical coordinates along their common edges. Node ownership is defined below.
 export const MAP_DISTRICTS: readonly MapDistrict[] = [
   {
-    "id": "dist-res-w1",
-    "name": "서부 주거 1단지",
-    "kind": "RESIDENTIAL",
-    "seedX": 213,
-    "seedY": 475,
-    "maxLoot": 5,
-    "materialIds": [
+    id: "dist-res-w1",
+    name: "서부 주거 1단지",
+    kind: "RESIDENTIAL",
+    seedX: 213,
+    seedY: 475,
+    maxLoot: 5,
+    materialIds: [
       "mat-tape",
       "mat-wire",
       "mat-lighter",
       "mat-electrolyte",
       "food-energy-bar",
       "food-combat-ration",
-      "med-bandage"
+      "med-bandage",
     ],
-    "labelX": 213.3,
-    "labelY": 474.6,
-    "centerNodeId": 47,
-    "hull": [
+    labelX: 213.3,
+    labelY: 474.6,
+    centerNodeId: 47,
+    hull: [
       { x: 104.74, y: 442.78 },
       { x: 163.88, y: 413.48 },
       { x: 191.37, y: 418.27 },
@@ -59,28 +59,28 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 118.06, y: 469.66 },
       { x: 122.11, y: 464.31 },
       { x: 112.73, y: 458.91 },
-    ]
+    ],
   },
   {
-    "id": "dist-res-w2",
-    "name": "서중부 주거 2단지",
-    "kind": "RESIDENTIAL",
-    "seedX": 357,
-    "seedY": 405,
-    "maxLoot": 5,
-    "materialIds": [
+    id: "dist-res-w2",
+    name: "서중부 주거 2단지",
+    kind: "RESIDENTIAL",
+    seedX: 357,
+    seedY: 405,
+    maxLoot: 5,
+    materialIds: [
       "mat-tape",
       "mat-wire",
       "mat-lighter",
       "mat-electrolyte",
       "food-energy-bar",
       "food-combat-ration",
-      "med-bandage"
+      "med-bandage",
     ],
-    "labelX": 356.9,
-    "labelY": 405.2,
-    "centerNodeId": 44,
-    "hull": [
+    labelX: 356.9,
+    labelY: 405.2,
+    centerNodeId: 44,
+    hull: [
       { x: 252.57, y: 372.88 },
       { x: 272.75, y: 359.53 },
       { x: 291.5, y: 366.98 },
@@ -107,27 +107,27 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 271.2, y: 417.22 },
       { x: 266.54, y: 407.81 },
       { x: 275.29, y: 398.45 },
-    ]
+    ],
   },
   {
-    "id": "dist-log-sw",
-    "name": "서남 물류단지",
-    "kind": "INDUSTRIAL",
-    "seedX": 86,
-    "seedY": 591,
-    "maxLoot": 6,
-    "materialIds": [
+    id: "dist-log-sw",
+    name: "서남 물류단지",
+    kind: "INDUSTRIAL",
+    seedX: 86,
+    seedY: 591,
+    maxLoot: 6,
+    materialIds: [
       "mat-titanium",
       "mat-fuel",
       "mat-tape",
       "mat-wire",
       "food-energy-bar",
-      "med-tourniquet"
+      "med-tourniquet",
     ],
-    "labelX": 86.3,
-    "labelY": 590.5,
-    "centerNodeId": 90,
-    "hull": [
+    labelX: 86.3,
+    labelY: 590.5,
+    centerNodeId: 90,
+    hull: [
       { x: 218.57, y: 689.38 },
       { x: 10.61, y: 691.99 },
       { x: -49.41, y: 591.16 },
@@ -169,28 +169,28 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 167.98, y: 580.53 },
       { x: 174.65, y: 590.62 },
       { x: 208.66, y: 645.74 },
-    ]
+    ],
   },
   {
-    "id": "dist-com-w",
-    "name": "서부 생활상업지구",
-    "kind": "COMMERCIAL",
-    "seedX": 359,
-    "seedY": 566,
-    "maxLoot": 5,
-    "materialIds": [
+    id: "dist-com-w",
+    name: "서부 생활상업지구",
+    kind: "COMMERCIAL",
+    seedX: 359,
+    seedY: 566,
+    maxLoot: 5,
+    materialIds: [
       "mat-lens",
       "mat-relay",
       "mat-battery",
       "mat-ceramic",
       "food-ion-drink",
       "food-espresso-shot",
-      "food-blade-gel"
+      "food-blade-gel",
     ],
-    "labelX": 359,
-    "labelY": 566.4,
-    "centerNodeId": 73,
-    "hull": [
+    labelX: 359,
+    labelY: 566.4,
+    centerNodeId: 73,
+    hull: [
       { x: 218.57, y: 689.38 },
       { x: 294.37, y: 690.33 },
       { x: 302.6, y: 639.37 },
@@ -223,28 +223,28 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 189.43, y: 583.29 },
       { x: 174.65, y: 590.62 },
       { x: 208.66, y: 645.74 },
-    ]
+    ],
   },
   {
-    "id": "dist-cul-c",
-    "name": "중앙 문화·주거단지",
-    "kind": "RESIDENTIAL",
-    "seedX": 574,
-    "seedY": 517,
-    "maxLoot": 5,
-    "materialIds": [
+    id: "dist-cul-c",
+    name: "중앙 문화·주거단지",
+    kind: "RESIDENTIAL",
+    seedX: 574,
+    seedY: 517,
+    maxLoot: 5,
+    materialIds: [
       "mat-tape",
       "mat-wire",
       "mat-lighter",
       "mat-electrolyte",
       "food-energy-bar",
       "food-combat-ration",
-      "med-bandage"
+      "med-bandage",
     ],
-    "labelX": 573.9,
-    "labelY": 517,
-    "centerNodeId": 598,
-    "hull": [
+    labelX: 573.9,
+    labelY: 517,
+    centerNodeId: 598,
+    hull: [
       { x: 517.76, y: 688.44 },
       { x: 690.18, y: 685.03 },
       { x: 684.28, y: 646.1 },
@@ -288,27 +288,27 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 525.32, y: 639.5 },
       { x: 509.16, y: 654.2 },
       { x: 517.82, y: 671.67 },
-    ]
+    ],
   },
   {
-    "id": "dist-inf-c",
-    "name": "중앙 변전·통신단지",
-    "kind": "INFRA",
-    "seedX": 765,
-    "seedY": 348,
-    "maxLoot": 6,
-    "materialIds": [
+    id: "dist-inf-c",
+    name: "중앙 변전·통신단지",
+    kind: "INFRA",
+    seedX: 765,
+    seedY: 348,
+    maxLoot: 6,
+    materialIds: [
       "mat-battery",
       "mat-solenoid",
       "mat-core",
       "mat-relay",
       "food-ion-drink",
-      "med-tourniquet"
+      "med-tourniquet",
     ],
-    "labelX": 764.5,
-    "labelY": 348.3,
-    "centerNodeId": 612,
-    "hull": [
+    labelX: 764.5,
+    labelY: 348.3,
+    centerNodeId: 612,
+    hull: [
       { x: 495.69, y: 295.93 },
       { x: 582.13, y: 321.73 },
       { x: 703.14, y: 248.37 },
@@ -361,16 +361,16 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 517.02, y: 332.23 },
       { x: 504.31, y: 323.46 },
       { x: 493.56, y: 328.79 },
-    ]
+    ],
   },
   {
-    "id": "dist-med-s",
-    "name": "남부 응급의료단지",
-    "kind": "MEDICAL",
-    "seedX": 774,
-    "seedY": 580,
-    "maxLoot": 6,
-    "materialIds": [
+    id: "dist-med-s",
+    name: "남부 응급의료단지",
+    kind: "MEDICAL",
+    seedX: 774,
+    seedY: 580,
+    maxLoot: 6,
+    materialIds: [
       "mat-anticoagulant",
       "mat-biogel",
       "mat-nanosuture",
@@ -378,12 +378,12 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       "mat-electrolyte",
       "med-bandage",
       "med-tourniquet",
-      "med-trauma-kit"
+      "med-trauma-kit",
     ],
-    "labelX": 774.3,
-    "labelY": 580.2,
-    "centerNodeId": 741,
-    "hull": [
+    labelX: 774.3,
+    labelY: 580.2,
+    centerNodeId: 741,
+    hull: [
       { x: 690.18, y: 685.03 },
       { x: 893.41, y: 693.14 },
       { x: 893.54, y: 656.24 },
@@ -418,28 +418,28 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 638.83, y: 598.31 },
       { x: 662.17, y: 638.65 },
       { x: 684.28, y: 646.1 },
-    ]
+    ],
   },
   {
-    "id": "dist-com-c",
-    "name": "중앙 한림상업지구",
-    "kind": "COMMERCIAL",
-    "seedX": 1030,
-    "seedY": 296,
-    "maxLoot": 6,
-    "materialIds": [
+    id: "dist-com-c",
+    name: "중앙 한림상업지구",
+    kind: "COMMERCIAL",
+    seedX: 1030,
+    seedY: 296,
+    maxLoot: 6,
+    materialIds: [
       "mat-lens",
       "mat-relay",
       "mat-ceramic",
       "mat-battery",
       "food-ion-drink",
       "food-espresso-shot",
-      "food-blade-gel"
+      "food-blade-gel",
     ],
-    "labelX": 1029.6,
-    "labelY": 296.4,
-    "centerNodeId": 290,
-    "hull": [
+    labelX: 1029.6,
+    labelY: 296.4,
+    centerNodeId: 290,
+    hull: [
       { x: 882.54, y: 167.85 },
       { x: 1001.52, y: 100.52 },
       { x: 1144.27, y: 324.41 },
@@ -461,25 +461,20 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 963.21, y: 306.99 },
       { x: 939.25, y: 255.26 },
       { x: 930.54, y: 251.2 },
-    ]
+    ],
   },
   {
-    "id": "dist-pub-c",
-    "name": "중부 행정·주거단지",
-    "kind": "RESIDENTIAL",
-    "seedX": 941,
-    "seedY": 509,
-    "maxLoot": 5,
-    "materialIds": [
-      "mat-tape",
-      "mat-wire",
-      "mat-lighter",
-      "mat-ceramic"
-    ],
-    "labelX": 940.6,
-    "labelY": 509.4,
-    "centerNodeId": 828,
-    "hull": [
+    id: "dist-pub-c",
+    name: "중부 행정·주거단지",
+    kind: "RESIDENTIAL",
+    seedX: 941,
+    seedY: 509,
+    maxLoot: 5,
+    materialIds: ["mat-tape", "mat-wire", "mat-lighter", "mat-ceramic"],
+    labelX: 940.6,
+    labelY: 509.4,
+    centerNodeId: 828,
+    hull: [
       { x: 893.41, y: 693.14 },
       { x: 921.58, y: 692.57 },
       { x: 937.08, y: 673.17 },
@@ -522,24 +517,20 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 919.18, y: 613.4 },
       { x: 879.55, y: 628.02 },
       { x: 893.54, y: 656.24 },
-    ]
+    ],
   },
   {
-    "id": "dist-ind-n",
-    "name": "북부 터미널산업단지",
-    "kind": "INDUSTRIAL",
-    "seedX": 1217,
-    "seedY": 98,
-    "maxLoot": 7,
-    "materialIds": [
-      "mat-titanium",
-      "mat-solenoid",
-      "mat-fuel"
-    ],
-    "labelX": 1216.5,
-    "labelY": 97.6,
-    "centerNodeId": 316,
-    "hull": [
+    id: "dist-ind-n",
+    name: "북부 터미널산업단지",
+    kind: "INDUSTRIAL",
+    seedX: 1217,
+    seedY: 98,
+    maxLoot: 7,
+    materialIds: ["mat-titanium", "mat-solenoid", "mat-fuel"],
+    labelX: 1216.5,
+    labelY: 97.6,
+    centerNodeId: 316,
+    hull: [
       { x: 1139.17, y: 249.93 },
       { x: 1093.22, y: 157.19 },
       { x: 1032.47, y: 75.14 },
@@ -560,28 +551,28 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 1215.14, y: 203.92 },
       { x: 1181.56, y: 213.86 },
       { x: 1182.87, y: 223.26 },
-    ]
+    ],
   },
   {
-    "id": "dist-com-e",
-    "name": "동부 디지털상업지구",
-    "kind": "COMMERCIAL",
-    "seedX": 1310,
-    "seedY": 252,
-    "maxLoot": 6,
-    "materialIds": [
+    id: "dist-com-e",
+    name: "동부 디지털상업지구",
+    kind: "COMMERCIAL",
+    seedX: 1310,
+    seedY: 252,
+    maxLoot: 6,
+    materialIds: [
       "mat-lens",
       "mat-relay",
       "mat-battery",
       "mat-solenoid",
       "food-ion-drink",
       "food-espresso-shot",
-      "food-blade-gel"
+      "food-blade-gel",
     ],
-    "labelX": 1309.8,
-    "labelY": 252.2,
-    "centerNodeId": 363,
-    "hull": [
+    labelX: 1309.8,
+    labelY: 252.2,
+    centerNodeId: 363,
+    hull: [
       { x: 1139.17, y: 249.93 },
       { x: 1182.57, y: 307.11 },
       { x: 1243.8, y: 444.18 },
@@ -617,28 +608,28 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 1215.14, y: 203.92 },
       { x: 1181.56, y: 213.86 },
       { x: 1182.87, y: 223.26 },
-    ]
+    ],
   },
   {
-    "id": "dist-med-se",
-    "name": "남동 성모의료산업단지",
-    "kind": "MEDICAL",
-    "seedX": 1165,
-    "seedY": 560,
-    "maxLoot": 7,
-    "materialIds": [
+    id: "dist-med-se",
+    name: "남동 성모의료산업단지",
+    kind: "MEDICAL",
+    seedX: 1165,
+    seedY: 560,
+    maxLoot: 7,
+    materialIds: [
       "mat-anticoagulant",
       "mat-biogel",
       "mat-nanosuture",
       "mat-stimulant",
       "med-tourniquet",
       "med-trauma-kit",
-      "med-hemostatic-injector"
+      "med-hemostatic-injector",
     ],
-    "labelX": 1164.9,
-    "labelY": 560.2,
-    "centerNodeId": 975,
-    "hull": [
+    labelX: 1164.9,
+    labelY: 560.2,
+    centerNodeId: 975,
+    hull: [
       { x: 1041, y: 690.31 },
       { x: 1332.83, y: 684.65 },
       { x: 1333.52, y: 679.29 },
@@ -671,28 +662,28 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 1048.59, y: 631.31 },
       { x: 1059.24, y: 652.81 },
       { x: 1042.44, y: 662.81 },
-    ]
+    ],
   },
   {
-    "id": "dist-res-e",
-    "name": "동부 주거 3단지",
-    "kind": "RESIDENTIAL",
-    "seedX": 1453,
-    "seedY": 520,
-    "maxLoot": 5,
-    "materialIds": [
+    id: "dist-res-e",
+    name: "동부 주거 3단지",
+    kind: "RESIDENTIAL",
+    seedX: 1453,
+    seedY: 520,
+    maxLoot: 5,
+    materialIds: [
       "mat-tape",
       "mat-wire",
       "mat-lighter",
       "mat-electrolyte",
       "food-energy-bar",
       "food-combat-ration",
-      "med-bandage"
+      "med-bandage",
     ],
-    "labelX": 1453,
-    "labelY": 519.8,
-    "centerNodeId": 1072,
-    "hull": [
+    labelX: 1453,
+    labelY: 519.8,
+    centerNodeId: 1072,
+    hull: [
       { x: 1332.83, y: 684.65 },
       { x: 1653.46, y: 689.82 },
       { x: 1670.37, y: 652.99 },
@@ -740,25 +731,20 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 1360.39, y: 669.32 },
       { x: 1357.71, y: 667.3 },
       { x: 1333.52, y: 679.29 },
-    ]
+    ],
   },
   {
-    "id": "dist-ind-ne",
-    "name": "동부 외곽공업단지",
-    "kind": "INDUSTRIAL",
-    "seedX": 1518,
-    "seedY": 125,
-    "maxLoot": 8,
-    "materialIds": [
-      "mat-titanium",
-      "mat-solenoid",
-      "mat-fuel",
-      "mat-core"
-    ],
-    "labelX": 1517.6,
-    "labelY": 124.8,
-    "centerNodeId": 443,
-    "hull": [
+    id: "dist-ind-ne",
+    name: "동부 외곽공업단지",
+    kind: "INDUSTRIAL",
+    seedX: 1518,
+    seedY: 125,
+    maxLoot: 8,
+    materialIds: ["mat-titanium", "mat-solenoid", "mat-fuel", "mat-core"],
+    labelX: 1517.6,
+    labelY: 124.8,
+    centerNodeId: 443,
+    hull: [
       { x: 1339.48, y: -48.54 },
       { x: 1635.34, y: -56.2 },
       { x: 1662.76, y: -34.64 },
@@ -783,13 +769,66 @@ export const MAP_DISTRICTS: readonly MapDistrict[] = [
       { x: 1389.23, y: 105.93 },
       { x: 1331.22, y: 9.12 },
       { x: 1354.09, y: -8.91 },
-    ]
-  }
+    ],
+  },
 ];
 
-export const NODE_DISTRICT_INDEX: readonly number[] = [0,0,2,2,2,2,2,2,2,2,2,2,0,0,2,2,0,2,2,2,0,2,2,2,2,0,0,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,1,1,0,3,1,1,1,1,3,3,3,3,3,3,3,3,3,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,3,2,3,3,3,3,2,2,3,2,2,2,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,1,1,5,5,5,5,5,5,7,7,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,7,5,5,5,5,5,5,5,5,5,5,5,5,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,13,13,13,13,13,13,13,13,13,9,9,13,13,13,13,13,13,13,13,9,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,7,7,7,7,7,7,7,7,7,5,7,7,7,7,7,9,9,7,7,9,9,9,9,9,9,10,7,7,7,7,7,7,7,10,10,10,10,10,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,10,10,9,9,9,9,9,13,13,13,13,13,10,10,10,10,10,10,10,10,13,13,13,10,9,9,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,10,13,13,13,13,13,13,13,13,13,10,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,1,1,1,1,1,1,4,4,4,1,1,1,4,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,4,4,5,5,5,3,4,4,4,3,3,3,3,3,3,4,4,4,4,4,4,4,5,4,4,5,5,5,5,5,5,5,5,4,4,4,5,6,6,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,8,8,8,8,8,8,8,8,8,8,5,5,5,5,5,5,6,6,6,5,6,6,5,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,8,6,6,8,8,8,8,8,6,6,6,6,6,8,8,8,8,8,8,3,3,3,3,3,3,3,3,4,3,3,3,3,3,3,3,4,3,3,3,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,8,8,6,8,8,5,7,7,8,8,7,7,7,7,7,7,7,7,8,8,7,8,8,8,8,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,11,7,8,8,8,8,8,8,8,8,7,8,7,7,8,8,8,11,8,8,8,8,8,8,8,8,8,8,8,8,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,10,10,10,10,10,10,10,10,10,10,10,10,10,10,11,11,10,10,10,10,10,12,10,10,10,10,12,10,10,12,10,12,12,12,12,12,12,12,12,11,11,11,11,11,12,12,12,12,12,12,12,11,11,11,11,12,12,11,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,11,11,11,8,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,11,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,13,12,13,12,12,13,12,12,12,12,12,12,12,12,12,12,12,12,13,13,13,13,12,13,13,13,13,13,13,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12];
+export const NODE_DISTRICT_INDEX: readonly number[] = [
+  0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2, 0, 2, 2, 2, 0, 2, 2, 2, 2, 0,
+  0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 1, 1, 0, 3, 1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2,
+  2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3,
+  2, 3, 3, 3, 3, 2, 2, 3, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+  3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 5, 5, 5, 5, 5, 5, 7, 7, 5, 5, 5, 5, 5, 5,
+  5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+  5, 7, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+  9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 13, 13, 13, 13, 13, 13, 13, 13, 13,
+  9, 9, 13, 13, 13, 13, 13, 13, 13, 13, 9, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+  7, 7, 7, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 7, 7, 7, 7,
+  7, 7, 7, 7, 7, 5, 7, 7, 7, 7, 7, 9, 9, 7, 7, 9, 9, 9, 9, 9, 9, 10, 7, 7, 7, 7,
+  7, 7, 7, 10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 10,
+  10, 9, 9, 9, 9, 9, 13, 13, 13, 13, 13, 10, 10, 10, 10, 10, 10, 10, 10, 13, 13,
+  13, 10, 9, 9, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
+  10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
+  10, 10, 10, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13,
+  13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13,
+  13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13,
+  13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13,
+  13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 10, 13, 13, 13, 13, 13, 13, 13,
+  13, 13, 10, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13,
+  13, 13, 13, 13, 13, 13, 1, 1, 1, 1, 1, 1, 4, 4, 4, 1, 1, 1, 4, 4, 4, 4, 4, 4,
+  4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 5, 5, 5, 5, 5,
+  5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 5, 5, 5, 3, 4, 4, 4, 3, 3, 3, 3, 3, 3, 4,
+  4, 4, 4, 4, 4, 4, 5, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 5, 6, 6, 5, 5, 5,
+  5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+  5, 5, 5, 5, 5, 5, 5, 5, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 5, 5, 5, 5, 5, 5, 6, 6,
+  6, 5, 6, 6, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 8, 6, 6, 8, 8,
+  8, 8, 8, 6, 6, 6, 6, 6, 8, 8, 8, 8, 8, 8, 3, 3, 3, 3, 3, 3, 3, 3, 4, 3, 3, 3,
+  3, 3, 3, 3, 4, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 6, 6, 6,
+  6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
+  6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 8, 8, 6, 8, 8, 5, 7, 7, 8, 8, 7, 7, 7, 7, 7, 7,
+  7, 7, 8, 8, 7, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+  7, 7, 7, 7, 7, 7, 7, 7, 11, 7, 8, 8, 8, 8, 8, 8, 8, 8, 7, 8, 7, 7, 8, 8, 8,
+  11, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 11, 11, 11, 11, 11, 11, 11, 11, 11,
+  11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 10, 10, 10, 10, 10, 10, 10, 10,
+  10, 10, 10, 10, 10, 10, 11, 11, 10, 10, 10, 10, 10, 12, 10, 10, 10, 10, 12,
+  10, 10, 12, 10, 12, 12, 12, 12, 12, 12, 12, 12, 11, 11, 11, 11, 11, 12, 12,
+  12, 12, 12, 12, 12, 11, 11, 11, 11, 12, 12, 11, 12, 12, 12, 12, 12, 12, 12,
+  12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+  8, 8, 8, 8, 8, 8, 8, 8, 11, 11, 11, 8, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11,
+  11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11,
+  11, 11, 11, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+  12, 12, 12, 12, 12, 13, 12, 13, 12, 12, 13, 12, 12, 12, 12, 12, 12, 12, 12,
+  12, 12, 12, 12, 13, 13, 13, 13, 12, 13, 13, 13, 13, 13, 13, 12, 12, 12, 12,
+  12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+  12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+  12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+  12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+];
 
-const DISTRICT_BY_ID = new Map(MAP_DISTRICTS.map((district) => [district.id, district]));
+const DISTRICT_BY_ID = new Map(
+  MAP_DISTRICTS.map((district) => [district.id, district]),
+);
 
 export function getDistrictById(districtId: string): MapDistrict | undefined {
   return DISTRICT_BY_ID.get(districtId);
@@ -800,6 +839,8 @@ export function getNodeDistrict(nodeId: number): MapDistrict {
   return MAP_DISTRICTS[idx] ?? MAP_DISTRICTS[0]!;
 }
 
-export function getBuildingDistrict(building: Pick<MapBuilding, "roadNodeId">): MapDistrict {
+export function getBuildingDistrict(
+  building: Pick<MapBuilding, "roadNodeId">,
+): MapDistrict {
   return getNodeDistrict(building.roadNodeId);
 }
