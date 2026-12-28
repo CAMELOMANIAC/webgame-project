@@ -9,13 +9,17 @@ import { readApiResponse } from "../request";
 
 export type StashItemResponse = StashItemData;
 
-export const useGetStash = (requestedUserId?: string) => {
-  const selectedUserId = useAtomValue(selectedUserIdAtom);
-  const userId = requestedUserId ?? selectedUserId;
-  return useQuery<StashItemResponse[]>({
-    enabled: !!userId,
-    queryKey: ["stash", userId],
-    queryFn: async ({ signal }): Promise<StashItemResponse[]> => {
+export const stashQueryKey = (userId: string | null | undefined) =>
+  ["stash", userId] as const;
+
+export function createStashQueryOptions(userId: string | null | undefined) {
+  return {
+    queryKey: stashQueryKey(userId),
+    queryFn: async ({
+      signal,
+    }: {
+      signal?: AbortSignal;
+    }): Promise<StashItemResponse[]> => {
       const response = await apiFetch(`${API_BASE_URL}/user/${userId}/stash`, {
         signal,
       });
@@ -25,5 +29,14 @@ export const useGetStash = (requestedUserId?: string) => {
       );
     },
     staleTime: Infinity,
+  };
+}
+
+export const useGetStash = (requestedUserId?: string) => {
+  const selectedUserId = useAtomValue(selectedUserIdAtom);
+  const userId = requestedUserId ?? selectedUserId;
+  return useQuery<StashItemResponse[]>({
+    ...createStashQueryOptions(userId),
+    enabled: !!userId,
   });
 };
