@@ -8,11 +8,13 @@ import { and, eq } from "drizzle-orm";
 import {
   characters,
   characterWeapons,
+  questDeliveries,
   questProgresses,
   raidSessions,
   stashItems,
   weaponMasters,
 } from "../db";
+import type { StoredDialogueEntry } from "../logic/questDialogue";
 import { firstMission, MISSION_CHAIN } from "../logic/story";
 import { integrationFixture } from "../testing/integrationFixture";
 import { pathToNode } from "../testing/mapRoute";
@@ -24,7 +26,11 @@ import {
   markQuestDialogueRead,
   reportFirstMission,
 } from "./quests";
-import { finishMissionRaid, recoverMissionRecord } from "./questDialogue";
+import {
+  finishMissionRaid,
+  loadQuestProgressSummaries,
+  recoverMissionRecord,
+} from "./questDialogue";
 import { extractRaid, navigateRaid, startRaid } from "./raid";
 
 function command(raid: { id: string; version: number }) {
@@ -372,4 +378,213 @@ test("실제 DB: 4차 최 사장 의뢰를 거절하면 조 과장 공식 감사
     (await journalView(db, user.id)).activeObjectives[0]?.targetNodeId,
     842,
   );
+});
+
+test("실제 DB: 다수 완료 퀘스트·긴 transcript 환경에서 저널/대화/정산 응답 동등성과 DB 전송량 감소를 검증한다", async (t) => {
+  const fixture = await integrationFixture(t);
+  const { db, user, character } = fixture;
+
+  const buildLongTranscript = (
+    contactId: string,
+    count: number,
+    tailText: string,
+  ): StoredDialogueEntry[] => {
+    const entries: StoredDialogueEntry[] = [];
+    for (let i = 1; i <= count; i += 1) {
+      entries.push({
+        seq: Math.ceil(i / 2),
+        speaker: i % 3 === 0 ? { kind: "PLAYER" } : { kind: "NPC", contactId },
+        text: `[기록 #${i}] ${"장기 누적 대화 본문 텍스트 ".repeat(12)}`,
+        pace: "NORMAL",
+        pauseBeforeMs: 0,
+        context: "BASE",
+      });
+    }
+    entries.push({
+      seq: Math.ceil(count / 2) + 1,
+      speaker: { kind: "NPC", contactId },
+      text: tailText,
+      pace: "NORMAL",
+      pauseBeforeMs: 0,
+      context: "BASE",
+    });
+    entries.push({
+      seq: Math.ceil(count / 2) + 1,
+      speaker: { kind: "SYSTEM" },
+      text: "[완료] 시스템 기록",
+      pace: "INSTANT",
+      pauseBeforeMs: 0,
+      context: "BASE",
+    });
+    return entries;
+  };
+
+  // 1~3차 완료 퀘스트에 긴 transcript를 채워 넣는다.
+  const completedIds = [
+    "hanlim-first-recovery",
+    "hanlim-tier2-ration-audit",
+    "hanlim-tier3-ward-manifest",
+  ] as const;
+  for (const questId of completedIds) {
+    const def = MISSION_CHAIN.find((m) => m.id === questId)!;
+    const transcript = buildLongTranscript(
+      def.issuerContactId,
+      120,
+      `${questId} 마지막 NPC 대사`,
+    );
+    const maxSeq = transcript.at(-1)!.seq;
+    await db.insert(questProgresses).values({
+      userId: user.id,
+      questId,
+      definitionVersion: def.version,
+      status: "COMPLETE",
+      outcome: "COMPLETE",
+      dialogueSeq: maxSeq,
+      readSeq: maxSeq,
+      transcript,
+      completedAt: new Date(),
+    });
+  }
+
+  // 4차 의뢰를 열어 미읽음 상태의 대화를 생성한다.
+  const opened = await getQuestDialogue(
+    db,
+    user.id,
+    "hanlim-second-contraband",
+  );
+  assert.equal(opened.status, "OFFERED");
+  assert.ok(opened.transcript.length > 0);
+
+  // DB 전송량 비교: 전체 transcript 조회 vs 요약 프로젝션 조회
+  const fullStart = performance.now();
+  const fullRows = await db.query.questProgresses.findMany({
+    where: eq(questProgresses.userId, user.id),
+  });
+  const fullDurationMs = performance.now() - fullStart;
+  const fullBytes = Buffer.byteLength(JSON.stringify(fullRows), "utf8");
+
+  const summaryStart = performance.now();
+  const { summaries } = await loadQuestProgressSummaries(db, user.id);
+  const summaryDurationMs = performance.now() - summaryStart;
+  const summaryBytes = Buffer.byteLength(JSON.stringify(summaries), "utf8");
+
+  assert.ok(
+    summaryBytes < fullBytes * 0.2,
+    `Expected summary bytes (${summaryBytes}) < 20% of full bytes (${fullBytes}); full=${fullDurationMs.toFixed(2)}ms, summary=${summaryDurationMs.toFixed(2)}ms`,
+  );
+
+  // journalView 응답이 전체 transcript 기반 계산과 완전히 일치하는지 검증
+  const journal = await journalView(db, user.id);
+  for (const questId of completedIds) {
+    const item = journal.missions.find((m) => m.id === questId);
+    assert.ok(item);
+    assert.equal(item.unread, 0);
+    assert.equal(item.lastMessagePreview, `${questId} 마지막 NPC 대사`);
+  }
+  const fourthItem = journal.missions.find(
+    (m) => m.id === "hanlim-second-contraband",
+  );
+  assert.ok(fourthItem);
+  assert.equal(fourthItem.unread, opened.transcript.length);
+  const expectedUnreadNpc = [...opened.transcript]
+    .reverse()
+    .find((entry) => entry.speaker.kind === "NPC");
+  assert.ok(expectedUnreadNpc);
+  const unreadMsg = journal.unreadMessages.find(
+    (m) => m.questId === "hanlim-second-contraband",
+  );
+  assert.ok(unreadMsg);
+  assert.equal(unreadMsg.seq, expectedUnreadNpc.seq);
+  assert.equal(unreadMsg.preview, expectedUnreadNpc.text);
+
+  // markQuestDialogueRead 이후 미읽음 카운트·미읽음 메시지가 0건으로 갱신되어야 한다.
+  const afterRead = await markQuestDialogueRead(
+    db,
+    user.id,
+    "hanlim-second-contraband",
+    opened.seq,
+  );
+  assert.equal(
+    afterRead.missions.find((m) => m.id === "hanlim-second-contraband")?.unread,
+    0,
+  );
+  assert.equal(
+    afterRead.unreadMessages.some(
+      (m) => m.questId === "hanlim-second-contraband",
+    ),
+    false,
+  );
+
+  // advanceQuestDialogue 응답의 journal도 완료 퀘스트 요약과 변경된 대상 퀘스트를 정확히 반영한다.
+  const declineChoice =
+    opened.pending.kind === "CHOICE"
+      ? opened.pending.choices.find((c) => c.label.includes("거절"))
+      : undefined;
+  assert.ok(declineChoice);
+  const advanced = await advanceQuestDialogue(
+    db,
+    user.id,
+    "hanlim-second-contraband",
+    {
+      requestId: randomUUID(),
+      expectedSeq: opened.seq,
+      choiceId: declineChoice.id,
+    },
+  );
+  assert.ok(advanced.ok);
+  assert.equal(advanced.dialogue.status, "LOCKED");
+  assert.equal(
+    advanced.journal.missions.find((m) => m.id === completedIds[0])
+      ?.lastMessagePreview,
+    `${completedIds[0]} 마지막 NPC 대사`,
+  );
+
+  // finishMissionRaid + settleQuestDeliveries가 moved에 없는 퀘스트의 긴 transcript를 유실하지 않아야 한다.
+  const { raid } = await startRaid(db, user.id, character.id);
+  const movedQuestId = "hanlim-tier4-official-audit";
+  const movedDef = MISSION_CHAIN.find((m) => m.id === movedQuestId)!;
+  await db.insert(questProgresses).values({
+    userId: user.id,
+    questId: movedQuestId,
+    definitionVersion: movedDef.version,
+    status: "RECOVERED",
+    recoveredRaidId: raid.id,
+    dialogueSeq: 1,
+    readSeq: 1,
+  });
+  const deliveryTargetQuestId = completedIds[0];
+  const beforeDeliveryRow = await db.query.questProgresses.findFirst({
+    where: and(
+      eq(questProgresses.userId, user.id),
+      eq(questProgresses.questId, deliveryTargetQuestId),
+    ),
+  });
+  assert.ok(beforeDeliveryRow);
+  const beforeTranscriptLen = beforeDeliveryRow.transcript.length;
+
+  await db.insert(questDeliveries).values({
+    userId: user.id,
+    questId: deliveryTargetQuestId,
+    raidId: raid.id,
+    items: [],
+    credits: 77,
+  });
+
+  await db.transaction((tx) =>
+    finishMissionRaid(tx, user.id, raid.id, "EXTRACTED"),
+  );
+
+  const afterDeliveryRow = await db.query.questProgresses.findFirst({
+    where: and(
+      eq(questProgresses.userId, user.id),
+      eq(questProgresses.questId, deliveryTargetQuestId),
+    ),
+  });
+  assert.ok(afterDeliveryRow);
+  assert.equal(afterDeliveryRow.transcript.length, beforeTranscriptLen + 1);
+  assert.equal(
+    afterDeliveryRow.transcript[0]?.text,
+    beforeDeliveryRow.transcript[0]?.text,
+  );
+  assert.equal(afterDeliveryRow.transcript.at(-1)?.text, "[지급] 77 CR");
 });

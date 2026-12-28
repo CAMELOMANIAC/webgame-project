@@ -712,3 +712,218 @@ test("장비 슬롯 경량화 후에도 구역별 핵심 파밍 보상(rewardIds
     }
   }
 });
+
+test("Tier 4~5 적은 4슬롯 staminaRegen=10 조합 기준 목표 TTK 하한(T4 >= 10틱, T5 >= 12틱)과 방어 슬롯 구성을 유지한다", () => {
+  for (const archetypeId of ["npc-patrol-t4", "npc-inf-t4"] as const) {
+    const archetype = getEnemyArchetypeById(archetypeId);
+    assert.ok(archetype, `Missing archetype ${archetypeId}`);
+    const hasDefenseOrHealSlot = archetype.weaponIds.some((weaponId) => {
+      const item = getCatalogItemById(weaponId);
+      return (
+        item !== undefined &&
+        (item.effect.type === "SHIELD" ||
+          item.effect.type === "HEAL" ||
+          (item.effect.shieldGain ?? 0) > 0)
+      );
+    });
+    assert.equal(
+      hasDefenseOrHealSlot,
+      true,
+      `${archetypeId} should equip at least one shield or heal item`,
+    );
+  }
+
+  const tier4FourSlotLoadouts: ReadonlyArray<{
+    name: string;
+    weaponIds: readonly string[];
+  }> = [
+    {
+      name: "Std4-T4",
+      weaponIds: ["eq-log-t2a", "eq-cul-t1", "mat-tape", "mat-wire"],
+    },
+    {
+      name: "Full4-T4",
+      weaponIds: ["eq-log-t2a", "eq-cul-t1", "mat-stimulant", "mat-ceramic"],
+    },
+    {
+      name: "Com4-T4",
+      weaponIds: ["eq-com-t2a", "eq-com-t1", "mat-lens", "mat-battery"],
+    },
+    {
+      name: "Cul4-T4",
+      weaponIds: ["eq-cul-t2a", "eq-cul-t1", "mat-stimulant", "mat-wire"],
+    },
+    {
+      name: "LogB4-T4",
+      weaponIds: ["eq-log-t2b", "eq-log-t1", "mat-stimulant", "mat-tape"],
+    },
+    {
+      name: "Inf4-T4",
+      weaponIds: ["eq-inf-t2a", "eq-inf-t1", "mat-relay", "mat-battery"],
+    },
+    {
+      name: "Pub4-T4",
+      weaponIds: ["eq-pub-t2a", "eq-pub-t1", "mat-titanium", "mat-wire"],
+    },
+    {
+      name: "Med4-T4",
+      weaponIds: [
+        "eq-med-t2b",
+        "eq-log-t1",
+        "mat-anticoagulant",
+        "mat-nanosuture",
+      ],
+    },
+    {
+      name: "ComB4-T4",
+      weaponIds: ["eq-com-t2b", "eq-com-t1", "mat-lens", "mat-battery"],
+    },
+    {
+      name: "PubB4-T4",
+      weaponIds: ["eq-pub-t2b", "eq-pub-t1", "mat-ceramic", "mat-wire"],
+    },
+    {
+      name: "CulB4-T4",
+      weaponIds: ["eq-cul-t2b", "eq-cul-t1", "mat-tape", "mat-wire"],
+    },
+    {
+      name: "InfB4-T4",
+      weaponIds: ["eq-inf-t2b", "eq-inf-t1", "mat-relay", "mat-ceramic"],
+    },
+  ];
+
+  const tier4Archetypes = ENEMY_ARCHETYPES.filter((a) => a.tier === 4);
+  let tier4TickSum = 0;
+  let tier4MatchupCount = 0;
+  for (const archetype of tier4Archetypes) {
+    let archTickSum = 0;
+    for (const loadout of tier4FourSlotLoadouts) {
+      const stats = runArchetypeMatchup(archetype, loadout.weaponIds, 20);
+      assert.equal(
+        stats.overloadCount,
+        0,
+        `${archetype.id} vs ${loadout.name} stalled into 40-tick overload`,
+      );
+      archTickSum += stats.avgTicks;
+      tier4TickSum += stats.avgTicks;
+      tier4MatchupCount++;
+    }
+    const archAvgTicks = archTickSum / tier4FourSlotLoadouts.length;
+    assert.ok(
+      archAvgTicks >= 10,
+      `Tier 4 ${archetype.id} 4-slot avgTicks=${archAvgTicks.toFixed(2)} should be >= 10`,
+    );
+  }
+  const tier4AvgTicks = tier4TickSum / tier4MatchupCount;
+  assert.ok(
+    tier4AvgTicks >= 10,
+    `Tier 4 overall 4-slot avgTicks=${tier4AvgTicks.toFixed(2)} should be >= 10`,
+  );
+
+  // 보수적 3슬롯 기준에서도 npc-patrol-t4와 npc-inf-t4가 10틱 하한을 이탈하지 않는다.
+  const conservative3SlotLoadouts: ReadonlyArray<readonly string[]> = [
+    ["eq-log-t2a", "eq-cul-t1", "mat-tape"],
+    ["eq-com-t2a", "eq-com-t1", "mat-battery"],
+    ["eq-pub-t2a", "eq-pub-t1", "mat-titanium"],
+    ["eq-inf-t2a", "eq-inf-t1", "mat-relay"],
+    ["eq-cul-t2a", "wpn_dagger", "mat-wire"],
+  ];
+  for (const archetypeId of ["npc-patrol-t4", "npc-inf-t4"] as const) {
+    const archetype = getEnemyArchetypeById(archetypeId)!;
+    let sumTicks = 0;
+    for (const weaponIds of conservative3SlotLoadouts) {
+      const stats = runArchetypeMatchup(archetype, weaponIds, 20);
+      assert.equal(stats.overloadCount, 0);
+      sumTicks += stats.avgTicks;
+    }
+    const avgTicks = sumTicks / conservative3SlotLoadouts.length;
+    assert.ok(
+      avgTicks >= 10,
+      `Conservative 3-slot ${archetypeId} avgTicks=${avgTicks.toFixed(2)} should be >= 10`,
+    );
+  }
+
+  const tier5FourSlotLoadouts: ReadonlyArray<{
+    name: string;
+    weaponIds: readonly string[];
+  }> = [
+    {
+      name: "Std4-T5",
+      weaponIds: ["eq-log-t2a", "eq-cul-t2a", "mat-tape", "mat-wire"],
+    },
+    {
+      name: "Com4-T5",
+      weaponIds: ["eq-com-t2a", "eq-com-t2b", "mat-lens", "mat-battery"],
+    },
+    {
+      name: "Pub4-T5",
+      weaponIds: ["eq-pub-t2a", "eq-pub-t2b", "mat-titanium", "mat-wire"],
+    },
+    {
+      name: "Cul4-T5",
+      weaponIds: ["eq-cul-t2a", "eq-cul-t2b", "mat-stimulant", "mat-wire"],
+    },
+    {
+      name: "Inf4-T5",
+      weaponIds: ["eq-inf-t2a", "eq-inf-t2b", "mat-relay", "mat-battery"],
+    },
+    {
+      name: "Log4-T5",
+      weaponIds: ["eq-log-t2a", "eq-log-t2b", "mat-stimulant", "mat-tape"],
+    },
+    {
+      name: "Med4-T5",
+      weaponIds: [
+        "eq-med-t2b",
+        "eq-log-t2a",
+        "mat-anticoagulant",
+        "mat-nanosuture",
+      ],
+    },
+    {
+      name: "Hyb-LogCom",
+      weaponIds: ["eq-log-t2a", "eq-com-t2a", "mat-stimulant", "mat-battery"],
+    },
+    {
+      name: "Hyb-PubInf",
+      weaponIds: ["eq-pub-t2a", "eq-inf-t2a", "mat-ceramic", "mat-relay"],
+    },
+    {
+      name: "Hyb-CulMed",
+      weaponIds: [
+        "eq-cul-t2a",
+        "eq-med-t2b",
+        "mat-anticoagulant",
+        "mat-ceramic",
+      ],
+    },
+  ];
+
+  const tier5Archetypes = ENEMY_ARCHETYPES.filter((a) => a.tier === 5);
+  let tier5TickSum = 0;
+  let tier5MatchupCount = 0;
+  for (const archetype of tier5Archetypes) {
+    let archTickSum = 0;
+    for (const loadout of tier5FourSlotLoadouts) {
+      const stats = runArchetypeMatchup(archetype, loadout.weaponIds, 20);
+      assert.equal(
+        stats.overloadCount,
+        0,
+        `${archetype.id} vs ${loadout.name} stalled into 40-tick overload`,
+      );
+      archTickSum += stats.avgTicks;
+      tier5TickSum += stats.avgTicks;
+      tier5MatchupCount++;
+    }
+    const archAvgTicks = archTickSum / tier5FourSlotLoadouts.length;
+    assert.ok(
+      archAvgTicks >= 11,
+      `Tier 5 ${archetype.id} 4-slot avgTicks=${archAvgTicks.toFixed(2)} should be >= 11`,
+    );
+  }
+  const tier5AvgTicks = tier5TickSum / tier5MatchupCount;
+  assert.ok(
+    tier5AvgTicks >= 12,
+    `Tier 5 overall 4-slot avgTicks=${tier5AvgTicks.toFixed(2)} should be >= 12`,
+  );
+});

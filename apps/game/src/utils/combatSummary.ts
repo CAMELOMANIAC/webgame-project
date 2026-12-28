@@ -2,8 +2,10 @@ import {
   type BattleDeathCause,
   type BattleEvent,
   type BattleLog,
+  COMBAT_LABELS,
   type DeathCauseKind,
   type PlayerState,
+  STAT_LABELS,
   STATUS_LABELS,
   type StatusId,
 } from "@webgame/types";
@@ -97,12 +99,13 @@ export function formatDeathCauseDetails(
   const isGene = Boolean(weaponSource?.isGene);
 
   if (cause.kind === "OVERLOAD") {
+    const overloadDamageLabel = `${COMBAT_LABELS.overload} ${STAT_LABELS.damage}`;
     return {
-      sourceName: "과부하 피해",
+      sourceName: overloadDamageLabel,
       killerName: null,
       isGene: false,
-      shortLabel: "과부하",
-      detailLabel: "과부하 피해",
+      shortLabel: COMBAT_LABELS.overload,
+      detailLabel: overloadDamageLabel,
     };
   }
 

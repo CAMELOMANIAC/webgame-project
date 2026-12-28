@@ -187,7 +187,7 @@ function StagingStep2Vitals({ character }: StagingStep2VitalsProps) {
           </span>
         </div>
         <div className={styles.vitalCell}>
-          <span className={styles.vitalLabel}>ENG ({STAT_LABELS.fatigue})</span>
+          <span className={styles.vitalLabel}>{STAT_LABELS.fatigue}</span>
           <span
             className={styles.vitalValue({
               tone: readiness.warnings.some((w) => w.code === "LOW_FATIGUE")

@@ -19,7 +19,7 @@ const ALLY_SUMMON_HOVER_Y = 7;
 const ALLY_SUMMON_LATERAL_BASE = 22;
 
 const ENEMY_SUMMON_BACK_OFFSET = 7;
-const ENEMY_SUMMON_LATERAL_OFFSET = 14;
+const ENEMY_SUMMON_LATERAL_OFFSET = 20;
 
 /**
  * 플레이어 앵커 기준 전방 부채꼴 적 배치 + 아군/적 소환수 측면 배치를 계산한다.

@@ -249,6 +249,7 @@ export const statCell = style({
   display: "flex",
   flexDirection: "column",
   gap: "4px",
+  minWidth: 0,
   padding: "10px",
   backgroundColor: vars.surface.base,
 });
@@ -257,6 +258,7 @@ export const statLabel = style({
   fontFamily: vars.font.mono,
   fontSize: vars.fontSize.micro,
   color: vars.text.muted,
+  whiteSpace: "nowrap",
 });
 
 export const statValue = recipe({

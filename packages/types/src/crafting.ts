@@ -165,7 +165,7 @@ export const CRAFTING_RECIPES: readonly CraftingRecipe[] = [
     tier: 2,
     baseEquipmentId: "eq-med-t1",
     compatibleBaseNames: ["생체 자극 주입기"],
-    materialSlots: ["PHARMA", "BIND"],
+    materialSlots: ["HIGH_STRENGTH", "BIO"],
     resultEquipmentId: "eq-med-t2a",
   },
   {
@@ -183,7 +183,7 @@ export const CRAFTING_RECIPES: readonly CraftingRecipe[] = [
     tier: 2,
     baseEquipmentId: "eq-med-t1",
     compatibleBaseNames: ["생체 자극 주입기"],
-    materialSlots: ["HIGH_OUTPUT", "BIO"],
+    materialSlots: ["PHARMA", "GUARD"],
     resultEquipmentId: "eq-med-t2c",
   },
 
