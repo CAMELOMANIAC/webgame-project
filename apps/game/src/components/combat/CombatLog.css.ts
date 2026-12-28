@@ -1,7 +1,7 @@
 import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import { fieldWidget, vars } from "@/styles/theme.css";
+import { fieldWidget, minTargetSize, vars } from "@/styles/theme.css";
 
 export const combatWidget = style([
   fieldWidget({ tone: "default" }),
@@ -78,31 +78,37 @@ export const speedControlGroup = style({
 });
 
 export const speedButton = recipe({
-  base: {
-    fontFamily: vars.font.mono,
-    fontVariantNumeric: "tabular-nums",
-    fontSize: vars.fontSize.micro,
-    fontWeight: 700,
-    padding: "2px 5px",
-    borderRadius: vars.radius.badge,
-    border: `1px solid ${vars.border.subtle}`,
-    backgroundColor: vars.surface.low,
-    color: vars.text.secondary,
-    cursor: "pointer",
-    whiteSpace: "nowrap",
-    transition:
-      "border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease",
-    selectors: {
-      "&:hover": {
-        borderColor: vars.text.primary,
-        color: vars.text.primary,
-      },
-      "&:focus-visible": {
-        borderColor: vars.text.primary,
-        color: vars.text.primary,
+  base: [
+    minTargetSize,
+    {
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      fontFamily: vars.font.mono,
+      fontVariantNumeric: "tabular-nums",
+      fontSize: vars.fontSize.micro,
+      fontWeight: 700,
+      padding: "2px 5px",
+      borderRadius: vars.radius.badge,
+      border: `1px solid ${vars.border.subtle}`,
+      backgroundColor: vars.surface.low,
+      color: vars.text.secondary,
+      cursor: "pointer",
+      whiteSpace: "nowrap",
+      transition:
+        "border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease",
+      selectors: {
+        "&:hover": {
+          borderColor: vars.text.primary,
+          color: vars.text.primary,
+        },
+        "&:focus-visible": {
+          borderColor: vars.text.primary,
+          color: vars.text.primary,
+        },
       },
     },
-  },
+  ],
   variants: {
     active: {
       true: {
@@ -210,31 +216,35 @@ export const enemyLoadoutRow = style({
 });
 
 export const enemyWeaponChip = recipe({
-  base: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "4px",
-    padding: "2px 6px",
-    borderRadius: vars.radius.badge,
-    backgroundColor: vars.surface.low,
-    border: `1px solid ${vars.border.subtle}`,
-    fontSize: vars.fontSize.micro,
-    color: vars.text.secondary,
-    whiteSpace: "nowrap",
-    flexShrink: 0,
-    cursor: "pointer",
-    transition: "border-color 0.15s ease, color 0.15s ease",
-    selectors: {
-      "&:hover": {
-        borderColor: vars.text.primary,
-        color: vars.text.primary,
-      },
-      "&:focus-visible": {
-        borderColor: vars.text.primary,
-        color: vars.text.primary,
+  base: [
+    minTargetSize,
+    {
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: "4px",
+      padding: "2px 6px",
+      borderRadius: vars.radius.badge,
+      backgroundColor: vars.surface.low,
+      border: `1px solid ${vars.border.subtle}`,
+      fontSize: vars.fontSize.micro,
+      color: vars.text.secondary,
+      whiteSpace: "nowrap",
+      flexShrink: 0,
+      cursor: "pointer",
+      transition: "border-color 0.15s ease, color 0.15s ease",
+      selectors: {
+        "&:hover": {
+          borderColor: vars.text.primary,
+          color: vars.text.primary,
+        },
+        "&:focus-visible": {
+          borderColor: vars.text.primary,
+          color: vars.text.primary,
+        },
       },
     },
-  },
+  ],
   variants: {
     state: {
       idle: {},

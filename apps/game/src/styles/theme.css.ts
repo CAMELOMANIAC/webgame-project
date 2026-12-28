@@ -71,6 +71,12 @@ export const vars = createGlobalTheme(":root", {
     control: "6px",
     badge: "4px",
   },
+  minTargetSize: "24px",
+});
+
+export const minTargetSize = style({
+  minWidth: vars.minTargetSize,
+  minHeight: vars.minTargetSize,
 });
 
 export const negativeMutedColor = rawColors.negativeMuted;
