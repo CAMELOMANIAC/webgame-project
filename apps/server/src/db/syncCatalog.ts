@@ -1,5 +1,5 @@
 import { ALL_CATALOG_ITEMS, CHARACTER_VARIANT_CATALOG } from "@webgame/types";
-import { ensureCharacterVariantCatalog } from "../services/characters";
+import { syncCharacterVariantCatalog } from "../services/characters";
 import { upsertCatalogWeaponMasters } from "./catalogWeapons";
 import { createDatabase } from "./index";
 
@@ -12,7 +12,7 @@ const db = createDatabase();
 async function main() {
   const syncedCount = await upsertCatalogWeaponMasters(db, ALL_CATALOG_ITEMS);
 
-  await ensureCharacterVariantCatalog(db);
+  await syncCharacterVariantCatalog(db);
 
   console.log(
     `Synced ${syncedCount} catalog items and ${CHARACTER_VARIANT_CATALOG.length} character variants.`,
