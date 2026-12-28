@@ -3804,15 +3804,15 @@ test("eq-med-t2a는 보호막 파괴 시 SHIELD_BREAK 반응 자가 가속·보�
   );
   assert.ok(shieldEvents.some((e) => e.type === "SHIELD" && e.amount === 3));
 
-  // ALL_OTHER 시너지로 다른 슬롯에 피해(+6)·치명타(+15%)·가속(2틱)을 부여한다
+  // ALL_OTHER 시너지로 다른 슬롯에 피해(+4)·치명타(+10%)·가속(1틱)을 부여한다
   const synergyEvent = events.find(
     (e) => e.type === "SYNERGY" && e.actorId === "p" && e.sourceSlotIndex === 0,
   );
   assert.ok(synergyEvent && synergyEvent.type === "SYNERGY");
   assert.deepEqual(synergyEvent.targetSlotIndices, [1]);
-  assert.equal(synergyEvent.hasteTicks, 2);
-  assert.equal(synergyEvent.damageBonus, 6);
-  assert.equal(synergyEvent.critChanceBonus, 0.15);
+  assert.equal(synergyEvent.hasteTicks, 1);
+  assert.equal(synergyEvent.damageBonus, 4);
+  assert.equal(synergyEvent.critChanceBonus, 0.1);
 });
 
 test("과부하 피해는 40틱부터 5틱마다 각 유닛의 maxHp 비례(12%/24%/36%/48%)로 차감된다", () => {
