@@ -36,6 +36,7 @@ export const DEFAULT_MAIN_AGGRO_WEIGHT = 1.0;
 export const DEFAULT_SUMMON_AGGRO_WEIGHT = 0.85;
 const AGGRO_WEIGHT_SCORE_SCALE = 15;
 export const MAX_JAM_FROZEN_SLOTS = 1;
+export const MAX_GENE_ACTIVE_USES_PER_TICK = 1;
 export const INTERRUPT_STAMINA_REFUND_RATIO = 0.5;
 export const INTERRUPT_IMMUNITY_TICKS = 6;
 export const HASTE_OVERFLOW_DAMAGE_PER_TICK = 2;
@@ -152,6 +153,7 @@ interface SimCombatant extends Omit<BattleCombatant, "weapons"> {
   >;
   weapons: Array<SimWeapon | null>;
   equippedSlotCount: number;
+  currentGeneActiveIndex: number;
   geneCritChanceBonus?: number;
   geneSummonAliveMeleeBonus?: number;
   geneSummonAliveRangedBonus?: number;
@@ -549,6 +551,13 @@ export function simulateBattle(
     const geneActiveWeapons = resolveGeneActiveWeapons(player.geneIds).map(
       (geneWeapon) => buildSimWeapon(geneWeapon),
     );
+    const equippedSlotCount = equippedWeapons.length;
+    const initialWeaponIndex =
+      equippedSlotCount > 0
+        ? (((player.currentWeaponIndex ?? 0) % equippedSlotCount) +
+            equippedSlotCount) %
+          equippedSlotCount
+        : 0;
     return {
       ...player,
       hp,
@@ -559,8 +568,9 @@ export function simulateBattle(
       geneSummonAliveMeleeBonus: genePassives.summonAliveMeleeBonus,
       geneSummonAliveRangedBonus: genePassives.summonAliveRangedBonus,
       weapons: [...equippedWeapons, ...geneActiveWeapons],
-      equippedSlotCount: equippedWeapons.length,
-      currentWeaponIndex: player.currentWeaponIndex ?? 0,
+      equippedSlotCount,
+      currentWeaponIndex: initialWeaponIndex,
+      currentGeneActiveIndex: 0,
     };
   });
   const simPlayerById = new Map<string, SimCombatant>();
@@ -1722,6 +1732,7 @@ export function simulateBattle(
             maxWeight: 10,
             time: actor.time,
             currentWeaponIndex: 0,
+            currentGeneActiveIndex: 0,
             isSummon: true,
             summonerId: actor.id,
             summonMasterId: summonDef.id,
@@ -1832,7 +1843,15 @@ export function simulateBattle(
           ? weapon.cooldownTicks + FATIGUE_RULES.exhaustedCooldownBonusTicks
           : weapon.cooldownTicks;
       weapon.currentCooldown = effectiveCooldown;
-      actor.currentWeaponIndex = (weaponIndex + 1) % actor.weapons.length;
+      if (weaponIndex < actor.equippedSlotCount) {
+        actor.currentWeaponIndex = (weaponIndex + 1) % actor.equippedSlotCount;
+      } else {
+        const geneActiveCount = actor.weapons.length - actor.equippedSlotCount;
+        if (geneActiveCount > 0) {
+          actor.currentGeneActiveIndex =
+            (weaponIndex - actor.equippedSlotCount + 1) % geneActiveCount;
+        }
+      }
       emit({
         id: generateId(),
         type: "COOLDOWN",
@@ -1861,12 +1880,22 @@ export function simulateBattle(
     const activeActors = simPlayers.filter((actor) => actor.hp > 0);
     for (const actor of activeActors) {
       const jamStacks = actor.statuses.JAM ?? 0;
-      const hasCoolingWeapon = actor.weapons.some(
-        (weapon) =>
+      const equippedSlotCount = Math.min(
+        actor.equippedSlotCount,
+        actor.weapons.length,
+      );
+      let hasCoolingWeapon = false;
+      for (let idx = 0; idx < equippedSlotCount; idx++) {
+        const weapon = actor.weapons[idx];
+        if (
           weapon &&
           weapon.castingTicksRemaining === 0 &&
-          weapon.currentCooldown > 0,
-      );
+          weapon.currentCooldown > 0
+        ) {
+          hasCoolingWeapon = true;
+          break;
+        }
+      }
       if (jamStacks > 0 && hasCoolingWeapon) {
         const nextJam = jamStacks - 1;
         if (nextJam > 0) {
@@ -1884,13 +1913,16 @@ export function simulateBattle(
           timestamp: currentTick,
         });
         const frozenIndices = new Set<number>();
-        const totalSlots = actor.weapons.length;
+        const startJamIndex =
+          ((actor.currentWeaponIndex % equippedSlotCount) + equippedSlotCount) %
+          equippedSlotCount;
         for (
           let offset = 0;
-          offset < totalSlots && frozenIndices.size < MAX_JAM_FROZEN_SLOTS;
+          offset < equippedSlotCount &&
+          frozenIndices.size < MAX_JAM_FROZEN_SLOTS;
           offset++
         ) {
-          const idx = (actor.currentWeaponIndex + offset) % totalSlots;
+          const idx = (startJamIndex + offset) % equippedSlotCount;
           const weapon = actor.weapons[idx];
           if (
             weapon &&
@@ -1900,7 +1932,7 @@ export function simulateBattle(
             frozenIndices.add(idx);
           }
         }
-        for (let idx = 0; idx < totalSlots; idx++) {
+        for (let idx = 0; idx < actor.weapons.length; idx++) {
           if (frozenIndices.has(idx)) continue;
           const weapon = actor.weapons[idx];
           if (weapon && weapon.castingTicksRemaining === 0) {
@@ -1920,7 +1952,52 @@ export function simulateBattle(
       );
     }
 
-    // 2단계(행동): 1단계 시작 시 생존했던 모든 액터의 캐스팅 완료 및 무기 발동 동시 실행
+    // 2단계(행동): 1단계 시작 시 생존했던 모든 액터의 캐스팅 완료 및 무기·유전자 액티브 발동 동시 실행
+    const executeReadySlot = (
+      actor: SimCombatant,
+      weaponIndex: number,
+      weapon: SimWeapon,
+      onInsufficientStamina: () => void,
+      onCastStart: () => void,
+    ): "EXECUTED" | "STAMINA_SHORTAGE" => {
+      const hasFreeStamina = weapon.pendingModifiers.some(
+        (m) => m.kind === "FREE_STAMINA",
+      );
+      const effectiveStaminaCost = hasFreeStamina ? 0 : weapon.staminaCost;
+      if (actor.stamina < effectiveStaminaCost) {
+        onInsufficientStamina();
+        return "STAMINA_SHORTAGE";
+      }
+      if (hasFreeStamina) {
+        consumeSlotModifier(weapon.pendingModifiers, "FREE_STAMINA");
+      }
+      if (effectiveStaminaCost > 0) {
+        changeStamina(actor, actor.stamina - effectiveStaminaCost);
+      }
+      const hasInstantCast =
+        weapon.castTicks > 0 &&
+        weapon.pendingModifiers.some((m) => m.kind === "INSTANT_CAST");
+      if (hasInstantCast) {
+        consumeSlotModifier(weapon.pendingModifiers, "INSTANT_CAST");
+        useWeapon(actor, weaponIndex, weapon);
+      } else if (weapon.castTicks > 0) {
+        weapon.castingTicksRemaining = weapon.castTicks;
+        weapon.castStaminaPaid = effectiveStaminaCost;
+        onCastStart();
+        emit({
+          id: generateId(),
+          type: "CAST_START",
+          actorId: actor.id,
+          weaponIndex,
+          duration: weapon.castTicks,
+          timestamp: currentTick,
+        });
+      } else {
+        useWeapon(actor, weaponIndex, weapon);
+      }
+      return "EXECUTED";
+    };
+
     inActionPhase = true;
     for (const actor of activeActors) {
       for (
@@ -1944,59 +2021,91 @@ export function simulateBattle(
         }
       }
 
-      const startIndex = actor.currentWeaponIndex;
-      for (let offset = 0; offset < actor.weapons.length; offset++) {
-        const weaponIndex = (startIndex + offset) % actor.weapons.length;
-        const weapon = actor.weapons[weaponIndex];
-        if (
-          !weapon ||
-          weapon.castingTicksRemaining > 0 ||
-          weapon.currentCooldown > 0 ||
-          !canUseEffect(
-            actor,
-            weapon,
-            simPlayers,
-            pendingSummons,
-            summonCounter,
+      // 2-1. 장착 무기 순환 패스 (0 .. equippedSlotCount - 1)
+      const equippedSlotCount = Math.min(
+        actor.equippedSlotCount,
+        actor.weapons.length,
+      );
+      if (equippedSlotCount > 0) {
+        const startIndex =
+          ((actor.currentWeaponIndex % equippedSlotCount) + equippedSlotCount) %
+          equippedSlotCount;
+        for (let offset = 0; offset < equippedSlotCount; offset++) {
+          const weaponIndex = (startIndex + offset) % equippedSlotCount;
+          const weapon = actor.weapons[weaponIndex];
+          if (
+            !weapon ||
+            weapon.castingTicksRemaining > 0 ||
+            weapon.currentCooldown > 0 ||
+            !canUseEffect(
+              actor,
+              weapon,
+              simPlayers,
+              pendingSummons,
+              summonCounter,
+            )
           )
-        )
-          continue;
-        const hasFreeStamina = weapon.pendingModifiers.some(
-          (m) => m.kind === "FREE_STAMINA",
-        );
-        const effectiveStaminaCost = hasFreeStamina ? 0 : weapon.staminaCost;
-        if (actor.stamina < effectiveStaminaCost) {
-          actor.currentWeaponIndex = weaponIndex;
+            continue;
+          executeReadySlot(
+            actor,
+            weaponIndex,
+            weapon,
+            () => {
+              actor.currentWeaponIndex = weaponIndex;
+            },
+            () => {
+              actor.currentWeaponIndex = (weaponIndex + 1) % equippedSlotCount;
+            },
+          );
           break;
         }
-        if (hasFreeStamina) {
-          consumeSlotModifier(weapon.pendingModifiers, "FREE_STAMINA");
-        }
-        if (effectiveStaminaCost > 0) {
-          changeStamina(actor, actor.stamina - effectiveStaminaCost);
-        }
-        const hasInstantCast =
-          weapon.castTicks > 0 &&
-          weapon.pendingModifiers.some((m) => m.kind === "INSTANT_CAST");
-        if (hasInstantCast) {
-          consumeSlotModifier(weapon.pendingModifiers, "INSTANT_CAST");
-          useWeapon(actor, weaponIndex, weapon);
-        } else if (weapon.castTicks > 0) {
-          weapon.castingTicksRemaining = weapon.castTicks;
-          weapon.castStaminaPaid = effectiveStaminaCost;
-          actor.currentWeaponIndex = (weaponIndex + 1) % actor.weapons.length;
-          emit({
-            id: generateId(),
-            type: "CAST_START",
-            actorId: actor.id,
+      }
+
+      // 2-2. 유전자 액티브 전용 실행 패스 (equippedSlotCount .. weapons.length - 1)
+      const geneActiveCount = actor.weapons.length - equippedSlotCount;
+      if (geneActiveCount > 0) {
+        const startGeneIndex =
+          ((actor.currentGeneActiveIndex % geneActiveCount) + geneActiveCount) %
+          geneActiveCount;
+        let geneActivationsThisTick = 0;
+        for (
+          let offset = 0;
+          offset < geneActiveCount &&
+          geneActivationsThisTick < MAX_GENE_ACTIVE_USES_PER_TICK;
+          offset++
+        ) {
+          const geneOffset = (startGeneIndex + offset) % geneActiveCount;
+          const weaponIndex = equippedSlotCount + geneOffset;
+          const weapon = actor.weapons[weaponIndex];
+          if (
+            !weapon ||
+            weapon.castingTicksRemaining > 0 ||
+            weapon.currentCooldown > 0 ||
+            !canUseEffect(
+              actor,
+              weapon,
+              simPlayers,
+              pendingSummons,
+              summonCounter,
+            )
+          )
+            continue;
+          const outcome = executeReadySlot(
+            actor,
             weaponIndex,
-            duration: weapon.castTicks,
-            timestamp: currentTick,
-          });
-        } else {
-          useWeapon(actor, weaponIndex, weapon);
+            weapon,
+            () => {
+              actor.currentGeneActiveIndex = geneOffset;
+            },
+            () => {
+              actor.currentGeneActiveIndex = (geneOffset + 1) % geneActiveCount;
+            },
+          );
+          if (outcome === "STAMINA_SHORTAGE") {
+            break;
+          }
+          geneActivationsThisTick++;
         }
-        break;
       }
     }
     for (const executeOffense of queuedOffenseActions) {
