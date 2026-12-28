@@ -851,7 +851,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 240,
     description:
-      "체력이 80% 이하일 때 체력과 스태미나를 함께 회복하는 지속형 주입기.",
+      "체력이 80% 이하일 때 체력과 스태미나를 함께 회복하고 다른 장착 슬롯을 가속·강화하는 지속형 주입기.",
     iconKey: "HEAL",
     tags: ["MELEE", "BIO"],
     effect: {
@@ -860,6 +860,9 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hpThreshold: 0.8,
       oncePerBattle: false,
       staminaRestore: 12,
+      target: "ALL_OTHER",
+      hasteTicks: 1,
+      damageBonus: 3,
     },
   }),
   makeEquipment({
@@ -872,7 +875,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 520,
     description:
-      "체력이 85% 이하일 때 회복([BIO]당 추가)·보호막·스태미나를 보충하고 모든 장착 슬롯을 가속하며, 보호막이 파괴되면 긴급 자가 가속(2틱)과 보호막(+6)을 즉시 복구합니다.",
+      "체력이 85% 이하일 때 회복([BIO]당 추가)·보호막·스태미나를 보충하고 모든 장착 슬롯을 가속·강화하며, 보호막이 파괴되면 긴급 자가 가속(1틱)과 보호막(+3)을 복구합니다.",
     iconKey: "HEAL",
     tags: ["MELEE", "BIO", "ARMOR"],
     effect: {
@@ -884,10 +887,12 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       shieldGain: 8,
       target: "ALL_OTHER",
       hasteTicks: 2,
+      damageBonus: 6,
+      critChanceBonus: 0.15,
       reactive: {
         on: "SHIELD_BREAK",
-        selfHasteTicks: 2,
-        shieldGain: 6,
+        selfHasteTicks: 1,
+        shieldGain: 3,
       },
       perTag: {
         tag: "BIO",
