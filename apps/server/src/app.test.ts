@@ -791,3 +791,170 @@ test("CORS는 CORS_ALLOWED_ORIGINS·corsOrigins·NODE_ENV 및 developmentAuth �
   });
   assert.equal(envRejected.headers["access-control-allow-origin"], undefined);
 });
+
+test("GET /user/:userId/stash는 경매 정산 없이 보관함 읽기 쿼리 1건만 실행한다", async (t) => {
+  const database = createTestDb();
+  let marketListingCalls = 0;
+  let transactionCalls = 0;
+  let stashFindCalls = 0;
+
+  Reflect.set(database.query.users, "findFirst", async () => ({
+    id: "stash-user",
+  }));
+  Reflect.set(database.query.marketListings, "findFirst", async () => {
+    marketListingCalls += 1;
+    return { id: "expired-1" };
+  });
+  Reflect.set(database.query.marketListings, "findMany", async () => {
+    marketListingCalls += 1;
+    return Array.from({ length: 50 }, (_, idx) => ({ id: `expired-${idx}` }));
+  });
+  Reflect.set(database, "transaction", async () => {
+    transactionCalls += 1;
+    throw new Error("stash endpoint must not run settlement transactions");
+  });
+  Reflect.set(database.query.stashItems, "findMany", async () => {
+    stashFindCalls += 1;
+    return [];
+  });
+
+  const app = buildApp({ database, logger: false });
+  t.after(() => app.close());
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/user/stash-user/stash",
+    headers: { "x-dev-user-id": "stash-user" },
+  });
+
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json(), []);
+  assert.equal(stashFindCalls, 1);
+  assert.equal(marketListingCalls, 0);
+  assert.equal(transactionCalls, 0);
+});
+
+test("GET /user/:userId/credits는 본인 크레딧만 경량 조회하고 타 계정 접근을 403으로 거부한다", async (t) => {
+  const database = createTestDb();
+  let userLookupCalls = 0;
+  let marketCalls = 0;
+
+  Reflect.set(database.query.users, "findFirst", async () => {
+    userLookupCalls += 1;
+    return { id: "credit-user", credits: 4500 };
+  });
+  Reflect.set(database.query.marketListings, "findMany", async () => {
+    marketCalls += 1;
+    return [];
+  });
+
+  const app = buildApp({ database, logger: false });
+  t.after(() => app.close());
+
+  const ok = await app.inject({
+    method: "GET",
+    url: "/user/credit-user/credits",
+    headers: { "x-dev-user-id": "credit-user" },
+  });
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual(ok.json(), { credits: 4500 });
+  assert.equal(marketCalls, 0);
+  // auth preHandler 1회 + credits route 1회
+  assert.equal(userLookupCalls, 2);
+
+  const forbidden = await app.inject({
+    method: "GET",
+    url: "/user/other-user/credits",
+    headers: { "x-dev-user-id": "credit-user" },
+  });
+  assert.equal(forbidden.statusCode, 403);
+});
+
+test("POST /internal/market/settle은 Bearer 비밀키를 검증하며 운영 인증 모드에서도 스케줄 트리거를 허용한다", async (t) => {
+  const originalInternalSecret = process.env.INTERNAL_CRON_SECRET;
+  const originalCronSecret = process.env.CRON_SECRET;
+  delete process.env.INTERNAL_CRON_SECRET;
+  delete process.env.CRON_SECRET;
+  t.after(() => {
+    if (originalInternalSecret === undefined) {
+      delete process.env.INTERNAL_CRON_SECRET;
+    } else {
+      process.env.INTERNAL_CRON_SECRET = originalInternalSecret;
+    }
+    if (originalCronSecret === undefined) {
+      delete process.env.CRON_SECRET;
+    } else {
+      process.env.CRON_SECRET = originalCronSecret;
+    }
+  });
+
+  // 비밀키 미설정 시 503
+  const unconfiguredApp = buildApp({
+    database: createTestDb(),
+    logger: false,
+    developmentAuth: false,
+  });
+  t.after(() => unconfiguredApp.close());
+
+  const unconfigured = await unconfiguredApp.inject({
+    method: "POST",
+    url: "/internal/market/settle",
+  });
+  assert.equal(unconfigured.statusCode, 503);
+  assert.equal(unconfigured.json().code, "AUTH_NOT_CONFIGURED");
+
+  // 비밀키 설정 시 Bearer 검증 및 정상 실행 (developmentAuth: false)
+  const database = createTestDb();
+  Reflect.set(
+    database.query.marketListings,
+    "findFirst",
+    async () => undefined,
+  );
+  Reflect.set(database.query.marketListings, "findMany", async () => [
+    { weaponMasterId: "wpn_dagger" },
+    { weaponMasterId: "hanlim-control-baton" },
+    { weaponMasterId: "hanlim-relief-carbine" },
+    { weaponMasterId: "med-bandage" },
+    { weaponMasterId: "med-tourniquet" },
+    { weaponMasterId: "food-energy-bar" },
+    { weaponMasterId: "food-ion-drink" },
+    { weaponMasterId: "mat-tape" },
+    { weaponMasterId: "mat-wire" },
+    { weaponMasterId: "mat-lighter" },
+    { weaponMasterId: "mat-electrolyte" },
+  ]);
+
+  const configuredApp = buildApp({
+    database,
+    logger: false,
+    developmentAuth: false,
+    internalCronSecret: "test-cron-secret",
+  });
+  t.after(() => configuredApp.close());
+
+  const missingAuth = await configuredApp.inject({
+    method: "POST",
+    url: "/internal/market/settle",
+  });
+  assert.equal(missingAuth.statusCode, 401);
+  assert.equal(missingAuth.json().code, "AUTH_REQUIRED");
+
+  const wrongAuth = await configuredApp.inject({
+    method: "POST",
+    url: "/internal/market/settle",
+    headers: { authorization: "Bearer wrong-secret" },
+  });
+  assert.equal(wrongAuth.statusCode, 401);
+
+  const authorized = await configuredApp.inject({
+    method: "POST",
+    url: "/internal/market/settle",
+    headers: { authorization: "Bearer test-cron-secret" },
+  });
+  assert.equal(authorized.statusCode, 200);
+  assert.deepEqual(authorized.json(), {
+    status: "ok",
+    settledCount: 0,
+    replenishedCount: 0,
+  });
+});

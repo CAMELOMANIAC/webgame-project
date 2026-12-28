@@ -2,18 +2,24 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  BASE_EQUIPMENTS,
+  CORPORATE_EQUIPMENTS,
+  CRAFTED_EQUIPMENTS,
   CRAFTING_MATERIALS,
   CRAFTING_RECIPES,
   ENEMY_ARCHETYPES,
   MAP_DISTRICTS,
+  STANDALONE_EQUIPMENTS,
   canFillCraftSlot,
   findCraftTagDistricts,
+  formatSynergySummary,
   getCatalogItemById,
   getRecipeById,
   isRareCraftTag,
   isValidCraftMaterialSelection,
   pickDefaultCraftMaterials,
   resolveEnemyArchetypeWeapons,
+  resolveItemVisualTier,
   type BattleCombatant,
   type CatalogWeaponMaster,
   type CraftingRecipe,
@@ -425,6 +431,236 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
     assert.ok(
       pvpStats.resultWinRate < 0.5,
       `인위적 역전 주입 시 승률이 50% 미만이어야 합니다 (실측: ${(pvpStats.resultWinRate * 100).toFixed(1)}%)`,
+    );
+  });
+});
+
+describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증", () => {
+  it("핵심 장비 25종이 6대 아키타입을 100% 커버하고 제작 장비 18종에 5개 누락 메커니즘이 모두 포함된다", () => {
+    const coreEquipments = [
+      ...BASE_EQUIPMENTS,
+      ...CORPORATE_EQUIPMENTS,
+      ...CRAFTED_EQUIPMENTS,
+    ];
+    assert.equal(coreEquipments.length, 25);
+    assert.equal(CRAFTED_EQUIPMENTS.length, 18);
+    assert.equal(CRAFTING_RECIPES.length, 18);
+
+    const archetypes = {
+      synergy: coreEquipments.some((item) => item.effect.type === "SYNERGY"),
+      heal: coreEquipments.some((item) => item.effect.type === "HEAL"),
+      shieldOrReactive: coreEquipments.some(
+        (item) =>
+          Boolean(item.effect.shieldGain) || Boolean(item.effect.reactive),
+      ),
+      statusApply: coreEquipments.some((item) =>
+        Boolean(item.effect.applyStatus),
+      ),
+      detonate: coreEquipments.some((item) => Boolean(item.effect.detonate)),
+      summon: coreEquipments.some((item) => item.effect.type === "SUMMON"),
+    };
+    const coveredCount = Object.values(archetypes).filter(Boolean).length;
+    assert.equal(coveredCount, 6);
+
+    assert.ok(
+      CRAFTED_EQUIPMENTS.some(
+        (item) => item.effect.applyStatus?.status === "CORROSION",
+      ),
+      "CRAFTED_EQUIPMENTS에 CORROSION 부여 장비가 필요합니다.",
+    );
+    assert.ok(
+      CRAFTED_EQUIPMENTS.some((item) => Boolean(item.effect.detonate)),
+      "CRAFTED_EQUIPMENTS에 detonate 장비가 필요합니다.",
+    );
+    assert.ok(
+      CRAFTED_EQUIPMENTS.some((item) => item.effect.type === "SUMMON"),
+      "CRAFTED_EQUIPMENTS에 SUMMON 장비가 필요합니다.",
+    );
+    assert.ok(
+      CRAFTED_EQUIPMENTS.some(
+        (item) => item.effect.reactive?.on === "SHIELD_BREAK",
+      ),
+      "CRAFTED_EQUIPMENTS에 SHIELD_BREAK 반격 장비가 필요합니다.",
+    );
+    assert.ok(
+      CRAFTED_EQUIPMENTS.some(
+        (item) => item.effect.grantModifier?.kind === "INTERRUPT",
+      ),
+      "CRAFTED_EQUIPMENTS에 INTERRUPT 부여 장비가 필요합니다.",
+    );
+  });
+
+  it("재설계된 제작 장비 5종은 동급 유니크 장비보다 보수적인 수치를 유지하며 T2 등급 및 요약 문자열을 제공한다", () => {
+    const redesignedChecks: ReadonlyArray<readonly [string, string]> = [
+      ["eq-log-t2b", "부식"],
+      ["eq-cul-t2b", "기폭"],
+      ["eq-inf-t2b", "소환"],
+      ["eq-pub-t2b", "보호막파괴"],
+      ["eq-pub-t2a", "시전방해"],
+    ];
+
+    for (const [id, expectedToken] of redesignedChecks) {
+      const item = getCatalogItemById(id);
+      assert.ok(item, `Missing item ${id}`);
+      assert.equal(resolveItemVisualTier(item), "T2", `${id} visual tier`);
+      assert.ok(item.description.length > 0, `${id} description`);
+      const summary = formatSynergySummary(item.effect);
+      assert.ok(summary, `${id} formatSynergySummary returned null`);
+      assert.ok(
+        summary.includes(expectedToken),
+        `${id} summary "${summary}" should include "${expectedToken}"`,
+      );
+    }
+
+    const standaloneById = new Map(
+      STANDALONE_EQUIPMENTS.map((item) => [item.id, item]),
+    );
+    const culT2b = getCatalogItemById("eq-cul-t2b")!;
+    const monoKatana = standaloneById.get("eq-mono-katana")!;
+    assert.ok(
+      culT2b.effect.detonate!.damagePerStack <=
+        monoKatana.effect.detonate!.damagePerStack,
+    );
+
+    const infT2b = getCatalogItemById("eq-inf-t2b")!;
+    const summonDrone = standaloneById.get("eq-summon-drone")!;
+    const summonTurret = standaloneById.get("eq-summon-turret")!;
+    assert.ok(infT2b.effect.summon!.hp <= summonDrone.effect.summon!.hp);
+    assert.ok(
+      infT2b.effect.summon!.damage <= summonDrone.effect.summon!.damage,
+    );
+    assert.ok(infT2b.effect.summon!.hp <= summonTurret.effect.summon!.hp);
+    assert.ok(
+      infT2b.effect.summon!.damage <= summonTurret.effect.summon!.damage,
+    );
+
+    const pubT2b = getCatalogItemById("eq-pub-t2b")!;
+    const reactivePlate = standaloneById.get("eq-reactive-plate")!;
+    assert.ok(
+      pubT2b.effect.reactive!.damage! <= reactivePlate.effect.reactive!.damage!,
+    );
+    assert.ok(
+      pubT2b.effect.reactive!.staminaRestore! <=
+        reactivePlate.effect.reactive!.staminaRestore!,
+    );
+  });
+
+  it("재설계된 제작 장비 조합으로 상태이상 기폭·소환·보호막 파괴 반격·시전 방해가 전투에서 정상 발동한다", () => {
+    // 1. 상태이상 누적(eq-log-t2b CORROSION, eq-med-t2b OVERHEAT) -> 기폭(eq-cul-t2b)
+    const detonateLog = simulateBattle(
+      [
+        buildCombatant("player", "Player", [
+          "eq-log-t2b",
+          "eq-med-t2b",
+          "eq-cul-t2b",
+        ]),
+        {
+          ...buildCombatant("dummy", "Enemy", ["wpn_dagger"]),
+          hp: 300,
+          maxHp: 300,
+        },
+      ],
+      { random: () => 0.9, maxTicks: 20 },
+    );
+    const detonateEvents = detonateLog.timeline.flatMap((t) => t.events);
+    assert.ok(
+      detonateEvents.some(
+        (e) => e.type === "STATUS_APPLY" && e.status === "CORROSION",
+      ),
+      "eq-log-t2b가 CORROSION을 부여해야 합니다.",
+    );
+    assert.ok(
+      detonateEvents.some(
+        (e) => e.type === "DETONATE" && e.actorId === "player" && e.damage > 0,
+      ),
+      "eq-cul-t2b가 누적된 상태이상을 기폭해야 합니다.",
+    );
+
+    // 2. 경량 전술 드론 소환(eq-inf-t2b)
+    const summonLog = simulateBattle(
+      [
+        buildCombatant("player", "Player", ["eq-inf-t2b", "wpn_primary"]),
+        {
+          ...buildCombatant("dummy", "Enemy", ["wpn_dagger"]),
+          hp: 250,
+          maxHp: 250,
+        },
+      ],
+      { random: () => 0.9, maxTicks: 20 },
+    );
+    const summonEvents = summonLog.timeline.flatMap((t) => t.events);
+    assert.ok(
+      summonEvents.some(
+        (e) => e.type === "SUMMON" && e.summonerId === "player",
+      ),
+      "eq-inf-t2b가 드론을 소환해야 합니다.",
+    );
+    assert.ok(
+      summonEvents.some(
+        (e) => e.type === "ATTACK" && e.actorId.startsWith("player:summon:"),
+      ),
+      "소환된 드론이 공격 이벤트를 발생시켜야 합니다.",
+    );
+
+    // 3. 보호막 파괴 반격(eq-pub-t2b)
+    const shieldBreakLog = simulateBattle(
+      [
+        {
+          ...buildCombatant("player", "Player", ["eq-pub-t2b"]),
+          hp: 250,
+          maxHp: 250,
+        },
+        {
+          ...buildCombatant("bruiser", "Enemy", [
+            "wpn_primary",
+            "wpn_primary",
+            "eq-cul-t2a",
+          ]),
+          hp: 250,
+          maxHp: 250,
+        },
+      ],
+      { random: () => 0.9, maxTicks: 30 },
+    );
+    const shieldBreakEvents = shieldBreakLog.timeline.flatMap((t) => t.events);
+    assert.ok(
+      shieldBreakEvents.some(
+        (e) =>
+          e.type === "REACTIVE_PROC" &&
+          e.actorId === "player" &&
+          e.trigger === "SHIELD_BREAK",
+      ),
+      "eq-pub-t2b가 보호막 파괴 반격 이벤트를 발동해야 합니다.",
+    );
+
+    // 4. 시전 방해(eq-pub-t2a)
+    const interruptLog = simulateBattle(
+      [
+        {
+          ...buildCombatant("player", "Player", ["eq-pub-t2a", "wpn_dagger"]),
+          hp: 250,
+          maxHp: 250,
+        },
+        {
+          ...buildCombatant("caster", "Enemy", [
+            "wpn_giant_slayer",
+            "wpn_sniper",
+          ]),
+          hp: 250,
+          maxHp: 250,
+        },
+      ],
+      { random: () => 0.9, maxTicks: 30 },
+    );
+    const interruptEvents = interruptLog.timeline.flatMap((t) => t.events);
+    assert.ok(
+      interruptEvents.some(
+        (e) =>
+          e.type === "CAST_CANCEL" &&
+          e.actorId === "caster" &&
+          e.reason === "INTERRUPT",
+      ),
+      "eq-pub-t2a가 부여한 시전 방해로 적 시전을 끊어야 합니다.",
     );
   });
 });

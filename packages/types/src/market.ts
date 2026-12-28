@@ -150,3 +150,13 @@ export interface InstantSellResponse {
     totalPrice: number;
   };
 }
+
+export interface UserCreditsResponse {
+  credits: number;
+}
+
+export interface InternalMarketSettleResponse {
+  status: "ok";
+  settledCount: number;
+  replenishedCount: number;
+}

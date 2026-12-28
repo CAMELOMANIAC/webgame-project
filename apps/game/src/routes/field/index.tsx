@@ -7,7 +7,11 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { createFileRoute, useSearch } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
 import { useAtom, useAtomValue } from "jotai";
 import {
   AnimatePresence,
@@ -37,6 +41,7 @@ import FieldStatusSection, {
   FIELD_DISCARD_DROP_ID,
 } from "@/components/field/FieldStatusSection";
 import NavigationRecovery from "@/components/field/NavigationRecovery";
+import { PendingLootPanel } from "@/components/field/PendingLootPanel";
 import Backpack from "@/components/itemSlot/Backpack";
 import Equipment from "@/components/itemSlot/Equipment";
 import ItemDetailModal, {
@@ -59,6 +64,7 @@ import {
   type SlotInspectTarget,
 } from "@/utils/hooks/useSlotInteraction";
 import { CONSUMABLE_EQUIP_ERROR_MESSAGE } from "@/utils/loadoutDraft";
+import { calculatePendingLootMetrics, formatWeight } from "@/utils/pendingLoot";
 import { OUTRO_HUD_FADE_SECONDS } from "@/utils/raidOutroConstants";
 
 import * as styles from "./index.css";
@@ -77,6 +83,7 @@ export const Route = createFileRoute("/field/")({
 });
 
 function RouteComponent() {
+  const navigate = useNavigate();
   const { tab } = useSearch({ from: "/field/" });
   const showBackpack = tab === "backpack";
   const outro = useAtomValue(raidOutroAtom);
@@ -159,6 +166,19 @@ function RouteComponent() {
   const hideFieldInfo = isRecommendOpen && !isCombat && tab !== "backpack";
   const showDiscardDropZone =
     showBackpack && Boolean(activeId) && !isCombat && !isNavigating;
+  const pendingLoot =
+    characterData?.raw.activeRaid?.exploration?.pendingLoot ?? [];
+  const currentWeight = characterData?.raw.weight ?? 0;
+  const maxWeight = characterData?.raw.maxWeight ?? 0;
+  const hasPendingLoot = Boolean(
+    pendingLoot.length > 0 &&
+    !isNavigating &&
+    !isCombat &&
+    characterData?.raw.isRaiding,
+  );
+  const canActLoot = Boolean(
+    characterData && !isCombat && !isNavigating && !lootAction.isPending,
+  );
 
   const resetSuppressClick = () => {
     setTimeout(() => {
@@ -221,6 +241,66 @@ function RouteComponent() {
 
     if (inspectedTarget.source === "combatant") {
       return { ...baseItem, actions: [] };
+    }
+
+    if (inspectedTarget.source === "pendingLoot") {
+      const targetLootId = inspectedTarget.lootId ?? inspectedTarget.item.id;
+      const liveLoot = pendingLoot.find((item) => item.id === targetLootId);
+      if (!liveLoot || !characterData) return null;
+
+      const metrics = calculatePendingLootMetrics(
+        [liveLoot],
+        currentWeight,
+        maxWeight,
+      );
+      const itemMetric = metrics.items[0];
+      const canFitWeight = itemMetric?.canFitWeight ?? false;
+      const deficitWeight = itemMetric?.deficitWeight ?? 0;
+      const itemWeight =
+        itemMetric?.itemWeight ?? liveLoot.weight * liveLoot.quantity;
+
+      if (canFitWeight) {
+        if (!isCombat && !isNavigating) {
+          actions.push({
+            label: "회수",
+            tone: "primary",
+            disabled: lootAction.isPending,
+            onClick: () => {
+              lootAction.mutate({
+                characterId: characterData.raw.id,
+                action: "CLAIM_ITEM",
+                lootId: liveLoot.id,
+              });
+              setInspectedTarget(null);
+            },
+          });
+        }
+        return { ...baseItem, actions };
+      }
+
+      const notice = {
+        tone: "negative" as const,
+        text: `적재 한도 초과 (+${formatWeight(deficitWeight)}kg 부족 · 잔여 ${formatWeight(metrics.remainingWeight)}kg / 필요 ${formatWeight(itemWeight)}kg)`,
+      };
+
+      if (!showBackpack) {
+        actions.push({
+          label: "가방 열기",
+          tone: "primary",
+          onClick: () => {
+            setInspectedTarget(null);
+            void navigate({ to: "/field", search: { tab: "backpack" } });
+          },
+        });
+      } else {
+        actions.push({
+          label: "가방에서 정리",
+          tone: "default",
+          onClick: () => setInspectedTarget(null),
+        });
+      }
+
+      return { ...baseItem, notice, actions };
     }
 
     if (!isCombat && !isNavigating && characterData) {
@@ -453,6 +533,29 @@ function RouteComponent() {
                     style={{ overflow: isSlotAnimating ? "visible" : "hidden" }}
                     key="stash"
                   >
+                    {hasPendingLoot && characterData && (
+                      <PendingLootPanel
+                        variant="docked"
+                        pendingLoot={pendingLoot}
+                        currentWeight={currentWeight}
+                        maxWeight={maxWeight}
+                        canAct={canActLoot}
+                        onClaimAll={() => {
+                          if (!canActLoot) return;
+                          lootAction.mutate({
+                            characterId: characterData.raw.id,
+                            action: "CLAIM_ALL",
+                          });
+                        }}
+                        onAbandonAll={() => {
+                          if (!canActLoot) return;
+                          lootAction.mutate({
+                            characterId: characterData.raw.id,
+                            action: "ABANDON_ALL",
+                          });
+                        }}
+                      />
+                    )}
                     <Backpack
                       characterData={characterData}
                       isLoading={isLoading}

@@ -10,7 +10,7 @@ import { registerGeneRoutes } from "./routes/genes";
 import { registerInventoryRoutes } from "./routes/inventory";
 import { registerMarketRoutes } from "./routes/market";
 import { registerRaidRoutes } from "./routes/raid";
-import { settleExpiredAuctions } from "./services/market";
+import { runMarketMaintenance } from "./services/market";
 import { expireRaidBattles } from "./services/raid";
 import { registerQuestRoutes } from "./routes/quests";
 import { registerSimulationRoutes } from "./routes/simulation";
@@ -67,6 +67,7 @@ interface AppOptions {
   logger?: FastifyServerOptions["logger"];
   developmentAuth?: boolean;
   corsOrigins?: string | readonly string[];
+  internalCronSecret?: string;
 }
 
 export function buildApp({
@@ -74,6 +75,7 @@ export function buildApp({
   logger = true,
   developmentAuth = true,
   corsOrigins,
+  internalCronSecret,
 }: AppOptions = {}) {
   const fastify = Fastify({ logger });
   const allowedOrigins = resolveAllowedCorsOrigins(corsOrigins);
@@ -107,7 +109,7 @@ export function buildApp({
   registerCharacterRoutes(fastify, database);
   registerGeneRoutes(fastify, database);
   registerInventoryRoutes(fastify, database);
-  registerMarketRoutes(fastify, database);
+  registerMarketRoutes(fastify, database, { internalCronSecret });
   registerRaidRoutes(fastify, database);
   registerQuestRoutes(fastify, database);
   fastify.get("/health", async () => ({ status: "ok" }));
@@ -122,8 +124,8 @@ export function buildApp({
       expiryCheck = Promise.all([
         expireRaidBattles(database),
         runAuctionSettlement
-          ? settleExpiredAuctions(database)
-          : Promise.resolve(0),
+          ? runMarketMaintenance(database)
+          : Promise.resolve({ settledCount: 0, replenishedCount: 0 }),
       ])
         .then(() => undefined)
         .catch((error: unknown) => fastify.log.error(error))

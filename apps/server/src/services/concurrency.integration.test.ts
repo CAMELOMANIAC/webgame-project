@@ -20,6 +20,7 @@ import {
 } from "./inventory";
 import {
   createMarketListing,
+  getMarketState,
   placeMarketBid,
   settleExpiredAuctions,
 } from "./market";
@@ -37,7 +38,11 @@ import {
   startRaid,
 } from "./raid";
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label: string,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     promise.finally(() => {
@@ -45,7 +50,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
     }),
     new Promise<never>((_, reject) => {
       timer = setTimeout(
-        () => reject(new Error(`${label} timed out after ${ms}ms (blocked on lock)`)),
+        () =>
+          reject(
+            new Error(`${label} timed out after ${ms}ms (blocked on lock)`),
+          ),
         ms,
       );
     }),
@@ -86,21 +94,22 @@ test("실제 DB: 읽기 전용 레이드·퀘스트 엔드포인트는 User/Char
     await locked;
 
     // 락이 유지되는 동안 5개 읽기 전용 엔드포인트가 모두 블로킹 없이 완료되어야 한다.
-    const [noise, risks, navLookup, pendingBattle, dialogue] = await withTimeout(
-      Promise.all([
-        getRaidNoiseSignals(db, user.id, character.id),
-        getRaidPathRisks(db, user.id, character.id, shortPath),
-        getRaidNavigationResult(db, user.id, character.id, {
-          raidId: raid.id,
-          expectedVersion: raid.version,
-          requestId: randomUUID(),
-        }),
-        getPendingRaidBattle(db, user.id, character.id),
-        getQuestDialogue(db, user.id, firstMission.id),
-      ]),
-      2500,
-      "Lock-free read-only endpoints",
-    );
+    const [noise, risks, navLookup, pendingBattle, dialogue] =
+      await withTimeout(
+        Promise.all([
+          getRaidNoiseSignals(db, user.id, character.id),
+          getRaidPathRisks(db, user.id, character.id, shortPath),
+          getRaidNavigationResult(db, user.id, character.id, {
+            raidId: raid.id,
+            expectedVersion: raid.version,
+            requestId: randomUUID(),
+          }),
+          getPendingRaidBattle(db, user.id, character.id),
+          getQuestDialogue(db, user.id, firstMission.id),
+        ]),
+        2500,
+        "Lock-free read-only endpoints",
+      );
 
     assert.equal(noise.raidId, raid.id);
     assert.equal(risks.raidId, raid.id);
@@ -114,7 +123,10 @@ test("실제 DB: 읽기 전용 레이드·퀘스트 엔드포인트는 User/Char
 });
 
 test("실제 DB: 동일 캐릭터의 동시 인벤토리 이동·장착·동기화 요청에서도 총 아이템 수량이 정확히 보존된다", async (t) => {
-  const { db, user, character, weapon, snapshot } = await integrationFixture(t, 100);
+  const { db, user, character, weapon, snapshot } = await integrationFixture(
+    t,
+    100,
+  );
   const initialStash = 5;
   const initialBackpack = 2;
   const expectedTotal = initialStash + initialBackpack;
@@ -125,8 +137,18 @@ test("실제 DB: 동일 캐릭터의 동시 인벤토리 이동·장착·동기�
     quantity: initialStash,
   });
   await db.insert(raidInventoryItems).values([
-    { characterId: character.id, weaponMasterId: weapon.id, slotIndex: 0, quantity: 1 },
-    { characterId: character.id, weaponMasterId: weapon.id, slotIndex: 1, quantity: 1 },
+    {
+      characterId: character.id,
+      weaponMasterId: weapon.id,
+      slotIndex: 0,
+      quantity: 1,
+    },
+    {
+      characterId: character.id,
+      weaponMasterId: weapon.id,
+      slotIndex: 1,
+      quantity: 1,
+    },
   ]);
 
   const ops = [
@@ -184,9 +206,10 @@ test("실제 DB: 서로 다른 사용자의 동시 레이드·거래소·인벤�
   const f4 = await integrationFixture(t, 100);
 
   const { db } = f1;
-  await db.update(users).set({ credits: 50_000 }).where(
-    inArray(users.id, [f1.user.id, f2.user.id, f3.user.id, f4.user.id]),
-  );
+  await db
+    .update(users)
+    .set({ credits: 50_000 })
+    .where(inArray(users.id, [f1.user.id, f2.user.id, f3.user.id, f4.user.id]));
   await db.insert(stashItems).values([
     { userId: f2.user.id, weaponMasterId: f2.weapon.id, quantity: 5 },
     { userId: f3.user.id, weaponMasterId: f3.weapon.id, quantity: 5 },
@@ -200,7 +223,11 @@ test("실제 DB: 서로 다른 사용자의 동시 레이드·거래소·인벤�
   });
 
   try {
-    const openedDialogue = await getQuestDialogue(db, f4.user.id, firstMission.id);
+    const openedDialogue = await getQuestDialogue(
+      db,
+      f4.user.id,
+      firstMission.id,
+    );
     const firstChoiceId =
       openedDialogue.pending.kind === "CHOICE"
         ? openedDialogue.pending.choices[0]!.id
@@ -233,7 +260,12 @@ test("실제 DB: 서로 다른 사용자의 동시 레이드·거래소·인벤�
         expectedSeq: openedDialogue.seq,
         choiceId: firstChoiceId,
       }),
-      markQuestDialogueRead(db, f4.user.id, firstMission.id, openedDialogue.seq),
+      markQuestDialogueRead(
+        db,
+        f4.user.id,
+        firstMission.id,
+        openedDialogue.seq,
+      ),
     ]);
 
     for (const res of results) {
@@ -244,7 +276,9 @@ test("실제 DB: 서로 다른 사용자의 동시 레이드·거래소·인벤�
       }
     }
   } finally {
-    await db.delete(marketListings).where(eq(marketListings.weaponMasterId, f2.weapon.id));
+    await db
+      .delete(marketListings)
+      .where(eq(marketListings.weaponMasterId, f2.weapon.id));
   }
 });
 
@@ -256,9 +290,12 @@ test("실제 DB: 동일 경매 매물에 대한 다중 입찰과 마감 정산�
 
   const initialCreditsPerUser = 10_000;
   const totalInitialCredits = initialCreditsPerUser * 3;
-  await db.update(users).set({ credits: initialCreditsPerUser }).where(
-    inArray(users.id, [seller.user.id, bidderA.user.id, bidderB.user.id]),
-  );
+  await db
+    .update(users)
+    .set({ credits: initialCreditsPerUser })
+    .where(
+      inArray(users.id, [seller.user.id, bidderA.user.id, bidderB.user.id]),
+    );
   await db.insert(stashItems).values({
     userId: seller.user.id,
     weaponMasterId: seller.weapon.id,
@@ -298,7 +335,11 @@ test("실제 DB: 동일 경매 매물에 대한 다중 입찰과 마감 정산�
     });
     assert.ok(listingAfterBids && listingAfterBids.currentBid !== null);
     const usersAfterBids = await db.query.users.findMany({
-      where: inArray(users.id, [seller.user.id, bidderA.user.id, bidderB.user.id]),
+      where: inArray(users.id, [
+        seller.user.id,
+        bidderA.user.id,
+        bidderB.user.id,
+      ]),
       columns: { id: true, credits: true },
     });
     const sumCreditsBeforeSettle =
@@ -319,7 +360,11 @@ test("실제 DB: 동일 경매 매물에 대한 다중 입찰과 마감 정산�
     assert.equal(s1 + s2, 1);
 
     const usersAfterSettle = await db.query.users.findMany({
-      where: inArray(users.id, [seller.user.id, bidderA.user.id, bidderB.user.id]),
+      where: inArray(users.id, [
+        seller.user.id,
+        bidderA.user.id,
+        bidderB.user.id,
+      ]),
       columns: { id: true, credits: true },
     });
     assert.equal(
@@ -335,8 +380,79 @@ test("실제 DB: 동일 경매 매물에 대한 다중 입찰과 마감 정산�
       1,
     );
   } finally {
-    await db.delete(marketListings).where(eq(marketListings.weaponMasterId, seller.weapon.id));
-    await db.delete(stashItems).where(eq(stashItems.weaponMasterId, seller.weapon.id));
-    await db.delete(characterWeapons).where(eq(characterWeapons.weaponMasterId, seller.weapon.id));
+    await db
+      .delete(marketListings)
+      .where(eq(marketListings.weaponMasterId, seller.weapon.id));
+    await db
+      .delete(stashItems)
+      .where(eq(stashItems.weaponMasterId, seller.weapon.id));
+    await db
+      .delete(characterWeapons)
+      .where(eq(characterWeapons.weaponMasterId, seller.weapon.id));
+  }
+});
+
+test("실제 DB: 만료 경매 50건이 있어도 getMarketState는 정산 쓰기 없이 만료 행을 제외하고 동시 워커가 SKIP LOCKED로 전량 정산한다", async (t) => {
+  const fixture = await integrationFixture(t, 100);
+  const { db } = fixture;
+  const past = new Date(Date.now() - 60_000);
+  const expiredCount = 50;
+
+  const inserted = await db
+    .insert(marketListings)
+    .values(
+      Array.from({ length: expiredCount }, () => ({
+        sellerUserId: null,
+        isNpcSeller: true,
+        weaponMasterId: fixture.weapon.id,
+        quantity: 1,
+        startingBid: 100,
+        currentBid: null,
+        highestBidderUserId: null,
+        bidCount: 0,
+        status: "ACTIVE" as const,
+        settledByNpc: false,
+        endsAt: past,
+      })),
+    )
+    .returning({ id: marketListings.id });
+  const insertedIds = new Set(inserted.map((row) => row.id));
+
+  try {
+    const state = await getMarketState(db, fixture.user.id);
+    // 만료된 50건은 활성 매물 목록에서 제외되어야 하며, 동기 정산되지 않고 ACTIVE 상태로 남아야 한다.
+    assert.equal(
+      state.listings.some((listing) => insertedIds.has(listing.id)),
+      false,
+    );
+
+    const stillActive = await db.query.marketListings.findMany({
+      where: eq(marketListings.weaponMasterId, fixture.weapon.id),
+      columns: { id: true, status: true },
+    });
+    assert.equal(
+      stillActive.filter((row) => row.status === "ACTIVE").length,
+      expiredCount,
+    );
+
+    // 동시 워커 2개가 SKIP LOCKED로 블로킹 없이 50건을 중복 없이 정산한다.
+    const [s1, s2] = await Promise.all([
+      settleExpiredAuctions(db, new Date()),
+      settleExpiredAuctions(db, new Date()),
+    ]);
+    assert.equal(s1 + s2, expiredCount);
+
+    const afterSettle = await db.query.marketListings.findMany({
+      where: eq(marketListings.weaponMasterId, fixture.weapon.id),
+      columns: { id: true, status: true },
+    });
+    assert.equal(
+      afterSettle.filter((row) => row.status === "EXPIRED").length,
+      expiredCount,
+    );
+  } finally {
+    await db
+      .delete(marketListings)
+      .where(eq(marketListings.weaponMasterId, fixture.weapon.id));
   }
 });
