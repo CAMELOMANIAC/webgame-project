@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
+import { ALL_CATALOG_ITEMS } from "@webgame/types";
 import {
   characters,
   characterWeapons,
   createDatabase,
   raidInventoryItems,
   type TransactionClient,
+  weaponMasters,
 } from "../db";
 import {
   applyBattleSettlement,
@@ -323,4 +325,133 @@ test("PvE 동시 사망(DRAW) 정산은 finalPlayer.hp <= 0 기준으로 사망 
   assert.equal(createItem.mock.callCount(), 0);
   assert.equal(deleteItems.mock.callCount(), 1);
   assert.equal(deleteEquipment.mock.callCount(), 1);
+});
+
+test("applyBattleSettlement는 rewardIds가 있는 카탈로그 승리 시 fallback·weaponMasters.findFirst·배낭 중복 조회를 제거한다", async (t) => {
+  const { database, createItem, update } = fixture();
+  t.after(() => database.$disconnect());
+
+  const catalogItem = ALL_CATALOG_ITEMS.find((item) => item.weight <= 5)!;
+  assert.ok(catalogItem, "테스트용 카탈로그 아이템이 존재해야 합니다");
+
+  const winLog = await executeMonsterBattle(database, "character");
+  createItem.mock.resetCalls();
+  update.mock.resetCalls();
+
+  let weaponFindFirstCalls = 0;
+  let weaponUpsertCalls = 0;
+  let backpackFindManyCalls = 0;
+
+  Reflect.set(database.query.weaponMasters, "findFirst", async () => {
+    weaponFindFirstCalls++;
+    return undefined;
+  });
+  Reflect.set(database.query.raidInventoryItems, "findMany", async () => {
+    backpackFindManyCalls++;
+    return [
+      {
+        id: "inv-0",
+        characterId: "character",
+        weaponMasterId: "existing",
+        slotIndex: 0,
+        quantity: 1,
+        weaponMaster: { weight: 3, value: 10 },
+      },
+    ];
+  });
+  Reflect.set(database, "insert", (table: unknown) => ({
+    values: (values: unknown) => {
+      if (table === weaponMasters) {
+        return {
+          onConflictDoNothing: async () => {
+            weaponUpsertCalls++;
+          },
+        };
+      }
+      if (table === raidInventoryItems) {
+        return createItem(values);
+      }
+      return Promise.resolve();
+    },
+  }));
+
+  const baseCharacter = {
+    id: "character",
+    userId: "user",
+    variantId: "legacy-origin",
+    displayName: null,
+    createdAt: new Date(),
+    activeRaidId: null,
+    hp: 35,
+    maxHp: 150,
+    stamina: 120,
+    maxStamina: 120,
+    staminaRegen: 0,
+    fatigue: 100,
+    maxFatigue: 100,
+    weight: 5,
+    maxWeight: 60,
+    time: 0,
+    currentNodeId: 0,
+    isRaiding: true,
+    returnedAt: null,
+    variantLevel: 1,
+    variantExp: 0,
+    activeFoodBuff: null,
+    geneProfile: null,
+  };
+
+  // 1) deferLootToPending: 카탈로그 아이템이면 weaponMasters 조회·업서트 0회, 배낭 조회 1회
+  const deferred = await applyBattleSettlement(
+    database as unknown as TransactionClient,
+    baseCharacter,
+    winLog,
+    [catalogItem.id],
+    { deferLootToPending: true },
+  );
+  assert.equal(deferred.rewardItemName, catalogItem.name);
+  assert.equal(deferred.rewardItem?.weaponMasterId, catalogItem.id);
+  assert.equal(weaponFindFirstCalls, 0);
+  assert.equal(weaponUpsertCalls, 0);
+  assert.equal(backpackFindManyCalls, 1);
+  assert.equal(createItem.mock.callCount(), 0);
+
+  // 2) 즉시 배낭 적재: weaponMasters.findFirst 0회, raidInventoryItems.findMany 1회(스냅샷 재사용), 외래키 보장 업서트 1회
+  backpackFindManyCalls = 0;
+  weaponUpsertCalls = 0;
+  update.mock.resetCalls();
+
+  const immediate = await applyBattleSettlement(
+    database as unknown as TransactionClient,
+    baseCharacter,
+    winLog,
+    [catalogItem.id],
+  );
+  assert.equal(immediate.rewardItemName, catalogItem.name);
+  assert.equal(weaponFindFirstCalls, 0);
+  assert.equal(backpackFindManyCalls, 1);
+  assert.equal(weaponUpsertCalls, 1);
+  assert.equal(createItem.mock.callCount(), 1);
+  assert.equal(
+    (createItem.mock.calls[0]?.arguments[0] as { slotIndex: number }).slotIndex,
+    1,
+  );
+  // 초기 중량(장비 2 + 배낭 3 = 5) + 보상 중량
+  assert.deepEqual(update.mock.calls[1]?.arguments[0].data, {
+    weight: 5 + catalogItem.weight,
+  });
+
+  // 3) 즉시 배낭 적재 시 중량 초과면 업서트·배낭 삽입 없이 미지급
+  weaponUpsertCalls = 0;
+  createItem.mock.resetCalls();
+  const overweight = await applyBattleSettlement(
+    database as unknown as TransactionClient,
+    { ...baseCharacter, maxWeight: 5 },
+    winLog,
+    [catalogItem.id],
+  );
+  assert.equal(overweight.rewardItemName, null);
+  assert.equal(weaponFindFirstCalls, 0);
+  assert.equal(weaponUpsertCalls, 0);
+  assert.equal(createItem.mock.callCount(), 0);
 });
