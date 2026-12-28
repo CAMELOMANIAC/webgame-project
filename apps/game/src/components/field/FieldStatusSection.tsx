@@ -12,6 +12,7 @@ import {
 } from "@/atoms/raidAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
 import FieldCharacterInfo from "@/components/field/FieldCharacterInfo";
+import { resolveFatigueStatus, resolveWeightStatus } from "@/utils/fieldStatus";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { estimateSpentFatigueAtProgress } from "@/utils/pathfinding";
 import { STAT_LABELS } from "@/utils/uiCopy";
@@ -53,7 +54,7 @@ const FieldStatusSection = ({
     baseFatigue !== undefined
       ? Math.max(0, baseFatigue - optimisticSpentFatigue)
       : undefined;
-  const isExhausted = fatigue !== undefined && fatigue <= 0;
+  const fatigueStatus = resolveFatigueStatus(fatigue, maxFatigue);
   const weight = data
     ? data.raw.equipment.reduce(
         (sum, item) => sum + (item.weaponMaster?.weight ?? 0),
@@ -65,6 +66,8 @@ const FieldStatusSection = ({
       )
     : undefined;
   const displayWeight = player?.weight ?? weight;
+  const maxWeight = player?.maxWeight ?? data?.raw.maxWeight;
+  const weightStatus = resolveWeightStatus(displayWeight, maxWeight);
   return (
     <section className={styles.statusSection({ combat: isCombat })}>
       <div className={styles.primaryCol}>
@@ -80,10 +83,17 @@ const FieldStatusSection = ({
         >
           <div className={styles.cellHeader}>
             <p className={styles.widgetLabel}>{STAT_LABELS.fatigue}</p>
+            {fatigueStatus.badge && fatigueStatus.tone !== "default" && (
+              <span
+                className={styles.statusBadge({ tone: fatigueStatus.tone })}
+              >
+                {fatigueStatus.badge}
+              </span>
+            )}
           </div>
           <p
             className={styles.capacityText({
-              tone: isExhausted ? "negative" : "default",
+              tone: fatigueStatus.tone,
             })}
           >
             <RollingNumber value={fatigue} /> / {maxFatigue ?? "—"}
@@ -95,10 +105,14 @@ const FieldStatusSection = ({
         >
           <div className={styles.cellHeader}>
             <p className={styles.widgetLabel}>WGT</p>
+            {weightStatus.badge && weightStatus.tone !== "default" && (
+              <span className={styles.statusBadge({ tone: weightStatus.tone })}>
+                {weightStatus.badge}
+              </span>
+            )}
           </div>
-          <p className={styles.capacityText()}>
-            <RollingNumber value={displayWeight} /> /{" "}
-            {player?.maxWeight ?? data?.raw.maxWeight ?? "—"} kg
+          <p className={styles.capacityText({ tone: weightStatus.tone })}>
+            <RollingNumber value={displayWeight} /> / {maxWeight ?? "—"} kg
           </p>
         </div>
         {discardMode && (

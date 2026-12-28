@@ -109,6 +109,25 @@ export const widgetLabel = style({
   whiteSpace: "nowrap",
 });
 
+export const statusBadge = recipe({
+  base: {
+    fontFamily: vars.font.sans,
+    fontSize: vars.fontSize.micro,
+    fontWeight: 600,
+    lineHeight: 1.2,
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  variants: {
+    tone: {
+      warning: { color: vars.color.warning },
+      negative: { color: vars.color.negative },
+    },
+  },
+});
+
 export const capacityText = recipe({
   base: {
     fontFamily: vars.font.mono,
@@ -120,6 +139,7 @@ export const capacityText = recipe({
   variants: {
     tone: {
       default: { color: vars.text.primary },
+      warning: { color: vars.color.warning },
       negative: { color: vars.color.negative },
     },
   },
