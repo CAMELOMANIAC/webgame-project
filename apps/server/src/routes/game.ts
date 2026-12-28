@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { type Database, stashItems } from "../db";
 import { settleExpiredAuctions } from "../services/market";
+import { sendApiError } from "./errorResponse";
 
 export function registerGameRoutes(
   fastify: FastifyInstance,
@@ -14,7 +15,7 @@ export function registerGameRoutes(
   });
 
   // DB 연결 테스트용 유저 목록 API
-  fastify.get("/users", async () => {
+  fastify.get("/users", async (_request, reply) => {
     try {
       const users = await database.query.users.findMany({
         columns: { id: true, nickname: true },
@@ -22,7 +23,12 @@ export function registerGameRoutes(
       return users;
     } catch (error) {
       fastify.log.error(error);
-      return { error: "DB Connection Failed" };
+      return sendApiError(
+        reply,
+        500,
+        "DB_CONNECTION_FAILED",
+        "DB Connection Failed",
+      );
     }
   });
 
@@ -48,9 +54,12 @@ export function registerGameRoutes(
       });
 
       if (monsters.length === 0) {
-        return reply
-          .status(404)
-          .send({ error: "No monsters found in database" });
+        return sendApiError(
+          reply,
+          404,
+          "MONSTER_NOT_FOUND",
+          "No monsters found in database",
+        );
       }
 
       // 간단한 로직: 레벨 차이가 가장 적은 몬스터들 중 하나 랜덤 선택
@@ -60,9 +69,12 @@ export function registerGameRoutes(
       const firstMonster = sorted[0];
 
       if (!firstMonster) {
-        return reply
-          .status(404)
-          .send({ error: "No monsters found after sorting" });
+        return sendApiError(
+          reply,
+          404,
+          "MONSTER_NOT_FOUND",
+          "No monsters found after sorting",
+        );
       }
 
       const minDiff = Math.abs(firstMonster.level - level);
@@ -73,13 +85,23 @@ export function registerGameRoutes(
         closestMonsters[Math.floor(Math.random() * closestMonsters.length)];
 
       if (!match) {
-        return reply.status(404).send({ error: "Failed to pick a monster" });
+        return sendApiError(
+          reply,
+          404,
+          "MONSTER_NOT_FOUND",
+          "Failed to pick a monster",
+        );
       }
 
       return match;
     } catch (error) {
       fastify.log.error(error);
-      return reply.status(500).send({ error: "Internal Server Error" });
+      return sendApiError(
+        reply,
+        500,
+        "INTERNAL_ERROR",
+        "Internal Server Error",
+      );
     }
   });
 
@@ -95,7 +117,12 @@ export function registerGameRoutes(
       return stash;
     } catch (error) {
       fastify.log.error(error);
-      return reply.status(500).send({ error: "Failed to fetch stash data" });
+      return sendApiError(
+        reply,
+        500,
+        "STASH_FETCH_FAILED",
+        "Failed to fetch stash data",
+      );
     }
   });
 }

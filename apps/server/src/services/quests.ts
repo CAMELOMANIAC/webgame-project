@@ -31,6 +31,7 @@ import {
 } from "../logic/story";
 import { requireUserAtBase } from "./characters";
 import { InventoryError, withInventoryTransaction } from "./inventory";
+import { lockUser } from "./locks";
 import {
   advanceDialogueInTx,
   currentPlayContext,
@@ -212,7 +213,7 @@ export async function journalView(db: DbOrTx, userId: string): Promise<JournalVi
 // 대화 API
 
 export async function getQuestDialogue(db: Database, userId: string, questId: string) {
-  return withInventoryTransaction(db, (tx) => getDialogueInTx(tx, userId, questId));
+  return getDialogueInTx(db, userId, questId);
 }
 
 export async function advanceQuestDialogue(
@@ -234,6 +235,7 @@ export async function markQuestDialogueRead(
   seq: number,
 ) {
   return withInventoryTransaction(db, async (tx) => {
+    await lockUser(tx, userId);
     await markDialogueReadInTx(tx, userId, questId, seq);
     return journalView(tx, userId);
   });

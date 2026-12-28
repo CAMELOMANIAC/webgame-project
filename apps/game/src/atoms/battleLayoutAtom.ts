@@ -23,3 +23,6 @@ export interface CombatForegroundSignalEvent {
 
 export const combatForegroundSignalAtom =
   atom<CombatForegroundSignalEvent | null>(null);
+
+// 퇴각 선택 가능 시 전장 디밍 스포트라이트 활성 여부 (필드 라우트 리렌더 격리)
+export const isRetreatSpotlightAtom = atom(false);

@@ -2,12 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getDefaultStore, useAtomValue, useSetAtom } from "jotai";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import {
-  battleLogAtom,
-  currentTimeAtom,
-  displayEventsAtom,
-  processedEventsAtom,
-} from "@/atoms/globalAtom";
+import { clearCombatPlaybackStateAtom } from "@/atoms/combatProjectionAtom";
 import {
   currentNodeIdAtom,
   isCombatAtom,
@@ -68,10 +63,7 @@ export function useCharacterRoster(requestedUserId?: string) {
 export function useCharacterCollectionActions() {
   const userId = useAtomValue(selectedUserIdAtom);
   const queryClient = useQueryClient();
-  const setBattle = useSetAtom(battleLogAtom);
-  const setTime = useSetAtom(currentTimeAtom);
-  const setDisplay = useSetAtom(displayEventsAtom);
-  const setProcessed = useSetAtom(processedEventsAtom);
+  const clearCombatPlaybackState = useSetAtom(clearCombatPlaybackStateAtom);
   const setCombat = useSetAtom(isCombatAtom);
   const setMoving = useSetAtom(isNavigatingAtom);
   const setDirty = useSetAtom(isInventoryDirtyAtom);
@@ -91,7 +83,7 @@ export function useCharacterCollectionActions() {
       );
       if (getDefaultStore().get(selectedUserIdAtom) !== userId) {
         throw new Error(
-          "개발 계정이 변경되었습니다. 생존자를 다시 선택하세요.",
+          "계정 세션이 변경되었습니다. 생존자를 다시 선택하세요.",
         );
       }
       return readApiResponse<{ selectedCharacterId: string }>(
@@ -105,10 +97,7 @@ export function useCharacterCollectionActions() {
       const rosterKey = ["characters", userId] as const;
       await queryClient.cancelQueries({ queryKey: rosterKey, exact: true });
       if (getDefaultStore().get(selectedUserIdAtom) !== userId) return;
-      setBattle(null);
-      setTime(0);
-      setDisplay([]);
-      setProcessed([]);
+      clearCombatPlaybackState();
       setCombat(false);
       setMoving(false);
       setDirty(false);

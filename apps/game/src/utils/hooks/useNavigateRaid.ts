@@ -1,5 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { RaidActionInput, RaidNavigationInput, RaidNavigationResult } from "@webgame/types";
+import type {
+  RaidActionInput,
+  RaidNavigationInput,
+  RaidNavigationResult,
+} from "@webgame/types";
 import { getDefaultStore, useAtomValue } from "jotai";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
@@ -9,13 +13,19 @@ import {
 } from "@/atoms/pendingNavigationAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
-import { requestJsonWithTimeout } from "../request";
+import {
+  ApiError,
+  requestJsonWithTimeout,
+  SESSION_REQUIRED_MESSAGE,
+} from "../request";
 import { characterKey } from "./useCharacterCollection";
 import type { CharacterData } from "./useGetCharacter";
 import { raidActionInput } from "./useRaidSession";
 
 export interface NavigateRaidParams
-  extends Omit<RaidNavigationInput, keyof RaidActionInput>, Partial<RaidActionInput> {
+  extends
+    Omit<RaidNavigationInput, keyof RaidActionInput>,
+    Partial<RaidActionInput> {
   characterId: string;
 }
 export type NavigateRaidResponse = RaidNavigationResult;
@@ -41,7 +51,9 @@ export const useNavigateRaid = () => {
         params.requestId ??= input.requestId;
       }
       const { characterId, ...body } = params;
-      if (!userId) throw new Error("개발용 계정을 선택하세요.");
+      if (!userId) {
+        throw new ApiError(SESSION_REQUIRED_MESSAGE, 401, "AUTH_REQUIRED");
+      }
       getDefaultStore().set(pendingNavigationAtom, (pending) => ({
         ...pending,
         [pendingNavigationKey(userId, characterId)]: {

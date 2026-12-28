@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import {
+  BASE_RECOVERY_RULES,
+  CENTRAL_EXTRACTION_NODE_ID,
+} from "@webgame/types";
 import { and, eq } from "drizzle-orm";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import { buildApp } from "../app";
@@ -10,18 +14,22 @@ import {
   ghostSnapshots,
   raidGhostEncounters,
   raidInventoryItems,
+  raidSessions,
   stashItems,
   weaponMasters,
 } from "../db";
-import {
-  pathTravelMinutes,
-  roadTravelMinutes,
-} from "../logic/roadDistances";
+import { pathTravelMinutes, roadTravelMinutes } from "../logic/roadDistances";
+import { patrolsForRaid } from "../logic/ghostPatrols";
 import { gameRules } from "../logic/rules";
 import { integrationFixture } from "../testing/integrationFixture";
 import { pathToNode } from "../testing/mapRoute";
 import { matchGhost, recordGhosts } from "./ghosts";
-import { extractRaid, navigateRaid, startRaid } from "./raid";
+import {
+  executeRaidLootAction,
+  extractRaid,
+  navigateRaid,
+  startRaid,
+} from "./raid";
 
 test("실제 DB: 위치·시간 기록은 서버 장비를 복사하고 재시도해도 한 번만 남는다", async (t) => {
   const { db, user, character, weapon } = await integrationFixture(t);
@@ -70,7 +78,10 @@ test("실제 DB: 위치·시간 기록은 서버 장비를 복사하고 재시�
   assert.equal(match?.source.characterId, character.id);
   assert.equal(match?.time, moveTime);
   assert.equal(match?.combatant.weapons[0]?.damage, 1);
-  assert.equal((await matchGhost(db, user.id, node, moveTime))?.source.characterId, character.id);
+  assert.equal(
+    (await matchGhost(db, user.id, node, moveTime))?.source.characterId,
+    character.id,
+  );
   assert.equal(
     await matchGhost(db, user.id, node, moveTime, new Date(), raid.id),
     null,
@@ -80,12 +91,16 @@ test("실제 DB: 위치·시간 기록은 서버 장비를 복사하고 재시�
 test("실제 DB: 같은 도로 노드의 건물 이동은 시간 경과 뒤 같은 노드의 고스트와 조우한다", async (t) => {
   const player = await integrationFixture(t);
   const source = await integrationFixture(t);
-  const destination = mapData.buildings.find((building) => building.id === 3157)!;
+  const destination = mapData.buildings.find(
+    (building) => building.id === 3157,
+  )!;
   const nodeId = destination.roadNodeId;
   const path = pathToNode(nodeId);
   const arrivalTime = pathTravelMinutes(path);
   const buildingTime = arrivalTime + gameRules.travel.buildingMoveMinutes;
-  const otherBuilding = mapData.buildings.find((building) => building.roadNodeId !== nodeId)!;
+  const otherBuilding = mapData.buildings.find(
+    (building) => building.roadNodeId !== nodeId,
+  )!;
   const { raid: sourceRaid } = await startRaid(
     source.db,
     source.user.id,
@@ -100,13 +115,34 @@ test("실제 DB: 같은 도로 노드의 건물 이동은 시간 경과 뒤 같�
     ]),
   );
 
-  const { raid } = await startRaid(player.db, player.user.id, player.character.id);
-  const arrival = await navigateRaid(player.db, player.user.id, player.character.id, {
-    raidId: raid.id,
-    expectedVersion: raid.version,
-    requestId: randomUUID(),
-    path,
-  });
+  const { raid } = await startRaid(
+    player.db,
+    player.user.id,
+    player.character.id,
+  );
+  await player.db
+    .update(raidSessions)
+    .set({
+      ghostRoster: {
+        tracks: [],
+        defeatedCharacterIds: [],
+        defeatedPatrolIds: patrolsForRaid(raid.id, raid.currentNodeId).map(
+          (patrol) => patrol.id,
+        ),
+      },
+    })
+    .where(eq(raidSessions.id, raid.id));
+  const arrival = await navigateRaid(
+    player.db,
+    player.user.id,
+    player.character.id,
+    {
+      raidId: raid.id,
+      expectedVersion: raid.version,
+      requestId: randomUUID(),
+      path,
+    },
+  );
   assert.equal(arrival.encounterTriggered, false);
 
   const input = {
@@ -117,18 +153,30 @@ test("실제 DB: 같은 도로 노드의 건물 이동은 시간 경과 뒤 같�
     destinationBuildingId: destination.id,
   };
   await assert.rejects(
-    () => navigateRaid(player.db, player.user.id, player.character.id, {
-      ...input,
-      destinationBuildingId: otherBuilding.id,
-    }),
+    () =>
+      navigateRaid(player.db, player.user.id, player.character.id, {
+        ...input,
+        destinationBuildingId: otherBuilding.id,
+      }),
     /not on the current node/,
   );
-  const result = await navigateRaid(player.db, player.user.id, player.character.id, input);
+  const result = await navigateRaid(
+    player.db,
+    player.user.id,
+    player.character.id,
+    input,
+  );
   assert.equal(result.stopNodeId, nodeId);
   assert.equal(result.raid.time, buildingTime);
   assert.equal(result.raid.version, arrival.raid.version + 1);
-  assert.equal(result.battleLog?.encounter?.sourceCharacterId, source.character.id);
-  assert.deepEqual(await navigateRaid(player.db, player.user.id, player.character.id, input), result);
+  assert.equal(
+    result.battleLog?.encounter?.sourceCharacterId,
+    source.character.id,
+  );
+  assert.deepEqual(
+    await navigateRaid(player.db, player.user.id, player.character.id, input),
+    result,
+  );
 });
 
 for (const lethal of [false, true])
@@ -217,7 +265,7 @@ for (const lethal of [false, true])
         player.user.id,
         player.character.id,
         command,
-        ),
+      ),
       result,
     );
     assert.equal(
@@ -257,8 +305,23 @@ for (const lethal of [false, true])
     );
     if (lethal) {
       assert.equal(result.raid.status, "DEAD");
-      assert.equal((await player.snapshot()).character.hp, 1000);
+      assert.equal(
+        (await player.snapshot()).character.hp,
+        BASE_RECOVERY_RULES.deathReturnHp,
+      );
     } else {
+      assert.equal(result.raid.exploration?.pendingLoot?.length, 1);
+      const claimed = await executeRaidLootAction(
+        player.db,
+        player.user.id,
+        player.character.id,
+        {
+          raidId: raid.id,
+          expectedVersion: result.raid.version,
+          requestId: randomUUID(),
+          action: "CLAIM_ALL",
+        },
+      );
       assert.equal(
         (
           await player.db.query.raidInventoryItems.findMany({
@@ -273,11 +336,15 @@ for (const lethal of [false, true])
         player.character.id,
         {
           raidId: raid.id,
-          expectedVersion: result.raid.version,
+          expectedVersion: claimed.raid.version,
           requestId: randomUUID(),
           path: [...path].reverse(),
         },
-        );
+      );
+      await player.db
+        .update(raidSessions)
+        .set({ currentNodeId: CENTRAL_EXTRACTION_NODE_ID })
+        .where(eq(raidSessions.id, raid.id));
       await extractRaid(player.db, player.user.id, player.character.id, {
         raidId: raid.id,
         expectedVersion: back.raid.version,
@@ -319,10 +386,7 @@ test("실제 DB: 동일 위치·1시간 범위(±30분) 내 가장 가까운 유
   );
   assert.equal((await matchGhost(db, other.user.id, 26, 35))?.time, 40);
   assert.equal((await matchGhost(db, other.user.id, 26, 15))?.time, 10);
-  await db
-    .update(ghostSnapshots)
-    .set({ rulesVersion: 0 })
-    .where(where);
+  await db.update(ghostSnapshots).set({ rulesVersion: 0 }).where(where);
   assert.equal(await matchGhost(db, other.user.id, 0, 60), null);
   await db
     .update(ghostSnapshots)

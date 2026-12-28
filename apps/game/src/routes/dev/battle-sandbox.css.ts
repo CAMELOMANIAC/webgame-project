@@ -1,7 +1,7 @@
 import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import { vars } from "@/styles/theme.css";
+import { appShellContainerName, vars } from "@/styles/theme.css";
 
 export const setupPage = style({
   display: "flex",
@@ -73,8 +73,8 @@ export const presetGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(4, 1fr)",
   gap: "6px",
-  "@media": {
-    "screen and (max-width: 640px)": {
+  "@container": {
+    [`${appShellContainerName} (max-width: 640px)`]: {
       gridTemplateColumns: "1fr 1fr",
     },
   },
@@ -84,8 +84,8 @@ export const teamsGrid = style({
   display: "grid",
   gridTemplateColumns: "1fr 1fr",
   gap: "16px",
-  "@media": {
-    "screen and (max-width: 720px)": {
+  "@container": {
+    [`${appShellContainerName} (max-width: 720px)`]: {
       gridTemplateColumns: "1fr",
     },
   },

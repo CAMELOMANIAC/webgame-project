@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 
 import {
   SlotInteractionContext,
@@ -10,10 +10,13 @@ export function SlotInteractionProvider({
   isClickSuppressed,
   children,
 }: SlotInteractionContextValue & { children: ReactNode }) {
+  const value = useMemo(
+    () => ({ onInspectSlot, isClickSuppressed }),
+    [onInspectSlot, isClickSuppressed],
+  );
+
   return (
-    <SlotInteractionContext.Provider
-      value={{ onInspectSlot, isClickSuppressed }}
-    >
+    <SlotInteractionContext.Provider value={value}>
       {children}
     </SlotInteractionContext.Provider>
   );

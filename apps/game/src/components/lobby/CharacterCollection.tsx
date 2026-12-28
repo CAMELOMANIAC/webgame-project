@@ -9,6 +9,7 @@ import {
   useCharacterRoster,
 } from "@/utils/hooks/useCharacterCollection";
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
+import { STAT_LABELS } from "@/utils/uiCopy";
 
 import defaultSurvivorPortrait from "../../assets/survivor-portrait-tranparent.png";
 import * as styles from "./CharacterCollection.css";
@@ -40,7 +41,8 @@ export default function CharacterCollection({
     (character) =>
       !character.isRaiding &&
       Boolean(character.returnedAt) &&
-      (character.hp < character.maxHp || character.fatigue < character.maxFatigue),
+      (character.hp < character.maxHp ||
+        character.fatigue < character.maxFatigue),
   );
   const nowMs = useRecoveryClock(hasRecovering, 1000);
   const elapsedSinceResponseMs = Math.max(0, nowMs - responseAtMs);
@@ -140,14 +142,21 @@ export default function CharacterCollection({
                     aria-hidden="true"
                   />
                 )}
-                <strong className={styles.cardName}>
-                  {character.displayName ??
-                    character.variant?.definition?.name ??
-                    "생존자"}
-                </strong>
+                <div className={styles.nameRow}>
+                  <strong className={styles.cardName}>
+                    {character.displayName ??
+                      character.variant?.definition?.name ??
+                      "생존자"}
+                  </strong>
+                  {live.hp <= 0 && (
+                    <span className={styles.recoveryBadge}>회복 필요</span>
+                  )}
+                </div>
                 <div className={styles.statBlock({ expanded: isExpanded })}>
-                  <span>
-                    HP {live.hp}/{character.maxHp}
+                  <span
+                    className={live.hp <= 0 ? styles.statHpCritical : undefined}
+                  >
+                    {STAT_LABELS.hp} {live.hp}/{character.maxHp}
                   </span>
                   <span
                     className={styles.statDivider({ expanded: isExpanded })}
@@ -156,7 +165,7 @@ export default function CharacterCollection({
                     ·
                   </span>
                   <span>
-                    ENG {live.fatigue}/{character.maxFatigue}
+                    {STAT_LABELS.fatigue} {live.fatigue}/{character.maxFatigue}
                   </span>
                   <span
                     className={styles.statDivider({ expanded: isExpanded })}

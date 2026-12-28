@@ -15,23 +15,87 @@ import { expireRaidBattles } from "./services/raid";
 import { registerQuestRoutes } from "./routes/quests";
 import { registerSimulationRoutes } from "./routes/simulation";
 
+const DEFAULT_DEV_CORS_ORIGINS = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+] as const;
+
+function normalizeOrigin(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.origin === "null" ? null : parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function parseCorsOrigins(origins: string | readonly string[]): Set<string> {
+  const rawEntries = typeof origins === "string" ? origins.split(",") : origins;
+  const normalized = new Set<string>();
+  for (const entry of rawEntries) {
+    const origin = normalizeOrigin(entry);
+    if (origin) {
+      normalized.add(origin);
+    }
+  }
+  return normalized;
+}
+
+function resolveAllowedCorsOrigins(
+  corsOrigins?: string | readonly string[],
+): Set<string> {
+  if (corsOrigins !== undefined) {
+    return parseCorsOrigins(corsOrigins);
+  }
+  const envOrigins = process.env.CORS_ALLOWED_ORIGINS;
+  if (envOrigins !== undefined && envOrigins.trim() !== "") {
+    return parseCorsOrigins(envOrigins);
+  }
+  if (process.env.NODE_ENV === "production") {
+    return new Set<string>();
+  }
+  return parseCorsOrigins(DEFAULT_DEV_CORS_ORIGINS);
+}
+
 interface AppOptions {
   database?: Database;
   logger?: FastifyServerOptions["logger"];
   developmentAuth?: boolean;
+  corsOrigins?: string | readonly string[];
 }
 
 export function buildApp({
   database = defaultDatabase,
   logger = true,
   developmentAuth = true,
+  corsOrigins,
 }: AppOptions = {}) {
   const fastify = Fastify({ logger });
+  const allowedOrigins = resolveAllowedCorsOrigins(corsOrigins);
+  const allowedHeaders = developmentAuth
+    ? ["Content-Type", "Authorization", "X-Dev-User-Id"]
+    : ["Content-Type", "Authorization"];
 
   fastify.register(cors, {
-    origin: true,
+    origin: (origin, cb) => {
+      if (!origin) {
+        cb(null, true);
+        return;
+      }
+      const normalized = normalizeOrigin(origin);
+      if (normalized && allowedOrigins.has(normalized)) {
+        cb(null, normalized);
+        return;
+      }
+      cb(null, false);
+    },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Dev-User-Id"],
+    allowedHeaders,
     credentials: false,
   });
 
@@ -57,11 +121,15 @@ export function buildApp({
       const runAuctionSettlement = marketTick === 0;
       expiryCheck = Promise.all([
         expireRaidBattles(database),
-        runAuctionSettlement ? settleExpiredAuctions(database) : Promise.resolve(0),
+        runAuctionSettlement
+          ? settleExpiredAuctions(database)
+          : Promise.resolve(0),
       ])
         .then(() => undefined)
         .catch((error: unknown) => fastify.log.error(error))
-        .finally(() => { expiryCheck = undefined; });
+        .finally(() => {
+          expiryCheck = undefined;
+        });
     }, 1_000);
     expiryTimer.unref();
   });

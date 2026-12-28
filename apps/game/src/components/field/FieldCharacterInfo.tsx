@@ -2,10 +2,11 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { motion } from "motion/react";
 import { useMemo } from "react";
 
-import { battleLogAtom, processedEventsAtom } from "@/atoms/globalAtom";
+import { playerCombatVitalsAtom } from "@/atoms/combatProjectionAtom";
 import { focusPlayerTriggerAtom, isCombatAtom } from "@/atoms/raidAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
+import { formatFoodBuffLabel, STAT_LABELS } from "@/utils/uiCopy";
 
 import defaultSurvivorPortrait from "../../assets/survivor-portrait-tranparent.png";
 import * as styles from "./FieldCharacterInfo.css";
@@ -13,41 +14,20 @@ import * as styles from "./FieldCharacterInfo.css";
 const SEGMENT_COUNT = 10;
 
 const FieldCharacterInfo = () => {
-  const battleLog = useAtomValue(battleLogAtom);
-  const processedEvents = useAtomValue(processedEventsAtom);
+  const playerCombatVitals = useAtomValue(playerCombatVitalsAtom);
   const isCombat = useAtomValue(isCombatAtom);
   const setFocusPlayerTrigger = useSetAtom(focusPlayerTriggerAtom);
   const { data: characterData } = useGetCharacter();
 
   const stats = useMemo(() => {
-    if (battleLog) {
-      const player = battleLog.initialState.players[0];
-      let hp = player.hp;
-      let shield = player.shield ?? 0;
-      let stamina = player.stamina;
-
-      for (const event of processedEvents) {
-        if (event.type === "SHIELD" && event.targetId === player.id) {
-          shield = event.currentShield;
-        }
-        if (event.type === "DAMAGE" && event.targetId === player.id) {
-          hp = event.remainingHp;
-          shield = event.remainingShield ?? 0;
-        }
-        if (event.type === "HEAL" && event.targetId === player.id) {
-          hp = event.remainingHp;
-        }
-        if (event.type === "STAMINA_CHANGE" && event.playerId === player.id) {
-          stamina = event.currentStamina;
-        }
-      }
+    if (playerCombatVitals) {
       return {
-        hp,
-        shield,
-        stamina,
-        maxHp: player.maxHp,
-        maxStamina: player.maxStamina,
-        name: player.name,
+        hp: playerCombatVitals.hp,
+        shield: playerCombatVitals.shield,
+        stamina: playerCombatVitals.stamina,
+        maxHp: playerCombatVitals.maxHp,
+        maxStamina: playerCombatVitals.maxStamina,
+        name: playerCombatVitals.name,
       };
     }
 
@@ -63,7 +43,7 @@ const FieldCharacterInfo = () => {
     }
 
     return null;
-  }, [battleLog, processedEvents, characterData]);
+  }, [playerCombatVitals, characterData]);
 
   if (!stats) return null;
 
@@ -75,25 +55,7 @@ const FieldCharacterInfo = () => {
   const hpTone = hpRatio <= 0.3 ? "negative" : "positive";
 
   const activeBuff = characterData?.raw.activeFoodBuff;
-  const buffLabel = activeBuff
-    ? [
-        activeBuff.maxHpBonus ? `MAXHP +${activeBuff.maxHpBonus}` : null,
-        activeBuff.meleeDamageBonus
-          ? `MELEE +${activeBuff.meleeDamageBonus}`
-          : null,
-        activeBuff.rangedCooldownReductionTicks
-          ? `RANGED -${activeBuff.rangedCooldownReductionTicks}t`
-          : null,
-        activeBuff.critChanceBonus
-          ? `CRIT +${Math.round(activeBuff.critChanceBonus * 100)}%`
-          : null,
-        activeBuff.tagDamageBonus
-          ? `[${activeBuff.tagDamageBonus.tag}] +${activeBuff.tagDamageBonus.amount}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : null;
+  const buffLabel = formatFoodBuffLabel(activeBuff);
   const isBuffActive = (characterData?.raw.fatigue ?? 0) > 0;
 
   return (
@@ -126,7 +88,7 @@ const FieldCharacterInfo = () => {
 
       <div className={styles.gaugeSection}>
         <div className={styles.labelRow}>
-          <p className={styles.metricLabel}>HP</p>
+          <p className={styles.metricLabel}>{STAT_LABELS.hp}</p>
           <div className={styles.metricValueGroup}>
             {stats.shield > 0 && (
               <p className={styles.shieldValue}>SHD +{stats.shield}</p>
@@ -150,7 +112,7 @@ const FieldCharacterInfo = () => {
 
       <div className={styles.gaugeSection}>
         <div className={styles.labelRow}>
-          <p className={styles.metricLabel}>STM</p>
+          <p className={styles.metricLabel}>{STAT_LABELS.stamina}</p>
           <p className={styles.metricValue({ critical: false })}>
             <RollingNumber value={stats.stamina} />/{stats.maxStamina}
           </p>

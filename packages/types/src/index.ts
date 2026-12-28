@@ -1,3 +1,4 @@
+export * from "./errors";
 export * from "./inventory";
 export * from "./world";
 export * from "./districts";
@@ -12,6 +13,7 @@ export * from "./market";
 export * from "./characterVariants";
 export * from "./genes";
 export * from "./questDialogue";
+export * from "./pathfindingGraph";
 export type TargetingStrategy = "WEAKEST" | "STRONGEST" | "RANDOM";
 export type ItemKind = "EQUIPMENT" | "MATERIAL" | "CONSUMABLE";
 export type ConsumableCategory = "FOOD" | "MEDICAL";

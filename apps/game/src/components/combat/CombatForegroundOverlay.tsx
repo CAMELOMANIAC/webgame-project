@@ -6,14 +6,21 @@ import defaultSurvivorCombatBack from "@/assets/survivor-combat-back.png";
 import {
   battleOccludersAtom,
   combatForegroundSignalAtom,
+  isRetreatSpotlightAtom,
 } from "@/atoms/battleLayoutAtom";
+import {
+  playerCombatVitalsAtom,
+  retreatGaugeAtom,
+} from "@/atoms/combatProjectionAtom";
 
 import * as styles from "./CombatForegroundOverlay.css";
 
 interface CombatForegroundOverlayProps {
   isCombat: boolean;
-  playerHp: number;
-  playerMaxHp: number;
+  playerHp?: number;
+  playerMaxHp?: number;
+  fallbackHp?: number;
+  fallbackMaxHp?: number;
   retreatGauge?: number;
   isRetreatSpotlight?: boolean;
   portraitSrc?: string;
@@ -24,14 +31,24 @@ export function CombatForegroundOverlay({
   isCombat,
   playerHp,
   playerMaxHp,
-  retreatGauge = 0,
-  isRetreatSpotlight = false,
+  fallbackHp = 1,
+  fallbackMaxHp = 1,
+  retreatGauge,
+  isRetreatSpotlight,
   portraitSrc = defaultSurvivorCombatBack,
   bottomOffsetPx = 196,
 }: CombatForegroundOverlayProps) {
   const reduceMotion = useReducedMotion();
   const occluders = useAtomValue(battleOccludersAtom);
   const signal = useAtomValue(combatForegroundSignalAtom);
+  const projectedVitals = useAtomValue(playerCombatVitalsAtom);
+  const projectedRetreatGauge = useAtomValue(retreatGaugeAtom);
+  const projectedSpotlight = useAtomValue(isRetreatSpotlightAtom);
+
+  const effectiveHp = playerHp ?? projectedVitals?.hp ?? fallbackHp;
+  const effectiveMaxHp = playerMaxHp ?? projectedVitals?.maxHp ?? fallbackMaxHp;
+  const effectiveRetreatGauge = retreatGauge ?? projectedRetreatGauge;
+  const effectiveSpotlight = isRetreatSpotlight ?? projectedSpotlight;
 
   const [measuredBottom, setMeasuredBottom] = useState(bottomOffsetPx);
   const [motionState, setMotionState] = useState<"idle" | "lunge" | "hit">(
@@ -95,15 +112,16 @@ export function CombatForegroundOverlay({
     };
   }, []);
 
-  const hpRatio = playerMaxHp > 0 ? Math.max(0, playerHp / playerMaxHp) : 1;
-  const isDead = isCombat && playerHp <= 0;
+  const hpRatio =
+    effectiveMaxHp > 0 ? Math.max(0, effectiveHp / effectiveMaxHp) : 1;
+  const isDead = isCombat && effectiveHp <= 0;
 
   let vignetteOpacity = 0;
   if (isCombat) {
     vignetteOpacity = Math.max(
       hpRatio < 0.65 ? ((0.65 - hpRatio) / 0.65) * 0.72 : 0,
-      Math.min(1, retreatGauge / 100) * 0.5,
-      isRetreatSpotlight ? 0.86 : 0,
+      Math.min(1, effectiveRetreatGauge / 100) * 0.5,
+      effectiveSpotlight ? 0.86 : 0,
       isDead ? 0.95 : 0,
     );
   }
@@ -128,7 +146,7 @@ export function CombatForegroundOverlay({
     <div className={styles.overlayRoot} aria-hidden="true">
       <div
         className={styles.spotlightDim({
-          active: isCombat && isRetreatSpotlight,
+          active: isCombat && effectiveSpotlight,
         })}
       />
       <div

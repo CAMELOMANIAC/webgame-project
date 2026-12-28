@@ -14,15 +14,25 @@ import {
   useBaseConsumable,
   UseBaseConsumableSchema,
 } from "../services/inventory";
+import { sendApiError } from "./errorResponse";
 
 export function sendInventoryError(reply: FastifyReply, error: unknown) {
   if (error instanceof z.ZodError)
-    return reply
-      .status(400)
-      .send({ error: "Invalid inventory request", details: error.issues });
+    return sendApiError(
+      reply,
+      400,
+      "INVALID_REQUEST",
+      "Invalid inventory request",
+      error.issues,
+    );
   if (error instanceof InventoryError)
-    return reply.status(error.statusCode).send({ error: error.message });
-  return reply.status(500).send({ error: "Failed to update inventory" });
+    return sendApiError(reply, error.statusCode, error.code, error.message);
+  return sendApiError(
+    reply,
+    500,
+    "INVENTORY_UPDATE_FAILED",
+    "Failed to update inventory",
+  );
 }
 
 export function registerInventoryRoutes(
@@ -100,7 +110,11 @@ export function registerInventoryRoutes(
     async (request, reply) => {
       try {
         if (!request.actorUserId) {
-          throw new InventoryError("Missing X-Dev-User-Id header", 401);
+          throw new InventoryError(
+            "Missing X-Dev-User-Id header",
+            401,
+            "AUTH_REQUIRED",
+          );
         }
         const { characterId } = request.params as { characterId: string };
         return await useBaseConsumable(
