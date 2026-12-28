@@ -1,6 +1,10 @@
 import type { MapPoint } from "@webgame/types";
 import type RBush from "rbush";
 
+import {
+  type CameraState3D,
+  yawToForwardXZ,
+} from "@/utils/map3d/cameraController";
 import type { Building3D } from "@/utils/map3d/geometryBuilders";
 import { type RTreeBBoxItem, searchRTreeIndex } from "@/utils/rtreeCulling";
 
@@ -162,4 +166,146 @@ export function areSetsEqual(
     if (!b.has(val)) return false;
   }
   return true;
+}
+
+export interface CombatCameraBaseOffsets {
+  offsetX: number;
+  offsetZ: number;
+  zoomMultiplier: number;
+}
+
+/**
+ * 카메라 셰이크(shakeX, shakeY)를 제외한 기준 전투 카메라의 월드 XZ 좌표를 계산한다.
+ */
+export function computeBaseCombatCameraXZ(
+  state: CameraState3D,
+  offsets: CombatCameraBaseOffsets,
+): { x: number; z: number } {
+  const { fwdX, fwdZ } = yawToForwardXZ(state.yaw);
+  const distance = state.distance / Math.max(1, offsets.zoomMultiplier);
+  const horizDist = distance * Math.sin(state.pitch);
+  const baseTargetX = state.targetX + offsets.offsetX;
+  const baseTargetZ = state.targetZ + offsets.offsetZ;
+
+  return {
+    x: baseTargetX - fwdX * horizDist,
+    z: baseTargetZ - fwdZ * horizDist,
+  };
+}
+
+export interface CombatOcclusionUpdateResult {
+  occludedIds: Set<number>;
+  changed: boolean;
+  recomputed: boolean;
+}
+
+export interface CombatOcclusionTracker {
+  update: (
+    baseCameraPos: { x: number; z: number },
+    focusPoints: readonly { x: number; z: number }[],
+    buildingsRTree: RBush<RTreeBBoxItem<Building3D>>,
+    currentBuildingId: number | null,
+  ) => CombatOcclusionUpdateResult;
+  reset: () => void;
+}
+
+export interface CombatOcclusionTrackerOptions {
+  cameraMoveThreshold?: number;
+  focusPointThreshold?: number;
+  findOccluding?: typeof findOccludingBuildingIds;
+}
+
+const DEFAULT_CAMERA_MOVE_THRESHOLD = 0.5;
+const DEFAULT_FOCUS_POINT_THRESHOLD = 0.1;
+
+function areFocusPointsWithinThreshold(
+  prev: readonly { x: number; z: number }[],
+  next: readonly { x: number; z: number }[],
+  thresholdSq: number,
+): boolean {
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    const a = prev[i]!;
+    const b = next[i]!;
+    const dx = a.x - b.x;
+    const dz = a.z - b.z;
+    if (dx * dx + dz * dz >= thresholdSq) return false;
+  }
+  return true;
+}
+
+/**
+ * 기준 카메라 위치 변화량이 임계치 미만이고 currentBuildingId 및 focusPoints가 변하지 않으면
+ * findOccludingBuildingIds 재계산을 건너뛰고 이전 가림 집합을 재사용한다.
+ */
+export function createCombatOcclusionTracker(
+  options: CombatOcclusionTrackerOptions = {},
+): CombatOcclusionTracker {
+  const cameraThreshold =
+    options.cameraMoveThreshold ?? DEFAULT_CAMERA_MOVE_THRESHOLD;
+  const cameraThresholdSq = cameraThreshold * cameraThreshold;
+  const focusThreshold =
+    options.focusPointThreshold ?? DEFAULT_FOCUS_POINT_THRESHOLD;
+  const focusThresholdSq = focusThreshold * focusThreshold;
+  const findOccluding = options.findOccluding ?? findOccludingBuildingIds;
+
+  let initialized = false;
+  let lastCamX = 0;
+  let lastCamZ = 0;
+  let lastBuildingId: number | null = null;
+  let lastFocusPoints: Array<{ x: number; z: number }> = [];
+  let cachedIds = new Set<number>();
+
+  return {
+    update(baseCameraPos, focusPoints, buildingsRTree, currentBuildingId) {
+      if (initialized) {
+        const dx = baseCameraPos.x - lastCamX;
+        const dz = baseCameraPos.z - lastCamZ;
+        if (
+          dx * dx + dz * dz < cameraThresholdSq &&
+          lastBuildingId === currentBuildingId &&
+          areFocusPointsWithinThreshold(
+            lastFocusPoints,
+            focusPoints,
+            focusThresholdSq,
+          )
+        ) {
+          return {
+            occludedIds: cachedIds,
+            changed: false,
+            recomputed: false,
+          };
+        }
+      }
+
+      const nextIds = findOccluding(
+        baseCameraPos,
+        focusPoints,
+        buildingsRTree,
+        currentBuildingId,
+      );
+      const changed = !initialized || !areSetsEqual(cachedIds, nextIds);
+
+      initialized = true;
+      lastCamX = baseCameraPos.x;
+      lastCamZ = baseCameraPos.z;
+      lastBuildingId = currentBuildingId;
+      lastFocusPoints = focusPoints.map((pt) => ({ x: pt.x, z: pt.z }));
+      cachedIds = nextIds;
+
+      return {
+        occludedIds: cachedIds,
+        changed,
+        recomputed: true,
+      };
+    },
+    reset() {
+      initialized = false;
+      lastCamX = 0;
+      lastCamZ = 0;
+      lastBuildingId = null;
+      lastFocusPoints = [];
+      cachedIds = new Set();
+    },
+  };
 }
