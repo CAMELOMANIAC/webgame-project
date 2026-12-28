@@ -27,14 +27,9 @@ import * as styles from "./ItemDetailModal.css";
 
 export interface ItemDetailAction {
   label: string;
-  tone?: "primary" | "default";
+  tone?: "primary" | "default" | "danger";
   disabled?: boolean;
   onClick: () => void;
-}
-
-export interface ItemDetailNotice {
-  tone?: "default" | "negative";
-  text: string;
 }
 
 export interface InspectedItem {
@@ -50,37 +45,39 @@ export interface InspectedItem {
     effect?: WeaponData["effect"] | null;
   };
   slotLabel?: string;
-  notice?: ItemDetailNotice;
   actions?: ItemDetailAction[];
 }
 
 interface ItemDetailModalProps {
   item: InspectedItem | null;
   onClose: () => void;
+  preventClose?: boolean;
 }
-
-const closedByAttrs = {
-  closedby: "any",
-} as React.DialogHTMLAttributes<HTMLDialogElement>;
 
 export default function ItemDetailModal({
   item,
   onClose,
+  preventClose = false,
 }: ItemDetailModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const preventCloseRef = useRef(preventClose);
+  preventCloseRef.current = preventClose;
   const titleId = useId();
   const [drilldownStack, setDrilldownStack] = useState<InspectedItem[]>([]);
+  const closedByAttrs = {
+    closedby: preventClose ? "none" : "any",
+  } as React.DialogHTMLAttributes<HTMLDialogElement>;
 
   const activeItem = drilldownStack[drilldownStack.length - 1] ?? item;
 
   useEffect(() => {
     setDrilldownStack([]);
-  }, [item]);
+  }, [item?.id]);
 
   useEffect(() => {
     contentRef.current?.scrollTo({ top: 0 });
-  }, [activeItem]);
+  }, [activeItem?.id]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -114,10 +111,14 @@ export default function ItemDetailModal({
 
     let pressedOutside = false;
     const handlePointerDown = (e: PointerEvent) => {
+      if (preventCloseRef.current) {
+        pressedOutside = false;
+        return;
+      }
       pressedOutside = isOutside(e);
     };
     const handlePointerUp = (e: PointerEvent) => {
-      if (pressedOutside && isOutside(e)) {
+      if (!preventCloseRef.current && pressedOutside && isOutside(e)) {
         dialog.close();
       }
       pressedOutside = false;
@@ -134,6 +135,12 @@ export default function ItemDetailModal({
   const handleNativeClose = () => {
     if (dialogRef.current) {
       dialogRef.current.returnValue = "";
+    }
+    if (preventCloseRef.current) {
+      if (item && dialogRef.current && !dialogRef.current.open) {
+        dialogRef.current.showModal();
+      }
+      return;
     }
     onClose();
   };
@@ -224,6 +231,11 @@ export default function ItemDetailModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       className={styles.dialog}
+      onCancel={(e) => {
+        if (preventCloseRef.current) {
+          e.preventDefault();
+        }
+      }}
       onClose={handleNativeClose}
       {...closedByAttrs}
     >
@@ -257,9 +269,11 @@ export default function ItemDetailModal({
                     type="button"
                     className={styles.backBtn}
                     aria-label="이전 아이템으로 돌아가기"
-                    onClick={() =>
-                      setDrilldownStack((prev) => prev.slice(0, -1))
-                    }
+                    disabled={preventClose}
+                    onClick={() => {
+                      if (preventClose) return;
+                      setDrilldownStack((prev) => prev.slice(0, -1));
+                    }}
                   >
                     <RiArrowLeftSLine aria-hidden="true" size={14} />
                     <span>이전</span>
@@ -270,7 +284,11 @@ export default function ItemDetailModal({
                   className={styles.closeBtn}
                   aria-label="닫기"
                   autoFocus
-                  onClick={() => dialogRef.current?.close()}
+                  disabled={preventClose}
+                  onClick={() => {
+                    if (preventClose) return;
+                    dialogRef.current?.close();
+                  }}
                 >
                   <RiCloseLine aria-hidden="true" />
                 </button>
@@ -440,17 +458,6 @@ export default function ItemDetailModal({
                   </button>
                 ))}
               </div>
-            </div>
-          )}
-
-          {activeItem.notice && (
-            <div
-              role="status"
-              className={styles.noticeBox({
-                tone: activeItem.notice.tone ?? "default",
-              })}
-            >
-              {activeItem.notice.text}
             </div>
           )}
 

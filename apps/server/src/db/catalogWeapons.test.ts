@@ -12,9 +12,10 @@ import { weaponMasters } from "./schema";
 interface CapturedInsertCall {
   table: unknown;
   rows: (typeof weaponMasters.$inferInsert)[];
+  conflictMode?: "doUpdate" | "doNothing";
   conflictConfig?: {
-    target: unknown;
-    set: Record<string, unknown>;
+    target?: unknown;
+    set?: Record<string, unknown>;
   };
 }
 
@@ -32,6 +33,14 @@ function createMockDbOrTx(options?: { throwOnConflict?: Error }) {
               target: unknown;
               set: Record<string, unknown>;
             }) {
+              call.conflictMode = "doUpdate";
+              call.conflictConfig = config;
+              if (options?.throwOnConflict) {
+                throw options.throwOnConflict;
+              }
+            },
+            async onConflictDoNothing(config?: { target?: unknown }) {
+              call.conflictMode = "doNothing";
               call.conflictConfig = config;
               if (options?.throwOnConflict) {
                 throw options.throwOnConflict;
@@ -122,6 +131,7 @@ test("upsertCatalogWeaponMasters는 11개 컬럼을 매핑하고 10개 비키 �
   const call = calls[0]!;
   assert.equal(call.table, weaponMasters);
   assert.deepEqual(call.rows, sampleItems.map(toWeaponMasterInsertRow));
+  assert.equal(call.conflictMode, "doUpdate");
   assert.equal(call.conflictConfig?.target, weaponMasters.id);
   assert.deepEqual(Object.keys(call.conflictConfig?.set ?? {}).sort(), [
     "castTicks",
@@ -137,30 +147,42 @@ test("upsertCatalogWeaponMasters는 11개 컬럼을 매핑하고 10개 비키 �
   ]);
 });
 
-test("ensureCatalogWeaponMastersByIds는 ID 중복을 제거하고 알 수 없는 ID를 필터링한다", async () => {
+test("ensureCatalogWeaponMastersByIds는 중복·미등록 ID를 제거하고 id 오름차순으로 onConflictDoNothing을 실행한다", async () => {
   const { dbOrTx, calls } = createMockDbOrTx();
-  const [firstItem, secondItem] = ALL_CATALOG_ITEMS;
+  const sampleItems = ALL_CATALOG_ITEMS.slice(0, 3);
+  assert.equal(sampleItems.length, 3);
+  const sortedItems = [...sampleItems].sort((a, b) =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  );
+  const [firstItem, secondItem, thirdItem] = sortedItems;
   assert.ok(firstItem);
   assert.ok(secondItem);
+  assert.ok(thirdItem);
 
   const count = await ensureCatalogWeaponMastersByIds(dbOrTx, [
-    firstItem.id,
+    thirdItem.id,
     "unknown_item_id_1",
-    secondItem.id,
     firstItem.id,
-    "unknown_item_id_2",
     secondItem.id,
+    thirdItem.id,
+    "unknown_item_id_2",
+    firstItem.id,
   ]);
 
-  assert.equal(count, 2);
+  assert.equal(count, 3);
   assert.equal(calls.length, 1);
+  const call = calls[0]!;
+  assert.equal(call.table, weaponMasters);
+  assert.equal(call.conflictMode, "doNothing");
+  assert.equal(call.conflictConfig?.target, weaponMasters.id);
   assert.deepEqual(
-    calls[0]!.rows.map((row) => row.id),
-    [firstItem.id, secondItem.id],
+    call.rows.map((row) => row.id),
+    [firstItem.id, secondItem.id, thirdItem.id],
   );
-  assert.deepEqual(calls[0]!.rows, [
+  assert.deepEqual(call.rows, [
     toWeaponMasterInsertRow(firstItem),
     toWeaponMasterInsertRow(secondItem),
+    toWeaponMasterInsertRow(thirdItem),
   ]);
 });
 

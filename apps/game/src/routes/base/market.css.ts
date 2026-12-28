@@ -142,7 +142,7 @@ export const auctionRow = style({
 
 export const rowHeader = style({
   display: "flex",
-  alignItems: "center",
+  alignItems: "flex-start",
   justifyContent: "space-between",
   gap: "10px",
   minWidth: 0,
@@ -150,7 +150,7 @@ export const rowHeader = style({
 
 export const rowItemGroup = style({
   display: "flex",
-  alignItems: "center",
+  alignItems: "flex-start",
   gap: "10px",
   minWidth: 0,
   flex: 1,
@@ -282,6 +282,28 @@ export const itemMeta = style({
   textOverflow: "ellipsis",
 });
 
+export const itemTagRow = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "4px",
+  marginTop: "2px",
+});
+
+export const itemTagChip = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "1px 6px",
+  fontSize: vars.fontSize.micro,
+  fontWeight: vars.fontWeight.medium,
+  lineHeight: 1.35,
+  color: vars.text.secondary,
+  backgroundColor: vars.surface.low,
+  border: `1px solid ${vars.border.grid}`,
+  borderRadius: vars.radius.badge,
+  whiteSpace: "nowrap",
+});
+
 export const statCell = style({
   display: "flex",
   flexDirection: "column",
@@ -347,6 +369,14 @@ export const numberInput = style({
   ":focus": {
     outline: "none",
     borderColor: vars.text.primary,
+  },
+});
+
+export const numberInputInvalid = style({
+  borderColor: vars.color.negative,
+  ":focus": {
+    outline: "none",
+    borderColor: vars.color.negative,
   },
 });
 
@@ -472,26 +502,10 @@ export const primaryBtn = style({
   },
 });
 
-export const bidActionGroup = style({
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-end",
-  gap: "4px",
-});
-
 export const bidControlRow = style({
   display: "flex",
   alignItems: "center",
   gap: "6px",
-});
-
-export const validationHint = style({
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  fontWeight: 500,
-  fontVariantNumeric: "tabular-nums",
-  color: vars.color.negative,
-  lineHeight: 1.25,
 });
 
 export const emptyState = style({

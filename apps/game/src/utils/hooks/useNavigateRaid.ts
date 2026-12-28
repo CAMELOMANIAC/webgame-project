@@ -61,13 +61,20 @@ export const useNavigateRaid = () => {
           params: structuredClone(params),
         },
       }));
-      return requestJsonWithTimeout<NavigateRaidResponse>((signal) =>
-        apiFetch(`${API_BASE_URL}/character/${characterId}/raid/navigate`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-          signal,
-        }),
+      return requestJsonWithTimeout<NavigateRaidResponse>(
+        (signal) =>
+          apiFetch(`${API_BASE_URL}/character/${characterId}/raid/navigate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            signal,
+          }),
+        {
+          timeoutMessage:
+            "서버 응답이 늦어 이동을 멈췄습니다. 결과를 다시 확인하세요.",
+          networkErrorMessage:
+            "서버에 연결할 수 없습니다. 연결 후 이동 결과를 다시 확인하세요.",
+        },
       );
     },
     onSuccess: (result, params) => {

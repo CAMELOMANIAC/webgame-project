@@ -449,3 +449,113 @@ test("실제 DB: 임의 능력치 저장과 day 입력을 거부하고 개인정
   });
   assert.equal(differentTime.statusCode, 404);
 });
+
+test("실제 DB: recordGhosts는 M회 연속 이동과 재시도에서 사전 SELECT 없이 최초 행을 유지하고 NULL raidId는 충돌하지 않는다", async (t) => {
+  const { db, user, character } = await integrationFixture(t);
+  const { raid } = await startRaid(db, user.id, character.id);
+
+  let ghostSelectCalls = 0;
+  let insertCalls = 0;
+  const wrapTx = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) =>
+    new Proxy(tx, {
+      get(target, prop, receiver) {
+        if (prop === "select") {
+          ghostSelectCalls += 1;
+        } else if (prop === "insert") {
+          insertCalls += 1;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+  const moveCount = 5;
+  for (let step = 1; step <= moveCount; step += 1) {
+    await db.transaction((tx) =>
+      recordGhosts(wrapTx(tx), character.id, raid.id, [
+        { nodeId: step, time: step * 10 },
+      ]),
+    );
+  }
+
+  assert.equal(ghostSelectCalls, 0);
+  assert.equal(insertCalls, moveCount);
+
+  const originalRow = await db.query.ghostSnapshots.findFirst({
+    where: and(
+      eq(ghostSnapshots.raidId, raid.id),
+      eq(ghostSnapshots.time, 20),
+      eq(ghostSnapshots.nodeId, "2"),
+    ),
+  });
+  assert.ok(originalRow);
+  assert.equal(originalRow.hp, 100);
+
+  await db
+    .update(characters)
+    .set({ hp: 45 })
+    .where(eq(characters.id, character.id));
+
+  await db.transaction((tx) =>
+    recordGhosts(wrapTx(tx), character.id, raid.id, [
+      { nodeId: 2, time: 20 },
+      { nodeId: 6, time: 60 },
+      { nodeId: 6, time: 60 },
+    ]),
+  );
+
+  assert.equal(ghostSelectCalls, 0);
+  assert.equal(insertCalls, moveCount + 1);
+
+  const allRaidSnapshots = await db.query.ghostSnapshots.findMany({
+    where: eq(ghostSnapshots.raidId, raid.id),
+  });
+  // startRaid(1) + moveCount(5) + 신규 nodeId=6(1)
+  assert.equal(allRaidSnapshots.length, moveCount + 2);
+
+  const retriedRow = allRaidSnapshots.find(
+    (row) => row.time === 20 && row.nodeId === "2",
+  );
+  assert.equal(retriedRow?.id, originalRow.id);
+  assert.equal(retriedRow?.hp, 100);
+
+  const newRow = allRaidSnapshots.find(
+    (row) => row.time === 60 && row.nodeId === "6",
+  );
+  assert.equal(newRow?.hp, 45);
+
+  // raidId가 NULL인 삭제된 탐사의 고스트 행은 같은 (time, nodeId)여도 충돌하지 않는다.
+  const insertedNullRaidRows = await db
+    .insert(ghostSnapshots)
+    .values([
+      {
+        userId: user.id,
+        characterId: character.id,
+        raidId: null,
+        nodeId: "0",
+        time: 999,
+        hp: 50,
+        maxHp: 100,
+        stamina: 50,
+        maxStamina: 100,
+        staminaRegen: 10,
+        weight: 0,
+        maxWeight: 50,
+      },
+      {
+        userId: user.id,
+        characterId: character.id,
+        raidId: null,
+        nodeId: "0",
+        time: 999,
+        hp: 60,
+        maxHp: 100,
+        stamina: 50,
+        maxStamina: 100,
+        staminaRegen: 10,
+        weight: 0,
+        maxWeight: 50,
+      },
+    ])
+    .returning({ id: ghostSnapshots.id });
+  assert.equal(insertedNullRaidRows.length, 2);
+});

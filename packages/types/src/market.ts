@@ -99,11 +99,18 @@ export interface MarketStashEntry {
   tags: WeaponTag[];
 }
 
-export interface MarketStateResponse {
+export interface MarketAuctionsResponse {
   credits: number;
   serverTime: string;
   listings: MarketAuctionListing[];
   myListings: MarketAuctionListing[];
+}
+
+export interface MarketStashResponse {
+  stash: MarketStashEntry[];
+}
+
+export interface MarketStateResponse extends MarketAuctionsResponse {
   stash: MarketStashEntry[];
 }
 

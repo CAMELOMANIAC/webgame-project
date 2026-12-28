@@ -102,9 +102,10 @@ describe("rawColors WCAG 2.2 AA 명도 대비", () => {
     }
   });
 
-  it("borderPositive, borderNegative, negativeMuted는 모든 어두운 표면에서 3:1 이상을 충족한다", () => {
+  it("borderPositive, borderWarning, borderNegative, negativeMuted는 모든 어두운 표면에서 3:1 이상을 충족한다", () => {
     const tokens = [
       ["borderPositive", rawColors.borderPositive],
+      ["borderWarning", rawColors.borderWarning],
       ["borderNegative", rawColors.borderNegative],
       ["negativeMuted", rawColors.negativeMuted],
     ] as const;
@@ -117,6 +118,16 @@ describe("rawColors WCAG 2.2 AA 명도 대비", () => {
           `${tokenName} on ${surfaceName} (${surfaceColor}) = ${ratio.toFixed(2)}:1 (< 3.0:1)`,
         );
       }
+    }
+  });
+
+  it("warning 텍스트 토큰은 모든 어두운 표면에서 4.5:1 이상을 충족한다", () => {
+    for (const [surfaceName, surfaceColor] of DARK_SURFACES) {
+      const ratio = contrastRatio(rawColors.warning, surfaceColor);
+      assert.ok(
+        ratio >= 4.5,
+        `warning on ${surfaceName} (${surfaceColor}) = ${ratio.toFixed(2)}:1 (< 4.5:1)`,
+      );
     }
   });
 

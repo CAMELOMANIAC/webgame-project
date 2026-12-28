@@ -1,10 +1,12 @@
 import { motion } from "motion/react";
+import { Fragment } from "react";
 
+import { resolveSurvivorPortrait } from "@/assets/survivorPortraits";
 import { RollingNumber } from "@/components/common/RollingValue";
+import { SurvivorPortraitFallback } from "@/components/common/SurvivorPortraitFallback";
 import { useBaseRecovery } from "@/utils/hooks/useBaseRecovery";
 import type { CharacterResponse } from "@/utils/hooks/useGetCharacter";
 
-import defaultSurvivorPortrait from "../../assets/survivor-portrait-tranparent.png";
 import * as styles from "./CharacterCard.css";
 
 interface CharacterCardProps {
@@ -20,17 +22,25 @@ export function CharacterCard({
   onRaidAction,
   disabled,
   pendingResult,
-  portraitSrc = defaultSurvivorPortrait,
+  portraitSrc,
 }: CharacterCardProps) {
   const isRaiding = !!character?.isRaiding;
   const recovery = useBaseRecovery(character);
   const liveHp = character ? recovery.hp : 0;
+  const resolvedPortrait = character
+    ? resolveSurvivorPortrait(character)
+    : null;
+  const effectivePortraitSrc =
+    portraitSrc ??
+    (resolvedPortrait?.kind === "image" ? resolvedPortrait.src : undefined);
 
   // 장착된 무기 목록 추출
   const equippedWeapons =
     character?.equipment
       .filter((e) => e.weaponMaster)
       .map((e) => e.weaponMaster!.name) ?? [];
+  const visibleWeapons = equippedWeapons.slice(0, 3);
+  const remainingWeaponCount = Math.max(0, equippedWeapons.length - 3);
 
   return (
     <motion.button
@@ -45,11 +55,21 @@ export function CharacterCard({
         {character ? (
           <>
             <div className={styles.portraitWrap} aria-hidden="true">
-              <img
-                src={portraitSrc}
-                alt=""
-                className={styles.portraitImage({ dead: liveHp <= 0 })}
-              />
+              {effectivePortraitSrc ? (
+                <img
+                  src={effectivePortraitSrc}
+                  alt=""
+                  className={styles.portraitImage({ dead: liveHp <= 0 })}
+                />
+              ) : resolvedPortrait?.kind === "fallback" ? (
+                <SurvivorPortraitFallback
+                  monogram={resolvedPortrait.monogram}
+                  code={resolvedPortrait.code}
+                  variantKey={resolvedPortrait.variantKey}
+                  tone="light"
+                  dead={liveHp <= 0}
+                />
+              ) : null}
             </div>
             <div className={styles.cardContent}>
               <h2 className={styles.characterName}>
@@ -62,13 +82,33 @@ export function CharacterCard({
                 <span className={styles.hpUnit}>HP</span>
               </div>
               <p className={styles.loadoutText}>
-                {equippedWeapons.length > 0
-                  ? `장비: ${equippedWeapons.slice(0, 3).join(" · ")}${
-                      equippedWeapons.length > 3
-                        ? ` 외 ${equippedWeapons.length - 3}개`
-                        : ""
-                    }`
-                  : "장착 장비 없음 (비무장)"}
+                {visibleWeapons.length > 0 ? (
+                  <>
+                    <span>장비: </span>
+                    {visibleWeapons.map((weaponName, index) => (
+                      <Fragment key={`${weaponName}-${index}`}>
+                        {index > 0 && (
+                          <span
+                            className={styles.loadoutSeparator}
+                            aria-hidden="true"
+                          >
+                            {" · "}
+                          </span>
+                        )}
+                        <span className={styles.loadoutWeaponName}>
+                          {weaponName}
+                        </span>
+                      </Fragment>
+                    ))}
+                    {remainingWeaponCount > 0 && (
+                      <span className={styles.loadoutWeaponName}>
+                        {` 외 ${remainingWeaponCount}개`}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  "장착 장비 없음 (비무장)"
+                )}
               </p>
             </div>
           </>

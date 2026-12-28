@@ -7,6 +7,8 @@ import {
   cancelMarketListing,
   createMarketListing,
   CreateMarketListingSchema,
+  getMarketAuctions,
+  getMarketStash,
   getMarketState,
   instantSellMarketItem,
   InstantSellSchema,
@@ -49,6 +51,24 @@ export function registerMarketRoutes(
   fastify.get("/market", async (request, reply) => {
     try {
       return await getMarketState(database, requireActorUserId(request));
+    } catch (error) {
+      fastify.log.error(error);
+      return sendInventoryError(reply, error);
+    }
+  });
+
+  fastify.get("/market/auctions", async (request, reply) => {
+    try {
+      return await getMarketAuctions(database, requireActorUserId(request));
+    } catch (error) {
+      fastify.log.error(error);
+      return sendInventoryError(reply, error);
+    }
+  });
+
+  fastify.get("/market/stash", async (request, reply) => {
+    try {
+      return await getMarketStash(database, requireActorUserId(request));
     } catch (error) {
       fastify.log.error(error);
       return sendInventoryError(reply, error);

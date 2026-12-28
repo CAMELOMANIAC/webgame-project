@@ -1553,26 +1553,28 @@ export function getCatalogItemByName(
   return CATALOG_BY_NAME.get(name);
 }
 
+const EMPTY_WEAPON_TAGS: readonly WeaponTag[] = Object.freeze([]);
+
 export function getWeaponTags(
   item:
     | {
         id?: string;
         name?: string;
-        tags?: WeaponTag[];
+        tags?: readonly WeaponTag[];
         effect?: WeaponEffect | null;
       }
     | null
     | undefined,
-): WeaponTag[] {
-  if (!item) return [];
-  if (item.tags && item.tags.length > 0) return [...item.tags];
+): readonly WeaponTag[] {
+  if (!item) return EMPTY_WEAPON_TAGS;
+  if (item.tags && item.tags.length > 0) return item.tags;
   if (item.effect?.tags && item.effect.tags.length > 0) {
-    return [...item.effect.tags];
+    return item.effect.tags;
   }
   const byId = item.id ? CATALOG_BY_ID.get(item.id) : undefined;
-  if (byId) return [...byId.tags];
+  if (byId) return byId.tags;
   const byName = item.name ? CATALOG_BY_NAME.get(item.name) : undefined;
-  return byName ? [...byName.tags] : [];
+  return byName ? byName.tags : EMPTY_WEAPON_TAGS;
 }
 
 export function getItemKind(

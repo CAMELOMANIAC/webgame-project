@@ -56,9 +56,26 @@ export async function ensureCatalogWeaponMastersByIds(
   dbOrTx: DbOrTx,
   itemIds: readonly string[],
 ): Promise<number> {
-  const uniqueIds = [...new Set(itemIds)];
-  const items = uniqueIds
-    .map((id) => getCatalogItemById(id))
-    .filter((item): item is CatalogWeaponMaster => Boolean(item));
-  return upsertCatalogWeaponMasters(dbOrTx, items);
+  const itemsById = new Map<string, CatalogWeaponMaster>();
+  for (const id of itemIds) {
+    const item = getCatalogItemById(id);
+    if (item && !itemsById.has(item.id)) {
+      itemsById.set(item.id, item);
+    }
+  }
+
+  if (itemsById.size === 0) {
+    return 0;
+  }
+
+  const rows = [...itemsById.values()]
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map(toWeaponMasterInsertRow);
+
+  await dbOrTx
+    .insert(weaponMasters)
+    .values(rows)
+    .onConflictDoNothing({ target: weaponMasters.id });
+
+  return rows.length;
 }

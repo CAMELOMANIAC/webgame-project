@@ -4,6 +4,7 @@ import { CRAFTING_MATERIALS, swapEquipmentBackpack } from "@webgame/types";
 import { buildApp } from "../app";
 import {
   characters,
+  characterWeapons,
   createDatabase,
   type DbOrTx,
   raidInventoryItems,
@@ -23,6 +24,7 @@ import {
   reconcileLoadoutWithStash,
   removeManyFromStash,
   SlotsSchema,
+  syncLoadoutWithStash,
   type Tx,
   unequipOtherCharactersEquipment,
   withInventoryTransaction,
@@ -227,6 +229,17 @@ test("잘못된 아이템 요청은 DB 접근 전에 API에서 거부한다", as
       payload: {
         equipment: [],
         inventory: [{ weaponMasterId: "a", slotIndex: 0, quantity: -1 }],
+      },
+    },
+    {
+      method: "POST" as const,
+      url: "/character/c/loadout/sync",
+      payload: {
+        equipment: [
+          { weaponMasterId: "a", slotIndex: 0 },
+          { weaponMasterId: "b", slotIndex: 0 },
+        ],
+        inventory: [],
       },
     },
     {
@@ -1039,4 +1052,417 @@ test("unequipOtherCharactersEquipment는 캐릭터·아이템 수가 늘어도 O
   assert.equal(large.queryCounts.stashInsert, 1);
   // stashFindMany: mergeManyIntoStash(1) + 최종 readUserStash(1) = 2
   assert.equal(large.queryCounts.stashFindMany, 2);
+});
+
+test("syncLoadoutWithStash는 lockUser->lockCharacter 순서로 단일 트랜잭션 교체 장착·보관을 수행한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const sword = {
+    id: "wpn-sword",
+    name: "단검",
+    iconKey: "sword",
+    weight: 3,
+    value: 100,
+    damage: 10,
+    staminaCost: 2,
+    cooldownTicks: 3,
+    castTicks: 1,
+    description: null,
+    effect: null,
+  };
+  const rifle = {
+    id: "wpn-rifle",
+    name: "소총",
+    iconKey: "rifle",
+    weight: 5,
+    value: 200,
+    damage: 18,
+    staminaCost: 3,
+    cooldownTicks: 4,
+    castTicks: 1,
+    description: null,
+    effect: null,
+  };
+  const masters = new Map([
+    [sword.id, sword],
+    [rifle.id, rifle],
+  ]);
+
+  let currentEquipment = [
+    { id: "cw-1", characterId: "c1", weaponMasterId: sword.id, slotIndex: 0 },
+  ];
+  let currentInventory: {
+    id: string;
+    characterId: string;
+    weaponMasterId: string;
+    slotIndex: number;
+    quantity: number;
+  }[] = [];
+  let currentStash: StashItem[] = [
+    { id: "st-rifle", userId: "u1", weaponMasterId: rifle.id, quantity: 1 },
+  ];
+  const lockCalls: string[] = [];
+  let updatedWeight = 3;
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        execute: async (query: { queryChunks?: unknown[] }) => {
+          const text = JSON.stringify(query);
+          if (text.includes('FROM \\"User\\"')) lockCalls.push("lockUser");
+          else if (text.includes('FROM \\"Character\\"'))
+            lockCalls.push("lockCharacter");
+          return [];
+        },
+        query: {
+          characters: {
+            findFirst: async () => ({
+              id: "c1",
+              userId: "u1",
+              maxWeight: 10,
+              weight: updatedWeight,
+              isRaiding: false,
+              activeRaid: null,
+            }),
+            findMany: async () => [],
+          },
+          stashItems: {
+            findMany: async () =>
+              currentStash.map((row) => ({
+                ...row,
+                weaponMaster: masters.get(row.weaponMasterId)!,
+              })),
+          },
+          characterWeapons: {
+            findMany: async () =>
+              currentEquipment.map((row) => ({
+                ...row,
+                weaponMaster: masters.get(row.weaponMasterId)!,
+              })),
+          },
+          raidInventoryItems: {
+            findMany: async () =>
+              currentInventory.map((row) => ({
+                ...row,
+                weaponMaster: masters.get(row.weaponMasterId)!,
+              })),
+          },
+          weaponMasters: {
+            findMany: async () => [...masters.values()],
+          },
+        },
+        delete: (table: unknown) => ({
+          where: async () => {
+            if (table === characterWeapons) currentEquipment = [];
+            else if (table === raidInventoryItems) currentInventory = [];
+            else if (table === stashItems) {
+              currentStash = currentStash.filter(
+                (row) => row.id !== "st-rifle",
+              );
+            }
+          },
+        }),
+        insert: (table: unknown) => ({
+          values: async (rows: unknown) => {
+            const list = Array.isArray(rows) ? rows : [rows];
+            if (table === characterWeapons) {
+              currentEquipment = list.map((row, idx) => ({
+                id: `cw-new-${idx}`,
+                ...(row as {
+                  characterId: string;
+                  weaponMasterId: string;
+                  slotIndex: number;
+                }),
+              }));
+            } else if (table === raidInventoryItems) {
+              currentInventory = list.map((row, idx) => ({
+                id: `inv-new-${idx}`,
+                ...(row as {
+                  characterId: string;
+                  weaponMasterId: string;
+                  slotIndex: number;
+                  quantity: number;
+                }),
+              }));
+            } else if (table === stashItems) {
+              for (const row of list) {
+                const entry = row as {
+                  userId: string;
+                  weaponMasterId: string;
+                  quantity: number;
+                };
+                currentStash.push({
+                  id: `st-${entry.weaponMasterId}`,
+                  ...entry,
+                });
+              }
+            }
+          },
+        }),
+        update: (table: unknown) => ({
+          set: (values: { weight?: number }) => ({
+            where: async () => {
+              if (table === characters && values.weight !== undefined) {
+                updatedWeight = values.weight;
+              }
+            },
+          }),
+        }),
+      }),
+  );
+
+  const response = await syncLoadoutWithStash(database, "u1", "c1", {
+    equipment: [{ weaponMasterId: rifle.id, slotIndex: 0 }],
+    inventory: [],
+  });
+
+  assert.deepEqual(lockCalls, ["lockUser", "lockCharacter"]);
+  assert.equal(response.status, "success");
+  assert.equal(response.weight, 5);
+  assert.equal(response.equipment.length, 1);
+  assert.equal(response.equipment[0]?.weaponMaster?.id, rifle.id);
+  assert.equal(response.stash.length, 1);
+  assert.equal(response.stash[0]?.weaponMasterId, sword.id);
+  assert.equal(response.stash[0]?.quantity, 1);
+});
+
+test("syncLoadoutWithStash는 탐사 중(409), 타 유저 소유(403), 수량 초과(400), 중량 초과(400), 소모품 장착(400)을 거부하고 DB를 변경하지 않는다", async (t) => {
+  const sword = {
+    id: "wpn-sword",
+    name: "단검",
+    iconKey: "sword",
+    weight: 4,
+    value: 100,
+    damage: 10,
+    staminaCost: 2,
+    cooldownTicks: 3,
+    castTicks: 1,
+    description: null,
+    effect: null,
+  };
+  const heavyArmor = {
+    id: "wpn-heavy",
+    name: "중갑",
+    iconKey: "heavy",
+    weight: 12,
+    value: 200,
+    damage: 1,
+    staminaCost: 1,
+    cooldownTicks: 1,
+    castTicks: 1,
+    description: null,
+    effect: null,
+  };
+  const bandage = {
+    id: "cons-bandage",
+    name: "붕대",
+    iconKey: "bandage",
+    weight: 1,
+    value: 30,
+    damage: 0,
+    staminaCost: 0,
+    cooldownTicks: 0,
+    castTicks: 0,
+    description: null,
+    effect: { itemKind: "CONSUMABLE", consumable: { hpRestore: 20 } },
+  };
+  const masters = [sword, heavyArmor, bandage];
+
+  async function expectRejectedWithoutMutation(options: {
+    userId: string;
+    characterOwnerId?: string;
+    isRaiding?: boolean;
+    otherRaiding?: boolean;
+    maxWeight?: number;
+    input: {
+      equipment: { weaponMasterId: string; slotIndex: number }[];
+      inventory: {
+        weaponMasterId: string;
+        slotIndex: number;
+        quantity: number;
+      }[];
+    };
+    expectedStatus: number;
+  }) {
+    const database = createTestDb();
+    t.after(() => database.$disconnect());
+    let writes = 0;
+
+    Reflect.set(
+      database,
+      "transaction",
+      async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          execute: async () => [],
+          query: {
+            characters: {
+              findFirst: async () => ({
+                id: "c1",
+                userId: options.characterOwnerId ?? "u1",
+                maxWeight: options.maxWeight ?? 10,
+                weight: 4,
+                isRaiding: options.isRaiding ?? false,
+                activeRaid: null,
+              }),
+              findMany: async () =>
+                options.otherRaiding ? [{ id: "c2" }] : [],
+            },
+            stashItems: {
+              findMany: async () => [
+                {
+                  id: "st-heavy",
+                  userId: "u1",
+                  weaponMasterId: heavyArmor.id,
+                  quantity: 1,
+                },
+                {
+                  id: "st-bandage",
+                  userId: "u1",
+                  weaponMasterId: bandage.id,
+                  quantity: 2,
+                },
+              ],
+            },
+            characterWeapons: {
+              findMany: async () => [
+                {
+                  id: "cw-1",
+                  characterId: "c1",
+                  weaponMasterId: sword.id,
+                  slotIndex: 0,
+                },
+              ],
+            },
+            raidInventoryItems: {
+              findMany: async () => [],
+            },
+            weaponMasters: {
+              findMany: async () => masters,
+            },
+          },
+          delete: () => ({
+            where: async () => {
+              writes++;
+            },
+          }),
+          insert: () => ({
+            values: async () => {
+              writes++;
+            },
+          }),
+          update: () => ({
+            set: () => ({
+              where: async () => {
+                writes++;
+              },
+            }),
+          }),
+        }),
+    );
+
+    await assert.rejects(
+      () => syncLoadoutWithStash(database, options.userId, "c1", options.input),
+      (error: unknown) =>
+        error instanceof InventoryError &&
+        error.statusCode === options.expectedStatus,
+    );
+    assert.equal(writes, 0);
+  }
+
+  // 1. 탐사 중 캐릭터 (409)
+  await expectRejectedWithoutMutation({
+    userId: "u1",
+    isRaiding: true,
+    input: { equipment: [], inventory: [] },
+    expectedStatus: 409,
+  });
+
+  // 1b. 같은 계정의 다른 캐릭터가 탐사 중 (409)
+  await expectRejectedWithoutMutation({
+    userId: "u1",
+    otherRaiding: true,
+    input: { equipment: [], inventory: [] },
+    expectedStatus: 409,
+  });
+
+  // 2. 타 유저 소유 캐릭터 (403)
+  await expectRejectedWithoutMutation({
+    userId: "other-user",
+    characterOwnerId: "u1",
+    input: { equipment: [], inventory: [] },
+    expectedStatus: 403,
+  });
+
+  // 3. 수량 초과 (400)
+  await expectRejectedWithoutMutation({
+    userId: "u1",
+    input: {
+      equipment: [
+        { weaponMasterId: sword.id, slotIndex: 0 },
+        { weaponMasterId: sword.id, slotIndex: 1 },
+      ],
+      inventory: [],
+    },
+    expectedStatus: 400,
+  });
+
+  // 4. 중량 초과 (400)
+  await expectRejectedWithoutMutation({
+    userId: "u1",
+    maxWeight: 10,
+    input: {
+      equipment: [{ weaponMasterId: heavyArmor.id, slotIndex: 0 }],
+      inventory: [],
+    },
+    expectedStatus: 400,
+  });
+
+  // 5. 소모품 장착 시도 (400)
+  await expectRejectedWithoutMutation({
+    userId: "u1",
+    input: {
+      equipment: [{ weaponMasterId: bandage.id, slotIndex: 0 }],
+      inventory: [],
+    },
+    expectedStatus: 400,
+  });
+});
+
+test("POST /character/:characterId/loadout/sync 라우트는 소유권(403)과 탐사 중(409) 오류를 매핑한다", async (t) => {
+  const database = createTestDb();
+  const app = buildApp({ database, logger: false });
+  t.after(() => app.close());
+
+  Reflect.set(database.query.users, "findFirst", async () => ({
+    id: "test-user",
+  }));
+  Reflect.set(database.query.characters, "findFirst", async () => ({
+    userId: "other-user",
+  }));
+
+  const forbidden = await app.inject({
+    method: "POST",
+    url: "/character/c/loadout/sync",
+    headers: { "x-dev-user-id": "test-user" },
+    payload: { equipment: [], inventory: [] },
+  });
+  assert.equal(forbidden.statusCode, 403);
+
+  Reflect.set(database.query.characters, "findFirst", async () => ({
+    userId: "test-user",
+  }));
+  Reflect.set(database, "transaction", async () => {
+    throw new InventoryError("Stash is unavailable during a raid", 409);
+  });
+
+  const conflict = await app.inject({
+    method: "POST",
+    url: "/character/c/loadout/sync",
+    headers: { "x-dev-user-id": "test-user" },
+    payload: { equipment: [], inventory: [] },
+  });
+  assert.equal(conflict.statusCode, 409);
 });

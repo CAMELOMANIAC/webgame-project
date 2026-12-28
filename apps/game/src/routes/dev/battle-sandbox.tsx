@@ -492,6 +492,7 @@ function BattleSandboxContent() {
               <button
                 key={preset.id}
                 type="button"
+                aria-pressed={activePresetId === preset.id}
                 className={styles.presetButton({
                   active: activePresetId === preset.id,
                 })}
@@ -508,9 +509,13 @@ function BattleSandboxContent() {
             <div className={styles.teamCard}>
               <h2 className={styles.sectionTitle}>PLAYER (TEAM A)</h2>
               <div className={styles.statRow}>
-                <span className={styles.statLabel}>HP</span>
+                <label htmlFor="sandbox-player-hp" className={styles.statLabel}>
+                  HP
+                </label>
                 <input
+                  id="sandbox-player-hp"
                   type="number"
+                  aria-label="플레이어 HP"
                   className={styles.numberInput}
                   min={10}
                   max={2000}
@@ -523,8 +528,15 @@ function BattleSandboxContent() {
               <div className={styles.slotList}>
                 {playerSlots.map((slotId, idx) => (
                   <div key={`p-slot-${idx}`} className={styles.slotRow}>
-                    <span className={styles.slotIndex}>0{idx + 1}</span>
+                    <label
+                      htmlFor={`sandbox-player-slot-${idx + 1}`}
+                      className={styles.slotIndex}
+                    >
+                      0{idx + 1}
+                    </label>
                     <select
+                      id={`sandbox-player-slot-${idx + 1}`}
+                      aria-label={`플레이어 무기 슬롯 ${idx + 1}`}
                       className={styles.select}
                       value={slotId ?? ""}
                       onChange={(e) =>
@@ -550,9 +562,13 @@ function BattleSandboxContent() {
             <div className={styles.teamCard}>
               <h2 className={styles.sectionTitle}>ENEMY (TEAM B)</h2>
               <div className={styles.statRow}>
-                <span className={styles.statLabel}>HP</span>
+                <label htmlFor="sandbox-enemy-hp" className={styles.statLabel}>
+                  HP
+                </label>
                 <input
+                  id="sandbox-enemy-hp"
                   type="number"
+                  aria-label="적 HP"
                   className={styles.numberInput}
                   min={10}
                   max={2000}
@@ -565,8 +581,15 @@ function BattleSandboxContent() {
               <div className={styles.slotList}>
                 {enemySlots.map((slotId, idx) => (
                   <div key={`e-slot-${idx}`} className={styles.slotRow}>
-                    <span className={styles.slotIndex}>0{idx + 1}</span>
+                    <label
+                      htmlFor={`sandbox-enemy-slot-${idx + 1}`}
+                      className={styles.slotIndex}
+                    >
+                      0{idx + 1}
+                    </label>
                     <select
+                      id={`sandbox-enemy-slot-${idx + 1}`}
+                      aria-label={`적 무기 슬롯 ${idx + 1}`}
                       className={styles.select}
                       value={slotId ?? ""}
                       onChange={(e) => updateSlot("enemy", idx, e.target.value)}
@@ -596,7 +619,11 @@ function BattleSandboxContent() {
           </button>
         </div>
 
-        {error && <p className={styles.errorText}>{error}</p>}
+        {error && (
+          <p className={styles.errorText} role="alert">
+            {error}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -425,7 +425,7 @@ export const ghostSnapshots = pgTable(
     variantId: text("variantId"),
   },
   (table) => [
-    index("GhostSnapshot_raidId_time_nodeId_idx").on(
+    uniqueIndex("GhostSnapshot_raidId_time_nodeId_key").on(
       table.raidId,
       table.time,
       table.nodeId,

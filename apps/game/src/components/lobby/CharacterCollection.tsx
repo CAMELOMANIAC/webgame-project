@@ -2,7 +2,9 @@ import { calculateLiveBaseRecovery } from "@webgame/types";
 import { useAtomValue } from "jotai";
 import { useEffect, useState } from "react";
 
+import { resolveSurvivorPortrait } from "@/assets/survivorPortraits";
 import { pendingNavigationAtom } from "@/atoms/pendingNavigationAtom";
+import { SurvivorPortraitFallback } from "@/components/common/SurvivorPortraitFallback";
 import { useRecoveryClock } from "@/utils/hooks/useBaseRecovery";
 import {
   useCharacterCollectionActions,
@@ -11,7 +13,6 @@ import {
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { STAT_LABELS } from "@/utils/uiCopy";
 
-import defaultSurvivorPortrait from "../../assets/survivor-portrait-tranparent.png";
 import * as styles from "./CharacterCollection.css";
 
 export default function CharacterCollection({
@@ -100,6 +101,7 @@ export default function CharacterCollection({
             serverTime: character.serverTime,
             elapsedSinceResponseMs,
           });
+          const portrait = resolveSurvivorPortrait(character);
           return (
             <Card
               key={character.id}
@@ -120,11 +122,22 @@ export default function CharacterCollection({
             >
               <div className={styles.portraitLayer} aria-hidden="true">
                 <div className={styles.portraitWrap({ expanded: isExpanded })}>
-                  <img
-                    src={defaultSurvivorPortrait}
-                    alt=""
-                    className={styles.portraitImage({ state: cardState })}
-                  />
+                  {portrait.kind === "image" ? (
+                    <img
+                      src={portrait.src}
+                      alt=""
+                      className={styles.portraitImage({ state: cardState })}
+                    />
+                  ) : (
+                    <SurvivorPortraitFallback
+                      monogram={portrait.monogram}
+                      code={portrait.code}
+                      variantKey={portrait.variantKey}
+                      tone="dark"
+                      state={cardState}
+                      compact={!isExpanded}
+                    />
+                  )}
                 </div>
               </div>
               <div

@@ -18,6 +18,7 @@ import {
   ApiError,
   requestJsonWithTimeout,
   SESSION_REQUIRED_MESSAGE,
+  shouldResyncCharacterOnRaidError,
 } from "../request";
 import { raidActionInput } from "./raidSessionUtils";
 import { characterKey } from "./useCharacterCollection";
@@ -30,6 +31,7 @@ export interface RaidActionParamsBase extends Partial<RaidActionInput> {
 interface RaidActionMutationBaseOptions<TResult extends { raid: RaidView }> {
   endpoint: string;
   getExtraRawPatch?: (result: TResult) => Partial<CharacterResponse>;
+  suppressErrorToast?: boolean;
 }
 
 export interface AlwaysClearRaidActionOptions<
@@ -78,6 +80,7 @@ export function useRaidActionMutation<
   const setIsInventoryDirty = useSetAtom(isInventoryDirtyAtom);
 
   return useMutation<RaidActionMutationResult<TResponse>, Error, TParams>({
+    meta: options.suppressErrorToast ? { suppressErrorToast: true } : undefined,
     mutationFn: async (params) => {
       if (!userId) {
         throw new ApiError(SESSION_REQUIRED_MESSAGE, 401, "AUTH_REQUIRED");
@@ -160,6 +163,13 @@ export function useRaidActionMutation<
       void queryClient.invalidateQueries({
         queryKey: characterKey(userId, params.characterId),
       });
+    },
+    onError: (error, params) => {
+      if (userId && shouldResyncCharacterOnRaidError(error)) {
+        void queryClient.invalidateQueries({
+          queryKey: characterKey(userId, params.characterId),
+        });
+      }
     },
   });
 }
