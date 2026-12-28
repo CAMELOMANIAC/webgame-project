@@ -21,6 +21,7 @@ import {
   MoveItemSchema,
   putManyInBackpack,
   reconcileLoadoutWithStash,
+  removeManyFromStash,
   SlotsSchema,
   type Tx,
   unequipOtherCharactersEquipment,
@@ -607,6 +608,103 @@ test("writeStashQuantities와 mergeManyIntoStash는 빈 입력에서 쿼리를 �
   assert.equal(largeCounts.stashFindMany, 1);
   assert.equal(largeCounts.stashUpdate, 1);
   assert.equal(largeCounts.stashInsert, 1);
+});
+
+test("removeManyFromStash는 빈 입력·다중 차감·중복 행 정리·부족 시 무변경·O(1) 쿼리를 보장한다", async () => {
+  // 빈 입력은 쿼리 0회로 true 반환
+  const emptyMock = createStashMockTx([]);
+  assert.equal(await removeManyFromStash(emptyMock.tx, "u1", []), true);
+  assert.equal(emptyMock.counts.stashFindMany, 0);
+  assert.equal(emptyMock.counts.stashUpdate, 0);
+  assert.equal(emptyMock.counts.stashDelete, 0);
+
+  // 다중 아이템 차감 + 중복 행 정리 + 0 수량 삭제
+  const dedupMock = createStashMockTx([
+    { id: "row-b", userId: "u1", weaponMasterId: "wpn-1", quantity: 3 },
+    { id: "row-a", userId: "u1", weaponMasterId: "wpn-1", quantity: 2 },
+    { id: "row-c", userId: "u1", weaponMasterId: "wpn-2", quantity: 4 },
+  ]);
+  const ok = await removeManyFromStash(dedupMock.tx, "u1", [
+    { weaponMasterId: "wpn-1", quantity: 1 },
+    { weaponMasterId: "wpn-1", quantity: 2 },
+    { weaponMasterId: "wpn-2", quantity: 4 },
+  ]);
+  assert.equal(ok, true);
+  assert.equal(dedupMock.counts.stashFindMany, 1);
+  assert.equal(dedupMock.counts.stashUpdate, 1);
+  assert.equal(dedupMock.counts.stashDelete, 1);
+  assert.equal(dedupMock.counts.stashInsert, 0);
+
+  // 하나라도 수량 부족(중복 항목 합산 포함)이면 false 반환 및 쓰기 0회
+  const shortMock = createStashMockTx([
+    { id: "row-1", userId: "u1", weaponMasterId: "wpn-1", quantity: 3 },
+    { id: "row-2", userId: "u1", weaponMasterId: "wpn-2", quantity: 5 },
+  ]);
+  assert.equal(
+    await removeManyFromStash(shortMock.tx, "u1", [
+      { weaponMasterId: "wpn-2", quantity: 2 },
+      { weaponMasterId: "wpn-1", quantity: 2 },
+      { weaponMasterId: "wpn-1", quantity: 2 },
+    ]),
+    false,
+  );
+  assert.equal(shortMock.counts.stashFindMany, 1);
+  assert.equal(shortMock.counts.stashUpdate, 0);
+  assert.equal(shortMock.counts.stashDelete, 0);
+  assert.equal(shortMock.counts.stashInsert, 0);
+
+  // 잘못된 수량 검증
+  await assert.rejects(
+    () =>
+      removeManyFromStash(shortMock.tx, "u1", [
+        { weaponMasterId: "wpn-1", quantity: 0 },
+      ]),
+    InventoryError,
+  );
+  await assert.rejects(
+    () =>
+      removeManyFromStash(shortMock.tx, "u1", [
+        { weaponMasterId: "wpn-1", quantity: -1 },
+      ]),
+    InventoryError,
+  );
+
+  // 아이템 수가 2개 → 20개로 늘어도 쿼리 수는 O(1) 상수 유지
+  const measureRemoveQueries = async (count: number) => {
+    const existing: StashItem[] = [
+      ...Array.from({ length: count }, (_, idx) => ({
+        id: `keep-${idx}`,
+        userId: "u1",
+        weaponMasterId: `keep-${idx}`,
+        quantity: 5,
+      })),
+      ...Array.from({ length: count }, (_, idx) => ({
+        id: `zero-${idx}`,
+        userId: "u1",
+        weaponMasterId: `zero-${idx}`,
+        quantity: 2,
+      })),
+    ];
+    const m = createStashMockTx(existing);
+    const entries = [
+      ...Array.from({ length: count }, (_, idx) => ({
+        weaponMasterId: `keep-${idx}`,
+        quantity: 2,
+      })),
+      ...Array.from({ length: count }, (_, idx) => ({
+        weaponMasterId: `zero-${idx}`,
+        quantity: 2,
+      })),
+    ];
+    assert.equal(await removeManyFromStash(m.tx, "u1", entries), true);
+    return m.counts;
+  };
+  const smallRemove = await measureRemoveQueries(2);
+  const largeRemove = await measureRemoveQueries(20);
+  assert.deepEqual(largeRemove, smallRemove);
+  assert.equal(largeRemove.stashFindMany, 1);
+  assert.equal(largeRemove.stashUpdate, 1);
+  assert.equal(largeRemove.stashDelete, 1);
 });
 
 test("putManyInBackpack은 입력 순서대로 슬롯을 할당하고 검증·O(1) 배치 쿼리를 유지한다", async () => {
