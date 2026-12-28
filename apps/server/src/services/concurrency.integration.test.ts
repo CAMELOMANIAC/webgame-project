@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { resolveNpcAutoBuyMaxUnitPrice } from "@webgame/types";
 import { eq, inArray, sql } from "drizzle-orm";
 import {
   characterWeapons,
@@ -454,5 +455,174 @@ test("실제 DB: 만료 경매 50건이 있어도 getMarketState는 정산 쓰�
     await db
       .delete(marketListings)
       .where(eq(marketListings.weaponMasterId, fixture.weapon.id));
+  }
+});
+
+test("실제 DB: 병렬 settleExpiredAuctions가 동일 판매자·입찰자가 겹치는 다수 경매의 크레딧과 창고 수량을 중복 없이 정확히 합산한다", async (t) => {
+  const sellerA = await integrationFixture(t, 100);
+  const sellerB = await integrationFixture(t, 100);
+  const bidderA = await integrationFixture(t, 100);
+  const bidderB = await integrationFixture(t, 100);
+  const { db } = sellerA;
+
+  const initialCredits = 1_000;
+  await db
+    .update(users)
+    .set({ credits: initialCredits })
+    .where(
+      inArray(users.id, [
+        sellerA.user.id,
+        sellerB.user.id,
+        bidderA.user.id,
+        bidderB.user.id,
+      ]),
+    );
+
+  const past = new Date(Date.now() - 60_000);
+  const autoBuyPrice = resolveNpcAutoBuyMaxUnitPrice(sellerA.weapon.value);
+  const highReturnPrice = autoBuyPrice * 3 + 100;
+  // 1) sellerA -> bidderA 낙찰 6건 (각 150크레딧, 수량 2)
+  // 2) sellerA -> bidderB 낙찰 6건 (각 200크레딧, 수량 1)
+  // 3) sellerB -> bidderA 낙찰 6건 (각 250크레딧, 수량 1)
+  // 4) sellerA 무입찰 저가(autoBuyPrice) NPC 자동 매입 4건
+  // 5) sellerB 무입찰 고가(highReturnPrice) 유찰 반환 4건 (각 수량 3)
+  // 6) NPC 매물 만료 4건
+  // 총 30건
+  const listingsToInsert = [
+    ...Array.from({ length: 6 }, () => ({
+      sellerUserId: sellerA.user.id,
+      isNpcSeller: false,
+      weaponMasterId: sellerA.weapon.id,
+      quantity: 2,
+      startingBid: 100,
+      currentBid: 150,
+      highestBidderUserId: bidderA.user.id,
+      bidCount: 1,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: past,
+    })),
+    ...Array.from({ length: 6 }, () => ({
+      sellerUserId: sellerA.user.id,
+      isNpcSeller: false,
+      weaponMasterId: sellerA.weapon.id,
+      quantity: 1,
+      startingBid: 100,
+      currentBid: 200,
+      highestBidderUserId: bidderB.user.id,
+      bidCount: 1,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: past,
+    })),
+    ...Array.from({ length: 6 }, () => ({
+      sellerUserId: sellerB.user.id,
+      isNpcSeller: false,
+      weaponMasterId: sellerA.weapon.id,
+      quantity: 1,
+      startingBid: 100,
+      currentBid: 250,
+      highestBidderUserId: bidderA.user.id,
+      bidCount: 1,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: past,
+    })),
+    ...Array.from({ length: 4 }, () => ({
+      sellerUserId: sellerA.user.id,
+      isNpcSeller: false,
+      weaponMasterId: sellerA.weapon.id,
+      quantity: 1,
+      startingBid: autoBuyPrice,
+      currentBid: null,
+      highestBidderUserId: null,
+      bidCount: 0,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: past,
+    })),
+    ...Array.from({ length: 4 }, () => ({
+      sellerUserId: sellerB.user.id,
+      isNpcSeller: false,
+      weaponMasterId: sellerA.weapon.id,
+      quantity: 3,
+      startingBid: highReturnPrice,
+      currentBid: null,
+      highestBidderUserId: null,
+      bidCount: 0,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: past,
+    })),
+    ...Array.from({ length: 4 }, () => ({
+      sellerUserId: null,
+      isNpcSeller: true,
+      weaponMasterId: sellerA.weapon.id,
+      quantity: 1,
+      startingBid: 100,
+      currentBid: null,
+      highestBidderUserId: null,
+      bidCount: 0,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: past,
+    })),
+  ];
+
+  await db.insert(marketListings).values(listingsToInsert);
+
+  try {
+    const settled = await settleExpiredAuctions(db, new Date());
+    assert.equal(settled, 30);
+
+    // 재호출 시 중복 정산이 발생하지 않아야 한다.
+    const secondPass = await settleExpiredAuctions(db, new Date());
+    assert.equal(secondPass, 0);
+
+    const userRows = await db.query.users.findMany({
+      where: inArray(users.id, [
+        sellerA.user.id,
+        sellerB.user.id,
+        bidderA.user.id,
+        bidderB.user.id,
+      ]),
+      columns: { id: true, credits: true },
+    });
+    const creditsById = new Map(userRows.map((u) => [u.id, u.credits]));
+    // sellerA: initialCredits + 6*150 + 6*200 + 4*autoBuyPrice
+    assert.equal(
+      creditsById.get(sellerA.user.id),
+      initialCredits + 900 + 1200 + 4 * autoBuyPrice,
+    );
+    // sellerB: 1000 + 6*250 = 2500
+    assert.equal(creditsById.get(sellerB.user.id), initialCredits + 1500);
+    assert.equal(creditsById.get(bidderA.user.id), initialCredits);
+    assert.equal(creditsById.get(bidderB.user.id), initialCredits);
+
+    const stashRows = await db.query.stashItems.findMany({
+      where: eq(stashItems.weaponMasterId, sellerA.weapon.id),
+    });
+    const qtyByUser = new Map<string, number>();
+    for (const row of stashRows) {
+      qtyByUser.set(
+        row.userId,
+        (qtyByUser.get(row.userId) ?? 0) + row.quantity,
+      );
+    }
+    // bidderA: 6*2 + 6*1 = 18
+    assert.equal(qtyByUser.get(bidderA.user.id), 18);
+    // bidderB: 6*1 = 6
+    assert.equal(qtyByUser.get(bidderB.user.id), 6);
+    // sellerB 유찰 반환: 4*3 = 12
+    assert.equal(qtyByUser.get(sellerB.user.id), 12);
+    // sellerA: 0
+    assert.equal(qtyByUser.get(sellerA.user.id) ?? 0, 0);
+  } finally {
+    await db
+      .delete(marketListings)
+      .where(eq(marketListings.weaponMasterId, sellerA.weapon.id));
+    await db
+      .delete(stashItems)
+      .where(eq(stashItems.weaponMasterId, sellerA.weapon.id));
   }
 });

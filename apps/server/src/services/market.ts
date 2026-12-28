@@ -48,7 +48,8 @@ import {
   lockUserWithCredits,
 } from "./locks";
 
-const AUCTION_SETTLEMENT_BATCH_LIMIT = 50;
+export const AUCTION_SETTLEMENT_BATCH_LIMIT = 50;
+export const AUCTION_SETTLEMENT_CONCURRENCY = 5;
 
 export const CreateMarketListingSchema = z.object({
   weaponMasterId: z.string().min(1),
@@ -192,98 +193,123 @@ export async function settleExpiredAuctions(
 
   if (!hasExpired) return 0;
 
+  let remainingBudget = AUCTION_SETTLEMENT_BATCH_LIMIT;
   let settledCount = 0;
-  for (let index = 0; index < AUCTION_SETTLEMENT_BATCH_LIMIT; index += 1) {
-    const outcome = await withInventoryTransaction(database, async (tx) => {
-      const claimedId = await claimExpiredMarketListing(tx, now);
-      if (!claimedId) {
-        return null;
-      }
 
-      const listing = await tx.query.marketListings.findFirst({
-        where: eq(marketListings.id, claimedId),
-        with: { weaponMaster: true },
-      });
-      if (!listing || listing.status !== "ACTIVE" || listing.endsAt > now) {
-        return false;
-      }
+  const runWorker = async (): Promise<void> => {
+    while (remainingBudget > 0) {
+      remainingBudget -= 1;
+      let claimedListingId: string | null = null;
+      try {
+        const outcome = await withInventoryTransaction(database, async (tx) => {
+          const claimedId = await claimExpiredMarketListing(tx, now);
+          claimedListingId = claimedId;
+          if (!claimedId) {
+            return null;
+          }
 
-      const requiredUserIds: string[] = [];
-      if (listing.highestBidderUserId) {
-        requiredUserIds.push(listing.highestBidderUserId);
-      }
-      if (!listing.isNpcSeller && listing.sellerUserId) {
-        requiredUserIds.push(listing.sellerUserId);
-      }
-      const lockedCredits = await lockUsersWithCredits(tx, requiredUserIds);
+          const listing = await tx.query.marketListings.findFirst({
+            where: eq(marketListings.id, claimedId),
+            with: { weaponMaster: true },
+          });
+          if (!listing || listing.status !== "ACTIVE" || listing.endsAt > now) {
+            return false;
+          }
 
-      const catalog = getCatalogItemById(listing.weaponMasterId);
-      const itemValue = catalog?.value ?? listing.weaponMaster.value;
+          const requiredUserIds: string[] = [];
+          if (listing.highestBidderUserId) {
+            requiredUserIds.push(listing.highestBidderUserId);
+          }
+          if (!listing.isNpcSeller && listing.sellerUserId) {
+            requiredUserIds.push(listing.sellerUserId);
+          }
+          const lockedCredits = await lockUsersWithCredits(tx, requiredUserIds);
 
-      if (listing.highestBidderUserId && listing.currentBid !== null) {
-        await mergeIntoStash(
-          tx,
-          listing.highestBidderUserId,
-          listing.weaponMasterId,
-          listing.quantity,
-        );
-        if (!listing.isNpcSeller && listing.sellerUserId) {
-          const sellerCredits = lockedCredits.get(listing.sellerUserId) ?? 0;
-          await tx
-            .update(users)
-            .set({ credits: sellerCredits + listing.currentBid })
-            .where(eq(users.id, listing.sellerUserId));
-        }
-        await tx
-          .update(marketListings)
-          .set({ status: "SOLD", settledByNpc: false })
-          .where(eq(marketListings.id, listing.id));
-        return true;
-      }
+          const catalog = getCatalogItemById(listing.weaponMasterId);
+          const itemValue = catalog?.value ?? listing.weaponMaster.value;
 
-      if (!listing.isNpcSeller && listing.sellerUserId) {
-        const autoBuyThreshold =
-          resolveNpcAutoBuyMaxUnitPrice(itemValue) * listing.quantity;
-        if (listing.startingBid <= autoBuyThreshold) {
-          const sellerCredits = lockedCredits.get(listing.sellerUserId) ?? 0;
-          await tx
-            .update(users)
-            .set({ credits: sellerCredits + listing.startingBid })
-            .where(eq(users.id, listing.sellerUserId));
-          await tx
-            .update(marketListings)
-            .set({
-              status: "SOLD",
-              currentBid: listing.startingBid,
-              settledByNpc: true,
-            })
-            .where(eq(marketListings.id, listing.id));
-        } else {
-          await mergeIntoStash(
-            tx,
-            listing.sellerUserId,
-            listing.weaponMasterId,
-            listing.quantity,
-          );
+          if (listing.highestBidderUserId && listing.currentBid !== null) {
+            await mergeIntoStash(
+              tx,
+              listing.highestBidderUserId,
+              listing.weaponMasterId,
+              listing.quantity,
+            );
+            if (!listing.isNpcSeller && listing.sellerUserId) {
+              const sellerCredits =
+                lockedCredits.get(listing.sellerUserId) ?? 0;
+              await tx
+                .update(users)
+                .set({ credits: sellerCredits + listing.currentBid })
+                .where(eq(users.id, listing.sellerUserId));
+            }
+            await tx
+              .update(marketListings)
+              .set({ status: "SOLD", settledByNpc: false })
+              .where(eq(marketListings.id, listing.id));
+            return true;
+          }
+
+          if (!listing.isNpcSeller && listing.sellerUserId) {
+            const autoBuyThreshold =
+              resolveNpcAutoBuyMaxUnitPrice(itemValue) * listing.quantity;
+            if (listing.startingBid <= autoBuyThreshold) {
+              const sellerCredits =
+                lockedCredits.get(listing.sellerUserId) ?? 0;
+              await tx
+                .update(users)
+                .set({ credits: sellerCredits + listing.startingBid })
+                .where(eq(users.id, listing.sellerUserId));
+              await tx
+                .update(marketListings)
+                .set({
+                  status: "SOLD",
+                  currentBid: listing.startingBid,
+                  settledByNpc: true,
+                })
+                .where(eq(marketListings.id, listing.id));
+            } else {
+              await mergeIntoStash(
+                tx,
+                listing.sellerUserId,
+                listing.weaponMasterId,
+                listing.quantity,
+              );
+              await tx
+                .update(marketListings)
+                .set({ status: "EXPIRED", settledByNpc: false })
+                .where(eq(marketListings.id, listing.id));
+            }
+            return true;
+          }
+
           await tx
             .update(marketListings)
             .set({ status: "EXPIRED", settledByNpc: false })
             .where(eq(marketListings.id, listing.id));
+          return true;
+        });
+        if (outcome === null) {
+          return;
         }
-        return true;
+        if (outcome) {
+          settledCount += 1;
+        }
+      } catch (error) {
+        console.error(
+          `[settleExpiredAuctions] failed to settle listing=${claimedListingId ?? "unknown"}`,
+          error,
+        );
       }
-
-      await tx
-        .update(marketListings)
-        .set({ status: "EXPIRED", settledByNpc: false })
-        .where(eq(marketListings.id, listing.id));
-      return true;
-    });
-    if (outcome === null) {
-      break;
     }
-    if (outcome) {
-      settledCount += 1;
+  };
+
+  const results = await Promise.allSettled(
+    Array.from({ length: AUCTION_SETTLEMENT_CONCURRENCY }, () => runWorker()),
+  );
+  for (const result of results) {
+    if (result.status === "rejected") {
+      console.error("[settleExpiredAuctions] worker failed", result.reason);
     }
   }
 
