@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   BASE_RECOVERY_RULES,
   CENTRAL_EXTRACTION_NODE_ID,
+  GENE_AMPOULE_BY_DEFINITION_ID,
 } from "@webgame/types";
 import { and, eq } from "drizzle-orm";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
@@ -311,6 +312,13 @@ for (const lethal of [false, true])
       );
     } else {
       assert.equal(result.raid.exploration?.pendingLoot?.length, 1);
+      const droppedLoot = result.raid.exploration?.pendingLoot?.[0];
+      assert.ok(droppedLoot);
+      const allowedRewardIds = new Set<string>([
+        source.weapon.id,
+        ...Object.values(GENE_AMPOULE_BY_DEFINITION_ID),
+      ]);
+      assert.equal(allowedRewardIds.has(droppedLoot.weaponMasterId), true);
       const claimed = await executeRaidLootAction(
         player.db,
         player.user.id,
@@ -355,7 +363,7 @@ for (const lethal of [false, true])
           await player.db.query.stashItems.findFirst({
             where: and(
               eq(stashItems.userId, player.user.id),
-              eq(stashItems.weaponMasterId, source.weapon.id),
+              eq(stashItems.weaponMasterId, droppedLoot.weaponMasterId),
             ),
           })
         )?.quantity,
