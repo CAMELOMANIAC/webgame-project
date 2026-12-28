@@ -372,6 +372,14 @@ export const numberInput = style({
   },
 });
 
+export const numberInputInvalid = style({
+  borderColor: vars.color.negative,
+  ":focus": {
+    outline: "none",
+    borderColor: vars.color.negative,
+  },
+});
+
 export const qtyStepper = style({
   display: "inline-flex",
   alignItems: "center",
@@ -494,26 +502,10 @@ export const primaryBtn = style({
   },
 });
 
-export const bidActionGroup = style({
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-end",
-  gap: "4px",
-});
-
 export const bidControlRow = style({
   display: "flex",
   alignItems: "center",
   gap: "6px",
-});
-
-export const validationHint = style({
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  fontWeight: 500,
-  fontVariantNumeric: "tabular-nums",
-  color: vars.color.negative,
-  lineHeight: 1.25,
 });
 
 export const emptyState = style({
