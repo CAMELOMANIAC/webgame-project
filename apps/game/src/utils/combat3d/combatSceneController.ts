@@ -447,6 +447,9 @@ export class CombatScene3DController {
     this.focusZoom += (1 - this.focusZoom) * focusLerp;
     this.targetOffsetX += (0 - this.targetOffsetX) * focusLerp;
     this.targetOffsetZ += (0 - this.targetOffsetZ) * focusLerp;
+    if (Math.abs(1 - this.focusZoom) <= 0.001) this.focusZoom = 1;
+    if (Math.abs(this.targetOffsetX) <= 0.02) this.targetOffsetX = 0;
+    if (Math.abs(this.targetOffsetZ) <= 0.02) this.targetOffsetZ = 0;
 
     // Damped shake decay
     if (this.shakeMag > 0.08) {
@@ -467,6 +470,23 @@ export class CombatScene3DController {
       shakeX: this.shakeX,
       shakeY: this.shakeY,
     };
+  }
+
+  public hasActiveAnimations(): boolean {
+    if (!this.group.visible) return false;
+    if (this.vfx.hasActiveEffects()) return true;
+    if (
+      this.shakeMag > 0.08 ||
+      Math.abs(this.focusZoom - 1) > 0.001 ||
+      Math.abs(this.targetOffsetX) > 0.02 ||
+      Math.abs(this.targetOffsetZ) > 0.02
+    ) {
+      return true;
+    }
+    for (const standee of this.standees.values()) {
+      if (standee.hasActiveAnimation()) return true;
+    }
+    return false;
   }
 
   public pickUnitAt(

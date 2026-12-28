@@ -4,7 +4,6 @@ import {
   type BattleLog,
   BUILDING_SCAN_RADIUS,
   classifyPathSegmentRisk,
-  type EnemyNoiseSignal,
   getBuildingDistrict,
   isBuildingLockedDown,
   LOCKDOWN_WARNING_MINUTES,
@@ -15,7 +14,7 @@ import {
   resolveBuildingMaxCraftTier,
 } from "@webgame/types";
 import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from "jotai";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DirectionalLight,
   FogExp2,
@@ -135,6 +134,14 @@ import {
   type NoiseRipple3DController,
 } from "@/utils/map3d/noiseRipple3d";
 import {
+  createNoiseWaveScheduler,
+  type NoiseWaveScheduler,
+} from "@/utils/map3d/noiseWaveScheduler";
+import {
+  createOnDemandRenderScheduler,
+  type OnDemandRenderScheduler,
+} from "@/utils/map3d/renderScheduler";
+import {
   createScanPulse3D,
   type ScanDimTarget,
   type ScanPulse3DController,
@@ -176,12 +183,6 @@ interface CameraTween {
   startTime: number;
   durationMs: number;
   onFinish?: () => void;
-}
-
-interface NoiseWaveController {
-  rafId?: number;
-  timer?: number;
-  retiring: boolean;
 }
 
 const BUILDING_CATEGORY_KO: Record<string, string> = {
@@ -233,13 +234,6 @@ function resolveOutroEndState(
     yaw: 0,
   };
 }
-
-const NOISE_PULSE_SECONDS = 1.1;
-const NOISE_ECHO_DELAY_SECONDS = 0.25;
-const NOISE_ECHO_STRENGTH = 0.55;
-const NOISE_IDLE_MIN_DELAY_MS = 250;
-const NOISE_IDLE_MAX_DELAY_MS = 1450;
-const NOISE_IDLE_JITTER_PX = 8;
 
 const DEFAULT_NODE_RADIUS = 4;
 
@@ -340,10 +334,6 @@ function easeInOutQuad(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
 }
 
-function easeOutCubic(t: number): number {
-  return 1 - (1 - t) ** 3;
-}
-
 interface SceneHandles {
   renderer: WebGLRenderer;
   scene: Scene;
@@ -413,10 +403,11 @@ const MapGraphCanvas = ({
   const scanMaskActiveRef = useRef(false);
   const syncBuildingOverlaysRef = useRef<() => void>(() => undefined);
 
-  const noiseWaveControllersRef = useRef<Map<string, NoiseWaveController>>(
-    new Map(),
-  );
-  const activeNearKeysRef = useRef<Set<string>>(new Set());
+  const renderSchedulerRef = useRef<OnDemandRenderScheduler | null>(null);
+  const noiseSchedulerRef = useRef<NoiseWaveScheduler | null>(null);
+  const requestRender = useCallback(() => {
+    renderSchedulerRef.current?.requestRender();
+  }, []);
 
   const [isSceneReady, setIsSceneReady] = useState(false);
   const focusPlayerTrigger = useAtomValue(focusPlayerTriggerAtom);
@@ -502,22 +493,25 @@ const MapGraphCanvas = ({
     if (handlesRef.current) {
       handlesRef.current.nodesMesh.mesh.visible = showNodes;
       handlesRef.current.hoverOverlay.clear();
+      requestRender();
     }
-  }, [showNodes]);
+  }, [showNodes, requestRender]);
 
   useEffect(() => {
     if (handlesRef.current) {
       handlesRef.current.roadsGroup.group.visible = showEdges;
+      requestRender();
     }
-  }, [showEdges]);
+  }, [showEdges, requestRender]);
 
   useEffect(() => {
     showBuildingsRef.current = showBuildings;
     if (handlesRef.current) {
       handlesRef.current.buildings.group.visible = showBuildings;
       handlesRef.current.hoverOverlay.clear();
+      requestRender();
     }
-  }, [showBuildings]);
+  }, [showBuildings, requestRender]);
 
   const [showDevPanel] = useState(() => {
     if (typeof window !== "undefined") {
@@ -587,14 +581,16 @@ const MapGraphCanvas = ({
           handles.buildings.setCombatXRayBuildings(lastXRayIdsRef.current);
         }
       }
+      requestRender();
     }
-  }, [isCombat, setSelectedCombatantId]);
+  }, [isCombat, requestRender, setSelectedCombatantId]);
 
   const isNavigatingBoolRef = useRef(isNavigating);
   const lockCameraYawRef = useRef(false);
   useEffect(() => {
     isNavigatingBoolRef.current = isNavigating;
-  }, [isNavigating]);
+    requestRender();
+  }, [isNavigating, requestRender]);
 
   const [playerCoords, setPlayerCoords] = useAtom(playerCoordsAtom);
   const playerCoordsRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -644,19 +640,19 @@ const MapGraphCanvas = ({
     });
   };
 
-  const startCameraTween = (
-    end: CameraState3D,
-    durationMs: number,
-    onFinish?: () => void,
-  ) => {
-    cameraTweenRef.current = {
-      start: { ...cameraStateRef.current },
-      end: { ...end },
-      startTime: performance.now(),
-      durationMs: Math.max(1, durationMs),
-      onFinish,
-    };
-  };
+  const startCameraTween = useCallback(
+    (end: CameraState3D, durationMs: number, onFinish?: () => void) => {
+      cameraTweenRef.current = {
+        start: { ...cameraStateRef.current },
+        end: { ...end },
+        startTime: performance.now(),
+        durationMs: Math.max(1, durationMs),
+        onFinish,
+      };
+      requestRender();
+    },
+    [requestRender],
+  );
 
   const cancelCameraTween = () => {
     cameraTweenRef.current = null;
@@ -831,14 +827,15 @@ const MapGraphCanvas = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startNavigationTrigger]);
 
-  const resetHoverHud = () => {
+  const resetHoverHud = useCallback(() => {
     const el = document.getElementById("hud-hover-detail");
     if (el) {
       el.style.display = "none";
       el.innerHTML = "";
     }
     handlesRef.current?.hoverOverlay.clear();
-  };
+    requestRender();
+  }, [requestRender]);
 
   // 1. ResizeObserver로 컨테이너 크기 추적
   useEffect(() => {
@@ -998,12 +995,19 @@ const MapGraphCanvas = ({
     handlesRef.current = handles;
     setIsSceneReady(true);
 
-    let rafId = 0;
     let lastTime = performance.now();
+    let isContinuous = false;
 
-    const renderLoop = (now: number) => {
-      rafId = requestAnimationFrame(renderLoop);
-      const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
+    const noiseScheduler = createNoiseWaveScheduler({
+      ripple: noiseRipple,
+      requestRender,
+    });
+    noiseSchedulerRef.current = noiseScheduler;
+
+    const renderFrame = (now: number): boolean => {
+      const dt = isContinuous
+        ? Math.min(0.1, Math.max(0, (now - lastTime) / 1000))
+        : 0;
       lastTime = now;
 
       const state = cameraStateRef.current;
@@ -1103,10 +1107,17 @@ const MapGraphCanvas = ({
         lockdownWarning.setPulseAlpha(0.15 + 0.63 * pulse);
       }
 
-      // 4.5. 건물 스캔 펄스 & 발견 단발 핑 업데이트
+      // 4.5. 건물 스캔 펄스, 발견 단발 핑, 공용 적 소음 리플 업데이트
+      let scanPulseActive = false;
+      let revealPingsActive = false;
+      let noisePulsingActive = false;
       if (!isCombatRef.current) {
-        scanPulse.update(now);
-        buildingsRes.updateRevealPings(now);
+        scanPulseActive = scanPulse.update(now);
+        revealPingsActive = buildingsRes.updateRevealPings(now);
+        noisePulsingActive = noiseScheduler.update(
+          now,
+          navigatingStateRef.current,
+        );
       }
 
       // 5. 카메라·안개·오버레이 크기 동기화
@@ -1150,12 +1161,45 @@ const MapGraphCanvas = ({
       districts.updateLabelScale(DEFAULT_NAV_SCALE / Math.max(0.5, eqScale));
 
       renderer.render(scene, camera);
+
+      const keepRunning =
+        cameraTweenRef.current !== null ||
+        (isNavigatingBoolRef.current && !isCombatRef.current) ||
+        (lockdownPulseActiveRef.current && !isCombatRef.current) ||
+        scanPulseActive ||
+        revealPingsActive ||
+        noisePulsingActive ||
+        (isCombatRef.current && combatController.hasActiveAnimations());
+      isContinuous = keepRunning;
+      return keepRunning;
     };
 
-    rafId = requestAnimationFrame(renderLoop);
+    const renderScheduler = createOnDemandRenderScheduler({
+      onRender: renderFrame,
+    });
+    renderSchedulerRef.current = renderScheduler;
+
+    const handleVisibilityChange = () => {
+      const hidden = document.visibilityState === "hidden";
+      if (hidden) {
+        isContinuous = false;
+        noiseScheduler.pause();
+        renderScheduler.handleVisibilityChange(true);
+      } else {
+        noiseScheduler.resume(performance.now());
+        renderScheduler.handleVisibilityChange(false);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    renderScheduler.requestRender();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      noiseScheduler.dispose();
+      noiseSchedulerRef.current = null;
+      renderScheduler.dispose();
+      renderSchedulerRef.current = null;
       setIsSceneReady(false);
       handlesRef.current = null;
       combatController.dispose();
@@ -1194,7 +1238,8 @@ const MapGraphCanvas = ({
     handles.renderer.setSize(dimensions.width, dimensions.height);
     handles.camera.aspect = dimensions.width / dimensions.height;
     handles.camera.updateProjectionMatrix();
-  }, [isSceneReady, dimensions.width, dimensions.height]);
+    requestRender();
+  }, [isSceneReady, dimensions.width, dimensions.height, requestRender]);
 
   // 1.7. 탈출구(EXIT) 마커 동기화
   useEffect(() => {
@@ -1205,7 +1250,8 @@ const MapGraphCanvas = ({
       .filter((n): n is RoadNode2D => Boolean(n))
       .map((n) => ({ x: n.x, z: n.y }));
     handles.exitMarkers.setNodes(exitPositions);
-  }, [isSceneReady, raidRules]);
+    requestRender();
+  }, [isSceneReady, raidRules, requestRender]);
 
   // 1.8. 포인터 인터랙션 (좌드래그 팬, 우클릭/Shift/2손가락 회전·기울기, 핀치/휠 줌, 3D 레이캐스팅)
   useEffect(() => {
@@ -1282,6 +1328,7 @@ const MapGraphCanvas = ({
         }
       }
       applyCameraStateToPerspectiveCamera(camera, state);
+      requestRender();
     };
 
     const findHitTarget = (clientX: number, clientY: number) => {
@@ -1512,6 +1559,7 @@ const MapGraphCanvas = ({
             clampPitch(orbitStartPitch - dy * 0.0055),
           );
           applyCameraStateToPerspectiveCamera(camera, state);
+          requestRender();
         }
         return;
       }
@@ -1539,6 +1587,7 @@ const MapGraphCanvas = ({
             state.targetX = clamped.targetX;
             state.targetZ = clamped.targetZ;
             applyCameraStateToPerspectiveCamera(camera, state);
+            requestRender();
           }
 
           const now = performance.now();
@@ -1582,6 +1631,7 @@ const MapGraphCanvas = ({
         if (hoveredKey !== nextKey) {
           hoveredKey = nextKey;
           handles.hoverOverlay.clear();
+          requestRender();
           host.style.cursor = "pointer";
           const el = document.getElementById("hud-hover-detail");
           if (el) el.style.display = "none";
@@ -1600,6 +1650,7 @@ const MapGraphCanvas = ({
             activeRaidIdRef.current ?? "",
           );
           handles.hoverOverlay.setBuilding(b, isLocked);
+          requestRender();
           host.style.cursor = isLocked ? "not-allowed" : "pointer";
 
           const el = document.getElementById("hud-hover-detail");
@@ -1774,7 +1825,7 @@ const MapGraphCanvas = ({
       host.removeEventListener("pointerleave", handlePointerLeave);
       host.removeEventListener("wheel", handleWheel);
     };
-  }, [isSceneReady, setSelectedCombatantId]);
+  }, [isSceneReady, requestRender, resetHoverHud, setSelectedCombatantId]);
 
   // 2. 최초 마운트 시 캐릭터 위치 기준 기본 3D 내비게이션 구도(52°, scale 3.0) 정렬
   const hasInitialCameraAlignRef = useRef(false);
@@ -1810,6 +1861,7 @@ const MapGraphCanvas = ({
       pitch: DEFAULT_NAV_PITCH_RAD,
       yaw,
     };
+    requestRender();
     syncTelemetry();
   }, [
     isSceneReady,
@@ -1820,6 +1872,7 @@ const MapGraphCanvas = ({
     isNavigating,
     isCombat,
     outroActive,
+    requestRender,
   ]);
 
   // 2.1. 교전 진입 시 42° 전방 대치 3D 구도 전환 / 종료 시 52° 내비게이션 구도 복귀
@@ -1906,6 +1959,7 @@ const MapGraphCanvas = ({
       selectedUnitId: selectedCombatantId,
       playbackSpeed,
     });
+    requestRender();
   }, [
     isSceneReady,
     isCombat,
@@ -1915,6 +1969,7 @@ const MapGraphCanvas = ({
     displayEvents,
     selectedCombatantId,
     playbackSpeed,
+    requestRender,
   ]);
 
   // 탐사 종료 직전 라이브 카메라 상태를 캡처할 수 있도록 리더 등록
@@ -1956,12 +2011,14 @@ const MapGraphCanvas = ({
     if (outroPhase === "fadeHud" || outroPhase === "hold") {
       cancelCameraTween();
       cameraStateRef.current = startState;
+      requestRender();
       syncTelemetry();
       return;
     }
     if (outroPhase === "settled") {
       cancelCameraTween();
       cameraStateRef.current = endState;
+      requestRender();
       syncTelemetry();
       return;
     }
@@ -1973,6 +2030,7 @@ const MapGraphCanvas = ({
         cameraStateRef.current = endState;
         syncTelemetry();
       }
+      requestRender();
       return;
     }
 
@@ -1985,6 +2043,8 @@ const MapGraphCanvas = ({
     outroPhase,
     dimensions.width,
     dimensions.height,
+    requestRender,
+    startCameraTween,
   ]);
 
   // 2.2. 캐릭터 HUD 클릭 시 플레이어 기본 3D 구도로 즉시 복귀
@@ -2235,6 +2295,7 @@ const MapGraphCanvas = ({
     } else {
       handles.lockdownWarning.setPulseAlpha(0);
     }
+    requestRender();
   };
   syncBuildingOverlaysRef.current = syncBuildingOverlays;
 
@@ -2301,18 +2362,22 @@ const MapGraphCanvas = ({
           pulseDimmedIdsRef.current.add(id);
         }
         handles.buildings.markDimmed(buildingIds);
+        requestRender();
       },
       onReveal: (buildingId) => {
         visibleDiscoveredIdsRef.current.add(buildingId);
         handles.buildings.markDiscovered(buildingId);
         handles.buildings.triggerRevealPing(buildingId, performance.now());
+        requestRender();
       },
       onComplete: () => {
         scanMaskActiveRef.current = false;
         pulseDimmedIdsRef.current.clear();
         syncBuildingOverlaysRef.current();
+        requestRender();
       },
     });
+    requestRender();
   };
 
   useEffect(() => {
@@ -2374,7 +2439,8 @@ const MapGraphCanvas = ({
     const handles = handlesRef.current;
     if (!isSceneReady || !handles) return;
     handles.districts.updateHighlight(highlightedDistrictIds, !isCombat);
-  }, [isSceneReady, isCombat, highlightedDistrictIds]);
+    requestRender();
+  }, [isSceneReady, isCombat, highlightedDistrictIds, requestRender]);
 
   // 최단 경로 계산
   useEffect(() => {
@@ -2516,6 +2582,7 @@ const MapGraphCanvas = ({
     } else {
       handles.targetMarker.setVisible(false);
     }
+    requestRender();
   }, [
     activeNoiseAreas,
     coordSegmentRisks,
@@ -2525,6 +2592,7 @@ const MapGraphCanvas = ({
     shortestPathPoints,
     targetNodeId,
     targetBuilding,
+    requestRender,
   ]);
 
   // 플레이어 마커 & 시야 안개 동기화
@@ -2535,13 +2603,15 @@ const MapGraphCanvas = ({
     handles.fogOverlay.setPosition(playerCoords.x, playerCoords.y);
     handles.playerMarker.setPosition(playerCoords.x, playerCoords.y);
     handles.playerMarker.setVisible(!isCombat);
-  }, [isSceneReady, playerCoords, isCombat]);
+    requestRender();
+  }, [isSceneReady, playerCoords, isCombat, requestRender]);
 
   useEffect(() => {
     const handles = handlesRef.current;
     if (!isSceneReady || !handles || isNavigatingBoolRef.current) return;
     handles.playerMarker.setRotationDeg(playerRotation);
-  }, [isSceneReady, playerRotation]);
+    requestRender();
+  }, [isSceneReady, playerRotation, requestRender]);
 
   // 서버 DB의 currentNodeId 동기화
   useEffect(() => {
@@ -2581,148 +2651,24 @@ const MapGraphCanvas = ({
 
   // 3D 근거리 소음 파동 정리
   useEffect(() => {
-    const controllers = noiseWaveControllersRef.current;
     return () => {
-      for (const ctrl of controllers.values()) {
-        if (ctrl.timer !== undefined) window.clearTimeout(ctrl.timer);
-        if (ctrl.rafId !== undefined) cancelAnimationFrame(ctrl.rafId);
-      }
-      controllers.clear();
-      activeNearKeysRef.current.clear();
-      handlesRef.current?.noiseRipple.clear();
+      noiseSchedulerRef.current?.clear();
+      requestRender();
     };
-  }, [activeRaidId, isCombat, isSceneReady]);
+  }, [activeRaidId, isCombat, isSceneReady, requestRender]);
 
-  // 3D 근거리 소음 파동 제어 (기존 타이밍·페이드아웃·모션 축소 대응 유지)
+  // 3D 근거리 소음 파동 제어 (단일 공용 스케줄러 + 유휴 next-due 타이머 + 모션 축소 대응)
   useEffect(() => {
-    const ripple = handlesRef.current?.noiseRipple;
-    if (!isSceneReady || !ripple || isCombat) return;
-
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const controllers = noiseWaveControllersRef.current;
-      for (const ctrl of controllers.values()) {
-        if (ctrl.timer !== undefined) window.clearTimeout(ctrl.timer);
-        if (ctrl.rafId !== undefined) cancelAnimationFrame(ctrl.rafId);
-      }
-      controllers.clear();
-      ripple.clear();
-      const keys = new Set<string>();
-      for (const area of activeNoiseAreas) {
-        const key = `${area.x},${area.y}`;
-        keys.add(key);
-        ripple.ensureArea(key, area);
-      }
-      activeNearKeysRef.current = keys;
-      ripple.show({ radiusScale: 1, strength: 0.45 });
-      return;
-    }
-
-    const durationMs = (NOISE_PULSE_SECONDS + NOISE_ECHO_DELAY_SECONDS) * 1000;
-    const waveAt = (elapsedSec: number, strength: number) => {
-      const progress = Math.min(elapsedSec / NOISE_PULSE_SECONDS, 1);
-      const attack = Math.min(progress / 0.18, 1);
-      const envelope = attack * (1 - progress) * 1.25;
-      return {
-        radiusScale: 0.2 + 0.8 * easeOutCubic(progress),
-        strength: strength * envelope,
-      };
-    };
-
-    const nextAreaByKey = new Map<string, EnemyNoiseSignal>();
-    for (const area of activeNoiseAreas) {
-      nextAreaByKey.set(`${area.x},${area.y}`, area);
-    }
-    activeNearKeysRef.current = new Set(nextAreaByKey.keys());
-
-    const controllers = noiseWaveControllersRef.current;
-
-    for (const [key, ctrl] of controllers.entries()) {
-      if (!nextAreaByKey.has(key)) {
-        ctrl.retiring = true;
-        if (ctrl.rafId === undefined) {
-          if (ctrl.timer !== undefined) window.clearTimeout(ctrl.timer);
-          controllers.delete(key);
-          ripple.removeArea(key);
-        }
-      }
-    }
-
-    const startPulse = (key: string) => {
-      const ctrl = controllers.get(key);
-      if (!ctrl || ctrl.retiring || !activeNearKeysRef.current.has(key)) {
-        controllers.delete(key);
-        ripple.removeArea(key);
-        return;
-      }
-      if (!navigatingStateRef.current) {
-        ripple.randomizeOffset(key, NOISE_IDLE_JITTER_PX);
-      }
-      const startTime = performance.now();
-      ripple.updatePair(key, waveAt(0, 1));
-
-      const step = (now: number) => {
-        const elapsedMs = now - startTime;
-        const elapsedSec = elapsedMs / 1000;
-        if (elapsedMs >= durationMs) {
-          ctrl.rafId = undefined;
-          ripple.updatePair(key);
-          if (ctrl.retiring || !activeNearKeysRef.current.has(key)) {
-            controllers.delete(key);
-            ripple.removeArea(key);
-            return;
-          }
-          const delayMs = navigatingStateRef.current
-            ? 180 + Math.random() * 240
-            : NOISE_IDLE_MIN_DELAY_MS +
-              Math.random() *
-                (NOISE_IDLE_MAX_DELAY_MS - NOISE_IDLE_MIN_DELAY_MS);
-          ctrl.timer = window.setTimeout(() => {
-            ctrl.timer = undefined;
-            startPulse(key);
-          }, delayMs);
-          return;
-        }
-        const echoElapsed = elapsedSec - NOISE_ECHO_DELAY_SECONDS;
-        ripple.updatePair(
-          key,
-          waveAt(elapsedSec, 1),
-          echoElapsed >= 0
-            ? waveAt(echoElapsed, NOISE_ECHO_STRENGTH)
-            : undefined,
-        );
-        ctrl.rafId = requestAnimationFrame(step);
-      };
-
-      ctrl.rafId = requestAnimationFrame(step);
-    };
-
-    let newIndex = 0;
-    for (const [key, area] of nextAreaByKey.entries()) {
-      const existing = controllers.get(key);
-      if (existing) {
-        existing.retiring = false;
-        continue;
-      }
-      ripple.ensureArea(key, area);
-      const ctrl: NoiseWaveController = { retiring: false };
-      controllers.set(key, ctrl);
-
-      const initialDelayMs = navigatingStateRef.current
-        ? newIndex * 90
-        : newIndex === 0
-          ? Math.random() * 200
-          : Math.random() * 900;
-      newIndex += 1;
-
-      if (initialDelayMs === 0) {
-        startPulse(key);
-      } else {
-        ctrl.timer = window.setTimeout(() => {
-          ctrl.timer = undefined;
-          startPulse(key);
-        }, initialDelayMs);
-      }
-    }
+    const scheduler = noiseSchedulerRef.current;
+    if (!isSceneReady || !scheduler) return;
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    scheduler.syncAreas(activeNoiseAreas, performance.now(), {
+      isCombat,
+      isNavigating: navigatingStateRef.current,
+      reducedMotion,
+    });
   }, [activeRaidId, isCombat, isSceneReady, activeNoiseAreas]);
 
   // 5.5. 등속 이동 보간 루프 (1-Hop Gate + 조우 처리 + 남은 경로 갱신)
@@ -2808,6 +2754,7 @@ const MapGraphCanvas = ({
       if (angleDeg !== undefined) {
         playerRotationRef.current = angleDeg;
       }
+      requestRender();
     };
 
     const hasCameraArrived = (px: number, py: number) => {
@@ -2888,6 +2835,7 @@ const MapGraphCanvas = ({
         noiseAreasRef.current,
         scratchRemainingRisks,
       );
+      requestRender();
     };
 
     const tick = (time: number) => {
@@ -3164,6 +3112,7 @@ const MapGraphCanvas = ({
       setNavigationProgress(0);
       setNavigationStartTime(null);
       handlesRef.current?.pathRibbon.clear();
+      requestRender();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNavigating, isCombat]);
