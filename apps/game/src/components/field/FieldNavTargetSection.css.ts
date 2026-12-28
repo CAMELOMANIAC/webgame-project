@@ -4,6 +4,7 @@ import { recipe } from "@vanilla-extract/recipes";
 import {
   cornerBrackets,
   fieldWidget,
+  minTargetSize,
   negativeMutedColor,
   vars,
 } from "@/styles/theme.css";
@@ -772,10 +773,21 @@ export const recipeBaseBadge = recipe({
     borderRadius: vars.radius.badge,
     border: `1px solid ${vars.border.subtle}`,
     backgroundColor: vars.surface.high,
-    cursor: "pointer",
     transition: "border-color 0.15s ease, opacity 0.15s ease",
   },
   variants: {
+    interactive: {
+      true: [
+        minTargetSize,
+        {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "pointer",
+        },
+      ],
+      false: {},
+    },
     owned: {
       true: {
         color: vars.text.secondary,
@@ -807,6 +819,7 @@ export const recipeBaseBadge = recipe({
     },
   },
   defaultVariants: {
+    interactive: false,
     owned: false,
     selected: false,
   },
@@ -819,10 +832,21 @@ export const ingredientChip = recipe({
     lineHeight: 1.2,
     padding: "3px 7px",
     borderRadius: vars.radius.badge,
-    cursor: "pointer",
     transition: "border-color 0.15s ease, opacity 0.15s ease",
   },
   variants: {
+    interactive: {
+      true: [
+        minTargetSize,
+        {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "pointer",
+        },
+      ],
+      false: {},
+    },
     owned: {
       true: {
         border: `1px solid ${vars.border.strong}`,
@@ -856,6 +880,7 @@ export const ingredientChip = recipe({
     },
   },
   defaultVariants: {
+    interactive: false,
     owned: false,
     selected: false,
   },

@@ -701,6 +701,11 @@ function MarketScreen() {
                           className={styles.secondaryBtn}
                           disabled={isBusy || listing.bidCount > 0}
                           onClick={() => handleCancel(listing.id)}
+                          aria-label={
+                            listing.bidCount > 0
+                              ? `${listing.name} 입찰 진행중`
+                              : `${listing.name} 출품 취소`
+                          }
                         >
                           {listing.bidCount > 0 ? "입찰 진행중" : "출품 취소"}
                         </button>
@@ -870,7 +875,7 @@ function MarketScreen() {
                                 item.npcAutoBuyUnitPrice,
                               )
                             }
-                            aria-label="수량 감소"
+                            aria-label={`${item.name} 수량 감소`}
                           >
                             -
                           </button>
@@ -887,7 +892,7 @@ function MarketScreen() {
                                 item.npcAutoBuyUnitPrice,
                               )
                             }
-                            aria-label="수량 증가"
+                            aria-label={`${item.name} 수량 증가`}
                           >
                             +
                           </button>
@@ -908,6 +913,7 @@ function MarketScreen() {
                             parsedStartBid,
                           )
                         }
+                        aria-label={`${item.name} 경매 등록`}
                       >
                         경매 등록
                       </button>
@@ -1080,6 +1086,7 @@ function MarketScreen() {
                             className={styles.secondaryBtn}
                             disabled={isBusy}
                             onClick={() => handleCancel(listing.id)}
+                            aria-label={`${listing.name} 출품 취소`}
                           >
                             출품 취소
                           </button>

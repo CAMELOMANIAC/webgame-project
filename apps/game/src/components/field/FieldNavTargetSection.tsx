@@ -1181,6 +1181,7 @@ const FieldNavTargetSection = () => {
                                               type="button"
                                               className={styles.recipeBaseBadge(
                                                 {
+                                                  interactive: true,
                                                   owned: hasBase,
                                                   selected:
                                                     isCardSelected &&
@@ -1214,6 +1215,7 @@ const FieldNavTargetSection = () => {
                                                     type="button"
                                                     className={styles.ingredientChip(
                                                       {
+                                                        interactive: true,
                                                         owned: hasMat,
                                                         selected: isMatSelected,
                                                       },
@@ -1906,6 +1908,7 @@ const FieldNavTargetSection = () => {
                                         aria-checked={isPicked}
                                         disabled={!canAct}
                                         className={styles.ingredientChip({
+                                          interactive: true,
                                           owned: true,
                                           selected: isPicked,
                                         })}
