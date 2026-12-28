@@ -952,7 +952,10 @@ function extractSqlText(query: unknown): string {
 }
 
 function isUserLockSql(sqlText: string): boolean {
-  return sqlText.includes('"User"') && sqlText.includes("FOR UPDATE");
+  return (
+    sqlText.includes('"User"') &&
+    (sqlText.includes("FOR UPDATE") || sqlText.includes("FOR NO KEY UPDATE"))
+  );
 }
 
 function isCharacterLockSql(sqlText: string): boolean {

@@ -751,7 +751,7 @@ test("실제 DB: 런타임 카탈로그 보장은 기존 행을 덮어쓰지 않
   }
 });
 
-test("실제 DB: navigateRaid는 동일 계정의 lockUsersWithCredits(User FOR UPDATE)와 블로킹 없이 병렬 완료되며 중복 requestId는 행 잠금 없이 재응답한다", async (t) => {
+test("실제 DB: navigateRaid는 동일 계정의 lockUsersWithCredits(User FOR NO KEY UPDATE)와 블로킹 없이 병렬 완료되며 중복 requestId는 행 잠금 없이 재응답한다", async (t) => {
   const { db, user, character } = await integrationFixture(t);
   const { raid } = await startRaid(db, user.id, character.id);
 
@@ -788,7 +788,7 @@ test("실제 DB: navigateRaid는 동일 계정의 lockUsersWithCredits(User FOR 
     releaseUserLock = resolve;
   });
 
-  // 경매장 정산 경로와 동일한 lockUsersWithCredits로 User 행 FOR UPDATE 락을 점유한다.
+  // 경매장 정산 경로와 동일한 lockUsersWithCredits로 User 행 FOR NO KEY UPDATE 락을 점유한다.
   const userLockHolder = db.transaction(async (tx) => {
     await lockUsersWithCredits(tx, [user.id]);
     userLockAcquired();
@@ -808,7 +808,7 @@ test("실제 DB: navigateRaid는 동일 계정의 lockUsersWithCredits(User FOR 
         path: oneHopPath,
       }),
       2500,
-      "navigateRaid while User FOR UPDATE is held",
+      "navigateRaid while User FOR NO KEY UPDATE is held",
     );
     assert.equal(navResult.raid.status, "ACTIVE");
     assert.equal(navResult.raid.version, raid.version + 1);
@@ -861,7 +861,7 @@ test("실제 DB: navigateRaid는 동일 계정의 lockUsersWithCredits(User FOR 
             raidId: raid.id,
             expectedVersion: raid.version,
             requestId,
-            path: [oneHopPath[0]!],
+            path: [oneHopPath[1]!, oneHopPath[0]!],
           }),
           2500,
           "mismatched fingerprint pre-lookup",
