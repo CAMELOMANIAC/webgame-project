@@ -129,6 +129,7 @@ import {
   type RoadEdge2D,
   type RoadNode2D,
 } from "@/utils/map3d/geometryBuilders";
+import { createHoverRaycastScheduler } from "@/utils/map3d/hoverScheduler";
 import {
   createNoiseRipple3D,
   type NoiseRipple3DController,
@@ -1486,11 +1487,113 @@ const MapGraphCanvas = ({
       return null;
     };
 
+    const evaluateHover = (clientX: number, clientY: number) => {
+      if (
+        isCombatRef.current ||
+        outroActiveRef.current ||
+        isNavigatingBoolRef.current ||
+        mode !== "none"
+      ) {
+        return;
+      }
+
+      // 호버 판정 (3D R-Tree + 건물 프리즘 교차)
+      const hit = findHitTarget(clientX, clientY);
+      if (!hit) {
+        if (hoveredKey !== null) {
+          hoveredKey = null;
+          handles.hoverOverlay.clear();
+          host.style.cursor = "default";
+          resetHoverHud();
+        }
+        return;
+      }
+
+      if (hit.type === "exit") {
+        const nextKey = `exit-${hit.nodeId}`;
+        if (hoveredKey !== nextKey) {
+          hoveredKey = nextKey;
+          handles.hoverOverlay.clear();
+          host.style.cursor = "pointer";
+          resetHoverHud();
+        }
+        return;
+      }
+
+      if (hit.type === "node") {
+        const nextKey = `node-${hit.nodeId}`;
+        if (hoveredKey !== nextKey) {
+          hoveredKey = nextKey;
+          handles.hoverOverlay.clear();
+          requestRender();
+          host.style.cursor = "pointer";
+          const el = document.getElementById("hud-hover-detail");
+          if (el) el.style.display = "none";
+        }
+        return;
+      }
+
+      if (hit.type === "building") {
+        const b = hit.building;
+        const nextKey = `building-${b.id}`;
+        if (hoveredKey !== nextKey) {
+          hoveredKey = nextKey;
+          const isLocked = isBuildingLockedDown(
+            b,
+            activeRaidTimeRef.current,
+            activeRaidIdRef.current ?? "",
+          );
+          handles.hoverOverlay.setBuilding(b, isLocked);
+          requestRender();
+          host.style.cursor = isLocked ? "not-allowed" : "pointer";
+
+          const el = document.getElementById("hud-hover-detail");
+          if (el) {
+            const district = getBuildingDistrict(b);
+            const exp = explorationRef.current;
+            const isCrafted = exp?.usedCraftBuildingIds.includes(b.id) ?? false;
+            const isLooted = exp?.lootedBuildingIds.includes(b.id) ?? false;
+            const categoryKo = b.category
+              ? (BUILDING_CATEGORY_KO[b.category] ?? b.category)
+              : null;
+            const craftTierLabel = b.category
+              ? resolveBuildingMaxCraftTier(b) >= 2
+                ? "T1·T2 조합가능"
+                : "T1 전용 조합"
+              : null;
+            const title = formatBuildingTooltipTitle(b.name, categoryKo);
+            const statusFlags = isLocked
+              ? "봉쇄됨 (진입 불가)"
+              : [
+                  isLooted ? "수색완료" : null,
+                  b.category ? (isCrafted ? "조합소진" : craftTierLabel) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" / ");
+            el.style.display = "block";
+            el.innerHTML = `
+              <div style="color: ${isLocked ? "#ff7162" : "#fafafa"}; font-size: 11px; font-weight: 700; margin-bottom: 2px; letter-spacing: 0.4px;">
+                ${title}
+              </div>
+              <div style="font-size: 11px; color: #b0b3be; font-family: monospace; line-height: 1.4;">
+                ${district.name}${statusFlags ? `<br /><span style="color: ${isLocked ? "#ff7162" : "#e2e4ea"};">${statusFlags}</span>` : ""}
+              </div>
+            `;
+          }
+        }
+      }
+    };
+
+    const hoverScheduler = createHoverRaycastScheduler({
+      onEvaluate: evaluateHover,
+    });
+
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
     };
 
     const handlePointerDown = (e: PointerEvent) => {
+      hoverScheduler.cancel();
       if (outroActiveRef.current) return;
       if (isCombatRef.current) {
         const rect = host.getBoundingClientRect();
@@ -1575,7 +1678,10 @@ const MapGraphCanvas = ({
     };
 
     const handlePointerMove = (e: PointerEvent) => {
-      if (isCombatRef.current || outroActiveRef.current) return;
+      if (isCombatRef.current || outroActiveRef.current) {
+        hoverScheduler.cancel();
+        return;
+      }
 
       if (activePointers.has(e.pointerId)) {
         activePointers.set(e.pointerId, {
@@ -1584,7 +1690,6 @@ const MapGraphCanvas = ({
         });
       }
 
-      const rect = host.getBoundingClientRect();
       const state = cameraStateRef.current;
 
       if (mode === "twoFinger" && activePointers.size >= 2) {
@@ -1655,6 +1760,7 @@ const MapGraphCanvas = ({
           markManualStart();
         }
         if (hasMovedBeyondThreshold && panAnchorGround) {
+          const rect = host.getBoundingClientRect();
           const currentGround = screenToGroundPoint(
             e.clientX,
             e.clientY,
@@ -1684,93 +1790,12 @@ const MapGraphCanvas = ({
         return;
       }
 
-      if (isNavigatingBoolRef.current) return;
-
-      // 호버 판정 (3D R-Tree + 건물 프리즘 교차)
-      const hit = findHitTarget(e.clientX, e.clientY);
-      if (!hit) {
-        if (hoveredKey !== null) {
-          hoveredKey = null;
-          handles.hoverOverlay.clear();
-          host.style.cursor = "default";
-          resetHoverHud();
-        }
+      if (isNavigatingBoolRef.current) {
+        hoverScheduler.cancel();
         return;
       }
 
-      if (hit.type === "exit") {
-        const nextKey = `exit-${hit.nodeId}`;
-        if (hoveredKey !== nextKey) {
-          hoveredKey = nextKey;
-          handles.hoverOverlay.clear();
-          host.style.cursor = "pointer";
-          resetHoverHud();
-        }
-        return;
-      }
-
-      if (hit.type === "node") {
-        const nextKey = `node-${hit.nodeId}`;
-        if (hoveredKey !== nextKey) {
-          hoveredKey = nextKey;
-          handles.hoverOverlay.clear();
-          requestRender();
-          host.style.cursor = "pointer";
-          const el = document.getElementById("hud-hover-detail");
-          if (el) el.style.display = "none";
-        }
-        return;
-      }
-
-      if (hit.type === "building") {
-        const b = hit.building;
-        const nextKey = `building-${b.id}`;
-        if (hoveredKey !== nextKey) {
-          hoveredKey = nextKey;
-          const isLocked = isBuildingLockedDown(
-            b,
-            activeRaidTimeRef.current,
-            activeRaidIdRef.current ?? "",
-          );
-          handles.hoverOverlay.setBuilding(b, isLocked);
-          requestRender();
-          host.style.cursor = isLocked ? "not-allowed" : "pointer";
-
-          const el = document.getElementById("hud-hover-detail");
-          if (el) {
-            const district = getBuildingDistrict(b);
-            const exp = explorationRef.current;
-            const isCrafted = exp?.usedCraftBuildingIds.includes(b.id) ?? false;
-            const isLooted = exp?.lootedBuildingIds.includes(b.id) ?? false;
-            const categoryKo = b.category
-              ? (BUILDING_CATEGORY_KO[b.category] ?? b.category)
-              : null;
-            const craftTierLabel = b.category
-              ? resolveBuildingMaxCraftTier(b) >= 2
-                ? "T1·T2 조합가능"
-                : "T1 전용 조합"
-              : null;
-            const title = formatBuildingTooltipTitle(b.name, categoryKo);
-            const statusFlags = isLocked
-              ? "봉쇄됨 (진입 불가)"
-              : [
-                  isLooted ? "수색완료" : null,
-                  b.category ? (isCrafted ? "조합소진" : craftTierLabel) : null,
-                ]
-                  .filter(Boolean)
-                  .join(" / ");
-            el.style.display = "block";
-            el.innerHTML = `
-              <div style="color: ${isLocked ? "#ff7162" : "#fafafa"}; font-size: 11px; font-weight: 700; margin-bottom: 2px; letter-spacing: 0.4px;">
-                ${title}
-              </div>
-              <div style="font-size: 11px; color: #b0b3be; font-family: monospace; line-height: 1.4;">
-                ${district.name}${statusFlags ? `<br /><span style="color: ${isLocked ? "#ff7162" : "#e2e4ea"};">${statusFlags}</span>` : ""}
-              </div>
-            `;
-          }
-        }
-      }
+      hoverScheduler.schedule(e.clientX, e.clientY);
     };
 
     const handlePointerUp = (e: PointerEvent) => {
@@ -1883,6 +1908,7 @@ const MapGraphCanvas = ({
     };
 
     const handlePointerLeave = () => {
+      hoverScheduler.cancel();
       if (hoveredKey !== null) {
         hoveredKey = null;
         handles.hoverOverlay.clear();
@@ -1900,6 +1926,7 @@ const MapGraphCanvas = ({
     host.addEventListener("wheel", handleWheel, { passive: false });
 
     return () => {
+      hoverScheduler.dispose();
       host.removeEventListener("contextmenu", handleContextMenu);
       host.removeEventListener("pointerdown", handlePointerDown);
       host.removeEventListener("pointermove", handlePointerMove);
