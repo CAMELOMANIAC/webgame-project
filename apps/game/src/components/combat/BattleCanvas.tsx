@@ -6,7 +6,14 @@ import {
 } from "@webgame/types";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Application, Container, Sprite, Text, TextStyle } from "pixi.js";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import compass from "@/assets/compass.svg";
 import {
@@ -30,7 +37,10 @@ import RadarAttackLine from "@/components/combat/RadarAttackLine";
 import TacticalPulseEffect, {
   type TacticalPulseVariant,
 } from "@/components/combat/TacticalPulseEffect";
-import { type AttackEffectKind, resolveAttackEffect } from "@/utils/attackEffect";
+import {
+  type AttackEffectKind,
+  resolveAttackEffect,
+} from "@/utils/attackEffect";
 import {
   type CameraFocus,
   emphasizeFocus,
@@ -49,6 +59,7 @@ import { MELEE_IMPACT_DELAY_SECONDS, runMeleeLunge } from "@/utils/meleeLunge";
 import { PixiParentContext, usePixiParent } from "@/utils/pixiContext";
 import { loadCompassTexture } from "@/utils/pixiTextures";
 import { Easings, runTween, type TweenHandle } from "@/utils/pixiTween";
+import { PixiInitError } from "@/utils/systemFault";
 import { useBattleCamera } from "@/utils/useBattleCamera";
 
 import * as styles from "./BattleCanvas.css";
@@ -64,7 +75,11 @@ interface BattleCanvasProps {
 
 function isSameRect(a: BattleRect | null, b: BattleRect) {
   return (
-    !!a && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom
+    !!a &&
+    a.left === b.left &&
+    a.top === b.top &&
+    a.right === b.right &&
+    a.bottom === b.bottom
   );
 }
 
@@ -103,6 +118,7 @@ export function BattleCanvas({
     units: Container;
     popups: Container;
   } | null>(null);
+  const [pixiInitError, setPixiInitError] = useState<Error | null>(null);
 
   const lastAttackIdRef = useRef<string | null>(null);
   const playerLungeRef = useRef<TweenHandle | null>(null);
@@ -279,7 +295,13 @@ export function BattleCanvas({
 
         setPixiLayers({ world, units: unitsLayer, popups: popupsLayer });
       } catch (err) {
-        console.error("[BattleCanvas] Failed to initialize Pixi Application:", err);
+        console.error(
+          "[BattleCanvas] Failed to initialize Pixi Application:",
+          err,
+        );
+        if (!disposed) {
+          setPixiInitError(new PixiInitError(err));
+        }
       }
     })();
 
@@ -332,7 +354,8 @@ export function BattleCanvas({
   }, []);
 
   const selfTeamId = useMemo(() => {
-    return battleLog?.initialState.players.find((p) => p.id === characterId)?.teamId;
+    return battleLog?.initialState.players.find((p) => p.id === characterId)
+      ?.teamId;
   }, [battleLog, characterId]);
 
   const summonPixelPositions = useMemo(() => {
@@ -353,8 +376,8 @@ export function BattleCanvas({
     for (const [summonerId, summons] of summonsBySummoner.entries()) {
       const isAlly = Boolean(
         (selfTeamId && summons[0]?.teamId === selfTeamId) ||
-          summonerId === characterId ||
-          summonerId === "self",
+        summonerId === characterId ||
+        summonerId === "self",
       );
 
       if (isAlly) {
@@ -370,8 +393,7 @@ export function BattleCanvas({
         });
       } else {
         // 적 소환수: 해당 소환자(적) 위치 근처에 배치
-        const origin =
-          enemyPixelPositions.get(summonerId) ??
+        const origin = enemyPixelPositions.get(summonerId) ??
           Array.from(enemyPixelPositions.values())[0] ?? {
             x: center.x,
             y: center.y - 120,
@@ -422,8 +444,9 @@ export function BattleCanvas({
     const firstAliveEnemy = battleLog.initialState.players.find(
       (p) =>
         p.teamId !==
-          battleLog.initialState.players.find((player) => player.id === characterId)?.teamId &&
-        !deadEnemyIds.has(p.id),
+          battleLog.initialState.players.find(
+            (player) => player.id === characterId,
+          )?.teamId && !deadEnemyIds.has(p.id),
     );
 
     if (firstAliveEnemy) {
@@ -437,11 +460,21 @@ export function BattleCanvas({
     }
 
     return playerRotation;
-  }, [battleLog, deadEnemyIds, enemyPixelPositions, characterId, center, playerRotation]);
+  }, [
+    battleLog,
+    deadEnemyIds,
+    enemyPixelPositions,
+    characterId,
+    center,
+    playerRotation,
+  ]);
 
   // 플레이어 나침반 회전 동기화
   useEffect(() => {
-    if (playerCompassSpriteRef.current && !playerCompassSpriteRef.current.destroyed) {
+    if (
+      playerCompassSpriteRef.current &&
+      !playerCompassSpriteRef.current.destroyed
+    ) {
       playerCompassSpriteRef.current.angle = activeRotation;
     }
   }, [activeRotation, pixiLayers]);
@@ -499,7 +532,9 @@ export function BattleCanvas({
         }, 180);
       }
 
-      if (damageEvents.some((e) => e.isCritical && e.targetId !== characterId)) {
+      if (
+        damageEvents.some((e) => e.isCritical && e.targetId !== characterId)
+      ) {
         triggerShake(10);
       }
 
@@ -700,8 +735,9 @@ export function BattleCanvas({
       viewport: { width, height },
       getAttackKind: (attack) => {
         const attacker =
-          battleLog?.initialState.players.find((p) => p.id === attack.actorId) ??
-          summonedUnits.find((u) => u.id === attack.actorId);
+          battleLog?.initialState.players.find(
+            (p) => p.id === attack.actorId,
+          ) ?? summonedUnits.find((u) => u.id === attack.actorId);
         return resolveAttackEffect(attacker?.weapons[attack.weaponIndex]);
       },
     });
@@ -737,17 +773,24 @@ export function BattleCanvas({
 
     const activePlayerMeleeAttack = activeAttacks.find((attack) => {
       if (attack.actorId !== characterId) return false;
-      const attacker = battleLog?.initialState.players.find((p) => p.id === characterId);
+      const attacker = battleLog?.initialState.players.find(
+        (p) => p.id === characterId,
+      );
       const weapon = attacker?.weapons[attack.weaponIndex];
       return !(weapon?.tags ?? []).includes("RANGED");
     });
 
-    if (activePlayerMeleeAttack && activePlayerMeleeAttack.id !== lastAttackIdRef.current) {
+    if (
+      activePlayerMeleeAttack &&
+      activePlayerMeleeAttack.id !== lastAttackIdRef.current
+    ) {
       lastAttackIdRef.current = activePlayerMeleeAttack.id;
 
       playerLungeRef.current?.destroy();
 
-      const targetPos = enemyPixelPositions.get(activePlayerMeleeAttack.targetId);
+      const targetPos = enemyPixelPositions.get(
+        activePlayerMeleeAttack.targetId,
+      );
       if (targetPos) {
         const dx = targetPos.x - center.x;
         const dy = targetPos.y - center.y;
@@ -763,7 +806,10 @@ export function BattleCanvas({
             dashX: dx - ux * 45,
             dashY: dy - uy * 45,
             setOffset: (ox, oy) => {
-              if (playerDashGroupRef.current && !playerDashGroupRef.current.destroyed) {
+              if (
+                playerDashGroupRef.current &&
+                !playerDashGroupRef.current.destroyed
+              ) {
                 playerDashGroupRef.current.position.set(ox, oy);
               }
             },
@@ -771,7 +817,16 @@ export function BattleCanvas({
         }
       }
     }
-  }, [activeAttacks, characterId, enemyPixelPositions, center, width, height, isCombat, battleLog]);
+  }, [
+    activeAttacks,
+    characterId,
+    enemyPixelPositions,
+    center,
+    width,
+    height,
+    isCombat,
+    battleLog,
+  ]);
 
   const focusedCombatantId = useMemo(() => {
     if (!isCombat || !battleLog) return null;
@@ -799,6 +854,10 @@ export function BattleCanvas({
     recentCombatantIds,
   ]);
 
+  if (pixiInitError) {
+    throw pixiInitError;
+  }
+
   return (
     <div
       className={styles.container({ interactive: isCombat })}
@@ -821,8 +880,9 @@ export function BattleCanvas({
                 .filter(
                   (p) =>
                     p.teamId !==
-                      battleLog.initialState.players.find((player) => player.id === characterId)?.teamId &&
-                    !deadEnemyIds.has(p.id),
+                      battleLog.initialState.players.find(
+                        (player) => player.id === characterId,
+                      )?.teamId && !deadEnemyIds.has(p.id),
                 )
                 .map((enemy) => {
                   const pos = enemyPixelPositions.get(enemy.id);
@@ -832,7 +892,9 @@ export function BattleCanvas({
                   );
                   const activeEffectKind =
                     activeAttack?.type === "ATTACK"
-                      ? resolveAttackEffect(enemy.weapons[activeAttack.weaponIndex])
+                      ? resolveAttackEffect(
+                          enemy.weapons[activeAttack.weaponIndex],
+                        )
                       : undefined;
                   const isMeleeAttack =
                     activeEffectKind !== undefined &&
@@ -895,19 +957,25 @@ export function BattleCanvas({
                 .map((summon) => {
                   const pos = summonPixelPositions.get(summon.id);
                   if (!pos) return null;
-                  const isAlly = Boolean(selfTeamId && summon.teamId === selfTeamId);
+                  const isAlly = Boolean(
+                    selfTeamId && summon.teamId === selfTeamId,
+                  );
                   const origin = isAlly
                     ? center
-                    : (summon.summonerId ? enemyPixelPositions.get(summon.summonerId) : null) ??
+                    : ((summon.summonerId
+                        ? enemyPixelPositions.get(summon.summonerId)
+                        : null) ??
                       Array.from(enemyPixelPositions.values())[0] ??
-                      center;
+                      center);
 
                   const activeAttack = activeAttacks.find(
                     (a) => a.type === "ATTACK" && a.actorId === summon.id,
                   );
                   const activeEffectKind =
                     activeAttack?.type === "ATTACK"
-                      ? resolveAttackEffect(summon.weapons[activeAttack.weaponIndex])
+                      ? resolveAttackEffect(
+                          summon.weapons[activeAttack.weaponIndex],
+                        )
                       : undefined;
                   const isMeleeAttack =
                     activeEffectKind !== undefined &&
@@ -922,10 +990,10 @@ export function BattleCanvas({
                   );
                   const targetPos =
                     (activeAttack?.type === "ATTACK"
-                      ? (activeAttack.targetId === characterId
-                          ? center
-                          : (enemyPixelPositions.get(activeAttack.targetId) ??
-                            summonPixelPositions.get(activeAttack.targetId)))
+                      ? activeAttack.targetId === characterId
+                        ? center
+                        : (enemyPixelPositions.get(activeAttack.targetId) ??
+                          summonPixelPositions.get(activeAttack.targetId))
                       : undefined) ?? center;
 
                   return (
@@ -979,7 +1047,10 @@ export function BattleCanvas({
                   (effectKind === "SNIPE" ? 0.33 : 0.2) + echoDelay;
                 return (
                   <Fragment key={attack.id}>
-                    <RadarAttackLine points={[x1, y1, x2, y2]} variant={effectKind} />
+                    <RadarAttackLine
+                      points={[x1, y1, x2, y2]}
+                      variant={effectKind}
+                    />
                     <ImpactSparks
                       x={x1 + Math.cos(direction) * 14}
                       y={y1 + Math.sin(direction) * 14}

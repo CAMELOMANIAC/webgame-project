@@ -40,7 +40,8 @@ export default function CharacterCollection({
     (character) =>
       !character.isRaiding &&
       Boolean(character.returnedAt) &&
-      (character.hp < character.maxHp || character.fatigue < character.maxFatigue),
+      (character.hp < character.maxHp ||
+        character.fatigue < character.maxFatigue),
   );
   const nowMs = useRecoveryClock(hasRecovering, 1000);
   const elapsedSinceResponseMs = Math.max(0, nowMs - responseAtMs);
@@ -140,13 +141,20 @@ export default function CharacterCollection({
                     aria-hidden="true"
                   />
                 )}
-                <strong className={styles.cardName}>
-                  {character.displayName ??
-                    character.variant?.definition?.name ??
-                    "생존자"}
-                </strong>
+                <div className={styles.nameRow}>
+                  <strong className={styles.cardName}>
+                    {character.displayName ??
+                      character.variant?.definition?.name ??
+                      "생존자"}
+                  </strong>
+                  {live.hp <= 0 && (
+                    <span className={styles.recoveryBadge}>회복 필요</span>
+                  )}
+                </div>
                 <div className={styles.statBlock({ expanded: isExpanded })}>
-                  <span>
+                  <span
+                    className={live.hp <= 0 ? styles.statHpCritical : undefined}
+                  >
                     HP {live.hp}/{character.maxHp}
                   </span>
                   <span
