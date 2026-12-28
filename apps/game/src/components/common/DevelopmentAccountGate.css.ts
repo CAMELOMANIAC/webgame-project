@@ -2,46 +2,6 @@ import { style } from "@vanilla-extract/css";
 
 import { vars } from "@/styles/theme.css";
 
-export const accountBar = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  width: "100%",
-  padding: "8px 16px",
-  color: vars.text.secondary,
-  fontSize: "12px",
-  backgroundColor: vars.surface.low,
-  borderBottom: `1px solid ${vars.border.subtle}`,
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const accountSwitchButton = style({
-  color: vars.color.positive,
-  background: "transparent",
-  border: 0,
-  fontSize: "12px",
-  fontWeight: 500,
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": {
-      opacity: 0.4,
-      cursor: "default",
-    },
-  },
-});
-
-export const accountIdentity = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-});
-
-export const monoCode = style({
-  fontFamily: vars.font.mono,
-  fontVariantNumeric: "tabular-nums",
-  color: vars.text.primary,
-});
-
 export const unauthenticatedMain = style({
   display: "flex",
   flexDirection: "column",
