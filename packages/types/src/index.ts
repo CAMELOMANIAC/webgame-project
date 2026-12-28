@@ -314,6 +314,21 @@ export interface User {
   droppedItems?: Item[];
 }
 
+export type DeathCauseKind =
+  | "WEAPON"
+  | "DETONATE"
+  | "STATUS"
+  | "OVERLOAD"
+  | "SUMMONER_DEATH";
+
+export interface BattleDeathCause {
+  kind: DeathCauseKind;
+  actorId?: string;
+  weaponIndex?: number;
+  status?: StatusId;
+  amount?: number;
+}
+
 export type BattleEvent = { id: string; timestamp: number } & (
   | {
       type: "ATTACK";
@@ -325,6 +340,8 @@ export type BattleEvent = { id: string; timestamp: number } & (
   | {
       type: "DAMAGE";
       targetId: string;
+      actorId?: string;
+      weaponIndex?: number;
       amount: number;
       remainingHp: number;
       isCritical: boolean;
@@ -333,10 +350,18 @@ export type BattleEvent = { id: string; timestamp: number } & (
       remainingShield?: number;
       retreatGauge?: number;
     }
-  | { type: "HEAL"; targetId: string; amount: number; remainingHp: number }
+  | {
+      type: "HEAL";
+      targetId: string;
+      actorId?: string;
+      weaponIndex?: number;
+      amount: number;
+      remainingHp: number;
+    }
   | {
       type: "SHIELD";
       targetId: string;
+      actorId?: string;
       amount: number;
       currentShield: number;
       weaponIndex: number;
@@ -405,7 +430,7 @@ export type BattleEvent = { id: string; timestamp: number } & (
       weaponIndex: number;
       trigger: ReactiveTriggerEvent;
     }
-  | { type: "DEATH"; playerId: string }
+  | { type: "DEATH"; playerId: string; cause?: BattleDeathCause }
   | { type: "BATTLE_END"; winnerTeamId: string | null; reason: BattleEndReason }
 );
 
