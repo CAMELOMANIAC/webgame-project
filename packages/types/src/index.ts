@@ -100,19 +100,28 @@ export interface DetonateEffect {
 
 export type ReactiveTriggerEvent =
   | "ADJACENT_USE"
+  | "EQUIPPED_USE"
   | "ALLY_CRIT"
   | "SHIELD_BREAK"
-  | "SUMMON_DEATH";
+  | "SUMMON_DEATH"
+  | "STATUS_APPLY";
 
 export interface ReactiveTriggerEffect {
   on: ReactiveTriggerEvent;
   every?: number;
+  triggerTag?: WeaponTag;
+  triggerTags?: WeaponTag[];
+  triggerStatuses?: StatusId[];
   damage?: number;
   hasteTarget?: SynergyTargetRule;
+  targetTag?: WeaponTag;
   hasteTicks?: number;
   selfHasteTicks?: number;
   staminaRestore?: number;
   shieldGain?: number;
+  healAmount?: number;
+  applyStatus?: StatusApplication;
+  grantModifier?: SlotModifier;
 }
 
 export type SlotModifier =
@@ -161,6 +170,7 @@ export interface WeaponData extends Item {
   damage: number;
   staminaCost: number;
   cooldownTicks: number; // 틱 단위 쿨다운
+  initialCooldownTicks?: number; // 전투 시작 시 초기 쿨다운 틱
   castTicks: number; // 공격 전 선딜레이 틱
   strategy?: TargetingStrategy;
   tags?: WeaponTag[];
