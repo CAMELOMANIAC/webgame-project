@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ALL_CATALOG_ITEMS, GENE_CATALOG } from "@webgame/types";
 import {
   MAX_ACTIVE_SUMMONS_PER_SUMMONER,
   MAX_EXECUTE_BONUS_DAMAGE,
@@ -449,5 +450,86 @@ test("신규 선언형 전투 프리미티브가 SimulationWeaponEffectSchema와
       false,
       `Expected BattleWeaponEffectSchema to reject zero value ${JSON.stringify(input)}`,
     );
+  }
+});
+
+test("ConsumableEffectSchema가 아키타입 연계 FoodBuffEffect 선택 필드를 검증하고 0/음수를 거부한다", () => {
+  const valid = ConsumableEffectSchema.safeParse({
+    category: "FOOD",
+    useMinutes: 0,
+    fatigueRestore: 30,
+    buff: {
+      startingShieldBonus: 10,
+      summonDamageBonus: 2,
+      statusBonusStacks: 1,
+    },
+  });
+  assert.equal(valid.success, true);
+
+  for (const invalidBuff of [
+    { startingShieldBonus: 0 },
+    { startingShieldBonus: -5 },
+    { summonDamageBonus: 0 },
+    { summonDamageBonus: -1 },
+    { statusBonusStacks: 0 },
+    { statusBonusStacks: -2 },
+  ]) {
+    assert.equal(
+      ConsumableEffectSchema.safeParse({
+        category: "FOOD",
+        useMinutes: 0,
+        buff: invalidBuff,
+      }).success,
+      false,
+      `Expected ConsumableEffectSchema to reject ${JSON.stringify(invalidBuff)}`,
+    );
+  }
+});
+
+test("ALL_CATALOG_ITEMS와 GENE_CATALOG의 모든 효과가 SimulationWeaponEffectSchema 및 BattleWeaponEffectSchema를 통과한다", () => {
+  for (const item of ALL_CATALOG_ITEMS) {
+    const simResult = SimulationWeaponEffectSchema.safeParse(item.effect);
+    assert.equal(
+      simResult.success,
+      true,
+      `SimulationWeaponEffectSchema failed for ${item.id}: ${simResult.success ? "" : simResult.error.message}`,
+    );
+    const battleResult = BattleWeaponEffectSchema.safeParse(item.effect);
+    assert.equal(
+      battleResult.success,
+      true,
+      `BattleWeaponEffectSchema failed for ${item.id}: ${battleResult.success ? "" : battleResult.error.message}`,
+    );
+  }
+
+  for (const gene of GENE_CATALOG) {
+    if (gene.active?.effect) {
+      const simResult = SimulationWeaponEffectSchema.safeParse(
+        gene.active.effect,
+      );
+      assert.equal(
+        simResult.success,
+        true,
+        `SimulationWeaponEffectSchema failed for gene ${gene.id}: ${simResult.success ? "" : simResult.error.message}`,
+      );
+      const battleResult = BattleWeaponEffectSchema.safeParse(
+        gene.active.effect,
+      );
+      assert.equal(
+        battleResult.success,
+        true,
+        `BattleWeaponEffectSchema failed for gene ${gene.id}: ${battleResult.success ? "" : battleResult.error.message}`,
+      );
+    }
+    if (gene.passive?.reactive) {
+      const simReactiveResult = SimulationWeaponEffectSchema.safeParse({
+        reactive: gene.passive.reactive,
+      });
+      assert.equal(
+        simReactiveResult.success,
+        true,
+        `SimulationWeaponEffectSchema failed for passive reactive of gene ${gene.id}`,
+      );
+    }
   }
 });

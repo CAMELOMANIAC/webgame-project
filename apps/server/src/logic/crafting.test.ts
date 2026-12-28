@@ -482,31 +482,48 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
 });
 
 describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증", () => {
-  it("핵심 장비 25종이 6대 아키타입을 100% 커버하고 제작 장비 18종에 5개 누락 메커니즘이 모두 포함된다", () => {
+  it("핵심 장비 26종이 6대 메커니즘 축을 2종 이상씩 100%(6/6) 커버하고 제작 장비 19종에 소환 2종 이상이 포함된다", () => {
     const coreEquipments = [
       ...BASE_EQUIPMENTS,
       ...CORPORATE_EQUIPMENTS,
       ...CRAFTED_EQUIPMENTS,
     ];
-    assert.equal(coreEquipments.length, 25);
-    assert.equal(CRAFTED_EQUIPMENTS.length, 18);
-    assert.equal(CRAFTING_RECIPES.length, 18);
+    assert.equal(coreEquipments.length, 26);
+    assert.equal(CRAFTED_EQUIPMENTS.length, 19);
+    assert.equal(CRAFTING_RECIPES.length, 19);
 
-    const archetypes = {
-      synergy: coreEquipments.some((item) => item.effect.type === "SYNERGY"),
-      heal: coreEquipments.some((item) => item.effect.type === "HEAL"),
-      shieldOrReactive: coreEquipments.some(
-        (item) =>
-          Boolean(item.effect.shieldGain) || Boolean(item.effect.reactive),
-      ),
-      statusApply: coreEquipments.some((item) =>
-        Boolean(item.effect.applyStatus),
-      ),
-      detonate: coreEquipments.some((item) => Boolean(item.effect.detonate)),
-      summon: coreEquipments.some((item) => item.effect.type === "SUMMON"),
+    const axisCounts = {
+      positionSynergy: coreEquipments.filter((item) =>
+        Boolean(item.effect.target),
+      ).length,
+      reactiveTrigger: coreEquipments.filter((item) =>
+        Boolean(item.effect.reactive),
+      ).length,
+      tagScaling: coreEquipments.filter((item) => Boolean(item.effect.perTag))
+        .length,
+      slotModifier: coreEquipments.filter((item) =>
+        Boolean(item.effect.grantModifier),
+      ).length,
+      statusDetonate: coreEquipments.filter((item) =>
+        Boolean(item.effect.detonate),
+      ).length,
+      summon: coreEquipments.filter((item) => item.effect.type === "SUMMON")
+        .length,
     };
-    const coveredCount = Object.values(archetypes).filter(Boolean).length;
-    assert.equal(coveredCount, 6);
+    const coveredAxes = Object.values(axisCounts).filter((c) => c >= 2).length;
+    assert.equal(
+      coveredAxes,
+      6,
+      `핵심 장비 6대 메커니즘 축이 모두 2종 이상이어야 합니다: ${JSON.stringify(axisCounts)}`,
+    );
+
+    const craftedSummonCount = CRAFTED_EQUIPMENTS.filter(
+      (item) => item.effect.type === "SUMMON",
+    ).length;
+    assert.ok(
+      craftedSummonCount >= 2,
+      `CRAFTED_EQUIPMENTS에 SUMMON 장비가 2종 이상 필요합니다 (현재: ${craftedSummonCount})`,
+    );
 
     assert.ok(
       CRAFTED_EQUIPMENTS.some(
@@ -517,10 +534,6 @@ describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증
     assert.ok(
       CRAFTED_EQUIPMENTS.some((item) => Boolean(item.effect.detonate)),
       "CRAFTED_EQUIPMENTS에 detonate 장비가 필요합니다.",
-    );
-    assert.ok(
-      CRAFTED_EQUIPMENTS.some((item) => item.effect.type === "SUMMON"),
-      "CRAFTED_EQUIPMENTS에 SUMMON 장비가 필요합니다.",
     );
     assert.ok(
       CRAFTED_EQUIPMENTS.some(
@@ -541,6 +554,7 @@ describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증
       ["eq-log-t2b", "부식"],
       ["eq-cul-t2b", "기폭"],
       ["eq-inf-t2b", "소환"],
+      ["eq-med-t2c", "소환"],
       ["eq-pub-t2b", "보호막파괴"],
       ["eq-pub-t2a", "시전방해"],
     ];
@@ -622,10 +636,14 @@ describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증
       "eq-cul-t2b가 누적된 상태이상을 기폭해야 합니다.",
     );
 
-    // 2. 경량 전술 드론 소환(eq-inf-t2b)
+    // 2. 경량 전술 드론 소환(eq-inf-t2b) 및 배양 생체 군체 소환(eq-med-t2c)
     const summonLog = simulateBattle(
       [
-        buildCombatant("player", "Player", ["eq-inf-t2b", "wpn_primary"]),
+        buildCombatant("player", "Player", [
+          "eq-inf-t2b",
+          "eq-med-t2c",
+          "wpn_primary",
+        ]),
         {
           ...buildCombatant("dummy", "Enemy", ["wpn_dagger"]),
           hp: 250,
@@ -637,15 +655,27 @@ describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증
     const summonEvents = summonLog.timeline.flatMap((t) => t.events);
     assert.ok(
       summonEvents.some(
-        (e) => e.type === "SUMMON" && e.summonerId === "player",
+        (e) =>
+          e.type === "SUMMON" &&
+          e.summonerId === "player" &&
+          e.combatant.name === "경량 전술 드론",
       ),
       "eq-inf-t2b가 드론을 소환해야 합니다.",
     );
     assert.ok(
       summonEvents.some(
+        (e) =>
+          e.type === "SUMMON" &&
+          e.summonerId === "player" &&
+          e.combatant.name === "배양 생체 군체",
+      ),
+      "eq-med-t2c가 배양 생체 군체를 소환해야 합니다.",
+    );
+    assert.ok(
+      summonEvents.some(
         (e) => e.type === "ATTACK" && e.actorId.startsWith("player:summon:"),
       ),
-      "소환된 드론이 공격 이벤트를 발생시켜야 합니다.",
+      "소환된 유닛이 공격 이벤트를 발생시켜야 합니다.",
     );
 
     // 3. 보호막 파괴 반격(eq-pub-t2b)
