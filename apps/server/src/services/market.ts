@@ -21,7 +21,7 @@ import {
   resolveNpcUndercutUnitPrice,
   type WeaponEffect,
 } from "@webgame/types";
-import { and, asc, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   characters,
@@ -396,45 +396,65 @@ export async function getMarketState(
 ): Promise<MarketStateResponse> {
   const now = new Date();
 
-  const [user, activeRows, myRows, stashRows] = await Promise.all([
-    database.query.users.findFirst({
-      where: eq(users.id, userId),
-      columns: { id: true, credits: true },
-    }),
-    database.query.marketListings.findMany({
-      where: and(
-        eq(marketListings.status, "ACTIVE"),
-        gt(marketListings.endsAt, now),
-      ),
-      with: {
-        weaponMaster: true,
-        seller: { columns: { nickname: true } },
-      },
-      orderBy: [asc(marketListings.endsAt), desc(marketListings.createdAt)],
-      limit: 120,
-    }),
-    database.query.marketListings.findMany({
-      where: or(
-        eq(marketListings.sellerUserId, userId),
-        eq(marketListings.highestBidderUserId, userId),
-      ),
-      with: {
-        weaponMaster: true,
-        seller: { columns: { nickname: true } },
-      },
-      orderBy: [desc(marketListings.updatedAt)],
-      limit: 30,
-    }),
-    database.query.stashItems.findMany({
-      where: eq(stashItems.userId, userId),
-      with: { weaponMaster: true },
-      orderBy: [asc(stashItems.id)],
-    }),
-  ]);
+  const [user, activeRows, mySellerRows, myBidderRows, stashRows] =
+    await Promise.all([
+      database.query.users.findFirst({
+        where: eq(users.id, userId),
+        columns: { id: true, credits: true },
+      }),
+      database.query.marketListings.findMany({
+        where: and(
+          eq(marketListings.status, "ACTIVE"),
+          gt(marketListings.endsAt, now),
+        ),
+        with: {
+          weaponMaster: true,
+          seller: { columns: { nickname: true } },
+        },
+        orderBy: [asc(marketListings.endsAt), desc(marketListings.createdAt)],
+        limit: 120,
+      }),
+      database.query.marketListings.findMany({
+        where: eq(marketListings.sellerUserId, userId),
+        with: {
+          weaponMaster: true,
+          seller: { columns: { nickname: true } },
+        },
+        orderBy: [desc(marketListings.updatedAt)],
+        limit: 30,
+      }),
+      database.query.marketListings.findMany({
+        where: eq(marketListings.highestBidderUserId, userId),
+        with: {
+          weaponMaster: true,
+          seller: { columns: { nickname: true } },
+        },
+        orderBy: [desc(marketListings.updatedAt)],
+        limit: 30,
+      }),
+      database.query.stashItems.findMany({
+        where: eq(stashItems.userId, userId),
+        with: { weaponMaster: true },
+        orderBy: [asc(stashItems.id)],
+      }),
+    ]);
 
   if (!user) {
     throw new InventoryError("User not found", 404);
   }
+
+  const myListingMap = new Map<string, (typeof mySellerRows)[number]>();
+  for (const row of mySellerRows) {
+    myListingMap.set(row.id, row);
+  }
+  for (const row of myBidderRows) {
+    if (!myListingMap.has(row.id)) {
+      myListingMap.set(row.id, row);
+    }
+  }
+  const myRows = [...myListingMap.values()]
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+    .slice(0, 30);
 
   const stashMap = new Map<string, MarketStashEntry>();
   for (const row of stashRows) {

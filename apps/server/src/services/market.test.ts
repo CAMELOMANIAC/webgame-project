@@ -511,7 +511,7 @@ test("instantSellMarketItem은 카탈로그에 없는 아이템의 value와 name
   ]);
 });
 
-test("getMarketState는 정산·NPC 보충 쓰기 없이 4개 읽기 쿼리를 병렬 실행한다", async (t) => {
+test("getMarketState는 정산·NPC 보충 쓰기 없이 5개 읽기 쿼리를 병렬 실행한다", async (t) => {
   const database = createTestDb();
   t.after(() => database.$disconnect());
 
@@ -557,13 +557,131 @@ test("getMarketState는 정산·NPC 보충 쓰기 없이 4개 읽기 쿼리를 �
 
   assert.equal(state.credits, 1234);
   assert.equal(transactionCalls, 0);
-  assert.equal(marketFindManyCalls, 2);
+  assert.equal(marketFindManyCalls, 3);
   assert.equal(
     maxConcurrent,
-    4,
-    "4개 독립 읽기 쿼리가 Promise.all로 동시 실행되어야 한다",
+    5,
+    "5개 독립 읽기 쿼리가 Promise.all로 동시 실행되어야 한다",
   );
   assert.ok(activeWhereCaptured, "활성 매물 조회 where 조건이 존재해야 한다");
+});
+
+test("getMarketState는 판매자·입찰자 매물이 겹쳐도 중복 없이 updatedAt 내림차순 최대 30건을 반환한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
+  const catalogItem = getCatalogItemById(catalogItemId)!;
+  const weaponMaster: MockWeaponMaster = {
+    id: catalogItem.id,
+    name: catalogItem.name,
+    description: catalogItem.description,
+    weight: catalogItem.weight,
+    value: catalogItem.value,
+    iconKey: catalogItem.iconKey,
+    damage: catalogItem.damage,
+    effect: catalogItem.effect,
+  };
+
+  const baseMs = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const makeRow = (
+    id: string,
+    updatedOffsetSec: number,
+    overrides: Partial<{
+      sellerUserId: string | null;
+      highestBidderUserId: string | null;
+    }> = {},
+  ) => ({
+    id,
+    sellerUserId: overrides.sellerUserId ?? "user-1",
+    isNpcSeller: false,
+    weaponMasterId: catalogItemId,
+    quantity: 1,
+    startingBid: 100,
+    currentBid: 120,
+    highestBidderUserId: overrides.highestBidderUserId ?? null,
+    bidCount: 1,
+    status: "ACTIVE" as const,
+    settledByNpc: false,
+    endsAt: new Date(baseMs + 3_600_000),
+    createdAt: new Date(baseMs),
+    updatedAt: new Date(baseMs + updatedOffsetSec * 1_000),
+    seller: { nickname: "생존자" },
+    weaponMaster,
+  });
+
+  // 판매자 매물 20건(짝수 초 100..62) + 중복 매물 2건(초 99, 95)
+  const sellerRows = [
+    makeRow("dup-high", 99, {
+      sellerUserId: "user-1",
+      highestBidderUserId: "user-1",
+    }),
+    makeRow("dup-mid", 95, {
+      sellerUserId: "user-1",
+      highestBidderUserId: "user-1",
+    }),
+    ...Array.from({ length: 20 }, (_, i) =>
+      makeRow(`seller-${i}`, 100 - i * 2, {
+        sellerUserId: "user-1",
+        highestBidderUserId: "other-user",
+      }),
+    ),
+  ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+
+  // 입찰자 매물 20건(홀수 초 97..59) + 동일한 중복 매물 2건(초 99, 95)
+  const bidderRows = [
+    makeRow("dup-high", 99, {
+      sellerUserId: "user-1",
+      highestBidderUserId: "user-1",
+    }),
+    makeRow("dup-mid", 95, {
+      sellerUserId: "user-1",
+      highestBidderUserId: "user-1",
+    }),
+    ...Array.from({ length: 20 }, (_, i) =>
+      makeRow(`bidder-${i}`, 97 - i * 2, {
+        sellerUserId: "other-seller",
+        highestBidderUserId: "user-1",
+      }),
+    ),
+  ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+
+  let callIndex = 0;
+  Reflect.set(database.query.users, "findFirst", async () => ({
+    id: "user-1",
+    credits: 500,
+  }));
+  Reflect.set(database.query.marketListings, "findMany", async () => {
+    const idx = callIndex;
+    callIndex += 1;
+    if (idx === 0) return [];
+    if (idx === 1) return sellerRows;
+    return bidderRows;
+  });
+  Reflect.set(database.query.stashItems, "findMany", async () => []);
+
+  const state = await getMarketState(database, "user-1");
+
+  const expectedIds = [
+    ...new Map(
+      [...sellerRows, ...bidderRows].map((row) => [row.id, row]),
+    ).values(),
+  ]
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+    .slice(0, 30)
+    .map((row) => row.id);
+
+  assert.equal(state.myListings.length, 30);
+  assert.equal(
+    new Set(state.myListings.map((item) => item.id)).size,
+    30,
+    "중복 매물이 제거되어야 한다",
+  );
+  assert.deepEqual(
+    state.myListings.map((item) => item.id),
+    expectedIds,
+    "updatedAt 내림차순 상위 30건 순서가 정확히 일치해야 한다",
+  );
 });
 
 test("createMarketListing·placeMarketBid·cancelMarketListing은 동기 정산을 호출하지 않으며 cancelMarketListing은 만료 매물을 409로 거부한다", async (t) => {
