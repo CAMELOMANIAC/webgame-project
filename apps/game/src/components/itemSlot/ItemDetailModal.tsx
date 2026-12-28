@@ -32,6 +32,11 @@ export interface ItemDetailAction {
   onClick: () => void;
 }
 
+export interface ItemDetailNotice {
+  tone?: "default" | "negative";
+  text: string;
+}
+
 export interface InspectedItem {
   id: string;
   masterId?: string;
@@ -45,6 +50,7 @@ export interface InspectedItem {
     effect?: WeaponData["effect"] | null;
   };
   slotLabel?: string;
+  notice?: ItemDetailNotice;
   actions?: ItemDetailAction[];
 }
 
@@ -57,7 +63,10 @@ const closedByAttrs = {
   closedby: "any",
 } as React.DialogHTMLAttributes<HTMLDialogElement>;
 
-export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps) {
+export default function ItemDetailModal({
+  item,
+  onClose,
+}: ItemDetailModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -425,6 +434,17 @@ export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps)
             </div>
           )}
 
+          {activeItem.notice && (
+            <div
+              role="status"
+              className={styles.noticeBox({
+                tone: activeItem.notice.tone ?? "default",
+              })}
+            >
+              {activeItem.notice.text}
+            </div>
+          )}
+
           {activeItem.actions && activeItem.actions.length > 0 && (
             <div className={styles.actionRow}>
               {activeItem.actions.map((action) => (
@@ -432,7 +452,9 @@ export default function ItemDetailModal({ item, onClose }: ItemDetailModalProps)
                   key={action.label}
                   type="button"
                   disabled={action.disabled}
-                  className={styles.actionButton({ tone: action.tone ?? "default" })}
+                  className={styles.actionButton({
+                    tone: action.tone ?? "default",
+                  })}
                   onClick={action.onClick}
                 >
                   {action.label}

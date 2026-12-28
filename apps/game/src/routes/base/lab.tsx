@@ -17,8 +17,8 @@ import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import { useGeneLab } from "@/utils/hooks/useGeneLab";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
+import { useGetCredits } from "@/utils/hooks/useGetCredits";
 import { useGetStash } from "@/utils/hooks/useGetStash";
-import { useMarket } from "@/utils/hooks/useMarket";
 import { getLocalizedErrorMessage } from "@/utils/request";
 import { STAT_LABELS } from "@/utils/uiCopy";
 
@@ -29,10 +29,10 @@ export const Route = createFileRoute("/base/lab")({ component: GeneLabScreen });
 function GeneLabScreen() {
   const characterQuery = useGetCharacter();
   const stashQuery = useGetStash();
-  const marketQuery = useMarket();
+  const creditsQuery = useGetCredits();
   const character = characterQuery.data?.raw;
   const stash = useMemo(() => stashQuery.data ?? [], [stashQuery.data]);
-  const credits = marketQuery.data?.credits ?? 0;
+  const credits = creditsQuery.data?.credits ?? 0;
 
   const { initGenes, rerollGene, commitGene } = useGeneLab(character?.id);
   const [selectedSlotIndex, setSelectedSlotIndex] = useState<number>(0);
@@ -95,24 +95,25 @@ function GeneLabScreen() {
 
   const hasCharacterError = characterQuery.isError;
   const hasStashError = stashQuery.isError;
-  const hasMarketError = marketQuery.isError;
+  const hasCreditsError = creditsQuery.isError;
   const isStashUnavailable = stashQuery.isPending || hasStashError;
-  const isMarketUnavailable = marketQuery.isPending || hasMarketError;
-  const hasAnyQueryError = hasCharacterError || hasStashError || hasMarketError;
+  const isCreditsUnavailable = creditsQuery.isPending || hasCreditsError;
+  const hasAnyQueryError =
+    hasCharacterError || hasStashError || hasCreditsError;
   const isRetryingQueries =
     (hasCharacterError && characterQuery.isFetching) ||
     (hasStashError && stashQuery.isFetching) ||
-    (hasMarketError && marketQuery.isFetching);
+    (hasCreditsError && creditsQuery.isFetching);
 
   const handleRetryQueries = () => {
     if (hasCharacterError) void characterQuery.refetch();
     if (hasStashError) void stashQuery.refetch();
-    if (hasMarketError) void marketQuery.refetch();
+    if (hasCreditsError) void creditsQuery.refetch();
   };
 
   const queryErrorTitle = hasCharacterError
     ? "생존자 정보를 불러오지 못했습니다."
-    : hasStashError && hasMarketError
+    : hasStashError && hasCreditsError
       ? "보관함 및 크레딧 정보를 불러오지 못했습니다."
       : hasStashError
         ? "보관함 정보를 불러오지 못했습니다."
@@ -121,7 +122,7 @@ function GeneLabScreen() {
   const canReroll =
     Boolean(character) &&
     !character?.isRaiding &&
-    !isMarketUnavailable &&
+    !isCreditsUnavailable &&
     !isStashUnavailable &&
     slots.length > 0 &&
     !pendingReroll &&
@@ -138,7 +139,7 @@ function GeneLabScreen() {
         <>
           <span className={baseStyles.headerChip}>
             <span className={baseStyles.headerChipLabel}>CR</span>
-            {isMarketUnavailable ? "-" : credits.toLocaleString()}
+            {isCreditsUnavailable ? "-" : credits.toLocaleString()}
           </span>
           <span className={baseStyles.headerChip}>
             <span className={baseStyles.headerChipLabel}>생체 젤</span>
@@ -186,7 +187,7 @@ function GeneLabScreen() {
           <QueryRecoveryPanel
             title={queryErrorTitle}
             description={getLocalizedErrorMessage(
-              characterQuery.error ?? stashQuery.error ?? marketQuery.error,
+              characterQuery.error ?? stashQuery.error ?? creditsQuery.error,
             )}
             isRetrying={isRetryingQueries}
             onRetry={handleRetryQueries}

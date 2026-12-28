@@ -5,11 +5,12 @@ import type { InspectedItem } from "@/components/itemSlot/ItemDetailModal";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 
 export interface SlotInspectTarget {
-  source: "equipment" | "backpack" | "combatant";
+  source: "equipment" | "backpack" | "combatant" | "pendingLoot";
   item: Item;
   index?: number;
   weaponData?: InspectedItem["weaponData"];
   ownerName?: string;
+  lootId?: string;
 }
 
 export interface SlotInteractionContextValue {
@@ -58,9 +59,11 @@ export function resolveInspectedSlotDetails(
       ? `장착 슬롯 ${slotNum}`
       : target.source === "backpack"
         ? `가방 슬롯 ${slotNum}`
-        : target.ownerName
-          ? `${target.ownerName} · 슬롯 ${slotNum}`
-          : `장비 슬롯 ${slotNum}`;
+        : target.source === "pendingLoot"
+          ? "보류 전리품"
+          : target.ownerName
+            ? `${target.ownerName} · 슬롯 ${slotNum}`
+            : `장비 슬롯 ${slotNum}`;
 
   return {
     baseItem: {

@@ -242,7 +242,10 @@ export const digitRoll = recipe({
   variants: {
     direction: {
       up: { animationDirection: "normal" },
-      down: { animationDirection: "reverse", animationTimingFunction: "ease-in" },
+      down: {
+        animationDirection: "reverse",
+        animationTimingFunction: "ease-in",
+      },
     },
   },
 });
@@ -992,7 +995,8 @@ export const craftSubmitBtn = style([
     border: `1px solid ${vars.color.ctaBg}`,
     backgroundColor: vars.color.ctaBg,
     color: vars.color.ctaFg,
-    transition: "background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease",
+    transition:
+      "background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease",
     selectors: {
       "&:hover:not(:disabled)": {
         borderColor: vars.color.ctaHover,
@@ -1167,139 +1171,4 @@ export const craftSlotLabel = style({
   fontSize: "11px",
   lineHeight: 1.2,
   color: vars.text.secondary,
-});
-
-export const lootCard = style([
-  fieldWidget({ tone: "default" }),
-  {
-    height: "auto",
-    maxHeight: "100%",
-    minHeight: 0,
-    width: "100%",
-    flexDirection: "column",
-    justifyContent: "flex-start",
-    alignItems: "stretch",
-    padding: "14px",
-    flex: 0,
-    gap: "10px",
-    overflowY: "auto",
-  },
-]);
-
-export const lootHeader = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-});
-
-export const lootTitle = style({
-  fontSize: "14px",
-  fontWeight: 700,
-  color: vars.text.primary,
-  letterSpacing: "-0.02em",
-});
-
-export const lootList = style({
-  display: "flex",
-  flexWrap: "wrap",
-  justifyContent: "center",
-  gap: "8px",
-  maxHeight: "34dvh",
-  overflowY: "auto",
-  padding: "2px",
-});
-
-export const lootRow = recipe({
-  base: {
-    position: "relative",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    width: "58px",
-    flexShrink: 0,
-    aspectRatio: "1 / 1",
-    padding: 0,
-    borderRadius: vars.radius.control,
-    color: vars.text.primary,
-    userSelect: "none",
-    transition: "border-color 0.15s ease, background-color 0.15s ease",
-  },
-  variants: {
-    blocked: {
-      false: {
-        border: `1px solid ${vars.border.strong}`,
-        backgroundColor: "rgba(20, 20, 24, 0.92)",
-        backgroundImage:
-          "radial-gradient(circle at 50% 45%, rgba(44, 47, 56, 0.42) 0%, rgba(12, 12, 15, 0.68) 100%)",
-        boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.04)",
-        cursor: "pointer",
-        selectors: {
-          "&:hover:not(:disabled)": {
-            borderColor: vars.text.primary,
-          },
-          "&:disabled": {
-            opacity: 0.45,
-            cursor: "default",
-          },
-        },
-      },
-      true: {
-        border: `1px solid ${vars.border.negative}`,
-        backgroundColor: vars.color.negativeBg,
-        opacity: 0.65,
-        cursor: "not-allowed",
-      },
-    },
-  },
-  defaultVariants: {
-    blocked: false,
-  },
-});
-
-export const lootSlotWeight = style({
-  position: "absolute",
-  top: "2px",
-  left: "3px",
-  zIndex: 1,
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  lineHeight: 1,
-  color: vars.text.disabled,
-  fontVariantNumeric: "tabular-nums",
-  textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",
-  pointerEvents: "none",
-});
-
-export const lootBulkRow = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-});
-
-export const lootAbandonBtn = style({
-  width: "100%",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: "9px 12px",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.strong}`,
-  backgroundColor: vars.surface.low,
-  color: vars.text.primary,
-  fontSize: "12px",
-  fontWeight: 600,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "background-color 0.15s ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      backgroundColor: vars.surface.high,
-    },
-    "&:disabled": {
-      opacity: 0.4,
-      cursor: "default",
-    },
-  },
 });

@@ -40,12 +40,15 @@ import {
   withInventoryTransaction,
 } from "./inventory";
 import {
+  claimExpiredMarketListing,
   createRetryableLockConflict,
   lockMarketListing,
   lockUser,
   lockUsersWithCredits,
   lockUserWithCredits,
 } from "./locks";
+
+const AUCTION_SETTLEMENT_BATCH_LIMIT = 50;
 
 export const CreateMarketListingSchema = z.object({
   weaponMasterId: z.string().min(1),
@@ -179,51 +182,26 @@ export async function settleExpiredAuctions(
   database: Database,
   now = new Date(),
 ): Promise<number> {
-  const expired = await database.query.marketListings.findMany({
+  const hasExpired = await database.query.marketListings.findFirst({
     where: and(
       eq(marketListings.status, "ACTIVE"),
       lte(marketListings.endsAt, now),
     ),
     columns: { id: true },
-    limit: 50,
   });
 
-  if (expired.length === 0) return 0;
+  if (!hasExpired) return 0;
 
   let settledCount = 0;
-  for (const entry of expired) {
-    const settled = await withInventoryTransaction(database, async (tx) => {
-      // 전역 락 순서(User → MarketListing)를 지키기 위해 먼저 비잠금 조회로 대상 유저를 파악한다.
-      const pre = await tx.query.marketListings.findFirst({
-        where: eq(marketListings.id, entry.id),
-        columns: {
-          id: true,
-          status: true,
-          endsAt: true,
-          isNpcSeller: true,
-          sellerUserId: true,
-          highestBidderUserId: true,
-        },
-      });
-      if (!pre || pre.status !== "ACTIVE" || pre.endsAt > now) {
-        return false;
-      }
-
-      const candidateUserIds: string[] = [];
-      if (pre.highestBidderUserId) {
-        candidateUserIds.push(pre.highestBidderUserId);
-      }
-      if (!pre.isNpcSeller && pre.sellerUserId) {
-        candidateUserIds.push(pre.sellerUserId);
-      }
-      const lockedCredits = await lockUsersWithCredits(tx, candidateUserIds);
-
-      if (!(await lockMarketListing(tx, entry.id))) {
-        return false;
+  for (let index = 0; index < AUCTION_SETTLEMENT_BATCH_LIMIT; index += 1) {
+    const outcome = await withInventoryTransaction(database, async (tx) => {
+      const claimedId = await claimExpiredMarketListing(tx, now);
+      if (!claimedId) {
+        return null;
       }
 
       const listing = await tx.query.marketListings.findFirst({
-        where: eq(marketListings.id, entry.id),
+        where: eq(marketListings.id, claimedId),
         with: { weaponMaster: true },
       });
       if (!listing || listing.status !== "ACTIVE" || listing.endsAt > now) {
@@ -237,13 +215,7 @@ export async function settleExpiredAuctions(
       if (!listing.isNpcSeller && listing.sellerUserId) {
         requiredUserIds.push(listing.sellerUserId);
       }
-      for (const requiredId of requiredUserIds) {
-        if (!lockedCredits.has(requiredId)) {
-          throw createRetryableLockConflict(
-            "Auction participant changed before lock acquisition",
-          );
-        }
-      }
+      const lockedCredits = await lockUsersWithCredits(tx, requiredUserIds);
 
       const catalog = getCatalogItemById(listing.weaponMasterId);
       const itemValue = catalog?.value ?? listing.weaponMaster.value;
@@ -307,12 +279,24 @@ export async function settleExpiredAuctions(
         .where(eq(marketListings.id, listing.id));
       return true;
     });
-    if (settled) {
+    if (outcome === null) {
+      break;
+    }
+    if (outcome) {
       settledCount += 1;
     }
   }
 
   return settledCount;
+}
+
+export async function runMarketMaintenance(
+  database: Database,
+  now = new Date(),
+): Promise<{ settledCount: number; replenishedCount: number }> {
+  const settledCount = await settleExpiredAuctions(database, now);
+  const replenishedCount = await ensureNpcBaseSupplyListings(database, now);
+  return { settledCount, replenishedCount };
 }
 
 /**
@@ -385,45 +369,46 @@ export async function getMarketState(
   userId: string,
 ): Promise<MarketStateResponse> {
   const now = new Date();
-  await settleExpiredAuctions(database, now);
-  await ensureNpcBaseSupplyListings(database, now);
 
-  const user = await database.query.users.findFirst({
-    where: eq(users.id, userId),
-    columns: { id: true, credits: true },
-  });
+  const [user, activeRows, myRows, stashRows] = await Promise.all([
+    database.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { id: true, credits: true },
+    }),
+    database.query.marketListings.findMany({
+      where: and(
+        eq(marketListings.status, "ACTIVE"),
+        gt(marketListings.endsAt, now),
+      ),
+      with: {
+        weaponMaster: true,
+        seller: { columns: { nickname: true } },
+      },
+      orderBy: [asc(marketListings.endsAt), desc(marketListings.createdAt)],
+      limit: 120,
+    }),
+    database.query.marketListings.findMany({
+      where: or(
+        eq(marketListings.sellerUserId, userId),
+        eq(marketListings.highestBidderUserId, userId),
+      ),
+      with: {
+        weaponMaster: true,
+        seller: { columns: { nickname: true } },
+      },
+      orderBy: [desc(marketListings.updatedAt)],
+      limit: 30,
+    }),
+    database.query.stashItems.findMany({
+      where: eq(stashItems.userId, userId),
+      with: { weaponMaster: true },
+      orderBy: [asc(stashItems.id)],
+    }),
+  ]);
+
   if (!user) {
     throw new InventoryError("User not found", 404);
   }
-
-  const activeRows = await database.query.marketListings.findMany({
-    where: eq(marketListings.status, "ACTIVE"),
-    with: {
-      weaponMaster: true,
-      seller: { columns: { nickname: true } },
-    },
-    orderBy: [asc(marketListings.endsAt), desc(marketListings.createdAt)],
-    limit: 120,
-  });
-
-  const myRows = await database.query.marketListings.findMany({
-    where: or(
-      eq(marketListings.sellerUserId, userId),
-      eq(marketListings.highestBidderUserId, userId),
-    ),
-    with: {
-      weaponMaster: true,
-      seller: { columns: { nickname: true } },
-    },
-    orderBy: [desc(marketListings.updatedAt)],
-    limit: 30,
-  });
-
-  const stashRows = await database.query.stashItems.findMany({
-    where: eq(stashItems.userId, userId),
-    with: { weaponMaster: true },
-    orderBy: [asc(stashItems.id)],
-  });
 
   const stashMap = new Map<string, MarketStashEntry>();
   for (const row of stashRows) {
@@ -472,7 +457,6 @@ export async function createMarketListing(
 ): Promise<CreateMarketListingResponse> {
   const parsed = CreateMarketListingSchema.parse(input);
   const now = new Date();
-  await settleExpiredAuctions(database, now);
 
   return withInventoryTransaction(database, async (tx) => {
     await lockUserCredits(tx, userId);
@@ -583,7 +567,6 @@ export async function placeMarketBid(
 ): Promise<PlaceMarketBidResponse> {
   const parsed = PlaceMarketBidSchema.parse(input);
   const now = new Date();
-  await settleExpiredAuctions(database, now);
 
   return withInventoryTransaction(database, async (tx) => {
     // 전역 락 순서(User → MarketListing)를 지키기 위해 비잠금 조회로 기존 최고 입찰자를 파악한다.
@@ -703,7 +686,6 @@ export async function cancelMarketListing(
   listingId: string,
 ): Promise<CancelMarketListingResponse> {
   const now = new Date();
-  await settleExpiredAuctions(database, now);
 
   return withInventoryTransaction(database, async (tx) => {
     await lockUser(tx, userId);
@@ -720,7 +702,7 @@ export async function cancelMarketListing(
     if (listing.isNpcSeller || listing.sellerUserId !== userId) {
       throw new InventoryError("본인이 등록한 경매만 취소할 수 있습니다.", 403);
     }
-    if (listing.status !== "ACTIVE") {
+    if (listing.status !== "ACTIVE" || listing.endsAt <= now) {
       throw new InventoryError("이미 종료된 경매입니다.", 409);
     }
     if (listing.bidCount > 0 || listing.highestBidderUserId !== null) {

@@ -1,8 +1,8 @@
+import type { UserCreditsResponse } from "@webgame/types";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { type Database, stashItems } from "../db";
-import { settleExpiredAuctions } from "../services/market";
+import { type Database, stashItems, users } from "../db";
 import { sendApiError } from "./errorResponse";
 
 export function registerGameRoutes(
@@ -105,11 +105,10 @@ export function registerGameRoutes(
     }
   });
 
-  // 유저 창고 조회 API (서버리스 환경에서도 낙찰·유찰 정산 결과가 즉시 반영되도록 지연 정산)
+  // 유저 창고 조회 API
   fastify.get("/user/:userId/stash", async (request, reply) => {
     try {
       const { userId } = request.params as { userId: string };
-      await settleExpiredAuctions(database);
       const stash = await database.query.stashItems.findMany({
         where: eq(stashItems.userId, userId),
         with: { weaponMaster: true },
@@ -122,6 +121,29 @@ export function registerGameRoutes(
         500,
         "STASH_FETCH_FAILED",
         "Failed to fetch stash data",
+      );
+    }
+  });
+
+  // 유저 크레딧 경량 조회 API
+  fastify.get("/user/:userId/credits", async (request, reply) => {
+    try {
+      const { userId } = request.params as { userId: string };
+      const user = await database.query.users.findFirst({
+        where: eq(users.id, userId),
+        columns: { credits: true },
+      });
+      if (!user) {
+        return sendApiError(reply, 404, "NOT_FOUND", "User not found");
+      }
+      return { credits: user.credits } satisfies UserCreditsResponse;
+    } catch (error) {
+      fastify.log.error(error);
+      return sendApiError(
+        reply,
+        500,
+        "INTERNAL_ERROR",
+        "Failed to fetch user credits",
       );
     }
   });

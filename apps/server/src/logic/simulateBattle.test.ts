@@ -2647,3 +2647,475 @@ test("동일 스펙 미러전 5개 로드아웃(T0~T5)은 결정론적 전투에
     );
   }
 });
+
+test("gene-u-doyun-e 보호막은 HP 55% 초과에서는 대기하고 55% 이하 진입 시 정확히 1회 발동한다", () => {
+  const log = simulateBattle(
+    [
+      player("doyun", "A", {
+        hp: 118,
+        maxHp: 118,
+        geneIds: ["gene-u-doyun-e"],
+        weapons: [null, null, null, null, null, null],
+      }),
+      player("enemy", "B", {
+        hp: 300,
+        maxHp: 300,
+        weapons: [
+          weapon({
+            id: "steady-hit",
+            damage: 20,
+            staminaCost: 0,
+            cooldownTicks: 2,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.9, maxTicks: 15 },
+  );
+
+  // maxHp = 118, hpThreshold = 0.55 => 임계치 64.9
+  // T1: -20 (98), T3: -20 (78), T5: -20 (58 <= 64.9), T6: 돌파선 각인 1회 발동 (+24 보호막)
+  const shieldEntries = log.timeline.flatMap((entry) =>
+    entry.events
+      .filter((e) => e.type === "SHIELD" && e.targetId === "doyun")
+      .map((e) => ({ timestamp: entry.timestamp, event: e })),
+  );
+  assert.equal(shieldEntries.length, 1);
+  assert.equal(shieldEntries[0]?.timestamp, 6);
+  assert.equal(
+    shieldEntries[0]?.event.type === "SHIELD" && shieldEntries[0].event.amount,
+    24,
+  );
+
+  // HP가 임계치 초과로 유지되는 전투에서는 발동하지 않는다
+  const fullHpLog = simulateBattle(
+    [
+      player("doyun", "A", {
+        hp: 118,
+        maxHp: 118,
+        geneIds: ["gene-u-doyun-e"],
+      }),
+      player("enemy", "B", {
+        hp: 300,
+        maxHp: 300,
+        weapons: [
+          weapon({ damage: 10, staminaCost: 0, cooldownTicks: 5 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.9, maxTicks: 10 },
+  );
+  const fullHpShields = fullHpLog.timeline
+    .flatMap((entry) => entry.events)
+    .filter((e) => e.type === "SHIELD" && e.targetId === "doyun");
+  assert.equal(fullHpShields.length, 0);
+});
+
+test("triggerEveryNHits와 nthHitBonus는 1~2타 기본 피해, 3·6타 강화 피해와 상태이상 및 기폭을 적용한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            id: "three-hit-blade",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 1,
+            effect: {
+              triggerEveryNHits: 3,
+              nthHitBonus: {
+                damageMultiplier: 1.5,
+                bonusDamage: 5,
+                applyStatus: { status: "OVERHEAT", stacks: 2 },
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 300, maxHp: 300 }),
+    ],
+    { random: () => 0.9, maxTicks: 6 },
+  );
+
+  // 공격 DAMAGE만 추출 (OVERHEAT 틱 피해는 STATUS_TICK 직전에 발생하므로 ATTACK 직후 DAMAGE와 매칭)
+  const attackDamages: number[] = [];
+  const statusTicks: number[] = [];
+  for (const entry of log.timeline) {
+    for (let i = 0; i < entry.events.length; i++) {
+      const ev = entry.events[i]!;
+      if (ev.type === "ATTACK" && ev.actorId === "p") {
+        const next = entry.events[i + 1];
+        if (next?.type === "DAMAGE") {
+          attackDamages.push(next.amount);
+        }
+      }
+      if (ev.type === "STATUS_APPLY" && ev.status === "OVERHEAT") {
+        statusTicks.push(entry.timestamp);
+      }
+    }
+  }
+
+  // 1,2,4,5타 = 10 / 3,6타 = round(10 * 1.5) + 5 = 20
+  assert.deepEqual(attackDamages, [10, 10, 20, 10, 10, 20]);
+  assert.deepEqual(statusTicks, [3, 6]);
+
+  // 3타 조건부 기폭(detonate) 검증
+  const detonateLog = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            id: "detonate-3hit",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 1,
+            effect: {
+              applyStatus: { status: "CORROSION", stacks: 1 },
+              triggerEveryNHits: 3,
+              nthHitBonus: {
+                detonate: { statuses: ["CORROSION"], damagePerStack: 6 },
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.9, maxTicks: 3 },
+  );
+  const detonates = detonateLog.timeline
+    .flatMap((entry) => entry.events)
+    .filter((e) => e.type === "DETONATE");
+  assert.equal(detonates.length, 1);
+  assert.equal(detonates[0]?.timestamp, 3);
+});
+
+test("ON_SELF_CRIT은 자신의 치명타 적중 시 해당 슬롯의 남은 쿨다운만 즉시 단축한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        weapons: [
+          weapon({
+            id: "navori-blade",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 6,
+            effect: {
+              critChanceBonus: 1,
+              reactive: {
+                on: "ON_SELF_CRIT",
+                selfHasteTicks: 3,
+              },
+            },
+          }),
+          weapon({
+            id: "other-crit-weapon",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: {
+              reactive: {
+                on: "ON_SELF_CRIT",
+                selfHasteTicks: 5,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.0, maxTicks: 5 },
+  );
+
+  // T1: slot0 공격 치명타 -> 쿨다운 6에서 ON_SELF_CRIT(-3)으로 3이 됨
+  // T2: slot1 공격 치명타 -> slot1 ON_SELF_CRIT 발동
+  // T2(3->2), T3(2->1), T4(1->0) -> T4에 slot0 재발동
+  const slot0Attacks = log.timeline
+    .flatMap((entry) => entry.events)
+    .filter(
+      (e) => e.type === "ATTACK" && e.actorId === "p" && e.weaponIndex === 0,
+    )
+    .map((e) => e.timestamp);
+  assert.deepEqual(slot0Attacks, [1, 4]);
+
+  const selfCritProcsOnTick1 =
+    log.timeline
+      .find((entry) => entry.timestamp === 1)
+      ?.events.filter(
+        (e): e is Extract<BattleEvent, { type: "REACTIVE_PROC" }> =>
+          e.type === "REACTIVE_PROC" && e.trigger === "ON_SELF_CRIT",
+      ) ?? [];
+  assert.equal(selfCritProcsOnTick1.length, 1);
+  assert.equal(selfCritProcsOnTick1[0]?.weaponIndex, 0);
+});
+
+test("ON_HIT_TAKEN은 피격 시 반격 피해와 보호막을 적용하고 상호 반격 시 MAX_REACTIVE_DEPTH 내에서 종료된다", () => {
+  const singleCounterLog = simulateBattle(
+    [
+      player("attacker", "A", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [
+          weapon({ damage: 15, staminaCost: 0, cooldownTicks: 10 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("tank", "B", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [
+          weapon({
+            id: "thorn-vest",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              reactive: {
+                on: "ON_HIT_TAKEN",
+                damage: 8,
+                shieldGain: 4,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.9, maxTicks: 1 },
+  );
+
+  const counterProcs = singleCounterLog.timeline
+    .flatMap((entry) => entry.events)
+    .filter((e) => e.type === "REACTIVE_PROC" && e.trigger === "ON_HIT_TAKEN");
+  assert.equal(counterProcs.length, 1);
+  assert.equal(singleCounterLog.finalState.players[0]?.hp, 92);
+  assert.equal(singleCounterLog.finalState.players[1]?.shield, 4);
+
+  // 상호 반격 시 무한 루프 없이 MAX_REACTIVE_DEPTH(3) 내에서 안전하게 종료
+  const mutualCounterLog = simulateBattle(
+    [
+      player("a", "A", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [
+          weapon({
+            id: "thorns-a",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              reactive: {
+                on: "ON_HIT_TAKEN",
+                damage: 5,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("b", "B", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [
+          weapon({
+            id: "thorns-b",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              reactive: {
+                on: "ON_HIT_TAKEN",
+                damage: 5,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.9, maxTicks: 1 },
+  );
+
+  const mutualProcs = mutualCounterLog.timeline
+    .flatMap((entry) => entry.events)
+    .filter((e) => e.type === "REACTIVE_PROC" && e.trigger === "ON_HIT_TAKEN");
+  assert.equal(mutualProcs.length, 3);
+  // A -> B(10) -> B반격 A(5) -> A반격 B(5) -> B반격 A(5) -> depth=3 차단
+  assert.equal(mutualCounterLog.finalState.players[0]?.hp, 90);
+  assert.equal(mutualCounterLog.finalState.players[1]?.hp, 85);
+});
+
+test("executeScaling은 대상 잃은 체력 비율에 따라 추가 피해를 합산하고 임계치와 상한을 준수한다", () => {
+  const runAgainstHp = (
+    targetHp: number,
+    hpThreshold?: number,
+  ): number | undefined => {
+    const log = simulateBattle(
+      [
+        player("p", "A", {
+          weapons: [
+            weapon({
+              id: "collector",
+              damage: 20,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              effect: {
+                executeScaling: {
+                  missingHpDamageMultiplier: 1.0,
+                  maxBonusDamage: 15,
+                  ...(hpThreshold !== undefined ? { hpThreshold } : {}),
+                },
+              },
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("e", "B", { hp: targetHp, maxHp: 100 }),
+      ],
+      { random: () => 0.9, maxTicks: 1 },
+    );
+    const dmg = log.timeline
+      .flatMap((entry) => entry.events)
+      .find((e) => e.type === "DAMAGE");
+    return dmg?.type === "DAMAGE" ? dmg.amount : undefined;
+  };
+
+  assert.equal(runAgainstHp(100), 20); // 잃은 체력 0% -> +0
+  assert.equal(runAgainstHp(50), 30); // 잃은 체력 50% -> +10
+  assert.equal(runAgainstHp(10), 35); // 잃은 체력 90% -> raw +18, 상한 +15
+  assert.equal(runAgainstHp(60, 0.5), 20); // 임계치(50%) 초과 -> +0
+  assert.equal(runAgainstHp(50, 0.5), 30); // 임계치(50%) 이하 -> +10
+});
+
+test("shieldDamageRatio는 시전자의 현재 보호막에 비례한 추가 피해를 계산하고 상한을 준수한다", () => {
+  const runWithShieldGain = (shieldGain: number): number | undefined => {
+    const log = simulateBattle(
+      [
+        player("p", "A", {
+          weapons: [
+            weapon({
+              id: "shield-bash",
+              damage: 10,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              effect: {
+                shieldGain,
+                shieldDamageRatio: 0.5,
+                shieldDamageMaxBonus: 15,
+              },
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("e", "B", { hp: 200, maxHp: 200 }),
+      ],
+      { random: () => 0.9, maxTicks: 1 },
+    );
+    const dmg = log.timeline
+      .flatMap((entry) => entry.events)
+      .find((e) => e.type === "DAMAGE");
+    return dmg?.type === "DAMAGE" ? dmg.amount : undefined;
+  };
+
+  assert.equal(runWithShieldGain(0), 10);
+  assert.equal(runWithShieldGain(20), 20); // 10 + floor(20 * 0.5)
+  assert.equal(runWithShieldGain(50), 25); // 10 + min(25, 15)
+});
+
+test("rampPerTrigger는 발동마다 피해·보호막을 누적 성장시키고 maxStacks·maxBonus 상한과 결정론을 유지한다", () => {
+  const players = [
+    player("p", "A", {
+      weapons: [
+        weapon({
+          id: "ramping-core",
+          damage: 10,
+          staminaCost: 0,
+          cooldownTicks: 1,
+          effect: {
+            shieldGain: 5,
+            rampPerTrigger: {
+              damageBonus: 4,
+              shieldGain: 3,
+              maxStacks: 2,
+              maxBonus: 6,
+            },
+          },
+        }),
+        null,
+        null,
+        null,
+        null,
+        null,
+      ],
+    }),
+    player("e", "B", { hp: 200, maxHp: 200 }),
+  ];
+
+  const log1 = simulateBattle(players, { random: () => 0.9, maxTicks: 4 });
+  const log2 = simulateBattle(players, { random: () => 0.9, maxTicks: 4 });
+  assert.deepEqual(log1, log2);
+
+  const damages = log1.timeline
+    .flatMap((entry) => entry.events)
+    .filter((e) => e.type === "DAMAGE")
+    .map((e) => e.amount);
+  const shields = log1.timeline
+    .flatMap((entry) => entry.events)
+    .filter((e) => e.type === "SHIELD")
+    .map((e) => e.amount);
+
+  // 1타: 10 / +5 -> stack 1 (+4 / +3)
+  // 2타: 14 / +8 -> stack 2 (min(8,6)=+6 / min(6,6)=+6)
+  // 3타: 16 / +11 -> 상한 유지
+  // 4타: 16 / +11 -> 상한 유지
+  assert.deepEqual(damages, [10, 14, 16, 16]);
+  assert.deepEqual(shields, [5, 8, 11, 11]);
+});

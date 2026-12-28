@@ -50,6 +50,8 @@ export const fieldInfo = style({
 export const backpackPanel = style({
   gridRow: 3,
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
   pointerEvents: "auto",
 });
 

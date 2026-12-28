@@ -37,7 +37,8 @@ export function registerDevelopmentIdentity(
       request.method === "OPTIONS" ||
       path === "/health" ||
       path === "/dev/users" ||
-      path === "/weapons"
+      path === "/weapons" ||
+      path === "/internal/market/settle"
     )
       return;
     if (

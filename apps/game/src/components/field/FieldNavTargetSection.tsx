@@ -68,10 +68,10 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { RollingText } from "@/components/common/RollingValue";
+import { PendingLootPanel } from "@/components/field/PendingLootPanel";
 import ItemDetailModal, {
   type InspectedItem,
 } from "@/components/itemSlot/ItemDetailModal";
-import ItemSlotContent from "@/components/itemSlot/ItemSlotContent";
 import { useFieldNavDestinations } from "@/utils/fieldNavRoutes";
 import { useBuildingAction } from "@/utils/hooks/useBuildingAction";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
@@ -630,15 +630,6 @@ const FieldNavTargetSection = () => {
     type: "spring" as const,
     duration: reduceMotion ? 0 : 0.35,
     bounce: 0,
-  };
-
-  const handleClaimItem = (lootId: string) => {
-    if (!character || !canAct) return;
-    lootAction.mutate({
-      characterId: character.id,
-      action: "CLAIM_ITEM",
-      lootId,
-    });
   };
 
   const handleClaimAll = () => {
@@ -1430,63 +1421,24 @@ const FieldNavTargetSection = () => {
         ) : currentCard === "loot" && character ? (
           <motion.div
             key="loot"
-            className={styles.lootCard}
             initial={{ x: reduceMotion ? 0 : "100%", opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: reduceMotion ? 0 : "100%", opacity: 0 }}
             transition={cardTransition}
+            style={{ width: "100%" }}
           >
-            <div className={styles.lootHeader}>
-              <span className={styles.lootTitle}>전리품 회수</span>
-            </div>
-
-            <div className={styles.lootList}>
-              {pendingLoot.map((item) => {
-                const itemWeight = item.weight * item.quantity;
-                const canFitWeight = currentWeight + itemWeight <= maxWeight;
-                const isBlocked = !canFitWeight;
-
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={styles.lootRow({ blocked: isBlocked })}
-                    disabled={!canAct || isBlocked}
-                    aria-label={item.name}
-                    onClick={() => handleClaimItem(item.id)}
-                  >
-                    <span className={styles.lootSlotWeight}>
-                      {itemWeight}kg
-                    </span>
-                    <ItemSlotContent
-                      name={item.name}
-                      itemId={item.weaponMasterId}
-                      iconKey={item.iconKey}
-                      quantity={item.quantity}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className={styles.lootBulkRow}>
-              <button
-                type="button"
-                className={styles.primaryAction}
-                disabled={!canAct || claimableCount === 0}
-                onClick={handleClaimAll}
-              >
-                모두 회수 ({claimableCount})
-              </button>
-              <button
-                type="button"
-                className={styles.lootAbandonBtn}
-                disabled={!canAct}
-                onClick={handleAbandonAll}
-              >
-                전리품 포기
-              </button>
-            </div>
+            <PendingLootPanel
+              variant="card"
+              pendingLoot={pendingLoot}
+              currentWeight={currentWeight}
+              maxWeight={maxWeight}
+              canAct={canAct}
+              onClaimAll={handleClaimAll}
+              onAbandonAll={handleAbandonAll}
+              onOpenBackpack={() =>
+                void navigate({ to: "/field", search: { tab: "backpack" } })
+              }
+            />
           </motion.div>
         ) : (
           activeBuilding &&

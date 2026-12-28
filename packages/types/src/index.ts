@@ -102,7 +102,9 @@ export type ReactiveTriggerEvent =
   | "ADJACENT_USE"
   | "EQUIPPED_USE"
   | "ALLY_CRIT"
+  | "ON_SELF_CRIT"
   | "SHIELD_BREAK"
+  | "ON_HIT_TAKEN"
   | "SUMMON_DEATH"
   | "STATUS_APPLY";
 
@@ -122,6 +124,26 @@ export interface ReactiveTriggerEffect {
   healAmount?: number;
   applyStatus?: StatusApplication;
   grantModifier?: SlotModifier;
+}
+
+export interface NthHitBonusEffect {
+  damageMultiplier?: number;
+  bonusDamage?: number;
+  applyStatus?: StatusApplication;
+  detonate?: DetonateEffect;
+}
+
+export interface ExecuteScalingEffect {
+  missingHpDamageMultiplier: number;
+  hpThreshold?: number;
+  maxBonusDamage?: number;
+}
+
+export interface RampPerTriggerEffect {
+  damageBonus?: number;
+  shieldGain?: number;
+  maxStacks?: number;
+  maxBonus?: number;
 }
 
 export type SlotModifier =
@@ -150,6 +172,11 @@ export interface WeaponEffect {
   shieldPierce?: number;
   staminaRestore?: number;
   triggerEveryNHits?: number;
+  nthHitBonus?: NthHitBonusEffect;
+  executeScaling?: ExecuteScalingEffect;
+  shieldDamageRatio?: number;
+  shieldDamageMaxBonus?: number;
+  rampPerTrigger?: RampPerTriggerEffect;
   grantModifier?: SlotModifier;
   applyStatus?: StatusApplication;
   detonate?: DetonateEffect;
