@@ -442,6 +442,12 @@ export const ghostSnapshots = pgTable(
       table.mapVersion,
       table.createdAt,
     ),
+    index("GhostSnapshot_rulesVersion_mapVersion_createdAt_time_idx").on(
+      table.rulesVersion,
+      table.mapVersion,
+      table.createdAt,
+      table.time,
+    ),
   ],
 );
 

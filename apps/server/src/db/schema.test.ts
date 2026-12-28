@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import {
+  ghostSnapshots,
   ghostWeapons,
   marketListings,
   monsterWeapons,
@@ -56,6 +57,27 @@ test("ghostWeapons는 snapshotId 보조 인덱스를 정의한다", () => {
   assert.ok(idx, "GhostWeapon_snapshotId_idx 인덱스가 존재해야 한다");
   assert.equal(idx.config.unique, false);
   assert.deepEqual(getColumnNames(idx.config.columns), ["snapshotId"]);
+});
+
+test("ghostSnapshots는 (rulesVersion, mapVersion, createdAt, time) 비고유 복합 인덱스를 정의한다", () => {
+  const { indexes } = getTableConfig(ghostSnapshots);
+  const idx = indexes.find(
+    (entry) =>
+      entry.config.name ===
+      "GhostSnapshot_rulesVersion_mapVersion_createdAt_time_idx",
+  );
+
+  assert.ok(
+    idx,
+    "GhostSnapshot_rulesVersion_mapVersion_createdAt_time_idx 인덱스가 존재해야 한다",
+  );
+  assert.equal(idx.config.unique, false);
+  assert.deepEqual(getColumnNames(idx.config.columns), [
+    "rulesVersion",
+    "mapVersion",
+    "createdAt",
+    "time",
+  ]);
 });
 
 test("marketListings는 (sellerUserId, updatedAt)와 (highestBidderUserId, updatedAt) 복합 인덱스를 정의한다", () => {
