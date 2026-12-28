@@ -12,17 +12,17 @@ export const container = style({
   position: "relative",
   display: "flex",
   width: "100%",
-  padding: "0 16px",
+  padding: "0 12px",
   justifyContent: "center",
   alignItems: "stretch",
-  gap: "8px",
+  gap: "6px",
 });
 
 export const continueButton = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  padding: "7px 14px",
+  padding: "5px 12px",
   borderRadius: vars.radius.control,
   border: `1px solid ${vars.border.strong}`,
   backgroundColor: vars.surface.mid,
@@ -53,11 +53,11 @@ export const continueButton = style({
 export const button = recipe({
   base: {
     position: "relative",
-    minWidth: "168px",
+    minWidth: "164px",
     display: "inline-flex",
     flexDirection: "column",
-    gap: "5px",
-    padding: "7px 14px 6px",
+    gap: "4px",
+    padding: "5px 12px",
     borderRadius: vars.radius.control,
     borderWidth: "1px",
     borderStyle: "solid",
@@ -114,7 +114,7 @@ export const button = recipe({
 export const contentHost = style({
   position: "relative",
   width: "100%",
-  height: "20px",
+  height: "18px",
   overflow: "hidden",
 });
 
