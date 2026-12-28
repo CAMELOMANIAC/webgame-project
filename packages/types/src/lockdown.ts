@@ -82,8 +82,7 @@ export function resolveBuildingLockdownMinute(
     return Number.POSITIVE_INFINITY;
   }
   const jitter = buildingLockdownHash(building.id, seed);
-  const baseMinute =
-    50 + (1 - dNorm) * 320 + Math.pow(jitter, 0.8) * 160;
+  const baseMinute = 50 + (1 - dNorm) * 320 + Math.pow(jitter, 0.8) * 160;
   const grace = building.category ? CRAFT_BUILDING_LOCKDOWN_GRACE_MINUTES : 0;
   return Math.round(baseMinute + grace);
 }

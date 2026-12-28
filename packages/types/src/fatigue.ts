@@ -18,9 +18,8 @@ export function applyExhaustedTravelMinutes(
   if (baseMinutes <= 0) return 0;
   if (fatigue !== undefined && fatigue <= 0) {
     return (
-      Math.ceil(
-        (baseMinutes * FATIGUE_RULES.exhaustedTravelMultiplier) / 10,
-      ) * 10
+      Math.ceil((baseMinutes * FATIGUE_RULES.exhaustedTravelMultiplier) / 10) *
+      10
     );
   }
   return baseMinutes;
@@ -194,5 +193,3 @@ export function calculateLiveBaseRecovery(
     nextTickInMs,
   };
 }
-
-

@@ -51,7 +51,9 @@ export function QuestChat({ questId }: { questId: string }) {
     let next = shown;
     while (
       next < transcript.length &&
-      (reduceMotion || transcript[next]!.seq <= seen || revealsInstantly(transcript[next]!))
+      (reduceMotion ||
+        transcript[next]!.seq <= seen ||
+        revealsInstantly(transcript[next]!))
     )
       next += 1;
     if (next !== shown) {
@@ -60,10 +62,13 @@ export function QuestChat({ questId }: { questId: string }) {
     }
     const entry = transcript[shown]!;
     setTyping(true);
-    const timer = window.setTimeout(() => {
-      setTyping(false);
-      setShown(shown + 1);
-    }, entry.pauseBeforeMs + typingDuration(entry));
+    const timer = window.setTimeout(
+      () => {
+        setTyping(false);
+        setShown(shown + 1);
+      },
+      entry.pauseBeforeMs + typingDuration(entry),
+    );
     return () => window.clearTimeout(timer);
   }, [shown, transcript, reduceMotion]);
 
@@ -93,7 +98,10 @@ export function QuestChat({ questId }: { questId: string }) {
   }
 
   const pending = data.pending;
-  const choices = pending.kind === "CHOICE" || pending.kind === "BASE_ONLY" ? pending.choices : [];
+  const choices =
+    pending.kind === "CHOICE" || pending.kind === "BASE_ONLY"
+      ? pending.choices
+      : [];
 
   return (
     <div className={styles.root}>
@@ -117,11 +125,15 @@ export function QuestChat({ questId }: { questId: string }) {
               type="button"
               className={styles.choiceButton}
               disabled={!choice.enabled || advance.isPending}
-              onClick={() => advance.mutate({ choiceId: choice.id, expectedSeq: data.seq })}
+              onClick={() =>
+                advance.mutate({ choiceId: choice.id, expectedSeq: data.seq })
+              }
             >
               <span>{choice.label}</span>
               {choice.conditionLabel && (
-                <span className={styles.choiceCondition}>조건: {choice.conditionLabel}</span>
+                <span className={styles.choiceCondition}>
+                  조건: {choice.conditionLabel}
+                </span>
               )}
             </button>
           ))}

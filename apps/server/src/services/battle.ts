@@ -350,10 +350,13 @@ export async function executeGhostBattleInTransaction(
   options?: BattleSettlementOptions,
 ): Promise<RaidBattleResult> {
   const { character, player } = await loadBattlePlayer(tx, characterId);
-  await tx.insert(raidGhostEncounters).values({
-    raidId,
-    snapshotId: ghost.id,
-  }).onConflictDoNothing();
+  await tx
+    .insert(raidGhostEncounters)
+    .values({
+      raidId,
+      snapshotId: ghost.id,
+    })
+    .onConflictDoNothing();
   const resolveSlot = (weapon: WeaponData | null) =>
     weapon ? resolveCatalogWeaponData(weapon) : null;
   const opponent: BattleCombatant = {
@@ -409,21 +412,32 @@ async function settleBattle(
   options?: BattleSettlementOptions,
 ): Promise<RaidBattleResult> {
   const checkpoints: { eventId: string; players: PlayerState[] }[] = [];
-  const log = simulateBattle([player, ...enemies], defer ? {
-    retreat: {
-      playerId: player.id,
-      multiplier: retreatDamageMultiplier(player, enemies),
-      onReady: (eventId, players) => checkpoints.push({ eventId, players }),
-    },
-  } : undefined);
+  const log = simulateBattle(
+    [player, ...enemies],
+    defer
+      ? {
+          retreat: {
+            playerId: player.id,
+            multiplier: retreatDamageMultiplier(player, enemies),
+            onReady: (eventId, players) =>
+              checkpoints.push({ eventId, players }),
+          },
+        }
+      : undefined,
+  );
   const checkpoint = checkpoints[0];
   if (defer && checkpoint) {
     const rewardId = rewardIds[Math.floor(Math.random() * rewardIds.length)];
-    return defer({
-      ...log,
-      playerDied: log.finalState.players.find((unit) => unit.id === player.id)!.hp <= 0,
-      rewardItemName: null,
-    }, rewardId ? [rewardId] : [], checkpoint);
+    return defer(
+      {
+        ...log,
+        playerDied:
+          log.finalState.players.find((unit) => unit.id === player.id)!.hp <= 0,
+        rewardItemName: null,
+      },
+      rewardId ? [rewardId] : [],
+      checkpoint,
+    );
   }
   return applyBattleSettlement(tx, character, log, rewardIds, options);
 }
@@ -434,7 +448,15 @@ export function aggregateSummaryItems(
     quantity: number;
     weaponMaster: Pick<
       WeaponMaster,
-      "id" | "name" | "value" | "iconKey" | "damage" | "staminaCost" | "cooldownTicks" | "castTicks" | "weight"
+      | "id"
+      | "name"
+      | "value"
+      | "iconKey"
+      | "damage"
+      | "staminaCost"
+      | "cooldownTicks"
+      | "castTicks"
+      | "weight"
     > & { effect?: unknown };
   }[],
 ): RaidSummaryItem[] {
@@ -445,7 +467,10 @@ export function aggregateSummaryItems(
       ...entry.weaponMaster,
       effect: undefined,
     });
-    const unitValue = Math.max(0, resolved.value ?? entry.weaponMaster.value ?? 0);
+    const unitValue = Math.max(
+      0,
+      resolved.value ?? entry.weaponMaster.value ?? 0,
+    );
     const existing = byId.get(entry.weaponMasterId);
     if (existing) {
       existing.quantity += entry.quantity;
@@ -474,7 +499,9 @@ export async function applyBattleSettlement(
   options?: BattleSettlementOptions,
 ): Promise<RaidBattleResult> {
   const characterId = character.id;
-  const player = log.initialState.players.find((unit) => unit.id === characterId);
+  const player = log.initialState.players.find(
+    (unit) => unit.id === characterId,
+  );
   if (!player) throw new Error("Missing player battle state");
   const finalPlayer = log.finalState.players.find(
     (participant) => participant.id === player.id,
@@ -542,9 +569,10 @@ export async function applyBattleSettlement(
       })
       .where(eq(characters.id, characterId));
     if (!playerWon) return { rewardItemName: null, rewardItem: null };
-    const fallbackWeapon = (await tx.query.weaponMasters.findFirst()) as unknown as
-      | WeaponMaster
-      | undefined;
+    const fallbackWeapon =
+      (await tx.query.weaponMasters.findFirst()) as unknown as
+        | WeaponMaster
+        | undefined;
     const rewardId: string | undefined =
       rewardIds[Math.floor(Math.random() * rewardIds.length)] ??
       fallbackWeapon?.id;

@@ -89,10 +89,7 @@ export async function selectedCharacterId(db: Database, userId: string) {
   );
 }
 
-export async function requireUserAtBase(
-  tx: TransactionClient,
-  userId: string,
-) {
+export async function requireUserAtBase(tx: TransactionClient, userId: string) {
   // 선택과 배치가 경쟁해도 계정당 한 개체만 배치하게 한다.
   await lockUser(tx, userId);
   const raiding = await tx.query.characters.findMany({

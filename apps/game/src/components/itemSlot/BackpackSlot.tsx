@@ -66,11 +66,7 @@ const BackpackSlot = ({ item, index }: BackpackProps) => {
   };
 
   const slotState =
-    isOver || isPinnedIngredient
-      ? "casting"
-      : isEmpty
-        ? "empty"
-        : "occupied";
+    isOver || isPinnedIngredient ? "casting" : isEmpty ? "empty" : "occupied";
 
   return (
     <div

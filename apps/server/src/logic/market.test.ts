@@ -91,9 +91,7 @@ test("교환 이벤트는 가방 아이템 1개로 단검+테이프, 2개로 카
     "wpn_dagger",
     "mat-tape",
   ]);
-  assert.deepEqual(two.outcomes?.[0]?.rewardItemIds, [
-    "hanlim-relief-carbine",
-  ]);
+  assert.deepEqual(two.outcomes?.[0]?.rewardItemIds, ["hanlim-relief-carbine"]);
   for (const choice of [one, two]) {
     for (const itemId of choice.outcomes?.[0]?.rewardItemIds ?? []) {
       assert.ok(getCatalogItemById(itemId), `invalid reward item ${itemId}`);

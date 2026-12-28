@@ -27,7 +27,10 @@ describe("formatMessageToastTitle", () => {
   });
 
   it("trims surrounding whitespace before checking batchim", () => {
-    assert.equal(formatMessageToastTitle("  한서진  "), "한서진으로부터 메시지");
+    assert.equal(
+      formatMessageToastTitle("  한서진  "),
+      "한서진으로부터 메시지",
+    );
     assert.equal(formatMessageToastTitle(" 민수\t"), "민수로부터 메시지");
   });
 
