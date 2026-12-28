@@ -1222,6 +1222,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
         tags: ["RANGED", "TECH"],
         count: 1,
         maxActive: 2,
+        aggroWeight: 0.65,
       },
     },
   }),
@@ -1256,6 +1257,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
         count: 3,
         maxActive: 3,
         respawnOnlyWhenEmpty: true,
+        aggroWeight: 0.6,
       },
     },
   }),
@@ -1287,6 +1289,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
         shieldOnSummon: 15,
         healOnReactivate: 25,
         strategy: "STRONGEST",
+        aggroWeight: 1.35,
       },
     },
   }),
@@ -1490,6 +1493,9 @@ export function resolveCatalogWeaponData<T extends WeaponData>(weapon: T): T {
     : {
         ...catalog.effect,
         ...(weapon.effect ?? {}),
+        ...(catalog.effect?.summon && weapon.effect?.summon
+          ? { summon: { ...catalog.effect.summon, ...weapon.effect.summon } }
+          : {}),
         tags: resolvedTags,
       };
 
