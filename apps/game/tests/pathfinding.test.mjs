@@ -293,6 +293,8 @@ let pathfinding;
 let fieldNavRoutes;
 let stagingEntryDetails;
 let typesModule;
+let serverRoadDistances;
+let serverRules;
 
 before(async () => {
   viteServer = await createServer({
@@ -303,7 +305,10 @@ before(async () => {
         "@webgame/types": resolve(gameRoot, "../../packages/types/src/index.ts"),
       },
     },
-    server: { middlewareMode: true },
+    server: {
+      middlewareMode: true,
+      fs: { allow: [resolve(gameRoot, "../..")] },
+    },
     appType: "custom",
     optimizeDeps: { noDiscovery: true },
   });
@@ -316,6 +321,12 @@ before(async () => {
     "/src/utils/stagingEntryDetails.ts",
   );
   typesModule = await viteServer.ssrLoadModule("@webgame/types");
+  serverRoadDistances = await viteServer.ssrLoadModule(
+    resolve(gameRoot, "../server/src/logic/roadDistances.ts"),
+  );
+  serverRules = await viteServer.ssrLoadModule(
+    resolve(gameRoot, "../server/src/logic/rules.ts"),
+  );
 });
 
 after(async () => {
@@ -616,4 +627,147 @@ test("React: staging의 useStagingEntryDetails는 startNodeCandidates와 extract
   } finally {
     dom.cleanup();
   }
+});
+
+test("@webgame/types의 TRAVEL_RULES와 도로 이동·피로도 순수 함수가 경계 조건을 정확히 처리한다", () => {
+  const {
+    TRAVEL_RULES,
+    FATIGUE_RULES,
+    calculateBaseRoadTravelMinutes,
+    calculateRoadTravelMinutes,
+    calculateRoadFatigueCost,
+    calculatePathFatigueCost,
+    calculatePathTravelMinutes,
+  } = typesModule;
+
+  assert.deepEqual(TRAVEL_RULES, {
+    stepUnitMinutes: 10,
+    maxEdgeMinutes: 30,
+    distancePerStepUnit: 40,
+    buildingMoveMinutes: 10,
+  });
+
+  assert.deepEqual(serverRules.gameRules.travel, {
+    ...TRAVEL_RULES,
+    battleActionMinutes: 10,
+  });
+
+  const sampleNodes = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 }, // dist 10 -> raw 0 -> clamped to 10
+    { x: 80, y: 0 }, // dist 80 -> raw 20
+    { x: 500, y: 0 }, // dist 500 -> raw 130 -> clamped to 30
+  ];
+
+  assert.equal(calculateBaseRoadTravelMinutes(sampleNodes, 0, 0), 10);
+  assert.equal(calculateBaseRoadTravelMinutes(sampleNodes, 0, 1), 10);
+  assert.equal(calculateBaseRoadTravelMinutes(sampleNodes, 0, 2), 20);
+  assert.equal(calculateBaseRoadTravelMinutes(sampleNodes, 0, 3), 30);
+  assert.equal(calculateBaseRoadTravelMinutes(sampleNodes, 0, 99), 10);
+
+  assert.equal(calculateRoadTravelMinutes(sampleNodes, 0, 1, 100), 10);
+  assert.equal(calculateRoadTravelMinutes(sampleNodes, 0, 1, 0), 20);
+  assert.equal(calculateRoadTravelMinutes(sampleNodes, 0, 2, 0), 30);
+  assert.equal(calculateRoadTravelMinutes(sampleNodes, 0, 3, 0), 50);
+
+  assert.equal(
+    calculateRoadFatigueCost(sampleNodes, 0, 0),
+    FATIGUE_RULES.buildingMoveFatigueCost,
+  );
+  assert.equal(calculateRoadFatigueCost(sampleNodes, 0, 1), 1);
+  assert.equal(calculateRoadFatigueCost(sampleNodes, 0, 2), 2);
+  assert.equal(calculateRoadFatigueCost(sampleNodes, 0, 3), 3);
+
+  assert.equal(calculatePathFatigueCost(sampleNodes, []), 0);
+  assert.equal(calculatePathFatigueCost(sampleNodes, [0]), 0);
+  assert.equal(
+    calculatePathFatigueCost(sampleNodes, [0], { hasTargetBuilding: true }),
+    FATIGUE_RULES.buildingMoveFatigueCost,
+  );
+  assert.equal(calculatePathFatigueCost(sampleNodes, [0, 1, 2, 3]), 6);
+
+  assert.equal(calculatePathTravelMinutes(sampleNodes, []), 0);
+  assert.equal(calculatePathTravelMinutes(sampleNodes, [0]), 0);
+  assert.equal(
+    calculatePathTravelMinutes(sampleNodes, [0], { hasTargetBuilding: true }),
+    10,
+  );
+  assert.equal(
+    calculatePathTravelMinutes(sampleNodes, [0], {
+      hasTargetBuilding: true,
+      fatigue: 0,
+    }),
+    20,
+  );
+  assert.equal(
+    calculatePathTravelMinutes(sampleNodes, [0, 1, 2, 3], { fatigue: 0 }),
+    100,
+  );
+});
+
+test("클라이언트와 서버의 도로 이동 시간 및 피로도 계산은 동일한 노드 쌍과 경로에 대해 100% 일치한다", () => {
+  const nodePairs = [
+    [0, 1],
+    [1, 26],
+    [26, 28],
+    [28, 28],
+    [0, 305],
+    [10, 99999],
+    ...mapGraph.edges.slice(0, 50).map((edge) => [edge.source, edge.target]),
+  ];
+
+  for (const [from, to] of nodePairs) {
+    assert.equal(
+      pathfinding.roadFatigueCost(from, to),
+      serverRoadDistances.roadFatigueCost(from, to),
+      `roadFatigueCost mismatch for ${from} -> ${to}`,
+    );
+
+    for (const fatigue of [undefined, 100, 1, 0]) {
+      assert.equal(
+        pathfinding.roadTravelMinutes(from, to, fatigue),
+        serverRoadDistances.roadTravelMinutes(from, to, fatigue),
+        `roadTravelMinutes mismatch for ${from} -> ${to} (fatigue=${fatigue})`,
+      );
+    }
+  }
+
+  const paths = [
+    [],
+    [0],
+    [28, 28],
+    [0, 1, 26, 28],
+    pathfinding.findShortestPath(0, 305),
+    pathfinding.findShortestPath(26, 741),
+  ];
+
+  for (const path of paths) {
+    assert.equal(
+      pathfinding.estimatePathFatigueCost(path, false),
+      serverRoadDistances.pathFatigueCost(path),
+      `pathFatigueCost mismatch for path [${path.join(",")}]`,
+    );
+
+    for (const fatigue of [undefined, 100, 0]) {
+      assert.equal(
+        pathfinding.estimatePathTravelMinutes(path, false, fatigue),
+        serverRoadDistances.pathTravelMinutes(path, fatigue),
+        `pathTravelMinutes mismatch for path [${path.join(",")}] (fatigue=${fatigue})`,
+      );
+    }
+  }
+
+  // 단일 노드 건물 이동은 클라이언트 hasTargetBuilding 옵션과 서버 동일 노드 이동이 일치
+  assert.equal(
+    pathfinding.estimatePathFatigueCost([28], true),
+    serverRoadDistances.roadFatigueCost(28, 28),
+  );
+  assert.equal(
+    pathfinding.estimatePathTravelMinutes([28], true),
+    serverRoadDistances.roadTravelMinutes(28, 28),
+  );
+  assert.equal(
+    pathfinding.estimatePathTravelMinutes([28], true, 0),
+    serverRoadDistances.roadTravelMinutes(28, 28, 0),
+  );
 });
