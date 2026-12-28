@@ -574,14 +574,21 @@ test("전투 시뮬레이션 API는 정상 카탈로그 소환 무기를 정상 
 
 test("CORS는 허용 목록에 없는 출처에 Access-Control-Allow-Origin을 반환하지 않는다", async (t) => {
   const originalCorsOrigins = process.env.CORS_ALLOWED_ORIGINS;
+  const originalCorsOriginPatterns = process.env.CORS_ALLOWED_ORIGIN_PATTERNS;
   const originalNodeEnv = process.env.NODE_ENV;
   delete process.env.CORS_ALLOWED_ORIGINS;
+  delete process.env.CORS_ALLOWED_ORIGIN_PATTERNS;
   process.env.NODE_ENV = "test";
   t.after(() => {
     if (originalCorsOrigins === undefined) {
       delete process.env.CORS_ALLOWED_ORIGINS;
     } else {
       process.env.CORS_ALLOWED_ORIGINS = originalCorsOrigins;
+    }
+    if (originalCorsOriginPatterns === undefined) {
+      delete process.env.CORS_ALLOWED_ORIGIN_PATTERNS;
+    } else {
+      process.env.CORS_ALLOWED_ORIGIN_PATTERNS = originalCorsOriginPatterns;
     }
     if (originalNodeEnv === undefined) {
       delete process.env.NODE_ENV;
@@ -669,12 +676,19 @@ test("CORS는 허용 목록에 없는 출처에 Access-Control-Allow-Origin을 �
 
 test("CORS는 CORS_ALLOWED_ORIGINS·corsOrigins·NODE_ENV 및 developmentAuth 설정을 반영한다", async (t) => {
   const originalCorsOrigins = process.env.CORS_ALLOWED_ORIGINS;
+  const originalCorsOriginPatterns = process.env.CORS_ALLOWED_ORIGIN_PATTERNS;
   const originalNodeEnv = process.env.NODE_ENV;
+  delete process.env.CORS_ALLOWED_ORIGIN_PATTERNS;
   t.after(() => {
     if (originalCorsOrigins === undefined) {
       delete process.env.CORS_ALLOWED_ORIGINS;
     } else {
       process.env.CORS_ALLOWED_ORIGINS = originalCorsOrigins;
+    }
+    if (originalCorsOriginPatterns === undefined) {
+      delete process.env.CORS_ALLOWED_ORIGIN_PATTERNS;
+    } else {
+      process.env.CORS_ALLOWED_ORIGIN_PATTERNS = originalCorsOriginPatterns;
     }
     if (originalNodeEnv === undefined) {
       delete process.env.NODE_ENV;
@@ -957,4 +971,137 @@ test("POST /internal/market/settle은 Bearer 비밀키를 검증하며 운영 �
     settledCount: 0,
     replenishedCount: 0,
   });
+});
+
+test("CORS는 프로젝트 범위로 제한된 CORS_ALLOWED_ORIGIN_PATTERNS를 검증한다", async (t) => {
+  const originalCorsOrigins = process.env.CORS_ALLOWED_ORIGINS;
+  const originalCorsOriginPatterns = process.env.CORS_ALLOWED_ORIGIN_PATTERNS;
+  const originalNodeEnv = process.env.NODE_ENV;
+  t.after(() => {
+    if (originalCorsOrigins === undefined) {
+      delete process.env.CORS_ALLOWED_ORIGINS;
+    } else {
+      process.env.CORS_ALLOWED_ORIGINS = originalCorsOrigins;
+    }
+    if (originalCorsOriginPatterns === undefined) {
+      delete process.env.CORS_ALLOWED_ORIGIN_PATTERNS;
+    } else {
+      process.env.CORS_ALLOWED_ORIGIN_PATTERNS = originalCorsOriginPatterns;
+    }
+    if (originalNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = originalNodeEnv;
+    }
+  });
+
+  delete process.env.CORS_ALLOWED_ORIGINS;
+  process.env.CORS_ALLOWED_ORIGIN_PATTERNS =
+    "https://webgame-project-game-*-camelomaniac.vercel.app, *, https://*.vercel.app, http://webgame-project-game-*.vercel.app, https://webgame-project-*.app, https://a*b*c.vercel.app";
+  process.env.NODE_ENV = "production";
+
+  const envApp = buildApp({
+    database: createTestDb(),
+    logger: false,
+    developmentAuth: false,
+  });
+  t.after(() => envApp.close());
+
+  const allowedOrigins = [
+    "https://webgame-project-game-abc123-camelomaniac.vercel.app",
+    "https://webgame-project-game-git-feat-combat-3d-camelomaniac.vercel.app",
+  ];
+  for (const origin of allowedOrigins) {
+    const preflight = await envApp.inject({
+      method: "OPTIONS",
+      url: "/health",
+      headers: {
+        origin,
+        "access-control-request-method": "GET",
+      },
+    });
+    assert.equal(preflight.statusCode, 204);
+    assert.equal(preflight.headers["access-control-allow-origin"], origin);
+
+    const health = await envApp.inject({
+      method: "GET",
+      url: "/health",
+      headers: { origin },
+    });
+    assert.equal(health.statusCode, 200);
+    assert.equal(health.headers["access-control-allow-origin"], origin);
+  }
+
+  const blockedOrigins = [
+    "https://webgame-project-game-abc123-other.vercel.app",
+    "https://webgame-project-game-a.b-camelomaniac.vercel.app",
+    "http://webgame-project-game-abc123-camelomaniac.vercel.app",
+    "https://webgame-project-game-abc123-camelomaniac.vercel.app:8443",
+    "https://evil.vercel.app",
+  ];
+  for (const origin of blockedOrigins) {
+    const health = await envApp.inject({
+      method: "GET",
+      url: "/health",
+      headers: { origin },
+    });
+    assert.equal(health.statusCode, 200);
+    assert.equal(
+      health.headers["access-control-allow-origin"],
+      undefined,
+      `차단되어야 할 origin이 허용됨: ${origin}`,
+    );
+  }
+
+  // AppOptions.corsOriginPatterns가 환경변수보다 우선한다.
+  const optionPatternApp = buildApp({
+    database: createTestDb(),
+    logger: false,
+    corsOriginPatterns: ["https://option-preview-*-camelomaniac.vercel.app"],
+  });
+  t.after(() => optionPatternApp.close());
+
+  const optionAllowed = await optionPatternApp.inject({
+    method: "GET",
+    url: "/health",
+    headers: {
+      origin: "https://option-preview-xyz-camelomaniac.vercel.app",
+    },
+  });
+  assert.equal(
+    optionAllowed.headers["access-control-allow-origin"],
+    "https://option-preview-xyz-camelomaniac.vercel.app",
+  );
+
+  const optionRejectedEnv = await optionPatternApp.inject({
+    method: "GET",
+    url: "/health",
+    headers: {
+      origin: "https://webgame-project-game-abc123-camelomaniac.vercel.app",
+    },
+  });
+  assert.equal(
+    optionRejectedEnv.headers["access-control-allow-origin"],
+    undefined,
+  );
+
+  // AppOptions.corsOrigins만 단독 전달하면 환경변수 패턴이 적용되지 않는다.
+  const explicitOriginsOnlyApp = buildApp({
+    database: createTestDb(),
+    logger: false,
+    corsOrigins: ["https://exact-only.example"],
+  });
+  t.after(() => explicitOriginsOnlyApp.close());
+
+  const leakedPatternRejected = await explicitOriginsOnlyApp.inject({
+    method: "GET",
+    url: "/health",
+    headers: {
+      origin: "https://webgame-project-game-abc123-camelomaniac.vercel.app",
+    },
+  });
+  assert.equal(
+    leakedPatternRejected.headers["access-control-allow-origin"],
+    undefined,
+  );
 });

@@ -62,11 +62,111 @@ function resolveAllowedCorsOrigins(
   return parseCorsOrigins(DEFAULT_DEV_CORS_ORIGINS);
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const DNS_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
+const WILDCARD_PREFIX_PATTERN = /^[a-z0-9][a-z0-9-]*$/i;
+const WILDCARD_SUFFIX_PATTERN = /^[a-z0-9-]*[a-z0-9]$/i;
+
+function parseCorsOriginPattern(value: string): RegExp | null {
+  const trimmed = value.trim().replace(/\/$/, "");
+  if (!trimmed.startsWith("https://")) {
+    return null;
+  }
+  const host = trimmed.slice("https://".length);
+  if (!host || /[/?#@:\s]/.test(host)) {
+    return null;
+  }
+  const labels = host.split(".");
+  if (labels.length < 3) {
+    return null;
+  }
+  const fixedLabels = labels.slice(1);
+  if (
+    fixedLabels.some(
+      (label) => label.includes("*") || !DNS_LABEL_PATTERN.test(label),
+    )
+  ) {
+    return null;
+  }
+  const firstLabelParts = labels[0]!.split("*");
+  if (firstLabelParts.length !== 2) {
+    return null;
+  }
+  const [prefix, suffix] = firstLabelParts as [string, string];
+  if (!prefix || !WILDCARD_PREFIX_PATTERN.test(prefix)) {
+    return null;
+  }
+  if (suffix && !WILDCARD_SUFFIX_PATTERN.test(suffix)) {
+    return null;
+  }
+  const escapedFixedLabels = fixedLabels
+    .map((label) => escapeRegExp(label.toLowerCase()))
+    .join("\\.");
+  return new RegExp(
+    `^${escapeRegExp(prefix.toLowerCase())}[a-z0-9-]+${escapeRegExp(suffix.toLowerCase())}\\.${escapedFixedLabels}$`,
+  );
+}
+
+function parseCorsOriginPatterns(
+  patterns: string | readonly string[],
+): RegExp[] {
+  const rawEntries =
+    typeof patterns === "string" ? patterns.split(",") : patterns;
+  const compiled: RegExp[] = [];
+  for (const entry of rawEntries) {
+    const pattern = parseCorsOriginPattern(entry);
+    if (pattern) {
+      compiled.push(pattern);
+    }
+  }
+  return compiled;
+}
+
+function resolveAllowedCorsOriginPatterns(
+  corsOriginPatterns?: string | readonly string[],
+  hasExplicitCorsOrigins = false,
+): RegExp[] {
+  if (corsOriginPatterns !== undefined) {
+    return parseCorsOriginPatterns(corsOriginPatterns);
+  }
+  if (hasExplicitCorsOrigins) {
+    return [];
+  }
+  const envPatterns = process.env.CORS_ALLOWED_ORIGIN_PATTERNS;
+  if (envPatterns !== undefined && envPatterns.trim() !== "") {
+    return parseCorsOriginPatterns(envPatterns);
+  }
+  return [];
+}
+
+function isOriginAllowedByPatterns(
+  normalizedOrigin: string,
+  patterns: readonly RegExp[],
+): boolean {
+  if (patterns.length === 0) {
+    return false;
+  }
+  try {
+    const parsed = new URL(normalizedOrigin);
+    if (parsed.protocol !== "https:" || parsed.port !== "") {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    return patterns.some((pattern) => pattern.test(hostname));
+  } catch {
+    return false;
+  }
+}
+
 interface AppOptions {
   database?: Database;
   logger?: FastifyServerOptions["logger"];
   developmentAuth?: boolean;
   corsOrigins?: string | readonly string[];
+  corsOriginPatterns?: string | readonly string[];
   internalCronSecret?: string;
 }
 
@@ -75,10 +175,15 @@ export function buildApp({
   logger = true,
   developmentAuth = true,
   corsOrigins,
+  corsOriginPatterns,
   internalCronSecret,
 }: AppOptions = {}) {
   const fastify = Fastify({ logger });
   const allowedOrigins = resolveAllowedCorsOrigins(corsOrigins);
+  const allowedOriginPatterns = resolveAllowedCorsOriginPatterns(
+    corsOriginPatterns,
+    corsOrigins !== undefined,
+  );
   const allowedHeaders = developmentAuth
     ? ["Content-Type", "Authorization", "X-Dev-User-Id"]
     : ["Content-Type", "Authorization"];
@@ -90,7 +195,11 @@ export function buildApp({
         return;
       }
       const normalized = normalizeOrigin(origin);
-      if (normalized && allowedOrigins.has(normalized)) {
+      if (
+        normalized &&
+        (allowedOrigins.has(normalized) ||
+          isOriginAllowedByPatterns(normalized, allowedOriginPatterns))
+      ) {
         cb(null, normalized);
         return;
       }
