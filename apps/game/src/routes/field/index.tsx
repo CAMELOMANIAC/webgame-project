@@ -650,7 +650,7 @@ function RouteComponent() {
         showBackpack
           ? { paddingBottom: 0 }
           : isCombat
-            ? { paddingBottom: 12 }
+            ? { paddingBottom: 8 }
             : undefined
       }
     >

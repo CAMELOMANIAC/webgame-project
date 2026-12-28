@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  formatCombatLogEntry,
+  getNextPlaybackSpeed,
+  getPlaybackSpeedAriaLabel,
+  getPlaybackSpeedMeta,
+  PLAYBACK_SPEED_CYCLE,
+} from "./combatHudUtils.ts";
+import type { UnitCombatProjection } from "./combatProjection.ts";
+
+describe("combatHudUtils", () => {
+  it("cycles playback speed in 1x -> 2x -> || -> 0.5x -> 1x order", () => {
+    assert.deepEqual(PLAYBACK_SPEED_CYCLE, [1, 2, 0, 0.5]);
+    assert.equal(getNextPlaybackSpeed(1), 2);
+    assert.equal(getNextPlaybackSpeed(2), 0);
+    assert.equal(getNextPlaybackSpeed(0), 0.5);
+    assert.equal(getNextPlaybackSpeed(0.5), 1);
+  });
+
+  it("provides display labels and accessible aria-labels for each speed", () => {
+    assert.equal(getPlaybackSpeedMeta(1).label, "1x");
+    assert.equal(getPlaybackSpeedMeta(2).label, "2x");
+    assert.equal(getPlaybackSpeedMeta(0).label, "||");
+    assert.equal(getPlaybackSpeedMeta(0.5).label, "0.5x");
+
+    assert.match(getPlaybackSpeedAriaLabel(1), /1x/);
+    assert.match(getPlaybackSpeedAriaLabel(1), /2x/);
+    assert.match(getPlaybackSpeedAriaLabel(2), /\|\|/);
+    assert.match(getPlaybackSpeedAriaLabel(0), /0\.5x/);
+    assert.match(getPlaybackSpeedAriaLabel(0.5), /1x/);
+  });
+
+  it("formats attack combat log entries with weapon title, damage tone, and actor name", () => {
+    const unitsById = new Map<string, UnitCombatProjection>([
+      [
+        "enemy-1",
+        {
+          id: "enemy-1",
+          name: "변이 경비병",
+          teamId: "enemy",
+          hp: 142,
+          maxHp: 200,
+          shield: 18,
+          stamina: 50,
+          isDead: false,
+          statuses: {},
+          activeStatuses: [],
+          equippedWeapons: [],
+          castingSlots: new Set(),
+          combatant: {
+            id: "enemy-1",
+            name: "변이 경비병",
+            teamId: "enemy",
+            hp: 142,
+            maxHp: 200,
+            stamina: 50,
+            maxStamina: 100,
+            maxWeight: 20,
+            weapons: [
+              {
+                id: "dagger-1",
+                name: "전술 단검",
+                damage: 24,
+                staminaCost: 5,
+                cooldownTicks: 3,
+                castTicks: 1,
+                weight: 2,
+              },
+            ],
+          },
+        },
+      ],
+    ]);
+
+    const formatted = formatCombatLogEntry(
+      {
+        event: {
+          id: "evt-1",
+          type: "ATTACK",
+          timestamp: 4,
+          actorId: "enemy-1",
+          targetId: "player-1",
+          weaponIndex: 0,
+        },
+        damageAmount: 24,
+        sequence: 1,
+      },
+      unitsById,
+      "player-1",
+      "player",
+    );
+
+    assert.equal(formatted.title, "전술 단검");
+    assert.equal(formatted.amountText, "-24");
+    assert.equal(formatted.amountTone, "damage");
+    assert.equal(formatted.actorName, "변이 경비병");
+    assert.equal(formatted.role, "enemy");
+    assert.equal(formatted.isGene, false);
+  });
+});
