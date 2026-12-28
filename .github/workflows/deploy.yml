@@ -1,0 +1,226 @@
+name: Deploy
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "preview-*"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "배포 환경"
+        required: true
+        type: choice
+        default: preview
+        options:
+          - preview
+          - production
+      target:
+        description: "배포 대상"
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - server
+          - game
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve-config:
+    name: Resolve Config
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      environment: ${{ steps.config.outputs.environment }}
+      deploy_server: ${{ steps.config.outputs.deploy_server }}
+      deploy_game: ${{ steps.config.outputs.deploy_game }}
+    steps:
+      - name: Determine deploy environment and targets
+        id: config
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "environment=${{ inputs.environment }}" >> "$GITHUB_OUTPUT"
+            if [[ "${{ inputs.target }}" == "all" || "${{ inputs.target }}" == "server" ]]; then
+              echo "deploy_server=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "deploy_server=false" >> "$GITHUB_OUTPUT"
+            fi
+            if [[ "${{ inputs.target }}" == "all" || "${{ inputs.target }}" == "game" ]]; then
+              echo "deploy_game=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "deploy_game=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+              echo "environment=production" >> "$GITHUB_OUTPUT"
+            else
+              echo "environment=preview" >> "$GITHUB_OUTPUT"
+            fi
+            echo "deploy_server=true" >> "$GITHUB_OUTPUT"
+            echo "deploy_game=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy-server:
+    name: Deploy Server
+    needs: resolve-config
+    if: needs.resolve-config.outputs.deploy_server == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      DEPLOY_ENV: ${{ needs.resolve-config.outputs.environment }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_SERVER_PROJECT_ID }}
+    steps:
+      - name: Validate required secrets
+        run: |
+          missing=()
+          [[ -z "${VERCEL_TOKEN}" ]] && missing+=("VERCEL_TOKEN")
+          [[ -z "${VERCEL_ORG_ID}" ]] && missing+=("VERCEL_ORG_ID")
+          [[ -z "${VERCEL_PROJECT_ID}" ]] && missing+=("VERCEL_SERVER_PROJECT_ID")
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::필수 GitHub Secrets가 설정되지 않았습니다: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Warm Vercel CLI cache
+        run: pnpm dlx vercel@latest --version
+
+      - name: Pull Vercel environment
+        run: pnpm dlx vercel@latest pull --yes --environment="${DEPLOY_ENV}" --token="${VERCEL_TOKEN}"
+
+      - name: Build server artifact
+        run: |
+          PROD_FLAG=""
+          if [[ "${DEPLOY_ENV}" == "production" ]]; then
+            PROD_FLAG="--prod"
+          fi
+          pnpm dlx vercel@latest build ${PROD_FLAG} --token="${VERCEL_TOKEN}"
+
+      - name: Deploy server prebuilt artifact
+        id: deploy
+        run: |
+          PROD_FLAG=""
+          if [[ "${DEPLOY_ENV}" == "production" ]]; then
+            PROD_FLAG="--prod"
+          fi
+          OUTPUT="$(pnpm dlx vercel@latest deploy --prebuilt ${PROD_FLAG} --token="${VERCEL_TOKEN}")"
+          echo "${OUTPUT}"
+          DEPLOY_URL="$(echo "${OUTPUT}" | grep -E '^https://' | tail -n 1)"
+          if [[ -z "${DEPLOY_URL}" ]]; then
+            echo "::error::Vercel 배포 URL을 추출하지 못했습니다."
+            exit 1
+          fi
+          echo "url=${DEPLOY_URL}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Server Deploy (${DEPLOY_ENV})"
+            echo "- URL: ${DEPLOY_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-game:
+    name: Deploy Game
+    needs: [resolve-config, deploy-server]
+    if: always() && needs.resolve-config.outputs.deploy_game == 'true' && (needs.deploy-server.result == 'success' || needs.deploy-server.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DEPLOY_ENV: ${{ needs.resolve-config.outputs.environment }}
+      SERVER_URL: ${{ needs.deploy-server.outputs.url }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_GAME_PROJECT_ID }}
+    steps:
+      - name: Validate required secrets
+        run: |
+          missing=()
+          [[ -z "${VERCEL_TOKEN}" ]] && missing+=("VERCEL_TOKEN")
+          [[ -z "${VERCEL_ORG_ID}" ]] && missing+=("VERCEL_ORG_ID")
+          [[ -z "${VERCEL_PROJECT_ID}" ]] && missing+=("VERCEL_GAME_PROJECT_ID")
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::필수 GitHub Secrets가 설정되지 않았습니다: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Warm Vercel CLI cache
+        run: pnpm dlx vercel@latest --version
+
+      - name: Pull Vercel environment
+        run: pnpm dlx vercel@latest pull --yes --environment="${DEPLOY_ENV}" --token="${VERCEL_TOKEN}"
+
+      - name: Inject preview server URL when unset
+        if: env.DEPLOY_ENV == 'preview' && env.SERVER_URL != ''
+        run: |
+          ENV_FILE=".vercel/.env.preview.local"
+          mkdir -p .vercel
+          touch "${ENV_FILE}"
+          if ! grep -Eq '^VITE_API_BASE_URL=.+$' "${ENV_FILE}"; then
+            echo "VITE_API_BASE_URL=${SERVER_URL}" >> "${ENV_FILE}"
+            echo "Preview VITE_API_BASE_URL을 배포된 서버 URL로 설정했습니다: ${SERVER_URL}"
+          else
+            echo "대시보드에 설정된 Preview VITE_API_BASE_URL을 그대로 사용합니다."
+          fi
+
+      - name: Build game artifact
+        run: |
+          PROD_FLAG=""
+          if [[ "${DEPLOY_ENV}" == "production" ]]; then
+            PROD_FLAG="--prod"
+          fi
+          pnpm dlx vercel@latest build ${PROD_FLAG} --token="${VERCEL_TOKEN}"
+
+      - name: Deploy game prebuilt artifact
+        run: |
+          PROD_FLAG=""
+          if [[ "${DEPLOY_ENV}" == "production" ]]; then
+            PROD_FLAG="--prod"
+          fi
+          OUTPUT="$(pnpm dlx vercel@latest deploy --prebuilt ${PROD_FLAG} --token="${VERCEL_TOKEN}")"
+          echo "${OUTPUT}"
+          DEPLOY_URL="$(echo "${OUTPUT}" | grep -E '^https://' | tail -n 1)"
+          if [[ -z "${DEPLOY_URL}" ]]; then
+            echo "::error::Vercel 배포 URL을 추출하지 못했습니다."
+            exit 1
+          fi
+          {
+            echo "### Game Deploy (${DEPLOY_ENV})"
+            echo "- URL: ${DEPLOY_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"

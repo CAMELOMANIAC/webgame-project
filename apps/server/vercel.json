@@ -8,5 +8,8 @@
       "source": "/(.*)",
       "destination": "/api"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": false
+  }
 }
