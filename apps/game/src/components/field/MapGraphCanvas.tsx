@@ -27,7 +27,16 @@ import {
 
 import compass from "@/assets/compass.svg";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import { battleCenterAtom } from "@/atoms/battleLayoutAtom";
+import {
+  combatForegroundSignalAtom,
+  selectedCombatantIdAtom,
+} from "@/atoms/battleLayoutAtom";
+import {
+  battleLogAtom,
+  battlePlaybackSpeedAtom,
+  displayEventsAtom,
+  processedEventsAtom,
+} from "@/atoms/globalAtom";
 import {
   pendingNavigationAtom,
   pendingNavigationKey,
@@ -56,6 +65,17 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
+import { CombatScene3DController } from "@/utils/combat3d/combatSceneController";
+import {
+  COMBAT_NAV_SCALE,
+  COMBAT_PITCH_RAD,
+  computeCombatCameraTarget,
+} from "@/utils/combat3d/formation";
+import {
+  areSetsEqual,
+  findOccludingBuildingIds,
+} from "@/utils/combat3d/occlusion";
+import type { CombatAnchor3D } from "@/utils/combat3d/types";
 import { getBuildingCenter } from "@/utils/getBuildingCenter";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import type {
@@ -85,7 +105,6 @@ import {
   FOG_VISIBLE_MIN_SCALE,
   type MapBounds,
   MIN_ZOOM_SCALE,
-  projectGroundOffsetForBattleCenter,
   samplePathLookAheadYaw,
   scaleForDistance,
   screenToGroundPoint,
@@ -343,6 +362,7 @@ interface SceneHandles {
   exitMarkers: ExitMarkers3D;
   fogOverlay: FogOfWarOverlay3D;
   noiseRipple: NoiseRipple3DController;
+  combatController: CombatScene3DController;
 }
 
 interface MapGraphCanvasProps {
@@ -377,6 +397,13 @@ const MapGraphCanvas = ({
   const manualIdleSinceRef = useRef<number | null>(null);
   const activePointerCountRef = useRef(0);
   const wasCombatRef = useRef(isCombat);
+  const combatAnchorRef = useRef<CombatAnchor3D>({
+    originX: 0,
+    originZ: 0,
+    yawRad: 0,
+  });
+  const lastXRayIdsRef = useRef<Set<number>>(new Set());
+  const combatSignalSeqRef = useRef(0);
   const lockdownPulseActiveRef = useRef(false);
   const lockdownPulseStartRef = useRef(0);
   const visibleDiscoveredIdsRef = useRef<Set<number>>(new Set());
@@ -392,7 +419,14 @@ const MapGraphCanvas = ({
 
   const [isSceneReady, setIsSceneReady] = useState(false);
   const focusPlayerTrigger = useAtomValue(focusPlayerTriggerAtom);
-  const battleCenter = useAtomValue(battleCenterAtom);
+  const battleLog = useAtomValue(battleLogAtom);
+  const processedEvents = useAtomValue(processedEventsAtom);
+  const displayEvents = useAtomValue(displayEventsAtom);
+  const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
+  const [selectedCombatantId, setSelectedCombatantId] = useAtom(
+    selectedCombatantIdAtom,
+  );
+  const setForegroundSignal = useSetAtom(combatForegroundSignalAtom);
   const outro = useAtomValue(raidOutroAtom);
   const outroActive = outro !== null;
   const outroFocus = outro?.focus;
@@ -407,6 +441,8 @@ const MapGraphCanvas = ({
   const lastNavigationTriggerRef = useRef(startNavigationTrigger);
 
   const { data: characterData } = useGetCharacter();
+  const characterDataRef = useRef(characterData);
+  characterDataRef.current = characterData;
   const exploration = characterData?.raw.activeRaid?.exploration;
   const explorationRef = useRef(exploration);
   useEffect(() => {
@@ -542,9 +578,16 @@ const MapGraphCanvas = ({
         handles.buildings.clearRevealPings();
         pulseDimmedIdsRef.current.clear();
         scanMaskActiveRef.current = false;
+      } else {
+        handles.combatController.reset();
+        setSelectedCombatantId(null);
+        if (lastXRayIdsRef.current.size > 0) {
+          lastXRayIdsRef.current = new Set();
+          handles.buildings.setCombatXRayBuildings(lastXRayIdsRef.current);
+        }
       }
     }
-  }, [isCombat]);
+  }, [isCombat, setSelectedCombatantId]);
 
   const isNavigatingBoolRef = useRef(isNavigating);
   const lockCameraYawRef = useRef(false);
@@ -922,6 +965,14 @@ const MapGraphCanvas = ({
     playerMarker.setVisible(false);
     scene.add(playerMarker.group);
 
+    const combatController = new CombatScene3DController({
+      onForegroundSignal: (type) => {
+        combatSignalSeqRef.current += 1;
+        setForegroundSignal({ type, seq: combatSignalSeqRef.current });
+      },
+    });
+    scene.add(combatController.group);
+
     const handles: SceneHandles = {
       renderer,
       scene,
@@ -941,6 +992,7 @@ const MapGraphCanvas = ({
       exitMarkers,
       fogOverlay,
       noiseRipple,
+      combatController,
     };
     handlesRef.current = handles;
     setIsSceneReady(true);
@@ -1057,7 +1109,35 @@ const MapGraphCanvas = ({
       }
 
       // 5. 카메라·안개·오버레이 크기 동기화
-      applyCameraStateToPerspectiveCamera(camera, state);
+      if (isCombatRef.current) {
+        const offsets = combatController.update(dt, now / 1000, camera);
+        applyCameraStateToPerspectiveCamera(camera, {
+          targetX: state.targetX + offsets.offsetX + offsets.shakeX,
+          targetZ: state.targetZ + offsets.offsetZ + offsets.shakeY,
+          distance: state.distance / Math.max(1, offsets.zoomMultiplier),
+          pitch: state.pitch,
+          yaw: state.yaw,
+        });
+        const currentBuildingId =
+          characterDataRef.current?.raw.activeRaid?.currentBuildingId ?? null;
+        const occludedIds = findOccludingBuildingIds(
+          { x: camera.position.x, z: camera.position.z },
+          combatController.getFocusWorldPoints(),
+          buildingsRTree,
+          currentBuildingId,
+        );
+        if (!areSetsEqual(lastXRayIdsRef.current, occludedIds)) {
+          lastXRayIdsRef.current = occludedIds;
+          buildingsRes.setCombatXRayBuildings(occludedIds);
+        }
+      } else {
+        if (lastXRayIdsRef.current.size > 0) {
+          lastXRayIdsRef.current = new Set();
+          buildingsRes.setCombatXRayBuildings(lastXRayIdsRef.current);
+        }
+        applyCameraStateToPerspectiveCamera(camera, state);
+      }
+
       const eqScale = scaleForDistance(state.distance, vh);
       fog.density = computeFogDensity(state.distance, state.pitch);
       fogOverlay.setVisible(
@@ -1077,6 +1157,7 @@ const MapGraphCanvas = ({
       cancelAnimationFrame(rafId);
       setIsSceneReady(false);
       handlesRef.current = null;
+      combatController.dispose();
       buildingsRes.dispose();
       roadsGroup.dispose();
       waterGroup.dispose();
@@ -1279,7 +1360,20 @@ const MapGraphCanvas = ({
     };
 
     const handlePointerDown = (e: PointerEvent) => {
-      if (isCombatRef.current || outroActiveRef.current) return;
+      if (outroActiveRef.current) return;
+      if (isCombatRef.current) {
+        const rect = host.getBoundingClientRect();
+        const picked = handles.combatController.pickUnitAt(
+          e.clientX,
+          e.clientY,
+          rect,
+          camera,
+        );
+        setSelectedCombatantId((prev) =>
+          picked === null ? null : prev === picked ? null : picked,
+        );
+        return;
+      }
       if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
 
       activePointers.set(e.pointerId, {
@@ -1682,7 +1776,7 @@ const MapGraphCanvas = ({
       host.removeEventListener("pointerleave", handlePointerLeave);
       host.removeEventListener("wheel", handleWheel);
     };
-  }, [isSceneReady]);
+  }, [isSceneReady, setSelectedCombatantId]);
 
   // 2. 최초 마운트 시 캐릭터 위치 기준 기본 3D 내비게이션 구도(52°, scale 3.0) 정렬
   const hasInitialCameraAlignRef = useRef(false);
@@ -1730,7 +1824,7 @@ const MapGraphCanvas = ({
     outroActive,
   ]);
 
-  // 2.1. 교전 진입 시 탑다운(0°) 전환 / 종료 시 3D 내비게이션 구도(52°) 복귀
+  // 2.1. 교전 진입 시 42° 전방 대치 3D 구도 전환 / 종료 시 52° 내비게이션 구도 복귀
   useEffect(() => {
     if (!isSceneReady || dimensions.width === 0 || dimensions.height === 0)
       return;
@@ -1746,26 +1840,25 @@ const MapGraphCanvas = ({
       wasCombatRef.current = true;
       manualOverrideRef.current = false;
       manualIdleSinceRef.current = null;
-      const focusX = battleCenter?.x ?? dimensions.width / 2;
-      const focusY = battleCenter?.y ?? dimensions.height / 2;
-      const target = projectGroundOffsetForBattleCenter(
-        playerPos.x,
-        playerPos.y,
-        focusX,
-        focusY,
-        dimensions.width,
-        dimensions.height,
-        DEFAULT_NAV_SCALE,
-      );
+      const yaw = degToRad(playerRotationRef.current);
+      const anchor: CombatAnchor3D = {
+        originX: playerPos.x,
+        originZ: playerPos.y,
+        yawRad: yaw,
+      };
+      combatAnchorRef.current = anchor;
+
+      const dist = distanceForScale(COMBAT_NAV_SCALE, dimensions.height);
+      const target = computeCombatCameraTarget(anchor, dist, -0.05);
       startCameraTween(
         {
           targetX: target.targetX,
           targetZ: target.targetZ,
-          distance: distanceForScale(DEFAULT_NAV_SCALE, dimensions.height),
-          pitch: 0,
-          yaw: 0,
+          distance: dist,
+          pitch: COMBAT_PITCH_RAD,
+          yaw,
         },
-        650,
+        580,
         syncTelemetry,
       );
     } else if (wasCombatRef.current && !outroActive) {
@@ -1799,7 +1892,31 @@ const MapGraphCanvas = ({
     dimensions.height,
     currentNodeId,
     playerCoords,
-    battleCenter,
+  ]);
+
+  // 2.1.5. 3D 전투 컨트롤러 상태 동기화
+  useEffect(() => {
+    const handles = handlesRef.current;
+    if (!isSceneReady || !handles) return;
+    handles.combatController.syncState({
+      isCombat,
+      battleLog,
+      characterId: characterData?.raw.id,
+      anchor: combatAnchorRef.current,
+      processedEvents,
+      displayEvents,
+      selectedUnitId: selectedCombatantId,
+      playbackSpeed,
+    });
+  }, [
+    isSceneReady,
+    isCombat,
+    battleLog,
+    characterData?.raw.id,
+    processedEvents,
+    displayEvents,
+    selectedCombatantId,
+    playbackSpeed,
   ]);
 
   // 탐사 종료 직전 라이브 카메라 상태를 캡처할 수 있도록 리더 등록
@@ -3285,7 +3402,7 @@ const MapGraphCanvas = ({
           width: "100%",
           height: "100%",
           touchAction: "none",
-          pointerEvents: isCombat ? "none" : "auto",
+          pointerEvents: "auto",
         }}
       />
     </div>
