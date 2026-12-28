@@ -1,4 +1,11 @@
+import { getDefaultStore } from "jotai";
 import { Component, type ErrorInfo, type ReactNode } from "react";
+
+import {
+  faultRecoveryModeAtom,
+  isCombatAtom,
+  isNavigatingAtom,
+} from "@/atoms/raidAtom";
 
 import { SystemFaultScreen } from "./SystemFaultScreen";
 
@@ -40,6 +47,10 @@ export class RootErrorBoundary extends Component<
   }
 
   private handleReturnBase = () => {
+    const store = getDefaultStore();
+    store.set(faultRecoveryModeAtom, true);
+    store.set(isCombatAtom, false);
+    store.set(isNavigatingAtom, false);
     if (typeof window !== "undefined") {
       window.location.hash = "#/base";
     }

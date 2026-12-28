@@ -22,7 +22,7 @@ import {
   HemisphereLight,
   PerspectiveCamera,
   Scene,
-  WebGLRenderer,
+  type WebGLRenderer,
 } from "three";
 
 import compass from "@/assets/compass.svg";
@@ -60,6 +60,7 @@ import {
   targetBuildingIdAtom,
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
+import { WebGLFallbackCard } from "@/components/common/WebGLFallbackCard";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import {
   type SerializedLoadoutSlots,
@@ -176,6 +177,12 @@ import {
 import { readApiResponse } from "@/utils/request";
 import { createRTreeIndex, searchRTreeIndex } from "@/utils/rtreeCulling";
 import { formatBuildingTooltipTitle } from "@/utils/uiCopy";
+import {
+  bindWebGLContextEvents,
+  createSafeWebGLRenderer,
+  disposeWebGLRenderer,
+  type WebGLFaultState,
+} from "@/utils/webglRenderer";
 
 import {
   edges as rawEdges,
@@ -410,6 +417,7 @@ interface SceneHandles {
 
 interface MapGraphCanvasProps {
   isCombat?: boolean;
+  fallbackMode?: "inline" | "silent";
   navigateRaid: UseMutationResult<
     NavigateRaidResponse,
     Error,
@@ -420,6 +428,7 @@ interface MapGraphCanvasProps {
 
 const MapGraphCanvas = ({
   isCombat = false,
+  fallbackMode = "inline",
   navigateRaid,
   triggerCombat,
 }: MapGraphCanvasProps) => {
@@ -482,6 +491,12 @@ const MapGraphCanvas = ({
   }, []);
 
   const [isSceneReady, setIsSceneReady] = useState(false);
+  const [webglFault, setWebglFault] = useState<WebGLFaultState | null>(null);
+  const [rendererEpoch, setRendererEpoch] = useState(0);
+  const handleRetryWebGL = useCallback(() => {
+    setWebglFault(null);
+    setRendererEpoch((prev) => prev + 1);
+  }, []);
   const focusPlayerTrigger = useAtomValue(focusPlayerTriggerAtom);
   const battleLog = useAtomValue(battleLogAtom);
   const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
@@ -919,11 +934,19 @@ const MapGraphCanvas = ({
     const initW = Math.max(1, containerRef.current?.clientWidth || 1);
     const initH = Math.max(1, containerRef.current?.clientHeight || 1);
 
-    const renderer = new WebGLRenderer({
+    const rendererResult = createSafeWebGLRenderer({
       antialias: true,
       alpha: false,
       powerPreference: "high-performance",
     });
+    if (!rendererResult.ok) {
+      setIsSceneReady(false);
+      setWebglFault(rendererResult.fault);
+      return;
+    }
+
+    const renderer = rendererResult.renderer;
+    setWebglFault(null);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(initW, initH);
     renderer.setClearColor(0x09090b, 1);
@@ -1060,6 +1083,7 @@ const MapGraphCanvas = ({
 
     let lastTime = performance.now();
     let isContinuous = false;
+    let isContextLost = false;
 
     const noiseScheduler = createNoiseWaveScheduler({
       ripple: noiseRipple,
@@ -1068,6 +1092,10 @@ const MapGraphCanvas = ({
     noiseSchedulerRef.current = noiseScheduler;
 
     const renderFrame = (now: number): boolean => {
+      if (isContextLost) {
+        isContinuous = false;
+        return false;
+      }
       const dt = isContinuous
         ? Math.min(0.1, Math.max(0, (now - lastTime) / 1000))
         : 0;
@@ -1250,16 +1278,33 @@ const MapGraphCanvas = ({
         isContinuous = false;
         noiseScheduler.pause();
         renderScheduler.handleVisibilityChange(true);
-      } else {
+      } else if (!isContextLost) {
         noiseScheduler.resume(performance.now());
         renderScheduler.handleVisibilityChange(false);
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
+    const unbindContextEvents = bindWebGLContextEvents(renderer.domElement, {
+      onContextLost: () => {
+        isContextLost = true;
+        isContinuous = false;
+        noiseScheduler.pause();
+        renderScheduler.handleVisibilityChange(true);
+        setIsSceneReady(false);
+        setWebglFault({ reason: "context-lost" });
+      },
+      onContextRestored: () => {
+        isContextLost = false;
+        setWebglFault(null);
+        setRendererEpoch((prev) => prev + 1);
+      },
+    });
+
     renderScheduler.requestRender();
 
     return () => {
+      unbindContextEvents();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       noiseScheduler.dispose();
       noiseSchedulerRef.current = null;
@@ -1283,13 +1328,10 @@ const MapGraphCanvas = ({
       craftFacilityMarkers.dispose();
       fogOverlay.dispose();
       noiseRipple.destroy();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === host) {
-        host.removeChild(renderer.domElement);
-      }
+      disposeWebGLRenderer(renderer, host);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [rendererEpoch]);
 
   // 1.55. 비동기 정적 JSON(water, buildings) 로드 완료 시 3D 메시를 지연 교체
   useEffect(() => {
@@ -3563,10 +3605,20 @@ const MapGraphCanvas = ({
           pointerEvents: "auto",
         }}
       />
+      {webglFault && fallbackMode !== "silent" && (
+        <WebGLFallbackCard
+          variant="map"
+          reason={webglFault.reason}
+          onRetry={handleRetryWebGL}
+        />
+      )}
     </div>
   );
 };
 
 export default memo(MapGraphCanvas, (prevProps, nextProps) => {
-  return prevProps.isCombat === nextProps.isCombat;
+  return (
+    prevProps.isCombat === nextProps.isCombat &&
+    prevProps.fallbackMode === nextProps.fallbackMode
+  );
 });
