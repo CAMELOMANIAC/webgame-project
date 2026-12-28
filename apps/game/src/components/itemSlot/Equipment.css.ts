@@ -13,6 +13,28 @@ const skeletonPulse = keyframes({
   },
 });
 
+export const wrapper = recipe({
+  base: {
+    display: "flex",
+    flexDirection: "column",
+  },
+  variants: {
+    layout: {
+      row: {
+        width: "100%",
+      },
+      grid: {
+        width: "fit-content",
+        flexShrink: 0,
+        gap: "6px",
+      },
+    },
+  },
+  defaultVariants: {
+    layout: "row",
+  },
+});
+
 export const container = recipe({
   base: {
     gap: "6px",
@@ -38,6 +60,84 @@ export const container = recipe({
   },
   defaultVariants: {
     layout: "row",
+  },
+});
+
+export const synergySummaryBar = recipe({
+  base: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "4px",
+    pointerEvents: "none",
+  },
+  variants: {
+    layout: {
+      row: {
+        padding: "0 16px 10px",
+      },
+      grid: {
+        maxWidth: "168px",
+        padding: 0,
+      },
+    },
+  },
+  defaultVariants: {
+    layout: "row",
+  },
+});
+
+export const synergySummaryChip = recipe({
+  base: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    padding: "2px 5px",
+    borderRadius: vars.radius.badge,
+    backgroundColor: vars.surface.low,
+    border: `1px solid ${vars.border.subtle}`,
+    fontFamily: vars.font.mono,
+    fontSize: vars.fontSize.micro,
+    lineHeight: 1.2,
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+  },
+  variants: {
+    met: {
+      true: {
+        borderColor: vars.border.strong,
+      },
+      false: {
+        opacity: 0.72,
+      },
+    },
+  },
+  defaultVariants: {
+    met: false,
+  },
+});
+
+export const synergySummaryLabel = style({
+  color: vars.text.secondary,
+  fontWeight: 600,
+});
+
+export const synergySummaryDetail = recipe({
+  base: {
+    fontWeight: 700,
+  },
+  variants: {
+    met: {
+      true: {
+        color: vars.color.positive,
+      },
+      false: {
+        color: vars.text.muted,
+      },
+    },
+  },
+  defaultVariants: {
+    met: false,
   },
 });
 
