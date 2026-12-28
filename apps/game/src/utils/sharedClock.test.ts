@@ -176,18 +176,29 @@ describe("staging and market shared clock regressions", () => {
       new URL("../routes/base/market.tsx", import.meta.url),
       "utf8",
     );
+    const sheetSource = readFileSync(
+      new URL("../components/lobby/MarketActionSheet.tsx", import.meta.url),
+      "utf8",
+    );
 
-    const countdownStart = marketSource.indexOf("function AuctionCountdown(");
-    const countdownEnd = marketSource.indexOf(
-      "function getBidValidationMessage(",
+    const countdownStart = sheetSource.indexOf(
+      "export function AuctionCountdown(",
+    );
+    const countdownEnd = sheetSource.indexOf(
+      "interface MarketActionSheetProps",
     );
     assert.ok(countdownStart > 0 && countdownEnd > countdownStart);
 
-    const countdownBody = marketSource.slice(countdownStart, countdownEnd);
+    const countdownBody = sheetSource.slice(countdownStart, countdownEnd);
     assert.equal(
       countdownBody.includes("setInterval"),
       false,
       "AuctionCountdown must not register its own setInterval",
+    );
+    assert.equal(
+      marketSource.includes("setInterval"),
+      false,
+      "market.tsx must not register per-card setInterval",
     );
     assert.ok(
       countdownBody.includes("useSharedSecondClock("),

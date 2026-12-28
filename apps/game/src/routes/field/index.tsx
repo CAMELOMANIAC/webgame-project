@@ -381,10 +381,10 @@ function RouteComponent() {
       }
 
       actions.push({
-        label: `적재 한도 초과 (+${formatWeight(deficitWeight)}kg)`,
-        tone: "default",
+        label: `적재 불가 · +${formatWeight(deficitWeight)}kg 초과`,
+        tone: "danger",
         disabled: true,
-        onClick: () => undefined,
+        onClick: () => {},
       });
 
       if (!showBackpack) {
@@ -398,9 +398,19 @@ function RouteComponent() {
             void navigate({ to: "/field", search: { tab: "backpack" } });
           },
         });
+      } else {
+        actions.push({
+          label: "닫기",
+          tone: "primary",
+          disabled: isModalActionPending,
+          onClick: () => {
+            setModalActionError(null);
+            setInspectedTarget(null);
+          },
+        });
       }
 
-      return { ...baseItem, actions };
+      return { ...baseItem, overweight: true, actions };
     }
 
     if (!isCombat && !isNavigating && characterData) {

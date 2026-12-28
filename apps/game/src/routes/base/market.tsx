@@ -8,6 +8,7 @@ import {
 } from "@webgame/types";
 import { useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { RiCloseLine, RiSearchLine } from "react-icons/ri";
 
 import choiPortrait from "@/assets/choi-portrait.png";
 import { resolveItemImageSrc } from "@/assets/items";
@@ -17,6 +18,10 @@ import ItemDetailModal, {
 } from "@/components/itemSlot/ItemDetailModal";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
+import MarketActionSheet, {
+  AuctionCountdown,
+  type MarketActionSheetPayload,
+} from "@/components/lobby/MarketActionSheet";
 import {
   marketStashQueryKey,
   useCancelMarketListing,
@@ -31,7 +36,6 @@ import { useResultToast } from "@/utils/hooks/useResultToast";
 import {
   computeMarketExpiryRefetchDelayMs,
   computeServerClockOffsetMs,
-  formatRemainingTime,
 } from "@/utils/marketClock";
 import {
   formatAuctionItemMeta,
@@ -41,13 +45,16 @@ import {
   buildListingStatusMap,
   hasSettledListingTransition,
 } from "@/utils/marketSettlement";
-import { useSharedSecondClock } from "@/utils/sharedClock";
 
 import * as styles from "./market.css";
 
 type MarketTab = "AUCTIONS" | "SELL" | "MY_TRADES";
 type FilterableMarketTab = "AUCTIONS" | "SELL";
 type CategoryFilter = "ALL" | ItemKind;
+
+type MarketActionSheetTarget =
+  | { kind: "BID"; listingId: string; isRebid: boolean }
+  | { kind: "SELL"; weaponMasterId: string };
 
 interface TabFilterState {
   category: CategoryFilter;
@@ -65,35 +72,6 @@ const CATEGORY_FILTERS: { id: CategoryFilter; label: string }[] = [
   { id: "CONSUMABLE", label: "소모품" },
   { id: "MATERIAL", label: "재료" },
 ];
-
-function AuctionCountdown({
-  endsAt,
-  serverClockOffsetMs,
-}: {
-  endsAt: string;
-  serverClockOffsetMs: number;
-}) {
-  const endsAtMs = Date.parse(endsAt);
-  const isActive =
-    Number.isFinite(endsAtMs) && endsAtMs > Date.now() + serverClockOffsetMs;
-  const nowMs = useSharedSecondClock(isActive);
-
-  return <>{formatRemainingTime(endsAt, nowMs + serverClockOffsetMs)}</>;
-}
-
-function getBidValidationMessage(
-  parsedBid: number,
-  minNextBid: number,
-  credits: number,
-): string | null {
-  if (!Number.isFinite(parsedBid) || parsedBid < minNextBid) {
-    return "최소가 미달";
-  }
-  if (credits < parsedBid) {
-    return "크레딧 부족";
-  }
-  return null;
-}
 
 function getStatusLabel(listing: MarketAuctionListing): {
   label: string;
@@ -144,17 +122,10 @@ function MarketScreen() {
   const [tab, setTab] = useState<MarketTab>("AUCTIONS");
   const [tabFilters, setTabFilters] =
     useState<Record<FilterableMarketTab, TabFilterState>>(DEFAULT_TAB_FILTERS);
-  const [bidInputs, setBidInputs] = useState<Record<string, string>>({});
-  const [sellQtyMap, setSellQtyMap] = useState<Record<string, number>>({});
-  const [sellStartBidMap, setSellStartBidMap] = useState<
-    Record<string, string>
-  >({});
-  const [sellCustomBidMap, setSellCustomBidMap] = useState<
-    Record<string, boolean>
-  >({});
-  const [armedInstantSellId, setArmedInstantSellId] = useState<string | null>(
-    null,
-  );
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [sheetTarget, setSheetTarget] =
+    useState<MarketActionSheetTarget | null>(null);
   const [inspectedItem, setInspectedItem] = useState<InspectedItem | null>(
     null,
   );
@@ -180,13 +151,21 @@ function MarketScreen() {
     [stashQuery.data?.stash],
   );
 
-  // 계정 전환 시 이전 정산 상태 스냅샷 초기화
+  // 검색 토글 활성화 시 검색 입력에 자동 포커스
+  useEffect(() => {
+    if (isSearchOpen) {
+      searchInputRef.current?.focus();
+    }
+  }, [isSearchOpen]);
+
+  // 계정 전환 시 이전 정산 상태 스냅샷 및 열린 시트 초기화
   const prevMyListingStatusesRef = useRef<Map<
     string,
     MarketListingStatus
   > | null>(null);
   useEffect(() => {
     prevMyListingStatusesRef.current = null;
+    setSheetTarget(null);
   }, [userId]);
 
   // 백그라운드 정산으로 ACTIVE -> SOLD/EXPIRED 전환 감지 시 거래소 창고 쿼리 자동 무효화
@@ -249,6 +228,41 @@ function MarketScreen() {
     return () => window.clearTimeout(timer);
   }, [responseKey, listings, serverTime, dataUpdatedAt]);
 
+  // 폴링으로 갱신되는 최신 매물/창고 데이터를 시트에 실시간 동기화
+  const activeSheetPayload = useMemo<MarketActionSheetPayload | null>(() => {
+    if (!sheetTarget) return null;
+    if (sheetTarget.kind === "BID") {
+      const liveListing =
+        listings.find((item) => item.id === sheetTarget.listingId) ??
+        myListings.find((item) => item.id === sheetTarget.listingId);
+      if (!liveListing || liveListing.status !== "ACTIVE") {
+        return null;
+      }
+      return {
+        kind: "BID",
+        listing: liveListing,
+        isRebid: sheetTarget.isRebid,
+      };
+    }
+    const liveStashItem = stash.find(
+      (item) => item.weaponMasterId === sheetTarget.weaponMasterId,
+    );
+    if (!liveStashItem || liveStashItem.quantity <= 0) {
+      return null;
+    }
+    return {
+      kind: "SELL",
+      item: liveStashItem,
+    };
+  }, [sheetTarget, listings, myListings, stash]);
+
+  // 폴링 갱신으로 매물이 종료되었거나 창고 수량이 0이 되면 열린 시트 자동 정리
+  useEffect(() => {
+    if (sheetTarget && !activeSheetPayload) {
+      setSheetTarget(null);
+    }
+  }, [sheetTarget, activeSheetPayload]);
+
   const auctionFilter = tabFilters.AUCTIONS;
   const sellFilter = tabFilters.SELL;
   const activeFilter = tab === "SELL" ? sellFilter : auctionFilter;
@@ -307,7 +321,7 @@ function MarketScreen() {
 
   const handleTabChange = (nextTab: MarketTab) => {
     setTab(nextTab);
-    setArmedInstantSellId(null);
+    setIsSearchOpen(false);
     if (nextTab === "SELL" && tab !== "SELL") {
       void queryClient.invalidateQueries({
         queryKey: marketStashQueryKey(userId),
@@ -317,7 +331,6 @@ function MarketScreen() {
 
   const updateActiveFilter = (patch: Partial<TabFilterState>) => {
     if (tab === "MY_TRADES") return;
-    setArmedInstantSellId(null);
     setTabFilters((prev) => ({
       ...prev,
       [tab]: {
@@ -328,7 +341,7 @@ function MarketScreen() {
   };
 
   const resetTabFilter = (targetTab: FilterableMarketTab) => {
-    setArmedInstantSellId(null);
+    setIsSearchOpen(false);
     setTabFilters((prev) => ({
       ...prev,
       [targetTab]: { category: "ALL", searchText: "" },
@@ -359,33 +372,8 @@ function MarketScreen() {
     });
   };
 
-  const getSellQty = (id: string, max: number) => {
-    const raw = sellQtyMap[id] ?? 1;
-    return Math.max(1, Math.min(raw, Math.max(1, max)));
-  };
-
-  const setSellQty = (
-    id: string,
-    next: number,
-    max: number,
-    unitAutoBuy: number,
-  ) => {
-    const clamped = Math.max(1, Math.min(next, Math.max(1, max)));
-    setArmedInstantSellId(null);
-    setSellQtyMap((prev) => ({ ...prev, [id]: clamped }));
-    if (!sellCustomBidMap[id]) {
-      setSellStartBidMap((prev) => ({
-        ...prev,
-        [id]: String(unitAutoBuy * clamped),
-      }));
-    }
-  };
-
-  const handleBid = (listing: MarketAuctionListing) => {
+  const handleBid = (listing: MarketAuctionListing, amount: number) => {
     setFeedback(null);
-    const raw = bidInputs[listing.id];
-    const amount =
-      raw !== undefined ? Number.parseInt(raw, 10) : listing.minNextBid;
     if (!Number.isFinite(amount) || amount < listing.minNextBid) {
       setFeedback({
         tone: "negative",
@@ -404,11 +392,7 @@ function MarketScreen() {
       { listingId: listing.id, input: { amount } },
       {
         onSuccess: (res) => {
-          setBidInputs((prev) => {
-            const next = { ...prev };
-            delete next[listing.id];
-            return next;
-          });
+          setSheetTarget(null);
           setFeedback({
             tone: "positive",
             message: `${res.listing.name}에 ${amount.toLocaleString()} CR 입찰 완료`,
@@ -424,7 +408,6 @@ function MarketScreen() {
     startingBid: number,
   ) => {
     setFeedback(null);
-    setArmedInstantSellId(null);
     if (!Number.isFinite(startingBid) || startingBid < 1) {
       setFeedback({
         tone: "negative",
@@ -436,17 +419,7 @@ function MarketScreen() {
       { weaponMasterId, quantity, startingBid },
       {
         onSuccess: (res) => {
-          setSellQtyMap((prev) => ({ ...prev, [weaponMasterId]: 1 }));
-          setSellStartBidMap((prev) => {
-            const next = { ...prev };
-            delete next[weaponMasterId];
-            return next;
-          });
-          setSellCustomBidMap((prev) => {
-            const next = { ...prev };
-            delete next[weaponMasterId];
-            return next;
-          });
+          setSheetTarget(null);
           setFeedback({
             tone: "positive",
             message: res.npcUndercutSpawned
@@ -460,22 +433,11 @@ function MarketScreen() {
 
   const handleInstantSell = (weaponMasterId: string, quantity: number) => {
     setFeedback(null);
-    setArmedInstantSellId(null);
     instantSellMutation.mutate(
       { weaponMasterId, quantity },
       {
         onSuccess: (res) => {
-          setSellQtyMap((prev) => ({ ...prev, [weaponMasterId]: 1 }));
-          setSellStartBidMap((prev) => {
-            const next = { ...prev };
-            delete next[weaponMasterId];
-            return next;
-          });
-          setSellCustomBidMap((prev) => {
-            const next = { ...prev };
-            delete next[weaponMasterId];
-            return next;
-          });
+          setSheetTarget(null);
           setFeedback({
             tone: "positive",
             message: `${res.soldItem.name} ×${res.soldItem.quantity} 즉시 매각 완료 (+${res.soldItem.totalPrice.toLocaleString()} CR)`,
@@ -510,7 +472,7 @@ function MarketScreen() {
     >
       <div className={styles.layout}>
         <div className={styles.toolbar}>
-          <div className={styles.tabGroup}>
+          <div className={styles.modeTabRow}>
             <button
               type="button"
               className={styles.modeTab({ active: tab === "AUCTIONS" })}
@@ -535,32 +497,66 @@ function MarketScreen() {
           </div>
 
           {tab !== "MY_TRADES" && (
-            <>
-              <div className={styles.tabGroup}>
-                {CATEGORY_FILTERS.map((filter) => (
+            <div className={styles.filterRow}>
+              {isSearchOpen ? (
+                <div className={styles.searchBar}>
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    className={styles.searchInput}
+                    placeholder="품목명 검색..."
+                    value={activeFilter.searchText}
+                    onChange={(event) =>
+                      updateActiveFilter({ searchText: event.target.value })
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        setIsSearchOpen(false);
+                      }
+                    }}
+                    aria-label="품목명 검색"
+                  />
                   <button
-                    key={filter.id}
                     type="button"
-                    className={styles.filterTab({
-                      active: activeFilter.category === filter.id,
-                    })}
-                    onClick={() => updateActiveFilter({ category: filter.id })}
+                    className={styles.searchToggleBtn({ active: true })}
+                    onClick={() => setIsSearchOpen(false)}
+                    aria-label="검색 닫기"
                   >
-                    {filter.label}
+                    <RiCloseLine aria-hidden="true" />
                   </button>
-                ))}
-              </div>
-              <input
-                type="search"
-                className={styles.searchInput}
-                placeholder="품목명 검색..."
-                value={activeFilter.searchText}
-                onChange={(event) =>
-                  updateActiveFilter({ searchText: event.target.value })
-                }
-                aria-label="품목명 검색"
-              />
-            </>
+                </div>
+              ) : (
+                <>
+                  <div className={styles.filterChipScroller}>
+                    {CATEGORY_FILTERS.map((filter) => (
+                      <button
+                        key={filter.id}
+                        type="button"
+                        className={styles.filterTab({
+                          active: activeFilter.category === filter.id,
+                        })}
+                        onClick={() =>
+                          updateActiveFilter({ category: filter.id })
+                        }
+                      >
+                        {filter.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.searchToggleBtn({
+                      active: activeFilter.searchText.trim().length > 0,
+                    })}
+                    onClick={() => setIsSearchOpen(true)}
+                    aria-label="품목명 검색 열기"
+                    aria-expanded={isSearchOpen}
+                  >
+                    <RiSearchLine aria-hidden="true" />
+                  </button>
+                </>
+              )}
+            </div>
           )}
         </div>
 
@@ -598,16 +594,9 @@ function MarketScreen() {
                   listing.weaponMasterId,
                   listing.iconKey,
                 );
-                const bidValue =
-                  bidInputs[listing.id] ?? String(listing.minNextBid);
-                const parsedBid = Number.parseInt(bidValue, 10);
-                const bidValidationMessage = getBidValidationMessage(
-                  parsedBid,
-                  listing.minNextBid,
-                  credits,
-                );
                 const itemMetaText = formatAuctionItemMeta(listing);
                 const tagLabels = resolveAuctionTagLabels(listing.tags);
+                const hasInsufficientCredits = credits < listing.minNextBid;
 
                 return (
                   <div key={listing.id} className={styles.auctionRow}>
@@ -630,120 +619,105 @@ function MarketScreen() {
                           )}
                         </button>
 
-                        <div className={styles.itemInfo}>
-                          <div className={styles.itemTitleRow}>
-                            <button
-                              type="button"
-                              className={styles.itemNameBtn}
-                              onClick={() => openListingDetail(listing)}
-                              aria-label={`${listing.name} 상세 보기`}
-                            >
-                              {listing.name}
-                            </button>
-                            {listing.quantity > 1 && (
-                              <span className={styles.qtyPill}>
-                                ×{listing.quantity}
-                              </span>
-                            )}
-                          </div>
-                          <span className={styles.itemMeta}>
-                            {itemMetaText}
-                          </span>
-                          {tagLabels.length > 0 && (
-                            <div
-                              className={styles.itemTagRow}
-                              data-testid="market-item-tags"
-                            >
-                              {tagLabels.map((label, idx) => (
-                                <span
-                                  key={`${listing.id}-tag-${idx}`}
-                                  className={styles.itemTagChip}
-                                >
-                                  {label}
-                                </span>
-                              ))}
-                            </div>
+                        <div className={styles.itemTitleRow}>
+                          <button
+                            type="button"
+                            className={styles.itemNameBtn}
+                            onClick={() => openListingDetail(listing)}
+                            aria-label={`${listing.name} 상세 보기`}
+                          >
+                            {listing.name}
+                          </button>
+                          {listing.quantity > 1 && (
+                            <span className={styles.qtyPill}>
+                              ×{listing.quantity}
+                            </span>
                           )}
                         </div>
                       </div>
 
-                      <div className={styles.rowStatsGroup}>
-                        <div className={styles.statCell}>
-                          <span className={styles.statSub}>남은 시간</span>
-                          <span className={styles.statVal()}>
-                            <AuctionCountdown
-                              endsAt={listing.endsAt}
-                              serverClockOffsetMs={serverClockOffsetMs}
-                            />
-                          </span>
-                        </div>
-
-                        <div className={styles.statCell}>
-                          <span className={styles.statSub}>
-                            {listing.currentBid !== null
-                              ? `현재가 · 입찰 ${listing.bidCount}`
-                              : "시작가 · 입찰 0"}
-                          </span>
-                          <span className={styles.statVal()}>
-                            {(
-                              listing.currentBid ?? listing.startingBid
-                            ).toLocaleString()}{" "}
-                            CR
-                          </span>
-                        </div>
+                      <div className={styles.rowStatSummary}>
+                        <span className={styles.statVal()}>
+                          {(
+                            listing.currentBid ?? listing.startingBid
+                          ).toLocaleString()}{" "}
+                          CR
+                        </span>
+                        <span className={styles.statSub}>
+                          <AuctionCountdown
+                            endsAt={listing.endsAt}
+                            serverClockOffsetMs={serverClockOffsetMs}
+                          />
+                        </span>
                       </div>
                     </div>
 
-                    <div className={styles.actionCell}>
-                      {listing.isMine ? (
-                        <button
-                          type="button"
-                          className={styles.secondaryBtn}
-                          disabled={isBusy || listing.bidCount > 0}
-                          onClick={() => handleCancel(listing.id)}
-                          aria-label={
-                            listing.bidCount > 0
-                              ? `${listing.name} 입찰 진행중`
-                              : `${listing.name} 출품 취소`
-                          }
-                        >
-                          {listing.bidCount > 0 ? "입찰 진행중" : "출품 취소"}
-                        </button>
-                      ) : listing.isHighestBidder ? (
-                        <span className={styles.badge({ tone: "positive" })}>
-                          낙찰 대기중
-                        </span>
-                      ) : (
-                        <div className={styles.bidControlRow}>
-                          <input
-                            type="number"
-                            min={listing.minNextBid}
-                            className={
-                              bidValidationMessage
-                                ? `${styles.numberInput} ${styles.numberInputInvalid}`
-                                : styles.numberInput
+                    <div className={styles.rowFooter}>
+                      <div className={styles.rowMetaGroup}>
+                        <span className={styles.itemMeta}>{itemMetaText}</span>
+                        {tagLabels.length > 0 && (
+                          <div
+                            className={styles.itemTagRow}
+                            data-testid="market-item-tags"
+                          >
+                            {tagLabels.map((label, idx) => (
+                              <span
+                                key={`${listing.id}-tag-${idx}`}
+                                className={styles.itemTagChip}
+                              >
+                                {label}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className={styles.actionCell}>
+                        {listing.isMine ? (
+                          <button
+                            type="button"
+                            className={styles.secondaryBtn}
+                            disabled={isBusy || listing.bidCount > 0}
+                            onClick={() => handleCancel(listing.id)}
+                            aria-label={
+                              listing.bidCount > 0
+                                ? `${listing.name} 입찰 진행중`
+                                : `${listing.name} 출품 취소`
                             }
-                            aria-invalid={Boolean(bidValidationMessage)}
-                            value={bidValue}
-                            onChange={(event) =>
-                              setBidInputs((prev) => ({
-                                ...prev,
-                                [listing.id]: event.target.value,
-                              }))
-                            }
-                            aria-label={`${listing.name} 입찰가`}
-                          />
+                          >
+                            {listing.bidCount > 0 ? "입찰 진행중" : "출품 취소"}
+                          </button>
+                        ) : listing.isHighestBidder ? (
+                          <span className={styles.badge({ tone: "positive" })}>
+                            낙찰 대기중
+                          </span>
+                        ) : hasInsufficientCredits ? (
+                          <button
+                            type="button"
+                            className={styles.disabledStatusBtn}
+                            disabled
+                            aria-label={`${listing.name} 크레딧 부족`}
+                          >
+                            크레딧 부족
+                          </button>
+                        ) : (
                           <button
                             type="button"
                             className={styles.primaryBtn}
-                            disabled={isBusy || Boolean(bidValidationMessage)}
-                            onClick={() => handleBid(listing)}
+                            disabled={isBusy}
+                            onClick={() =>
+                              setSheetTarget({
+                                kind: "BID",
+                                listingId: listing.id,
+                                isRebid: false,
+                              })
+                            }
                             aria-label={`${listing.name} 입찰`}
                           >
-                            {bidValidationMessage ?? "입찰"}
+                            입찰
                           </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -774,14 +748,6 @@ function MarketScreen() {
               )
             ) : (
               filteredStash.map((item) => {
-                const qty = getSellQty(item.weaponMasterId, item.quantity);
-                const defaultStartBid = item.npcAutoBuyUnitPrice * qty;
-                const startBidStr =
-                  sellStartBidMap[item.weaponMasterId] ??
-                  String(defaultStartBid);
-                const parsedStartBid = Number.parseInt(startBidStr, 10);
-                const instantGain = item.instantSellPrice * qty;
-                const isArmed = armedInstantSellId === item.weaponMasterId;
                 const imgSrc = resolveItemImageSrc(
                   item.weaponMasterId,
                   item.iconKey,
@@ -808,146 +774,50 @@ function MarketScreen() {
                           )}
                         </button>
 
-                        <div className={styles.itemInfo}>
-                          <div className={styles.itemTitleRow}>
-                            <button
-                              type="button"
-                              className={styles.itemNameBtn}
-                              onClick={() => openStashDetail(item)}
-                              aria-label={`${item.name} 상세 보기`}
-                            >
-                              {item.name}
-                            </button>
-                          </div>
-                          <span className={styles.itemMeta}>
-                            기준가 {item.value} CR · 즉시 매각{" "}
-                            {item.instantSellPrice} CR/개
-                          </span>
+                        <div className={styles.itemTitleRow}>
+                          <button
+                            type="button"
+                            className={styles.itemNameBtn}
+                            onClick={() => openStashDetail(item)}
+                            aria-label={`${item.name} 상세 보기`}
+                          >
+                            {item.name}
+                          </button>
                         </div>
                       </div>
 
-                      <div className={styles.rowStatsGroup}>
-                        <div className={styles.statCell}>
-                          <span className={styles.statSub}>창고 보유</span>
-                          <span className={styles.statVal()}>
-                            {item.quantity}
-                          </span>
-                        </div>
+                      <div className={styles.rowStatSummary}>
+                        <span className={styles.statVal()}>
+                          {item.quantity}개
+                        </span>
+                        <span className={styles.statSub}>창고 보유</span>
                       </div>
                     </div>
 
-                    <div className={styles.actionCell}>
-                      <div className={styles.sellStartBidGroup}>
-                        <span className={styles.statSub}>시작가</span>
-                        <input
-                          type="number"
-                          min={1}
-                          className={styles.numberInput}
-                          value={startBidStr}
-                          onChange={(event) => {
-                            const nextValue = event.target.value;
-                            setSellStartBidMap((prev) => ({
-                              ...prev,
-                              [item.weaponMasterId]: nextValue,
-                            }));
-                            setSellCustomBidMap((prev) => ({
-                              ...prev,
-                              [item.weaponMasterId]: true,
-                            }));
-                          }}
-                          aria-label={`${item.name} 경매 시작가`}
-                        />
-                        <div className={styles.qtyStepper}>
-                          <button
-                            type="button"
-                            className={styles.qtyBtn}
-                            disabled={isBusy || qty <= 1}
-                            onClick={() =>
-                              setSellQty(
-                                item.weaponMasterId,
-                                qty - 1,
-                                item.quantity,
-                                item.npcAutoBuyUnitPrice,
-                              )
-                            }
-                            aria-label={`${item.name} 수량 감소`}
-                          >
-                            -
-                          </button>
-                          <span className={styles.qtyDisplay}>{qty}</span>
-                          <button
-                            type="button"
-                            className={styles.qtyBtn}
-                            disabled={isBusy || qty >= item.quantity}
-                            onClick={() =>
-                              setSellQty(
-                                item.weaponMasterId,
-                                qty + 1,
-                                item.quantity,
-                                item.npcAutoBuyUnitPrice,
-                              )
-                            }
-                            aria-label={`${item.name} 수량 증가`}
-                          >
-                            +
-                          </button>
-                        </div>
+                    <div className={styles.rowFooter}>
+                      <div className={styles.rowMetaGroup}>
+                        <span className={styles.itemMeta}>
+                          기준가 {item.value.toLocaleString()} CR · 즉시 매각{" "}
+                          {item.instantSellPrice.toLocaleString()} CR/개
+                        </span>
                       </div>
-                      <button
-                        type="button"
-                        className={styles.primaryBtn}
-                        disabled={
-                          isBusy ||
-                          !Number.isFinite(parsedStartBid) ||
-                          parsedStartBid < 1
-                        }
-                        onClick={() =>
-                          handleCreateListing(
-                            item.weaponMasterId,
-                            qty,
-                            parsedStartBid,
-                          )
-                        }
-                        aria-label={`${item.name} 경매 등록`}
-                      >
-                        경매 등록
-                      </button>
-                      {isArmed ? (
-                        <>
-                          <button
-                            type="button"
-                            className={styles.dangerBtn}
-                            disabled={isBusy}
-                            onClick={() =>
-                              handleInstantSell(item.weaponMasterId, qty)
-                            }
-                            aria-label={`${item.name} ${qty}개 즉시 매각 확인 (+${instantGain.toLocaleString()} CR)`}
-                          >
-                            매각 확인
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.secondaryBtn}
-                            disabled={isBusy}
-                            onClick={() => setArmedInstantSellId(null)}
-                            aria-label={`${item.name} 즉시 매각 취소`}
-                          >
-                            취소
-                          </button>
-                        </>
-                      ) : (
+
+                      <div className={styles.actionCell}>
                         <button
                           type="button"
-                          className={styles.secondaryBtn}
+                          className={styles.primaryBtn}
                           disabled={isBusy}
                           onClick={() =>
-                            setArmedInstantSellId(item.weaponMasterId)
+                            setSheetTarget({
+                              kind: "SELL",
+                              weaponMasterId: item.weaponMasterId,
+                            })
                           }
-                          aria-label={`${item.name} 즉시 매각 준비 (+${instantGain.toLocaleString()} CR)`}
+                          aria-label={`${item.name} 거래`}
                         >
-                          즉시 +{instantGain.toLocaleString()} CR
+                          거래
                         </button>
-                      )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -976,16 +846,7 @@ function MarketScreen() {
                   listing.status === "ACTIVE" &&
                   !listing.isMine &&
                   !listing.isHighestBidder;
-                const rebidValue =
-                  bidInputs[listing.id] ?? String(listing.minNextBid);
-                const parsedRebid = Number.parseInt(rebidValue, 10);
-                const rebidValidationMessage = isOutbidActive
-                  ? getBidValidationMessage(
-                      parsedRebid,
-                      listing.minNextBid,
-                      credits,
-                    )
-                  : null;
+                const hasInsufficientCredits = credits < listing.minNextBid;
 
                 return (
                   <div key={listing.id} className={styles.auctionRow}>
@@ -1008,74 +869,57 @@ function MarketScreen() {
                           )}
                         </button>
 
-                        <div className={styles.itemInfo}>
-                          <div className={styles.itemTitleRow}>
-                            <button
-                              type="button"
-                              className={styles.itemNameBtn}
-                              onClick={() => openListingDetail(listing)}
-                              aria-label={`${listing.name} 상세 보기`}
-                            >
-                              {listing.name}
-                            </button>
-                            {listing.quantity > 1 && (
-                              <span className={styles.qtyPill}>
-                                ×{listing.quantity}
-                              </span>
-                            )}
-                            {listing.status === "ACTIVE" && (
-                              <span
-                                className={styles.badge({
-                                  tone: statusInfo.tone,
-                                })}
-                              >
-                                {statusInfo.label}
-                              </span>
-                            )}
-                          </div>
-                          <span className={styles.itemMeta}>
-                            시작가 {listing.startingBid.toLocaleString()} CR ·
-                            입찰 {listing.bidCount}건
-                          </span>
+                        <div className={styles.itemTitleRow}>
+                          <button
+                            type="button"
+                            className={styles.itemNameBtn}
+                            onClick={() => openListingDetail(listing)}
+                            aria-label={`${listing.name} 상세 보기`}
+                          >
+                            {listing.name}
+                          </button>
+                          {listing.quantity > 1 && (
+                            <span className={styles.qtyPill}>
+                              ×{listing.quantity}
+                            </span>
+                          )}
                         </div>
                       </div>
 
-                      <div className={styles.rowStatsGroup}>
-                        <div className={styles.statCell}>
-                          <span className={styles.statSub}>
-                            {listing.status === "ACTIVE" ? "남은 시간" : "상태"}
-                          </span>
-                          <span className={styles.statVal()}>
-                            {listing.status === "ACTIVE" ? (
-                              <AuctionCountdown
-                                endsAt={listing.endsAt}
-                                serverClockOffsetMs={serverClockOffsetMs}
-                              />
-                            ) : (
-                              statusInfo.label
-                            )}
-                          </span>
-                        </div>
-
-                        <div className={styles.statCell}>
-                          <span className={styles.statSub}>거래가</span>
-                          <span
-                            className={styles.statVal({
-                              tone:
-                                listing.status === "SOLD"
-                                  ? "positive"
-                                  : "default",
-                            })}
-                          >
-                            {price.toLocaleString()} CR
-                          </span>
-                        </div>
+                      <div className={styles.rowStatSummary}>
+                        <span
+                          className={styles.statVal({
+                            tone:
+                              listing.status === "SOLD"
+                                ? "positive"
+                                : "default",
+                          })}
+                        >
+                          {price.toLocaleString()} CR
+                        </span>
+                        <span className={styles.statSub}>
+                          {listing.status === "ACTIVE" ? (
+                            <AuctionCountdown
+                              endsAt={listing.endsAt}
+                              serverClockOffsetMs={serverClockOffsetMs}
+                            />
+                          ) : (
+                            statusInfo.label
+                          )}
+                        </span>
                       </div>
                     </div>
 
-                    {(canCancelListing || isOutbidActive) && (
+                    <div className={styles.rowFooter}>
+                      <div className={styles.rowMetaGroup}>
+                        <span className={styles.itemMeta}>
+                          시작가 {listing.startingBid.toLocaleString()} CR ·
+                          입찰 {listing.bidCount}건
+                        </span>
+                      </div>
+
                       <div className={styles.actionCell}>
-                        {canCancelListing && (
+                        {canCancelListing ? (
                           <button
                             type="button"
                             className={styles.secondaryBtn}
@@ -1085,42 +929,42 @@ function MarketScreen() {
                           >
                             출품 취소
                           </button>
-                        )}
-                        {isOutbidActive && (
-                          <div className={styles.bidControlRow}>
-                            <input
-                              type="number"
-                              min={listing.minNextBid}
-                              className={
-                                rebidValidationMessage
-                                  ? `${styles.numberInput} ${styles.numberInputInvalid}`
-                                  : styles.numberInput
-                              }
-                              aria-invalid={Boolean(rebidValidationMessage)}
-                              value={rebidValue}
-                              onChange={(event) =>
-                                setBidInputs((prev) => ({
-                                  ...prev,
-                                  [listing.id]: event.target.value,
-                                }))
-                              }
-                              aria-label={`${listing.name} 재입찰가`}
-                            />
+                        ) : isOutbidActive ? (
+                          hasInsufficientCredits ? (
+                            <button
+                              type="button"
+                              className={styles.disabledStatusBtn}
+                              disabled
+                              aria-label={`${listing.name} 크레딧 부족`}
+                            >
+                              크레딧 부족
+                            </button>
+                          ) : (
                             <button
                               type="button"
                               className={styles.primaryBtn}
-                              disabled={
-                                isBusy || Boolean(rebidValidationMessage)
+                              disabled={isBusy}
+                              onClick={() =>
+                                setSheetTarget({
+                                  kind: "BID",
+                                  listingId: listing.id,
+                                  isRebid: true,
+                                })
                               }
-                              onClick={() => handleBid(listing)}
                               aria-label={`${listing.name} 재입찰`}
                             >
-                              {rebidValidationMessage ?? "재입찰"}
+                              재입찰
                             </button>
-                          </div>
+                          )
+                        ) : (
+                          <span
+                            className={styles.badge({ tone: statusInfo.tone })}
+                          >
+                            {statusInfo.label}
+                          </span>
                         )}
                       </div>
-                    )}
+                    </div>
                   </div>
                 );
               })
@@ -1128,6 +972,17 @@ function MarketScreen() {
           </div>
         )}
       </div>
+
+      <MarketActionSheet
+        payload={activeSheetPayload}
+        credits={credits}
+        serverClockOffsetMs={serverClockOffsetMs}
+        isPending={isBusy}
+        onClose={() => setSheetTarget(null)}
+        onSubmitBid={handleBid}
+        onCreateListing={handleCreateListing}
+        onInstantSell={handleInstantSell}
+      />
 
       <ItemDetailModal
         item={inspectedItem}

@@ -1,6 +1,7 @@
 import {
   aggregateGenePassives,
   type BattleCombatant,
+  type BattleDeathCause,
   type BattleEvent,
   type BattleLog,
   type BattleLogEntry,
@@ -146,6 +147,9 @@ interface SimCombatant extends Omit<BattleCombatant, "weapons"> {
   shield: number;
   statuses: Partial<Record<StatusId, number>>;
   statusSourceTeams?: Partial<Record<StatusId, string>>;
+  statusSources?: Partial<
+    Record<StatusId, { actorId: string; weaponIndex?: number }>
+  >;
   weapons: Array<SimWeapon | null>;
   equippedSlotCount: number;
   geneCritChanceBonus?: number;
@@ -576,6 +580,7 @@ export function simulateBattle(
   const deadUnitIds = new Set<string>(
     simPlayers.filter((player) => player.hp <= 0).map((player) => player.id),
   );
+  const lastFatalCauseByUnitId = new Map<string, BattleDeathCause>();
   const generateId = () => `event-${eventCounter++}`;
 
   while (hasMultipleAliveTeams(simPlayers) && currentTick < maxTicks) {
@@ -611,10 +616,12 @@ export function simulateBattle(
     const handleUnitDeath = (unit: SimCombatant) => {
       if (deadUnitIds.has(unit.id)) return;
       deadUnitIds.add(unit.id);
+      const cause = lastFatalCauseByUnitId.get(unit.id);
       emit({
         id: generateId(),
         type: "DEATH",
         playerId: unit.id,
+        ...(cause ? { cause } : {}),
         timestamp: currentTick,
       });
       unit.weapons.forEach((w, idx) => {
@@ -645,6 +652,7 @@ export function simulateBattle(
               id: generateId(),
               type: "DEATH",
               playerId: dependent.id,
+              cause: { kind: "SUMMONER_DEATH", actorId: unit.id },
               timestamp: currentTick,
             });
             dependent.weapons.forEach((w, idx) => {
@@ -711,6 +719,11 @@ export function simulateBattle(
       if (sourceUnit && sourceUnit.teamId !== target.teamId) {
         if (!target.statusSourceTeams) target.statusSourceTeams = {};
         target.statusSourceTeams[status] = sourceUnit.teamId;
+        if (!target.statusSources) target.statusSources = {};
+        target.statusSources[status] = {
+          actorId: sourceUnit.id,
+          ...(weaponIndex !== undefined ? { weaponIndex } : {}),
+        };
       }
       emit({
         id: generateId(),
@@ -742,11 +755,16 @@ export function simulateBattle(
         shieldPierce?: number;
         isCritical?: boolean;
         attacker?: SimCombatant;
+        actorId?: string;
+        weaponIndex?: number;
         attackerTeamId?: string;
+        status?: StatusId;
+        isDetonate?: boolean;
         deferDeath?: boolean;
       } = {},
     ) => {
       if (amount <= 0 || target.hp <= 0) return;
+      const actorId = options.attacker?.id ?? options.actorId;
       const attackerTeamId = options.attacker?.teamId ?? options.attackerTeamId;
       if (attackerTeamId && attackerTeamId !== target.teamId) {
         teamDirectDamage.set(
@@ -776,6 +794,10 @@ export function simulateBattle(
         id: damageEventId,
         type: "DAMAGE",
         targetId: target.id,
+        ...(actorId ? { actorId } : {}),
+        ...(options.weaponIndex !== undefined
+          ? { weaponIndex: options.weaponIndex }
+          : {}),
         amount,
         remainingHp: target.hp,
         isCritical: options.isCritical ?? false,
@@ -797,6 +819,21 @@ export function simulateBattle(
         pendingRetreatEventId = damageEventId;
       }
       if (target.hp <= 0) {
+        if (previousHp > 0) {
+          lastFatalCauseByUnitId.set(target.id, {
+            kind: options.status
+              ? "STATUS"
+              : options.isDetonate
+                ? "DETONATE"
+                : "WEAPON",
+            ...(actorId ? { actorId } : {}),
+            ...(options.weaponIndex !== undefined
+              ? { weaponIndex: options.weaponIndex }
+              : {}),
+            ...(options.status ? { status: options.status } : {}),
+            amount,
+          });
+        }
         if (!options.deferDeath) {
           handleUnitDeath(target);
         }
@@ -854,6 +891,8 @@ export function simulateBattle(
         });
         applyDirectDamage(target, detonateDamage, {
           attacker: source,
+          weaponIndex: sourceWeaponIndex,
+          isDetonate: true,
           deferDeath,
         });
         for (const statusId of cleared) {
@@ -986,6 +1025,7 @@ export function simulateBattle(
                 id: generateId(),
                 type: "SHIELD",
                 targetId: owner.id,
+                actorId: owner.id,
                 amount: gain,
                 currentShield: owner.shield,
                 weaponIndex: idx,
@@ -1009,6 +1049,8 @@ export function simulateBattle(
                 id: generateId(),
                 type: "HEAL",
                 targetId: owner.id,
+                actorId: owner.id,
+                weaponIndex: idx,
                 amount: owner.hp - beforeHp,
                 remainingHp: owner.hp,
                 timestamp: currentTick,
@@ -1075,6 +1117,7 @@ export function simulateBattle(
               });
               applyDirectDamage(target, reactive.damage, {
                 attacker: owner,
+                weaponIndex: idx,
                 deferDeath: inActionPhase,
               });
             }
@@ -1177,6 +1220,7 @@ export function simulateBattle(
           id: generateId(),
           type: "SHIELD",
           targetId: actor.id,
+          actorId: actor.id,
           amount: totalShieldGain,
           currentShield: actor.shield,
           weaponIndex,
@@ -1201,6 +1245,8 @@ export function simulateBattle(
           id: generateId(),
           type: "HEAL",
           targetId: actor.id,
+          actorId: actor.id,
+          weaponIndex,
           amount: actor.hp - beforeHp,
           remainingHp: actor.hp,
           timestamp: currentTick,
@@ -1248,6 +1294,7 @@ export function simulateBattle(
           shieldPierce,
           isCritical,
           attacker: actor,
+          weaponIndex,
           deferDeath: true,
         });
         if (isCritical) {
@@ -1720,6 +1767,8 @@ export function simulateBattle(
                   id: generateId(),
                   type: "HEAL",
                   targetId: summon.id,
+                  actorId: actor.id,
+                  weaponIndex,
                   amount: summon.hp - beforeHp,
                   remainingHp: summon.hp,
                   timestamp: currentTick,
@@ -1732,6 +1781,7 @@ export function simulateBattle(
                   id: generateId(),
                   type: "SHIELD",
                   targetId: summon.id,
+                  actorId: actor.id,
                   amount: shieldGain,
                   currentShield: summon.shield,
                   weaponIndex,
@@ -1972,14 +2022,19 @@ export function simulateBattle(
         const burnDamage = overheatStacks * 2;
         const nextStacks = overheatStacks - 1;
         const burnSourceTeamId = unit.statusSourceTeams?.OVERHEAT;
+        const burnSource = unit.statusSources?.OVERHEAT;
         if (nextStacks > 0) {
           unit.statuses.OVERHEAT = nextStacks;
         } else {
           delete unit.statuses.OVERHEAT;
           if (unit.statusSourceTeams) delete unit.statusSourceTeams.OVERHEAT;
+          if (unit.statusSources) delete unit.statusSources.OVERHEAT;
         }
         applyDirectDamage(unit, burnDamage, {
           attackerTeamId: burnSourceTeamId,
+          actorId: burnSource?.actorId,
+          weaponIndex: burnSource?.weaponIndex,
+          status: "OVERHEAT",
           deferDeath: true,
         });
         emit({
@@ -2009,7 +2064,14 @@ export function simulateBattle(
           1,
           Math.ceil((unit.maxHp * overloadPercent) / 100),
         );
+        const previousHp = unit.hp;
         unit.hp = Math.max(0, unit.hp - overloadDamage);
+        if (previousHp > 0 && unit.hp <= 0) {
+          lastFatalCauseByUnitId.set(unit.id, {
+            kind: "OVERLOAD",
+            amount: overloadDamage,
+          });
+        }
         emit({
           id: generateId(),
           type: "DAMAGE",

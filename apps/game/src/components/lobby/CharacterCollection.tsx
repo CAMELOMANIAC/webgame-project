@@ -20,6 +20,7 @@ export default function CharacterCollection({
   title = "탐사 가능 인원",
   commitMode = "immediate",
   disabled = false,
+  layout = "vertical",
   selectedCharacterId,
   onSelectCharacter,
 }: {
@@ -27,6 +28,7 @@ export default function CharacterCollection({
   title?: string;
   commitMode?: "immediate" | "deferred";
   disabled?: boolean;
+  layout?: "vertical" | "horizontal";
   selectedCharacterId?: string | null;
   onSelectCharacter?: (characterId: string) => void;
 }) {
@@ -66,6 +68,101 @@ export default function CharacterCollection({
     onRetry: () => void roster.refetch(),
   });
   const Card = readOnly ? "div" : "button";
+
+  if (layout === "horizontal") {
+    return (
+      <section className={styles.horizontalCollection} aria-label={title}>
+        <div className={styles.collectionHeader}>
+          <h2 className={styles.horizontalTitle}>
+            {title} · {characters.length}
+          </h2>
+        </div>
+        {roster.isPending ? (
+          <p className={styles.description}>목록을 불러오는 중입니다.</p>
+        ) : (
+          <div
+            className={styles.horizontalStrip}
+            {...(!readOnly && {
+              role: "radiogroup" as const,
+              "aria-label": title,
+            })}
+          >
+            {characters.map((character) => {
+              const isSelected = activeSelectedCharacterId === character.id;
+              const cardState = character.isRaiding
+                ? "raiding"
+                : isSelected
+                  ? "selected"
+                  : "idle";
+              const live = calculateLiveBaseRecovery({
+                hp: character.hp,
+                maxHp: character.maxHp,
+                fatigue: character.fatigue,
+                maxFatigue: character.maxFatigue,
+                isRaiding: character.isRaiding,
+                returnedAt: character.returnedAt,
+                serverTime: character.serverTime,
+                elapsedSinceResponseMs,
+              });
+              const isCriticalHp = live.hp <= character.maxHp * 0.3;
+              const statsTone = isCriticalHp
+                ? "critical"
+                : isSelected
+                  ? "selected"
+                  : "idle";
+              return (
+                <Card
+                  key={character.id}
+                  className={styles.horizontalCard({
+                    state: cardState,
+                    readOnly,
+                  })}
+                  {...(!readOnly && {
+                    type: "button" as const,
+                    role: "radio" as const,
+                    "aria-checked": isSelected,
+                    disabled: locked || isSelected,
+                    onClick: () => {
+                      if (commitMode === "deferred") {
+                        onSelectCharacter?.(character.id);
+                        return;
+                      }
+                      select.mutate(character.id);
+                    },
+                  })}
+                >
+                  <div className={styles.horizontalNameRow}>
+                    <strong
+                      className={styles.horizontalCardName({
+                        selected: isSelected,
+                      })}
+                    >
+                      {character.displayName ??
+                        character.variant?.definition?.name ??
+                        "생존자"}
+                    </strong>
+                    {live.hp <= 0 && (
+                      <span className={styles.recoveryBadge}>회복 필요</span>
+                    )}
+                  </div>
+                  <div className={styles.horizontalStats({ tone: statsTone })}>
+                    <span>
+                      {STAT_LABELS.hp} {live.hp}/{character.maxHp}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {STAT_LABELS.weight} {character.weight}/
+                      {character.maxWeight}kg
+                    </span>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    );
+  }
   return (
     <section className={styles.collection} aria-label={title}>
       <div className={styles.collectionHeader}>

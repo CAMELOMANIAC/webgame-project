@@ -112,6 +112,18 @@ describe("공용 한국어 스탯·전투 용어 사전 표준화", () => {
         path: "apps/game/src/components/lobby/CharacterCollection.tsx",
         forbidden: [/^\s*적재\s+\{/m, /기력/],
       },
+      {
+        path: "apps/game/src/components/combat/CombatSummaryOverlay.tsx",
+        forbidden: [/\bHP\s+\{/, /기력/],
+      },
+      {
+        path: "apps/game/src/components/lobby/MarketActionSheet.tsx",
+        forbidden: [/>(DMG|CD|CAST|STM|WGT|VAL|QTY|ATK|WT)</, /기력/],
+      },
+      {
+        path: "apps/game/src/utils/marketListing.ts",
+        forbidden: [/\bATK\b/, /\bWT\b/, /기력/],
+      },
     ];
 
     for (const { path, forbidden } of checks) {

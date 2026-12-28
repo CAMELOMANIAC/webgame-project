@@ -4,6 +4,7 @@ import { useAtomValue } from "jotai";
 
 import { isCombatAtom, pinnedRecipeIdAtom } from "@/atoms/raidAtom";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
+import { formatSlotAriaLabel } from "@/utils/itemSlotLabel";
 import { isItemPinnedForRecipe } from "@/utils/pinnedRecipe";
 
 import * as styles from "./ItemSlot.css";
@@ -65,6 +66,9 @@ const BackpackSlot = ({ item, index }: BackpackProps) => {
       }}
       {...attributes}
       {...listeners}
+      aria-label={
+        isEmpty ? undefined : formatSlotAriaLabel(item.name, item.quantity)
+      }
     >
       {!isEmpty && (
         <ItemSlotContent

@@ -7,17 +7,22 @@ export const wrapper = style({
   width: "100%",
   maxWidth: "520px",
   margin: "auto",
-  padding: "24px 16px 32px",
+  padding: "16px 16px 20px",
   display: "flex",
   flexDirection: "column",
   gap: "16px",
 });
 
 export const panel = style({
-  padding: "20px",
   background: vars.surface.mid,
-  border: "1px solid rgba(255, 255, 255, 0.12)",
+  border: `1px solid ${vars.border.strong}`,
   borderRadius: vars.radius.panel,
+  display: "flex",
+  flexDirection: "column",
+});
+
+export const panelBody = style({
+  padding: "20px 20px 14px",
   display: "flex",
   flexDirection: "column",
   gap: "14px",
@@ -25,14 +30,16 @@ export const panel = style({
 
 export const headerBlock = style({
   display: "flex",
-  flexDirection: "column",
-  gap: "6px",
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "10px",
 });
 
 export const title = recipe({
   base: {
     margin: 0,
-    fontSize: "24px",
+    fontSize: vars.fontSize.display,
     fontWeight: 700,
     lineHeight: 1.2,
     letterSpacing: "-0.02em",
@@ -45,12 +52,29 @@ export const title = recipe({
   },
 });
 
+export const missionStatusTag = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "4px 8px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.positive}`,
+  backgroundColor: vars.color.positiveBg,
+  color: vars.color.positive,
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 600,
+  lineHeight: 1.2,
+  whiteSpace: "nowrap",
+  flexShrink: 0,
+});
+
 export const summaryGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
   gap: "1px",
   backgroundColor: vars.border.grid,
-  border: "1px solid rgba(255, 255, 255, 0.08)",
+  border: `1px solid ${vars.border.subtle}`,
   borderRadius: vars.radius.control,
   overflow: "hidden",
 });
@@ -63,35 +87,15 @@ export const summaryCell = style({
   gap: "4px",
 });
 
-export const cellLabelRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "6px",
-});
-
 export const cellLabel = style({
-  fontSize: "11px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
-});
-
-export const missionStatusTag = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  fontWeight: 600,
-  lineHeight: 1.2,
-  padding: "1px 5px",
-  borderRadius: vars.radius.badge,
-  border: `1px solid ${vars.border.positive}`,
-  backgroundColor: vars.color.positiveBg,
-  color: vars.color.positive,
-  whiteSpace: "nowrap",
 });
 
 export const cellValue = recipe({
   base: {
     fontFamily: vars.font.mono,
-    fontSize: "13px",
+    fontSize: vars.fontSize.body,
     fontWeight: 600,
     color: vars.text.primary,
     fontVariantNumeric: "tabular-nums",
@@ -113,42 +117,87 @@ export const sectionBox = style({
   flexDirection: "column",
   gap: "1px",
   backgroundColor: vars.border.grid,
-  border: "1px solid rgba(255, 255, 255, 0.08)",
+  border: `1px solid ${vars.border.subtle}`,
   borderRadius: vars.radius.control,
   overflow: "hidden",
 });
 
-export const sectionHeader = style({
+export const sectionHeaderBtn = style({
+  width: "100%",
+  minHeight: vars.minTargetSize,
+  border: 0,
   backgroundColor: vars.surface.high,
-  padding: "8px 12px",
+  padding: "10px 12px",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "8px",
+  textAlign: "left",
+  cursor: "pointer",
+  transition: "background-color 0.15s ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      backgroundColor: vars.surface.mid,
+    },
+    "&:focus-visible": {
+      outline: `1px solid ${vars.text.primary}`,
+      outlineOffset: "-1px",
+    },
+    "&:disabled": {
+      cursor: "default",
+    },
+  },
 });
 
 export const sectionTitle = style({
-  fontSize: "11px",
+  fontSize: vars.fontSize.ui,
   fontWeight: 600,
-  color: vars.text.secondary,
-  letterSpacing: "0.02em",
+  color: vars.text.primary,
+  letterSpacing: "0.01em",
 });
 
 export const sectionMeta = style({
   fontFamily: vars.font.mono,
-  fontSize: "11px",
-  color: vars.text.muted,
+  fontSize: vars.fontSize.micro,
+  color: vars.text.secondary,
   fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
 });
 
 export const sectionMetaNegative = style({
   color: vars.color.negative,
 });
 
+export const showMoreBtn = style({
+  width: "100%",
+  minHeight: "34px",
+  border: 0,
+  backgroundColor: vars.surface.high,
+  color: vars.text.secondary,
+  padding: "8px 12px",
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+  cursor: "pointer",
+  transition: "background-color 0.15s ease, color 0.15s ease",
+  selectors: {
+    "&:hover": {
+      backgroundColor: vars.surface.mid,
+      color: vars.text.primary,
+    },
+    "&:focus-visible": {
+      outline: `1px solid ${vars.text.primary}`,
+      outlineOffset: "-1px",
+      color: vars.text.primary,
+    },
+  },
+});
+
 export const loadingRow = style({
   backgroundColor: vars.surface.low,
   padding: "12px",
-  fontSize: "12px",
+  fontSize: vars.fontSize.ui,
   color: vars.text.muted,
   textAlign: "center",
 });
@@ -173,7 +222,7 @@ export const itemThumb = style({
   width: "26px",
   height: "26px",
   borderRadius: vars.radius.badge,
-  border: "1px solid rgba(255, 255, 255, 0.1)",
+  border: `1px solid ${vars.border.subtle}`,
   backgroundColor: vars.surface.mid,
   objectFit: "contain",
   padding: "2px",
@@ -181,7 +230,7 @@ export const itemThumb = style({
 });
 
 export const itemName = style({
-  fontSize: "12px",
+  fontSize: vars.fontSize.ui,
   fontWeight: 500,
   color: vars.text.primary,
   overflow: "hidden",
@@ -191,7 +240,7 @@ export const itemName = style({
 
 export const itemQty = style({
   fontFamily: vars.font.mono,
-  fontSize: "11px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
   fontVariantNumeric: "tabular-nums",
   flexShrink: 0,
@@ -200,7 +249,7 @@ export const itemQty = style({
 export const itemValue = recipe({
   base: {
     fontFamily: vars.font.mono,
-    fontSize: "12px",
+    fontSize: vars.fontSize.ui,
     fontWeight: 600,
     fontVariantNumeric: "tabular-nums",
     flexShrink: 0,
@@ -231,14 +280,14 @@ export const combatMain = style({
 
 export const combatTime = style({
   fontFamily: vars.font.mono,
-  fontSize: "11px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
   fontVariantNumeric: "tabular-nums",
   flexShrink: 0,
 });
 
 export const combatName = style({
-  fontSize: "12px",
+  fontSize: vars.fontSize.ui,
   fontWeight: 500,
   color: vars.text.primary,
   overflow: "hidden",
@@ -247,7 +296,7 @@ export const combatName = style({
 });
 
 export const combatSub = style({
-  fontSize: "11px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
   flexShrink: 0,
 });
@@ -255,7 +304,7 @@ export const combatSub = style({
 export const outcomeTag = recipe({
   base: {
     fontFamily: vars.font.mono,
-    fontSize: "11px",
+    fontSize: vars.fontSize.micro,
     fontWeight: 600,
     flexShrink: 0,
   },
@@ -271,21 +320,32 @@ export const outcomeTag = recipe({
 export const emptyRow = style({
   backgroundColor: vars.surface.low,
   padding: "12px",
-  fontSize: "12px",
+  fontSize: vars.fontSize.ui,
   color: vars.text.muted,
   textAlign: "center",
 });
 
+export const stickyActionBar = style({
+  position: "sticky",
+  bottom: 0,
+  zIndex: 2,
+  backgroundColor: vars.surface.mid,
+  borderTop: `1px solid ${vars.border.subtle}`,
+  padding: "12px 20px calc(12px + env(safe-area-inset-bottom, 0px))",
+  borderBottomLeftRadius: vars.radius.panel,
+  borderBottomRightRadius: vars.radius.panel,
+});
+
 export const returnButton = style({
   width: "100%",
-  minHeight: "44px",
+  minHeight: "46px",
   padding: "10px 14px",
   border: 0,
   borderRadius: vars.radius.control,
   background: vars.color.ctaBg,
   color: vars.color.ctaFg,
   cursor: "pointer",
-  fontSize: "13px",
+  fontSize: vars.fontSize.body,
   fontWeight: 700,
   selectors: {
     "&:hover": { background: vars.color.ctaHover },

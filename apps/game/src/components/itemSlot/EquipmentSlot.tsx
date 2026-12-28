@@ -29,6 +29,7 @@ import { getIndexedTickTransitionDuration } from "@/utils/battleTimelineIndex";
 import { getSlotProjection } from "@/utils/combatProjection";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
+import { formatSlotAriaLabel } from "@/utils/itemSlotLabel";
 import type { PreviewSlotRole } from "@/utils/synergyPreview";
 import { COMBAT_LABELS, STAT_LABELS } from "@/utils/uiCopy";
 
@@ -326,6 +327,9 @@ const EquipmentSlot = ({
       }}
       {...attributes}
       {...listeners}
+      aria-label={
+        isEmpty ? undefined : formatSlotAriaLabel(item.name, item.quantity)
+      }
     >
       {!isCombat && previewRole && (
         <div
