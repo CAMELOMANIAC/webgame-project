@@ -15,7 +15,12 @@ import {
 } from "@/atoms/raidAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
-import { createCharacterQueryOptions } from "../characterData";
+import {
+  type CharacterData,
+  characterKey,
+  createCharacterQueryOptions,
+  selectedCharacterKey,
+} from "../characterData";
 import { readApiResponse } from "../request";
 
 export interface CharacterVariant {
@@ -47,16 +52,32 @@ export { characterKey } from "../characterData";
 export const characterSelectionKey = (userId: string | null | undefined) =>
   ["select-character", userId] as const;
 
-export function useCharacterRoster(requestedUserId?: string) {
+export const characterRosterKey = (userId: string | null | undefined) =>
+  ["characters", userId] as const;
+
+export function createCharacterRosterQueryOptions(
+  userId: string | null | undefined,
+) {
+  return {
+    queryKey: characterRosterKey(userId),
+    queryFn: async ({ signal }: { signal?: AbortSignal }) =>
+      readApiResponse<CharacterRoster>(
+        await apiFetch(`${API_BASE_URL}/user/${userId}/characters`, { signal }),
+      ),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  };
+}
+
+export function useCharacterRoster(
+  requestedUserId?: string,
+  options?: { enabled?: boolean },
+) {
   const selectedUserId = useAtomValue(selectedUserIdAtom);
   const userId = requestedUserId ?? selectedUserId;
   return useQuery<CharacterRoster>({
-    queryKey: ["characters", userId],
-    enabled: !!userId,
-    queryFn: async ({ signal }) =>
-      readApiResponse(
-        await apiFetch(`${API_BASE_URL}/user/${userId}/characters`, { signal }),
-      ),
+    ...createCharacterRosterQueryOptions(userId),
+    enabled: Boolean(userId && (options?.enabled ?? true)),
   });
 }
 
@@ -110,6 +131,17 @@ export function useCharacterCollectionActions() {
         rosterKey,
         (current) => current && { ...current, selectedCharacterId },
       );
+      const nextCharacter = queryClient.getQueryData<CharacterData>(
+        characterKey(userId, selectedCharacterId),
+      );
+      if (nextCharacter) {
+        queryClient.setQueryData(selectedCharacterKey(userId), nextCharacter);
+      } else {
+        queryClient.removeQueries({
+          queryKey: selectedCharacterKey(userId),
+          exact: true,
+        });
+      }
       if (!roster) await refresh();
     },
   });
