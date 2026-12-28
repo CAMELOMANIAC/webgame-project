@@ -24,3 +24,32 @@ export function resolveAuctionTagLabels(tags: readonly WeaponTag[]): string[] {
     .map((tag) => WEAPON_TAG_LABELS[tag] ?? tag)
     .filter((label) => label.length > 0);
 }
+
+export interface BidSheetValidation {
+  invalid: boolean;
+  label: string;
+}
+
+export function getBidSheetValidation(
+  parsedBid: number,
+  minNextBid: number,
+  credits: number,
+  isRebid: boolean,
+): BidSheetValidation {
+  if (!Number.isFinite(parsedBid) || parsedBid < minNextBid) {
+    return {
+      invalid: true,
+      label: `최소 ${minNextBid.toLocaleString()} CR`,
+    };
+  }
+  if (credits < parsedBid) {
+    return {
+      invalid: true,
+      label: "크레딧 부족",
+    };
+  }
+  return {
+    invalid: false,
+    label: `${parsedBid.toLocaleString()} CR ${isRebid ? "재입찰하기" : "입찰하기"}`,
+  };
+}
