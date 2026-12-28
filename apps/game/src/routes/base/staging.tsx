@@ -60,6 +60,14 @@ const EMPTY_START_NODE_CANDIDATES: readonly number[] = [];
 /** 구역 외곽선 전체(약 x -108~1670, y -56~694)에 마커 여백을 더한 진입 지도 범위 */
 const ENTRY_MAP_VIEWBOX = { x: -140, y: -90, width: 1850, height: 820 };
 
+const STAGING_TOTAL_STEPS = 3;
+
+const STAGING_STEP_LABELS: Record<1 | 2 | 3, string> = {
+  1: "생존자 선택",
+  2: "장비 선택",
+  3: "진입 지점 선택",
+};
+
 function entryMapPosition(point: { x: number; y: number }) {
   return {
     left: `${((point.x - ENTRY_MAP_VIEWBOX.x) / ENTRY_MAP_VIEWBOX.width) * 100}%`,
@@ -207,6 +215,20 @@ function ExpeditionStagingScreen() {
   const isMutatingInventory =
     useIsMutating({ mutationKey: inventoryMutationKey(selectedUserId) }) > 0;
   const isStep1Pending = select.isPending || isPreparingStep2;
+  const selectedRosterCharacter = rosterQuery.data?.characters.find(
+    (entry) => entry.id === effectiveSelectedId,
+  );
+  const recovery = useBaseRecovery(character ?? selectedRosterCharacter);
+  const canProceedStep1 = Boolean(effectiveSelectedId && recovery.hp > 0);
+  const step1CtaLabel = isStep1Pending
+    ? "선택 반영 중…"
+    : canProceedStep1
+      ? "장비 선택 →"
+      : !effectiveSelectedId
+        ? rosterQuery.isPending
+          ? "생존자 불러오는 중…"
+          : "생존자를 선택하세요"
+        : "체력 회복 필요 · 다른 생존자 선택";
 
   const handleBack = () => {
     if (startRaid.isPending || isStep1Pending || isMutatingInventory) return;
@@ -221,7 +243,13 @@ function ExpeditionStagingScreen() {
   };
 
   const handleProceedToStep2 = async () => {
-    if (!selectedUserId || !effectiveSelectedId || isStep1Pending) return;
+    if (
+      !selectedUserId ||
+      !effectiveSelectedId ||
+      !canProceedStep1 ||
+      isStep1Pending
+    )
+      return;
     setStep1Error(null);
     select.reset();
     setIsPreparingStep2(true);
@@ -255,11 +283,6 @@ function ExpeditionStagingScreen() {
     }
   };
 
-  const selectedRosterCharacter = rosterQuery.data?.characters.find(
-    (entry) => entry.id === effectiveSelectedId,
-  );
-  const recovery = useBaseRecovery(character ?? selectedRosterCharacter);
-  const canProceedStep1 = Boolean(effectiveSelectedId && recovery.hp > 0);
   const defaultStartNodeId = rulesQuery.data?.startNodeId ?? 0;
   const startNodeCandidates =
     rulesQuery.data?.entryNodeIds ?? EMPTY_START_NODE_CANDIDATES;
@@ -320,6 +343,22 @@ function ExpeditionStagingScreen() {
               <span className={styles.backArrow}>←</span>
             </button>
             <h1 className={styles.title}>원정 탐사 준비</h1>
+          </div>
+          <div className={styles.stepIndicator}>
+            <span className={styles.stepDescription}>
+              {STAGING_STEP_LABELS[step]}
+            </span>
+            <span
+              className={styles.stepBadge}
+              aria-label={`${step}단계 / 전체 ${STAGING_TOTAL_STEPS}단계`}
+            >
+              <span className={styles.stepNumber}>
+                {String(step).padStart(2, "0")}
+              </span>
+              <span className={styles.stepTotal}>
+                / {String(STAGING_TOTAL_STEPS).padStart(2, "0")}
+              </span>
+            </span>
           </div>
         </header>
 
@@ -452,14 +491,21 @@ function ExpeditionStagingScreen() {
               aria-label="진입 지점 선택"
             >
               {entryDetails.map(
-                ({
-                  nodeId,
-                  districtName,
-                  travelMinutes,
-                  fatigueCost,
-                  materialNames,
-                }) => {
+                (
+                  {
+                    nodeId,
+                    districtName,
+                    travelMinutes,
+                    fatigueCost,
+                    materialNames,
+                  },
+                  entryIndex,
+                ) => {
                   const isSelected = effectiveStartNodeId === nodeId;
+                  const entryIndexCode = String(entryIndex + 1).padStart(
+                    2,
+                    "0",
+                  );
                   return (
                     <button
                       key={nodeId}
@@ -473,9 +519,14 @@ function ExpeditionStagingScreen() {
                       onClick={() => setSelectedStartNodeId(nodeId)}
                     >
                       <div className={styles.entryHeader}>
-                        <span className={styles.entryName}>
-                          {districtName} 진입점
-                        </span>
+                        <div className={styles.entryTitleGroup}>
+                          <span className={styles.entryCode}>
+                            {entryIndexCode}
+                          </span>
+                          <span className={styles.entryName}>
+                            {districtName} 진입점
+                          </span>
+                        </div>
                         {nodeId === defaultStartNodeId && (
                           <span className={styles.entryBadge}>기본 진입</span>
                         )}
@@ -499,7 +550,7 @@ function ExpeditionStagingScreen() {
 
         {/* 플로팅 하단 CTA 버튼 */}
         <AnimatePresence mode="wait">
-          {step === 1 && canProceedStep1 && (
+          {step === 1 && (
             <motion.div
               key="staging-cta-step1"
               className={styles.floatingCtaContainer}
@@ -515,11 +566,11 @@ function ExpeditionStagingScreen() {
             >
               <button
                 type="button"
-                disabled={isStep1Pending}
+                disabled={!canProceedStep1 || isStep1Pending}
                 className={styles.floatingCtaButton}
                 onClick={() => void handleProceedToStep2()}
               >
-                {isStep1Pending ? "선택 반영 중…" : "장비 선택 →"}
+                {step1CtaLabel}
               </button>
             </motion.div>
           )}

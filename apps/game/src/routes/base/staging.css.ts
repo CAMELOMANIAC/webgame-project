@@ -40,6 +40,7 @@ export const headerTitleGroup = style({
   display: "flex",
   alignItems: "center",
   gap: "12px",
+  minWidth: 0,
 });
 
 export const backButton = style({
@@ -84,33 +85,47 @@ export const telemetryCode = style({
   letterSpacing: "0.06em",
 });
 
+export const stepIndicator = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  flexShrink: 0,
+});
+
 export const stepBadge = style({
   fontFamily: vars.font.mono,
-  fontSize: "12px",
+  fontSize: vars.fontSize.ui,
   color: vars.text.secondary,
   fontVariantNumeric: "tabular-nums",
   letterSpacing: "0.06em",
-  display: "flex",
+  display: "inline-flex",
   alignItems: "baseline",
   gap: "4px",
+  padding: "3px 8px",
+  borderRadius: vars.radius.badge,
+  backgroundColor: vars.surface.mid,
+  border: `1px solid ${vars.border.subtle}`,
+  whiteSpace: "nowrap",
 });
 
 export const stepNumber = style({
-  fontSize: "15px",
+  fontSize: vars.fontSize.ui,
   fontWeight: 700,
   color: vars.text.primary,
 });
 
 export const stepTotal = style({
-  fontSize: "11px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
 });
 
 export const stepDescription = style({
   margin: 0,
   color: vars.text.secondary,
-  fontSize: "13px",
-  lineHeight: 1.5,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 500,
+  lineHeight: 1.4,
+  whiteSpace: "nowrap",
 });
 
 export const contentArea = style({
@@ -149,8 +164,10 @@ export const floatingCtaButton = style({
   alignItems: "center",
   justifyContent: "center",
   pointerEvents: "auto",
-  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(250, 250, 250, 0.16)",
-  transition: "background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease",
+  boxShadow:
+    "0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(250, 250, 250, 0.16)",
+  transition:
+    "background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease",
   selectors: {
     "&:hover:not(:disabled)": {
       backgroundColor: vars.color.ctaHover,
@@ -159,8 +176,10 @@ export const floatingCtaButton = style({
       transform: "scale(0.98)",
     },
     "&:disabled": {
-      opacity: 0.45,
-      cursor: "default",
+      backgroundColor: vars.surface.high,
+      color: vars.text.secondary,
+      boxShadow: `0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px ${vars.border.strong}`,
+      cursor: "not-allowed",
     },
   },
 });
@@ -225,12 +244,25 @@ export const entryHeader = style({
   gap: "8px",
 });
 
+export const entryTitleGroup = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  minWidth: 0,
+});
+
 export const entryCode = style({
   fontFamily: vars.font.mono,
-  fontSize: "11px",
-  fontWeight: 600,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 700,
+  lineHeight: "14px",
+  padding: "2px 6px",
+  borderRadius: vars.radius.badge,
+  backgroundColor: vars.surface.mid,
+  border: `1px solid ${vars.border.strong}`,
   color: vars.text.secondary,
   fontVariantNumeric: "tabular-nums",
+  flexShrink: 0,
 });
 
 export const entryBadge = style({
