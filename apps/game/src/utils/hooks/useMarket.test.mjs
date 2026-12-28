@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
+import { sortMarketListings, validateMarketSearch } from "../marketListing.ts";
 import {
+  buildListingOutbidMap,
   buildListingStatusMap,
+  findNewlyOutbidListings,
   hasSettledListingTransition,
 } from "../marketSettlement.ts";
 
@@ -80,7 +83,10 @@ describe("거래소 폴링·창고 쿼리 분리 회귀 검증", () => {
       "utf8",
     );
 
-    assert.match(marketScreenSource, /useMarketAuctions\(\{\s*poll:\s*true\s*\}\)/);
+    assert.match(
+      marketScreenSource,
+      /useMarketAuctions\(\{\s*poll:\s*true\s*\}\)/,
+    );
     assert.match(marketScreenSource, /useMarketStash\(\)/);
     assert.doesNotMatch(marketScreenSource, /\buseMarket\(/);
     assert.match(marketScreenSource, /hasSettledListingTransition/);
@@ -100,6 +106,106 @@ describe("거래소 폴링·창고 쿼리 분리 회귀 검증", () => {
       stashHookMatch[0],
       /refetchInterval/,
       "useMarketStash는 폴링(refetchInterval)을 설정하지 않아야 한다",
+    );
+  });
+});
+
+describe("sortMarketListings", () => {
+  const listings = [
+    {
+      id: "l-bulk-cheap-unit",
+      startingBid: 300,
+      currentBid: null,
+      quantity: 5, // 단가 60, 총액 300
+      endsAt: "2026-01-01T00:05:00.000Z",
+    },
+    {
+      id: "l-single-cheap-total",
+      startingBid: 100,
+      currentBid: null,
+      quantity: 1, // 단가 100, 총액 100
+      endsAt: "2026-01-01T00:04:00.000Z",
+    },
+    {
+      id: "l-soonest",
+      startingBid: 500,
+      currentBid: 600,
+      quantity: 2, // 단가 300, 총액 600
+      endsAt: "2026-01-01T00:01:00.000Z",
+    },
+  ];
+
+  test("UNIT_PRICE_ASC는 단가 오름차순으로 정렬한다", () => {
+    const sorted = sortMarketListings(listings, "UNIT_PRICE_ASC");
+    assert.deepEqual(
+      sorted.map((item) => item.id),
+      ["l-bulk-cheap-unit", "l-single-cheap-total", "l-soonest"],
+    );
+  });
+
+  test("TOTAL_PRICE_ASC는 총액 오름차순으로 정렬한다", () => {
+    const sorted = sortMarketListings(listings, "TOTAL_PRICE_ASC");
+    assert.deepEqual(
+      sorted.map((item) => item.id),
+      ["l-single-cheap-total", "l-bulk-cheap-unit", "l-soonest"],
+    );
+  });
+
+  test("ENDS_AT_ASC는 마감 임박순으로 정렬한다", () => {
+    const sorted = sortMarketListings(listings, "ENDS_AT_ASC");
+    assert.deepEqual(
+      sorted.map((item) => item.id),
+      ["l-soonest", "l-single-cheap-total", "l-bulk-cheap-unit"],
+    );
+  });
+});
+
+describe("findNewlyOutbidListings", () => {
+  test("이전 폴링에서 wasOutbid=false였던 ACTIVE 매물이 true로 전환된 경우만 감지한다", () => {
+    const prev = buildListingOutbidMap([
+      { id: "l-1", wasOutbid: false },
+      { id: "l-2", wasOutbid: true },
+      { id: "l-3", wasOutbid: false },
+    ]);
+
+    const detected = findNewlyOutbidListings(prev, [
+      { id: "l-1", name: "전술 단검", status: "ACTIVE", wasOutbid: true },
+      { id: "l-2", name: "이미 상회됨", status: "ACTIVE", wasOutbid: true },
+      { id: "l-3", name: "종료된 매물", status: "SOLD", wasOutbid: true },
+    ]);
+
+    assert.deepEqual(
+      detected.map((item) => item.id),
+      ["l-1"],
+    );
+  });
+});
+
+describe("validateMarketSearch", () => {
+  test("유효한 q, category, tab 파라미터만 허용하고 공백/잘못된 값은 무시한다", () => {
+    assert.deepEqual(
+      validateMarketSearch({
+        q: "  멸균 생체 젤 ",
+        category: "MATERIAL",
+        tab: "AUCTIONS",
+      }),
+      {
+        q: "멸균 생체 젤",
+        category: "MATERIAL",
+        tab: "AUCTIONS",
+      },
+    );
+    assert.deepEqual(
+      validateMarketSearch({
+        q: "   ",
+        category: "INVALID",
+        tab: "UNKNOWN",
+      }),
+      {
+        q: undefined,
+        category: undefined,
+        tab: undefined,
+      },
     );
   });
 });

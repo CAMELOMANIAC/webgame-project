@@ -347,13 +347,6 @@ export const actionCell = style({
   gap: "6px",
 });
 
-export const sellStartBidGroup = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  marginRight: "auto",
-});
-
 export const numberInput = style({
   width: "76px",
   height: "28px",
@@ -524,4 +517,158 @@ export const emptyStateText = style({
   margin: 0,
   fontSize: "12px",
   color: vars.text.muted,
+});
+
+export const sortBar = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  padding: "8px 14px",
+  borderBottom: `1px solid ${vars.border.grid}`,
+  backgroundColor: vars.surface.low,
+});
+
+export const sortGroup = style({
+  display: "inline-flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "6px",
+});
+
+export const sortLabel = style({
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  color: vars.text.muted,
+  marginRight: "2px",
+});
+
+export const buyoutBtn = style({
+  height: "28px",
+  padding: "0 10px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.color.ctaBg}`,
+  backgroundColor: vars.color.ctaBg,
+  color: vars.color.ctaFg,
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  fontWeight: 700,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: "background-color 0.12s ease",
+  ":hover": {
+    backgroundColor: vars.color.ctaHover,
+  },
+  ":focus-visible": {
+    outline: `1px solid ${vars.text.primary}`,
+    outlineOffset: "2px",
+  },
+  ":disabled": {
+    borderColor: vars.border.grid,
+    backgroundColor: vars.surface.low,
+    color: vars.text.disabled,
+    cursor: "not-allowed",
+  },
+});
+
+export const maxQtyBtn = style({
+  height: "28px",
+  padding: "0 7px",
+  border: "none",
+  borderLeft: `1px solid ${vars.border.subtle}`,
+  backgroundColor: "transparent",
+  color: vars.text.secondary,
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  fontWeight: 600,
+  cursor: "pointer",
+  ":hover": {
+    color: vars.text.primary,
+    backgroundColor: vars.surface.high,
+  },
+  ":focus-visible": {
+    outline: `1px solid ${vars.text.primary}`,
+    outlineOffset: "-1px",
+  },
+  ":disabled": {
+    color: vars.text.disabled,
+    cursor: "not-allowed",
+  },
+});
+
+export const bulkBar = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  padding: "10px 14px",
+  borderBottom: `1px solid ${vars.border.grid}`,
+  backgroundColor: vars.surface.low,
+});
+
+export const bulkSelectLabel = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  fontSize: "12px",
+  color: vars.text.secondary,
+  cursor: "pointer",
+  userSelect: "none",
+  ":hover": {
+    color: vars.text.primary,
+  },
+});
+
+export const bulkCheckbox = style({
+  width: "15px",
+  height: "15px",
+  margin: 0,
+  accentColor: vars.text.primary,
+  cursor: "pointer",
+  flexShrink: 0,
+});
+
+export const bulkActions = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "6px",
+});
+
+export const bulkSummary = style({
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  fontVariantNumeric: "tabular-nums",
+  color: vars.text.secondary,
+});
+
+export const outbidCountPill = style({
+  display: "inline-flex",
+  alignItems: "center",
+  marginLeft: "5px",
+  padding: "0 5px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.negative}`,
+  backgroundColor: vars.color.negativeBg,
+  color: vars.color.negative,
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const sellInputsWrap = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "6px",
+  marginRight: "auto",
+});
+
+export const sellFieldGroup = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
 });

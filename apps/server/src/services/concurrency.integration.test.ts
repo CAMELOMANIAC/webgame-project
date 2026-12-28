@@ -10,6 +10,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import {
   characterVariants,
   characterWeapons,
+  marketBids,
   marketListings,
   raidInventoryItems,
   stashItems,
@@ -34,8 +35,11 @@ import {
   syncSlots,
 } from "./inventory";
 import {
+  buyoutMarketListing,
   createMarketListing,
+  ensureNpcBaseSupplyListings,
   getMarketState,
+  instantSellMarketItemsBulk,
   placeMarketBid,
   settleExpiredAuctions,
 } from "./market";
@@ -740,4 +744,271 @@ test("실제 DB: 런타임 카탈로그 보장은 기존 행을 덮어쓰지 않
     await upsertCatalogWeaponMasters(db, [sampleItem]);
     await syncCharacterVariantCatalog(db);
   }
+});
+
+test("실제 DB: 동일 매물에 대한 동시 상회 입찰(>=즉구가)과 즉시 구매 요청은 정확히 1건만 성공하고 나머지는 409를 반환한다", async (t) => {
+  const seller = await integrationFixture(t, 100);
+  const bidderA = await integrationFixture(t, 100);
+  const buyerB = await integrationFixture(t, 100);
+  const { db } = seller;
+
+  const initialCreditsPerUser = 10_000;
+  const totalInitialCredits = initialCreditsPerUser * 3;
+  await db
+    .update(users)
+    .set({ credits: initialCreditsPerUser })
+    .where(
+      inArray(users.id, [seller.user.id, bidderA.user.id, buyerB.user.id]),
+    );
+  await db.insert(stashItems).values({
+    userId: seller.user.id,
+    weaponMasterId: seller.weapon.id,
+    quantity: 2,
+  });
+
+  const created = await createMarketListing(db, seller.user.id, {
+    weaponMasterId: seller.weapon.id,
+    quantity: 2,
+    startingBid: 200,
+    buyoutPrice: 800,
+  });
+  const listingId = created.listing.id;
+
+  try {
+    // 선행 입찰(300)으로 bidderA를 최고 입찰자로 둔 상태에서 동시 경합을 발생시킨다.
+    await placeMarketBid(db, bidderA.user.id, listingId, { amount: 300 });
+
+    const [bidOutcome, buyoutOutcome] = await Promise.allSettled([
+      placeMarketBid(db, bidderA.user.id, listingId, { amount: 800 }),
+      buyoutMarketListing(db, buyerB.user.id, listingId),
+    ]);
+
+    const fulfilledCount = [bidOutcome, buyoutOutcome].filter(
+      (r) => r.status === "fulfilled",
+    ).length;
+    const rejected = [bidOutcome, buyoutOutcome].filter(
+      (r): r is PromiseRejectedResult => r.status === "rejected",
+    );
+    assert.equal(fulfilledCount, 1);
+    assert.equal(rejected.length, 1);
+    assert.ok(rejected[0]!.reason instanceof InventoryError);
+    assert.equal(rejected[0]!.reason.statusCode, 409);
+
+    const listingAfter = await db.query.marketListings.findFirst({
+      where: eq(marketListings.id, listingId),
+    });
+    assert.ok(listingAfter);
+
+    const usersAfter = await db.query.users.findMany({
+      where: inArray(users.id, [
+        seller.user.id,
+        bidderA.user.id,
+        buyerB.user.id,
+      ]),
+      columns: { id: true, credits: true },
+    });
+    const sumUserCredits = usersAfter.reduce((sum, u) => sum + u.credits, 0);
+
+    if (buyoutOutcome.status === "fulfilled") {
+      assert.equal(listingAfter.status, "SOLD");
+      assert.equal(sumUserCredits, totalInitialCredits);
+      const buyerStash = await db.query.stashItems.findMany({
+        where: eq(stashItems.weaponMasterId, seller.weapon.id),
+      });
+      assert.equal(
+        buyerStash.reduce((sum, row) => sum + row.quantity, 0),
+        2,
+      );
+      assert.equal(buyerStash[0]?.userId, buyerB.user.id);
+    } else {
+      assert.equal(listingAfter.status, "ACTIVE");
+      assert.equal(listingAfter.currentBid, 800);
+      assert.equal(sumUserCredits + 800, totalInitialCredits);
+    }
+  } finally {
+    await db
+      .delete(marketListings)
+      .where(eq(marketListings.weaponMasterId, seller.weapon.id));
+    await db
+      .delete(stashItems)
+      .where(eq(stashItems.weaponMasterId, seller.weapon.id));
+  }
+});
+
+test("실제 DB: 상회 입찰 시 MarketBid 이력이 유지되어 이전 입찰자의 myListings에 wasOutbid=true로 노출된다", async (t) => {
+  const seller = await integrationFixture(t, 100);
+  const bidderA = await integrationFixture(t, 100);
+  const bidderB = await integrationFixture(t, 100);
+  const { db } = seller;
+
+  await db
+    .update(users)
+    .set({ credits: 10_000 })
+    .where(
+      inArray(users.id, [seller.user.id, bidderA.user.id, bidderB.user.id]),
+    );
+  await db.insert(stashItems).values({
+    userId: seller.user.id,
+    weaponMasterId: seller.weapon.id,
+    quantity: 1,
+  });
+
+  const created = await createMarketListing(db, seller.user.id, {
+    weaponMasterId: seller.weapon.id,
+    quantity: 1,
+    startingBid: 100,
+    buyoutPrice: 600,
+  });
+  const listingId = created.listing.id;
+
+  try {
+    await placeMarketBid(db, bidderA.user.id, listingId, { amount: 200 });
+    await placeMarketBid(db, bidderB.user.id, listingId, { amount: 350 });
+
+    const bidHistory = await db.query.marketBids.findMany({
+      where: eq(marketBids.listingId, listingId),
+    });
+    assert.equal(bidHistory.length, 2);
+
+    const bidderARow = await db.query.users.findFirst({
+      where: eq(users.id, bidderA.user.id),
+      columns: { credits: true },
+    });
+    assert.equal(bidderARow?.credits, 10_000);
+
+    const stateA = await getMarketState(db, bidderA.user.id);
+    const listingForA = stateA.myListings.find((l) => l.id === listingId);
+    assert.ok(listingForA);
+    assert.equal(listingForA.wasOutbid, true);
+    assert.equal(listingForA.isHighestBidder, false);
+
+    const stateB = await getMarketState(db, bidderB.user.id);
+    const listingForB = stateB.myListings.find((l) => l.id === listingId);
+    assert.ok(listingForB);
+    assert.equal(listingForB.wasOutbid, false);
+    assert.equal(listingForB.isHighestBidder, true);
+  } finally {
+    await db
+      .delete(marketListings)
+      .where(eq(marketListings.weaponMasterId, seller.weapon.id));
+    await db
+      .delete(stashItems)
+      .where(eq(stashItems.weaponMasterId, seller.weapon.id));
+  }
+});
+
+test("실제 DB: NPC 기본 공급 매물 즉시 구매 시 즉시 창고 지급 후 동일 품목이 자동 보충된다", async (t) => {
+  const buyer = await integrationFixture(t, 100);
+  const { db } = buyer;
+
+  await db
+    .update(users)
+    .set({ credits: 50_000 })
+    .where(eq(users.id, buyer.user.id));
+
+  await ensureNpcBaseSupplyListings(db);
+  const stateBefore = await getMarketState(db, buyer.user.id);
+  const npcListing = stateBefore.listings.find(
+    (l) => l.isNpcSeller && l.buyoutPrice !== null,
+  );
+  assert.ok(npcListing && npcListing.buyoutPrice !== null);
+
+  const result = await buyoutMarketListing(db, buyer.user.id, npcListing.id);
+  assert.equal(result.listing.status, "SOLD");
+  assert.equal(result.credits, 50_000 - npcListing.buyoutPrice);
+
+  const boughtRow = await db.query.marketListings.findFirst({
+    where: eq(marketListings.id, npcListing.id),
+  });
+  assert.equal(boughtRow?.status, "SOLD");
+
+  const buyerStash = await db.query.stashItems.findMany({
+    where: eq(stashItems.userId, buyer.user.id),
+  });
+  const deliveredQty = buyerStash
+    .filter((row) => row.weaponMasterId === npcListing.weaponMasterId)
+    .reduce((sum, row) => sum + row.quantity, 0);
+  assert.ok(deliveredQty >= npcListing.quantity);
+
+  const replenished = await db.query.marketListings.findMany({
+    where: eq(marketListings.weaponMasterId, npcListing.weaponMasterId),
+  });
+  const hasActiveNpcReplacement = replenished.some(
+    (row) =>
+      row.id !== npcListing.id &&
+      row.isNpcSeller &&
+      row.status === "ACTIVE" &&
+      row.buyoutPrice !== null,
+  );
+  assert.equal(hasActiveNpcReplacement, true);
+});
+
+test("실제 DB: 일괄 즉시 판매는 수량 부족 품목이 섞여 있으면 전체 롤백하고 정상 요청은 원자적으로 정산한다", async (t) => {
+  const f1 = await integrationFixture(t, 100);
+  const f2 = await integrationFixture(t, 100);
+  const { db } = f1;
+
+  await db
+    .update(users)
+    .set({ credits: 1_000 })
+    .where(eq(users.id, f1.user.id));
+  await db.insert(stashItems).values([
+    { userId: f1.user.id, weaponMasterId: f1.weapon.id, quantity: 3 },
+    { userId: f1.user.id, weaponMasterId: f2.weapon.id, quantity: 2 },
+  ]);
+
+  // 1) 두 번째 품목 수량 부족 -> 전체 롤백 검증
+  await assert.rejects(
+    () =>
+      instantSellMarketItemsBulk(db, f1.user.id, {
+        items: [
+          { weaponMasterId: f1.weapon.id, quantity: 2 },
+          { weaponMasterId: f2.weapon.id, quantity: 5 },
+        ],
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError && error.statusCode === 400,
+  );
+
+  const userAfterRollback = await db.query.users.findFirst({
+    where: eq(users.id, f1.user.id),
+    columns: { credits: true },
+  });
+  assert.equal(userAfterRollback?.credits, 1_000);
+
+  const stashAfterRollback = await db.query.stashItems.findMany({
+    where: eq(stashItems.userId, f1.user.id),
+  });
+  const qtyA = stashAfterRollback
+    .filter((row) => row.weaponMasterId === f1.weapon.id)
+    .reduce((sum, row) => sum + row.quantity, 0);
+  const qtyB = stashAfterRollback
+    .filter((row) => row.weaponMasterId === f2.weapon.id)
+    .reduce((sum, row) => sum + row.quantity, 0);
+  assert.equal(qtyA, 3);
+  assert.equal(qtyB, 2);
+
+  // 2) 중복 ID 포함 정상 일괄 판매 -> 원자적 차감 및 크레딧 지급 검증
+  const result = await instantSellMarketItemsBulk(db, f1.user.id, {
+    items: [
+      { weaponMasterId: f1.weapon.id, quantity: 1 },
+      { weaponMasterId: f1.weapon.id, quantity: 1 },
+      { weaponMasterId: f2.weapon.id, quantity: 2 },
+    ],
+  });
+  assert.equal(result.soldItems.length, 2);
+  assert.equal(result.credits, 1_000 + result.totalPrice);
+  assert.ok(result.totalPrice > 0);
+
+  const stashAfterSuccess = await db.query.stashItems.findMany({
+    where: eq(stashItems.userId, f1.user.id),
+  });
+  const remainingA = stashAfterSuccess
+    .filter((row) => row.weaponMasterId === f1.weapon.id)
+    .reduce((sum, row) => sum + row.quantity, 0);
+  const remainingB = stashAfterSuccess
+    .filter((row) => row.weaponMasterId === f2.weapon.id)
+    .reduce((sum, row) => sum + row.quantity, 0);
+  assert.equal(remainingA, 1);
+  assert.equal(remainingB, 0);
 });

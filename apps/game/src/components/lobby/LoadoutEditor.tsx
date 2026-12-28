@@ -141,6 +141,7 @@ interface LoadoutEditorProps {
     nextStash: StashItemResponse[],
   ) => void;
   onRecoveredToStash?: (recoveredItems: RecoveredStashDelta[]) => void;
+  onSearchMarket?: (itemName: string, category?: ItemKind) => void;
 }
 
 function StashItemCard({
@@ -194,6 +195,7 @@ export function LoadoutEditor({
   commitMode = "immediate",
   onDraftChange,
   onRecoveredToStash,
+  onSearchMarket,
 }: LoadoutEditorProps) {
   const [localError, setLocalError] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
@@ -666,6 +668,17 @@ export function LoadoutEditor({
         },
       });
 
+      if (onSearchMarket) {
+        const itemKind = resolveStashItemKind(stashItem);
+        stashActions.push({
+          label: "거래소 검색",
+          onClick: () => {
+            setInspectedTarget(null);
+            onSearchMarket(stashItem.weaponMaster.name, itemKind);
+          },
+        });
+      }
+
       return {
         id: stashItem.id,
         masterId: stashItem.weaponMasterId,
@@ -755,6 +768,16 @@ export function LoadoutEditor({
           },
         });
       }
+    }
+
+    if (onSearchMarket) {
+      actions.push({
+        label: "거래소 검색",
+        onClick: () => {
+          setInspectedTarget(null);
+          onSearchMarket(baseItem.name);
+        },
+      });
     }
 
     return { ...baseItem, actions };
