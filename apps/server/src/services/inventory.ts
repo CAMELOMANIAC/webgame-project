@@ -1161,6 +1161,58 @@ export async function useBaseConsumable(
   });
 }
 
+/** 창고에서 여러 아이템 수량을 일괄 차감한다. 하나라도 부족하면 false를 돌려주고 아무것도 바꾸지 않는다. */
+export async function removeManyFromStash(
+  tx: DbOrTx,
+  userId: string,
+  entries: readonly StashMergeEntry[],
+): Promise<boolean> {
+  if (entries.length === 0) return true;
+
+  const deltas = new Map<string, number>();
+  for (const entry of entries) {
+    if (
+      !Number.isSafeInteger(entry.quantity) ||
+      entry.quantity <= 0 ||
+      entry.quantity > MAX_ITEM_QUANTITY
+    ) {
+      throw new InventoryError("Invalid stash quantity");
+    }
+    const nextDelta = (deltas.get(entry.weaponMasterId) ?? 0) + entry.quantity;
+    if (!Number.isSafeInteger(nextDelta) || nextDelta > MAX_ITEM_QUANTITY) {
+      throw new InventoryError("Invalid stash quantity");
+    }
+    deltas.set(entry.weaponMasterId, nextDelta);
+  }
+
+  const weaponMasterIds = [...deltas.keys()];
+  const existingRows = await tx.query.stashItems.findMany({
+    where: and(
+      eq(stashItems.userId, userId),
+      inArray(stashItems.weaponMasterId, weaponMasterIds),
+    ),
+    orderBy: [asc(stashItems.id)],
+  });
+
+  const rowsByWeapon = new Map<string, StashItem[]>();
+  for (const row of existingRows) {
+    const list = rowsByWeapon.get(row.weaponMasterId);
+    if (list) list.push(row);
+    else rowsByWeapon.set(row.weaponMasterId, [row]);
+  }
+
+  const existingCounts = countItems([], existingRows);
+  const nextQuantities = new Map<string, number>();
+  for (const [weaponMasterId, delta] of deltas) {
+    const existing = existingCounts.get(weaponMasterId) ?? 0;
+    if (existing < delta) return false;
+    nextQuantities.set(weaponMasterId, existing - delta);
+  }
+
+  await writeStashQuantities(tx, userId, nextQuantities, rowsByWeapon);
+  return true;
+}
+
 /** 창고에서 수량을 뺀다. 부족하면 false를 돌려주고 아무것도 바꾸지 않는다. */
 export async function removeFromStash(
   tx: DbOrTx,
@@ -1168,21 +1220,5 @@ export async function removeFromStash(
   weaponMasterId: string,
   quantity: number,
 ): Promise<boolean> {
-  const rows = await tx.query.stashItems.findMany({
-    where: and(
-      eq(stashItems.userId, userId),
-      eq(stashItems.weaponMasterId, weaponMasterId),
-    ),
-    orderBy: [asc(stashItems.id)],
-  });
-  const existing = countItems([], rows).get(weaponMasterId) ?? 0;
-  if (existing < quantity) return false;
-  await writeStashQuantity(
-    tx,
-    userId,
-    weaponMasterId,
-    rows,
-    existing - quantity,
-  );
-  return true;
+  return removeManyFromStash(tx, userId, [{ weaponMasterId, quantity }]);
 }
