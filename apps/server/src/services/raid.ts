@@ -77,9 +77,11 @@ import {
 } from "../logic/roadDistances";
 import {
   type PendingRetreat,
+  type ResolvedPendingRetreat,
   retreatChoiceMs,
   retreatPlaybackLimitMs,
   sealBattleTimeline,
+  type UnsettledPendingRetreat,
 } from "../logic/retreat";
 import { gameRules } from "../logic/rules";
 import {
@@ -306,14 +308,74 @@ function view(raid: RaidSession): RaidView {
   };
 }
 
+type RaidColumnSelection = Partial<Record<keyof RaidSession, boolean>>;
+
+type ProjectedRaidSession<TColumns extends RaidColumnSelection> =
+  true extends TColumns[keyof TColumns]
+    ? {
+        [K in keyof RaidSession as TColumns[K] extends true
+          ? K
+          : never]: RaidSession[K];
+      }
+    : {
+        [K in keyof RaidSession as TColumns[K] extends false
+          ? never
+          : K]: RaidSession[K];
+      };
+
+const raidNoiseSignalColumns = {
+  id: true,
+  status: true,
+  version: true,
+  entryNodeId: true,
+  currentNodeId: true,
+  time: true,
+  ghostRoster: true,
+} as const;
+
+const raidPathRiskColumns = {
+  id: true,
+  status: true,
+  version: true,
+  entryNodeId: true,
+  time: true,
+  ghostRoster: true,
+} as const;
+
+const raidNavigationLookupColumns = {
+  id: true,
+  characterId: true,
+  status: true,
+  version: true,
+  pendingRetreat: true,
+} as const;
+
+const raidPendingBattleColumns = {
+  pendingRetreat: true,
+} as const;
+
 async function readOwnedCharacter(
   db: DbOrTx,
   userId: string,
   characterId: string,
+): Promise<Character & { activeRaid: RaidSession | null }>;
+async function readOwnedCharacter<const TColumns extends RaidColumnSelection>(
+  db: DbOrTx,
+  userId: string,
+  characterId: string,
+  activeRaidColumns: TColumns,
+): Promise<Character & { activeRaid: ProjectedRaidSession<TColumns> | null }>;
+async function readOwnedCharacter(
+  db: DbOrTx,
+  userId: string,
+  characterId: string,
+  activeRaidColumns?: RaidColumnSelection,
 ) {
   const character = await db.query.characters.findFirst({
     where: eq(characters.id, characterId),
-    with: { activeRaid: true },
+    with: {
+      activeRaid: activeRaidColumns ? { columns: activeRaidColumns } : true,
+    },
   });
   if (!character) throw new InventoryError("Character not found", 404);
   if (character.userId !== userId)
@@ -531,7 +593,12 @@ export async function getRaidNoiseSignals(
   userId: string,
   characterId: string,
 ): Promise<RaidNoiseResult> {
-  const character = await readOwnedCharacter(database, userId, characterId);
+  const character = await readOwnedCharacter(
+    database,
+    userId,
+    characterId,
+    raidNoiseSignalColumns,
+  );
   if (!character.activeRaid || character.activeRaid.status !== "ACTIVE") {
     return { noiseSignals: [], raidId: null };
   }
@@ -559,7 +626,12 @@ export async function getRaidPathRisks(
   characterId: string,
   path: number[],
 ): Promise<RaidPathRiskResult> {
-  const character = await readOwnedCharacter(database, userId, characterId);
+  const character = await readOwnedCharacter(
+    database,
+    userId,
+    characterId,
+    raidPathRiskColumns,
+  );
   if (!character.activeRaid || character.activeRaid.status !== "ACTIVE") {
     return { raidId: null, segmentRisks: [] };
   }
@@ -729,7 +801,12 @@ export async function getRaidNavigationResult(
   characterId: string,
   input: RaidActionInput,
 ): Promise<RaidNavigationLookup> {
-  const character = await readOwnedCharacter(database, userId, characterId);
+  const character = await readOwnedCharacter(
+    database,
+    userId,
+    characterId,
+    raidNavigationLookupColumns,
+  );
   const raid =
     character.activeRaid &&
     character.activeRaid.id === input.raidId &&
@@ -740,6 +817,7 @@ export async function getRaidNavigationResult(
             eq(raidSessions.id, input.raidId),
             eq(raidSessions.characterId, characterId),
           ),
+          columns: raidNavigationLookupColumns,
         });
   if (!raid) throw new InventoryError("Raid not found", 404);
 
@@ -1409,7 +1487,7 @@ function prepareRetreat(
   missionQuestId: string | null,
 ) {
   const missionEncounter = missionQuestId !== null;
-  let pending: PendingRetreat | undefined;
+  let pending: UnsettledPendingRetreat | undefined;
   const defer: DeferBattle = (log, rewardIds, checkpoint) => {
     const first = [];
     const second = [];
@@ -1472,7 +1550,7 @@ function prepareRetreat(
   };
   return {
     defer,
-    finish(openingLog: PendingRetreat["openingLog"]) {
+    finish(openingLog: UnsettledPendingRetreat["openingLog"]) {
       if (pending) {
         pending.openingLog = openingLog;
         pending.fullLog.encounter = openingLog.encounter;
@@ -1487,7 +1565,12 @@ export async function getPendingRaidBattle(
   userId: string,
   characterId: string,
 ) {
-  const character = await readOwnedCharacter(database, userId, characterId);
+  const character = await readOwnedCharacter(
+    database,
+    userId,
+    characterId,
+    raidPendingBattleColumns,
+  );
   const pending = character.activeRaid?.pendingRetreat;
   return {
     battleLog: pending && !pending.resolution ? pending.openingLog : null,
@@ -1543,7 +1626,7 @@ export async function decideRaidBattle(
       let currentNodeId = raid.currentNodeId;
       let currentBuildingId = raid.currentBuildingId;
       let ghostRoster = raid.ghostRoster;
-      let settled: PendingRetreat["fullLog"] | undefined;
+      let settled: UnsettledPendingRetreat["fullLog"] | undefined;
       const exp = readExplorationState(raid);
       if (retreated) {
         currentNodeId = pending.returnNodeId;
@@ -1635,6 +1718,10 @@ export async function decideRaidBattle(
             hp: pending.hp,
             stamina: character.maxStamina,
           };
+      const resolvedPendingRetreat: ResolvedPendingRetreat = {
+        id: pending.id,
+        resolution,
+      };
       await tx
         .update(raidSessions)
         .set({
@@ -1644,7 +1731,7 @@ export async function decideRaidBattle(
           version: nextRaid.version,
           ghostRoster,
           ...(encounterTravel !== undefined ? { encounterTravel } : {}),
-          pendingRetreat: { ...pending, resolution },
+          pendingRetreat: resolvedPendingRetreat,
           ...(status === "DEAD" && { endedAt: new Date(now) }),
         })
         .where(eq(raidSessions.id, raid.id));

@@ -10,7 +10,7 @@ export const retreatChoiceMs = 5_000;
 // Covers travel and replay before the client opens the choice window.
 export const retreatPlaybackLimitMs = 30 * 60_000;
 
-export interface PendingRetreat {
+export interface UnsettledPendingRetreat {
   id: string;
   fullLog: RaidBattleResult;
   openingLog: RaidBattleResult;
@@ -24,8 +24,15 @@ export interface PendingRetreat {
   missionQuestId?: string;
   deadline: number;
   ready: boolean;
-  resolution?: RetreatResolution;
+  resolution?: undefined;
 }
+
+export interface ResolvedPendingRetreat {
+  id: string;
+  resolution: RetreatResolution;
+}
+
+export type PendingRetreat = UnsettledPendingRetreat | ResolvedPendingRetreat;
 
 export function retreatDamageMultiplier(
   player: BattleCombatant,
