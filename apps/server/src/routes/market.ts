@@ -4,6 +4,8 @@ import type { FastifyInstance } from "fastify";
 import { requireActorUserId } from "../auth";
 import type { Database } from "../db";
 import {
+  BulkInstantSellSchema,
+  buyoutMarketListing,
   cancelMarketListing,
   createMarketListing,
   CreateMarketListingSchema,
@@ -11,6 +13,7 @@ import {
   getMarketStash,
   getMarketState,
   instantSellMarketItem,
+  instantSellMarketItemsBulk,
   InstantSellSchema,
   placeMarketBid,
   PlaceMarketBidSchema,
@@ -83,6 +86,7 @@ export function registerMarketRoutes(
         weaponMasterId: body.weaponMasterId,
         quantity: body.quantity,
         startingBid: body.startingBid,
+        buyoutPrice: body.buyoutPrice,
       });
     } catch (error) {
       fastify.log.error(error);
@@ -98,6 +102,17 @@ export function registerMarketRoutes(
       return await placeMarketBid(database, actorUserId, listingId, {
         amount: body.amount,
       });
+    } catch (error) {
+      fastify.log.error(error);
+      return sendInventoryError(reply, error);
+    }
+  });
+
+  fastify.post("/market/listings/:listingId/buyout", async (request, reply) => {
+    try {
+      const actorUserId = requireActorUserId(request);
+      const { listingId } = request.params as { listingId: string };
+      return await buyoutMarketListing(database, actorUserId, listingId);
     } catch (error) {
       fastify.log.error(error);
       return sendInventoryError(reply, error);
@@ -122,6 +137,19 @@ export function registerMarketRoutes(
       return await instantSellMarketItem(database, actorUserId, {
         weaponMasterId: body.weaponMasterId,
         quantity: body.quantity,
+      });
+    } catch (error) {
+      fastify.log.error(error);
+      return sendInventoryError(reply, error);
+    }
+  });
+
+  fastify.post("/market/instant-sell-bulk", async (request, reply) => {
+    try {
+      const actorUserId = requireActorUserId(request);
+      const body = BulkInstantSellSchema.parse(request.body);
+      return await instantSellMarketItemsBulk(database, actorUserId, {
+        items: body.items,
       });
     } catch (error) {
       fastify.log.error(error);

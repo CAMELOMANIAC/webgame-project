@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   countGeneGrades,
   GENE_GRADE_CAPS,
@@ -6,6 +6,7 @@ import {
   GENE_REROLL_CREDIT_COST,
   GENE_REROLL_MATERIAL_ID,
   GENE_REROLL_MATERIAL_QTY,
+  getCatalogItemById,
   getGeneAmpouleOwnerDefinitionId,
   getGeneById,
 } from "@webgame/types";
@@ -28,6 +29,7 @@ const LAB_RECOVERY_TOAST_KEY = "lab-query-recovery";
 export const Route = createFileRoute("/base/lab")({ component: GeneLabScreen });
 
 function GeneLabScreen() {
+  const navigate = useNavigate();
   const characterQuery = useGetCharacter();
   const stashQuery = useGetStash();
   const creditsQuery = useGetCredits();
@@ -156,6 +158,20 @@ function GeneLabScreen() {
     biogelQty >= GENE_REROLL_MATERIAL_QTY &&
     !rerollGene.isPending &&
     !commitGene.isPending;
+
+  const biogelName =
+    getCatalogItemById(GENE_REROLL_MATERIAL_ID)?.name ?? "멸균 생체 젤";
+
+  const handleSearchBiogelMarket = () => {
+    void navigate({
+      to: "/base/market",
+      search: {
+        q: biogelName,
+        category: "MATERIAL",
+        tab: "AUCTIONS",
+      },
+    });
+  };
 
   return (
     <BaseScreen
@@ -407,13 +423,23 @@ function GeneLabScreen() {
                 <div className={styles.costRow}>
                   <span>비용: {GENE_REROLL_CREDIT_COST} CR</span>
                   <span>·</span>
-                  <span>멸균 생체 젤 {GENE_REROLL_MATERIAL_QTY}개</span>
+                  <span>
+                    {biogelName} {GENE_REROLL_MATERIAL_QTY}개
+                  </span>
                   {selectedAmpouleId && (
                     <>
                       <span>·</span>
                       <span>앰플 1개</span>
                     </>
                   )}
+                  <button
+                    type="button"
+                    className={styles.secondaryBtn}
+                    onClick={handleSearchBiogelMarket}
+                    aria-label={`${biogelName} 거래소 검색`}
+                  >
+                    거래소 검색
+                  </button>
                 </div>
 
                 <button

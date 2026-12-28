@@ -8,17 +8,26 @@ import {
   resolveNpcInstantSellPrice,
   resolveNpcUndercutTriggerUnitPrice,
 } from "@webgame/types";
-import { createDatabase, marketListings, stashItems, users } from "../db";
+import {
+  createDatabase,
+  marketBids,
+  marketListings,
+  stashItems,
+  users,
+} from "../db";
 import { InventoryError } from "./inventory";
 import {
   AUCTION_SETTLEMENT_BATCH_LIMIT,
   AUCTION_SETTLEMENT_CONCURRENCY,
+  buyoutMarketListing,
   cancelMarketListing,
   createMarketListing,
+  ensureNpcBaseSupplyListings,
   getMarketAuctions,
   getMarketStash,
   getMarketState,
   instantSellMarketItem,
+  instantSellMarketItemsBulk,
   placeMarketBid,
   settleExpiredAuctions,
 } from "./market";
@@ -552,6 +561,9 @@ test("getMarketState는 정산·NPC 보충 쓰기 없이 5개 읽기 쿼리를 �
         return [];
       }),
   );
+  Reflect.set(database.query.marketBids, "findMany", async () =>
+    trackParallel(() => []),
+  );
   Reflect.set(database, "select", () => ({
     from: () => ({
       where: () => ({
@@ -567,8 +579,8 @@ test("getMarketState는 정산·NPC 보충 쓰기 없이 5개 읽기 쿼리를 �
   assert.equal(marketFindManyCalls, 3);
   assert.equal(
     maxConcurrent,
-    5,
-    "5개 독립 읽기 쿼리가 Promise.all로 동시 실행되어야 한다",
+    6,
+    "6개 독립 읽기 쿼리가 Promise.all로 동시 실행되어야 한다",
   );
   assert.ok(activeWhereCaptured, "활성 매물 조회 where 조건이 존재해야 한다");
 });
@@ -665,6 +677,7 @@ test("getMarketState는 판매자·입찰자 매물이 겹쳐도 중복 없이 u
     if (idx === 1) return sellerRows;
     return bidderRows;
   });
+  Reflect.set(database.query.marketBids, "findMany", async () => []);
   Reflect.set(database, "select", () => ({
     from: () => ({
       where: () => ({
@@ -1150,6 +1163,7 @@ test("getMarketAuctions는 카탈로그 아이템에 대해 stashItems·weaponMa
       return [];
     },
   );
+  Reflect.set(database.query.marketBids, "findMany", async () => []);
 
   const result = await getMarketAuctions(database, "user-1");
 
@@ -1251,6 +1265,7 @@ test("getMarketAuctions는 비카탈로그 weaponMasterId가 섞인 경우에만
       return [];
     },
   );
+  Reflect.set(database.query.marketBids, "findMany", async () => []);
 
   const result = await getMarketAuctions(database, "user-1");
 
@@ -1431,6 +1446,10 @@ test("벤치마크 회귀: 활성 매물 120건·창고 100건 픽스처에서 �
       return [];
     },
   );
+  Reflect.set(database.query.marketBids, "findMany", async () => {
+    totalQueries += 1;
+    return [];
+  });
   Reflect.set(database, "select", () => ({
     from: () => ({
       where: () => ({
@@ -1472,7 +1491,7 @@ test("벤치마크 회귀: 활성 매물 120건·창고 100건 픽스처에서 �
   const reductionRatio = savedBytes / legacyPayloadBytes;
 
   // 회귀 가드: 최적화 되돌림 시 즉시 실패
-  assert.equal(pollMetrics.totalQueries, 4, "폴링당 DB 쿼리는 4회여야 한다");
+  assert.equal(pollMetrics.totalQueries, 5, "폴링당 DB 쿼리는 5회여야 한다");
   assert.equal(
     pollMetrics.stashQueries,
     0,
@@ -1499,4 +1518,376 @@ test("벤치마크 회귀: 활성 매물 120건·창고 100건 픽스처에서 �
     savedBytes > 0 && reductionRatio >= 0.2,
     `응답 JSON 크기가 최소 20% 이상 절감되어야 한다 (before=${legacyPayloadBytes}B, after=${pollMetrics.jsonBytes}B, reduction=${(reductionRatio * 100).toFixed(1)}%)`,
   );
+});
+
+test("ensureNpcBaseSupplyListings는 11종의 모든 NPC 보급 매물에 buyoutPrice를 설정한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const insertedBatches: Array<Array<Record<string, unknown>>> = [];
+  Reflect.set(database.query.marketListings, "findMany", async () => []);
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        execute: async () => [],
+        query: {
+          marketListings: {
+            findMany: async () => [],
+          },
+        },
+        insert: (table: unknown) => ({
+          values: (rows: Array<Record<string, unknown>>) => {
+            if (table === marketListings) {
+              insertedBatches.push(rows);
+              return Promise.resolve();
+            }
+            return {
+              onConflictDoNothing: async () => undefined,
+            };
+          },
+        }),
+      }),
+  );
+
+  const createdCount = await ensureNpcBaseSupplyListings(database);
+  assert.equal(createdCount, NPC_BASE_SUPPLY_ITEM_IDS.length);
+  assert.equal(insertedBatches.length, 1);
+  assert.equal(insertedBatches[0]!.length, 11);
+  for (const row of insertedBatches[0]!) {
+    assert.equal(typeof row.buyoutPrice, "number");
+    assert.equal(row.buyoutPrice, row.startingBid);
+    assert.ok((row.buyoutPrice as number) > 0);
+  }
+});
+
+test("createMarketListing은 buyoutPrice가 startingBid보다 낮으면 400 InventoryError를 던진다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  await assert.rejects(
+    () =>
+      createMarketListing(database, "user-1", {
+        weaponMasterId: NPC_BASE_SUPPLY_ITEM_IDS[0]!,
+        quantity: 1,
+        startingBid: 200,
+        buyoutPrice: 150,
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError && error.statusCode === 400,
+  );
+});
+
+test("buyoutMarketListing은 MarketListing 우선 잠금 후 기존 최고 입찰자 환불·판매자 정산·창고 지급·SOLD 전환을 수행한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
+  const item = getCatalogItemById(itemId)!;
+  const now = new Date();
+  const operations: string[] = [];
+  const creditUpdates: Array<{ credits: number }> = [];
+  const listingUpdates: Array<Record<string, unknown>> = [];
+  const stashInserts: Array<Record<string, unknown>> = [];
+
+  const listingRow = {
+    id: "listing-buyout-1",
+    sellerUserId: "user-seller",
+    isNpcSeller: false,
+    weaponMasterId: itemId,
+    quantity: 2,
+    startingBid: 200,
+    buyoutPrice: 500,
+    currentBid: 250,
+    highestBidderUserId: "user-prev-bidder",
+    bidCount: 1,
+    status: "ACTIVE" as const,
+    settledByNpc: false,
+    endsAt: new Date(now.getTime() + 60_000),
+    createdAt: now,
+    seller: { nickname: "판매자" },
+    weaponMaster: {
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      weight: item.weight,
+      value: item.value,
+      iconKey: item.iconKey,
+      damage: item.damage,
+      effect: item.effect,
+    },
+  };
+
+  const initialCredits: Record<string, number> = {
+    "user-buyer": 1000,
+    "user-prev-bidder": 300,
+    "user-seller": 400,
+  };
+  let executeCall = 0;
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        execute: async () => {
+          executeCall += 1;
+          if (executeCall === 1) {
+            operations.push("lockMarketListing");
+            return [{ id: listingRow.id }];
+          }
+          const sortedIds = [
+            "user-buyer",
+            "user-prev-bidder",
+            "user-seller",
+          ].sort();
+          const uid = sortedIds[executeCall - 2]!;
+          operations.push(`lockUser:${uid}`);
+          return [{ id: uid, credits: initialCredits[uid] }];
+        },
+        query: {
+          marketListings: {
+            findFirst: async () => listingRow,
+          },
+          characters: {
+            findMany: async () => [],
+          },
+          stashItems: {
+            findMany: async () => [],
+          },
+        },
+        update: (table: unknown) => ({
+          set: (values: Record<string, unknown>) => ({
+            where: async () => {
+              if (table === users) {
+                creditUpdates.push({ credits: Number(values.credits) });
+              } else if (table === marketListings) {
+                listingUpdates.push(values);
+              }
+            },
+          }),
+        }),
+        insert: (table: unknown) => ({
+          values: async (values: Record<string, unknown>) => {
+            if (table === stashItems) {
+              stashInserts.push(values);
+            }
+          },
+        }),
+      }),
+  );
+
+  const res = await buyoutMarketListing(database, "user-buyer", listingRow.id);
+
+  assert.equal(res.status, "success");
+  assert.equal(res.credits, 500);
+  assert.equal(res.listing.status, "SOLD");
+  assert.equal(res.listing.buyoutPrice, 500);
+  assert.equal(operations[0], "lockMarketListing");
+  assert.deepEqual(operations.slice(1), [
+    "lockUser:user-buyer",
+    "lockUser:user-prev-bidder",
+    "lockUser:user-seller",
+  ]);
+  assert.deepEqual(creditUpdates, [
+    { credits: 500 },
+    { credits: 550 },
+    { credits: 900 },
+  ]);
+  assert.equal(stashInserts.length, 1);
+  assert.equal(listingUpdates[0]?.status, "SOLD");
+});
+
+test("getMarketAuctions는 MarketBid 이력으로 상회 입찰된 매물을 myListings에 포함하고 wasOutbid=true를 설정한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
+  const now = new Date();
+  const outbidListing = {
+    id: "listing-outbid-1",
+    sellerUserId: "other-seller",
+    isNpcSeller: false,
+    weaponMasterId: itemId,
+    quantity: 1,
+    startingBid: 100,
+    buyoutPrice: 300,
+    currentBid: 220,
+    highestBidderUserId: "other-bidder",
+    bidCount: 2,
+    status: "ACTIVE" as const,
+    settledByNpc: false,
+    endsAt: new Date(now.getTime() + 60_000),
+    createdAt: now,
+    updatedAt: now,
+    seller: { nickname: "판매자" },
+  };
+
+  let findManyIdx = 0;
+  Reflect.set(database.query.users, "findFirst", async () => ({
+    id: "user-1",
+    credits: 1000,
+  }));
+  Reflect.set(database.query.marketListings, "findMany", async () => {
+    const idx = findManyIdx;
+    findManyIdx += 1;
+    if (idx === 0) return [outbidListing];
+    return [];
+  });
+  Reflect.set(database.query.marketBids, "findMany", async () => [
+    {
+      id: "bid-1",
+      listingId: outbidListing.id,
+      bidderUserId: "user-1",
+      amount: 150,
+      createdAt: now,
+      listing: outbidListing,
+    },
+  ]);
+
+  const result = await getMarketAuctions(database, "user-1");
+
+  assert.equal(result.myListings.length, 1);
+  assert.equal(result.myListings[0]!.id, outbidListing.id);
+  assert.equal(result.myListings[0]!.wasOutbid, true);
+  assert.equal(result.myListings[0]!.isHighestBidder, false);
+  assert.equal(result.listings[0]!.wasOutbid, true);
+});
+
+test("instantSellMarketItemsBulk는 단일 트랜잭션으로 다중 품목을 일괄 매각하고 중복 ID를 합산한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const idA = "med-bandage";
+  const idB = "food-energy-bar";
+  const itemA = getCatalogItemById(idA)!;
+  const itemB = getCatalogItemById(idB)!;
+
+  const stashMap = new Map<string, MockStashRow[]>([
+    [idA, [{ id: "r1", userId: "user-1", weaponMasterId: idA, quantity: 5 }]],
+    [idB, [{ id: "r2", userId: "user-1", weaponMasterId: idB, quantity: 3 }]],
+  ]);
+  let findIdx = 0;
+  const order = [idA, idB];
+  const creditUpdates: number[] = [];
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        execute: async () => [{ id: "user-1", credits: 100 }],
+        query: {
+          characters: { findMany: async () => [] },
+          stashItems: {
+            findMany: async () => {
+              const id = order[findIdx++]!;
+              return (stashMap.get(id) ?? []).map((r) => ({ ...r }));
+            },
+          },
+        },
+        update: (table: unknown) => ({
+          set: (values: Record<string, unknown>) => ({
+            where: async () => {
+              if (table === users) {
+                creditUpdates.push(Number(values.credits));
+              }
+            },
+          }),
+        }),
+        delete: () => ({ where: async () => undefined }),
+      }),
+  );
+
+  const res = await instantSellMarketItemsBulk(database, "user-1", {
+    items: [
+      { weaponMasterId: idA, quantity: 2 },
+      { weaponMasterId: idA, quantity: 3 },
+      { weaponMasterId: idB, quantity: 2 },
+    ],
+  });
+
+  const expectedA = resolveNpcInstantSellPrice(itemA.value) * 5;
+  const expectedB = resolveNpcInstantSellPrice(itemB.value) * 2;
+  assert.equal(res.status, "success");
+  assert.equal(res.soldItems.length, 2);
+  assert.equal(res.totalPrice, expectedA + expectedB);
+  assert.equal(res.credits, 100 + expectedA + expectedB);
+  assert.deepEqual(creditUpdates, [100 + expectedA + expectedB]);
+});
+
+test("placeMarketBid는 MarketBid 이력 행을 삽입한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
+  const item = getCatalogItemById(itemId)!;
+  const now = new Date();
+  const insertedBids: Array<Record<string, unknown>> = [];
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        execute: async () => [{ id: "user-bidder", credits: 1000 }],
+        query: {
+          marketListings: {
+            findFirst: async () => ({
+              id: "listing-bid-1",
+              sellerUserId: "user-seller",
+              isNpcSeller: false,
+              weaponMasterId: itemId,
+              quantity: 1,
+              startingBid: 100,
+              buyoutPrice: 500,
+              currentBid: null,
+              highestBidderUserId: null,
+              bidCount: 0,
+              status: "ACTIVE" as const,
+              settledByNpc: false,
+              endsAt: new Date(now.getTime() + 60_000),
+              createdAt: now,
+              seller: { nickname: "판매자" },
+              weaponMaster: {
+                id: item.id,
+                name: item.name,
+                description: item.description,
+                weight: item.weight,
+                value: item.value,
+                iconKey: item.iconKey,
+                damage: item.damage,
+                effect: item.effect,
+              },
+            }),
+          },
+          characters: { findMany: async () => [] },
+        },
+        update: () => ({
+          set: () => ({
+            where: async () => undefined,
+          }),
+        }),
+        insert: (table: unknown) => ({
+          values: async (values: Record<string, unknown>) => {
+            if (table === marketBids) {
+              insertedBids.push(values);
+            }
+          },
+        }),
+      }),
+  );
+
+  const res = await placeMarketBid(database, "user-bidder", "listing-bid-1", {
+    amount: 120,
+  });
+
+  assert.equal(res.status, "success");
+  assert.equal(insertedBids.length, 1);
+  assert.deepEqual(insertedBids[0], {
+    listingId: "listing-bid-1",
+    bidderUserId: "user-bidder",
+    amount: 120,
+  });
 });

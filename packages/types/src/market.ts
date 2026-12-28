@@ -71,6 +71,7 @@ export interface MarketAuctionListing {
   tags: WeaponTag[];
   quantity: number;
   startingBid: number;
+  buyoutPrice: number | null;
   currentBid: number | null;
   minNextBid: number;
   bidCount: number;
@@ -78,6 +79,7 @@ export interface MarketAuctionListing {
   sellerLabel: string;
   isMine: boolean;
   isHighestBidder: boolean;
+  wasOutbid: boolean;
   npcAutoBuyEligible: boolean;
   status: MarketListingStatus;
   settledByNpc: boolean;
@@ -118,6 +120,7 @@ export interface CreateMarketListingInput {
   weaponMasterId: string;
   quantity: number;
   startingBid: number;
+  buyoutPrice?: number | null;
 }
 
 export interface CreateMarketListingResponse {
@@ -131,6 +134,12 @@ export interface PlaceMarketBidInput {
 }
 
 export interface PlaceMarketBidResponse {
+  status: "success";
+  credits: number;
+  listing: MarketAuctionListing;
+}
+
+export interface BuyoutMarketListingResponse {
   status: "success";
   credits: number;
   listing: MarketAuctionListing;
@@ -156,6 +165,25 @@ export interface InstantSellResponse {
     unitPrice: number;
     totalPrice: number;
   };
+}
+
+export interface BulkInstantSellInput {
+  items: InstantSellInput[];
+}
+
+export interface BulkInstantSellSoldItem {
+  weaponMasterId: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+}
+
+export interface BulkInstantSellResponse {
+  status: "success";
+  credits: number;
+  totalPrice: number;
+  soldItems: BulkInstantSellSoldItem[];
 }
 
 export interface UserCreditsResponse {

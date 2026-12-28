@@ -13,6 +13,7 @@ import {
 } from "../db";
 import {
   calculateInventoryWeight,
+  computeInventoryWeight,
   computeRetryBackoffMs,
   countItems,
   equipItem,
@@ -20,6 +21,7 @@ import {
   InventoryError,
   mergeManyIntoStash,
   MoveItemSchema,
+  putInBackpack,
   putManyInBackpack,
   reconcileLoadoutWithStash,
   removeManyFromStash,
@@ -1499,6 +1501,107 @@ test("POST /character/:characterId/loadout/sync 라우트는 소유권(403)과 �
     payload: { equipment: [], inventory: [] },
   });
   assert.equal(conflict.statusCode, 409);
+});
+
+test("computeInventoryWeight는 DB 조회 없이 장비와 배낭 스냅샷 중량을 정확히 합산한다", () => {
+  assert.equal(computeInventoryWeight([], []), 0);
+  assert.equal(
+    computeInventoryWeight(
+      [{ weaponMaster: { weight: 4 } }, { weaponMaster: { weight: 3 } }],
+      [
+        { quantity: 2, weaponMaster: { weight: 5 } },
+        { quantity: 3, weaponMaster: { weight: 1 } },
+      ],
+    ),
+    20,
+  );
+});
+
+test("putManyInBackpack과 putInBackpack은 사전 로드 배낭 스냅샷 전달 시 raidInventoryItems 재조회를 생략한다", async () => {
+  let findManyCalls = 0;
+  let updateCalls = 0;
+  let insertCalls = 0;
+  const insertedRows: {
+    characterId: string;
+    weaponMasterId: string;
+    slotIndex: number;
+    quantity: number;
+  }[] = [];
+
+  const tx = {
+    query: {
+      raidInventoryItems: {
+        findMany: async () => {
+          findManyCalls++;
+          throw new Error(
+            "existingItems 전달 시 findMany를 호출하면 안 됩니다",
+          );
+        },
+      },
+    },
+    update: (table: unknown) => ({
+      set: () => ({
+        where: async () => {
+          if (table === raidInventoryItems) updateCalls++;
+        },
+      }),
+    }),
+    insert: (table: unknown) => ({
+      values: async (rows: unknown) => {
+        if (table === raidInventoryItems) {
+          insertCalls++;
+          const list = Array.isArray(rows) ? rows : [rows];
+          for (const row of list) {
+            insertedRows.push(
+              row as {
+                characterId: string;
+                weaponMasterId: string;
+                slotIndex: number;
+                quantity: number;
+              },
+            );
+          }
+        }
+      },
+    }),
+  } as unknown as Tx;
+
+  // 비정렬 스냅샷을 넘겨도 slotIndex 오름차순 기준으로 스택 갱신 및 빈 슬롯(1) 할당을 수행한다
+  const preloaded = [
+    { id: "inv-2", weaponMasterId: "existing-a", slotIndex: 2, quantity: 3 },
+    { id: "inv-0", weaponMasterId: "existing-a", slotIndex: 0, quantity: 1 },
+  ];
+  await putManyInBackpack(
+    tx,
+    "c1",
+    [
+      { weaponMasterId: "existing-a", quantity: 2 },
+      { weaponMasterId: "fresh-item", quantity: 4 },
+    ],
+    preloaded,
+  );
+  assert.equal(findManyCalls, 0);
+  assert.equal(updateCalls, 1);
+  assert.equal(insertCalls, 1);
+  assert.deepEqual(insertedRows, [
+    {
+      characterId: "c1",
+      weaponMasterId: "fresh-item",
+      slotIndex: 1,
+      quantity: 4,
+    },
+  ]);
+
+  // 빈 배낭 스냅샷([])으로 putInBackpack 호출 시에도 findMany 0회
+  await putInBackpack(tx, "c1", "solo-item", 2, []);
+  assert.equal(findManyCalls, 0);
+  assert.equal(insertCalls, 2);
+  assert.deepEqual(insertedRows[1], {
+    characterId: "c1",
+    weaponMasterId: "solo-item",
+    slotIndex: 0,
+    quantity: 2,
+  });
 });
 
 test("moveStashItem·unequipAllEquipment·unequipOtherCharactersEquipment는 라우트에서 전달된 actorUserId로 resolveCharacterOwnerId 사전 조회를 생략한다", async (t) => {

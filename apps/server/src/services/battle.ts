@@ -30,16 +30,14 @@ import {
   type WeaponMaster,
   weaponMasters,
 } from "../db";
+import { ensureCatalogWeaponMastersByIds } from "../db/catalogWeapons";
 import { resolvePatrolArchetype } from "../logic/ghostPatrols";
 import { hanlimNpcs } from "../logic/npcs";
 import { retreatDamageMultiplier } from "../logic/retreat";
 import { recoveryVitals } from "../logic/rules";
 import { simulateBattle } from "../logic/simulateBattle";
 import { BattleWeaponEffectSchema } from "../logic/weaponEffectSchema";
-import {
-  calculateInventoryWeight,
-  withInventoryTransaction,
-} from "./inventory";
+import { readInventorySnapshot, withInventoryTransaction } from "./inventory";
 import { lockCharacter } from "./locks";
 
 export type DeferBattle = (
@@ -559,7 +557,8 @@ export async function applyBattleSettlement(
       return { rewardItemName: null, rewardItem: null, lostItems };
     }
 
-    const weight = await calculateInventoryWeight(tx, characterId);
+    const snapshot = await readInventorySnapshot(tx, characterId);
+    const { weight } = snapshot;
     await tx
       .update(characters)
       .set({
@@ -569,39 +568,29 @@ export async function applyBattleSettlement(
       })
       .where(eq(characters.id, characterId));
     if (!playerWon) return { rewardItemName: null, rewardItem: null };
-    const fallbackWeapon =
-      (await tx.query.weaponMasters.findFirst()) as unknown as
+    let fallbackWeapon: WeaponMaster | undefined;
+    let rewardId: string | undefined =
+      rewardIds.length > 0
+        ? rewardIds[Math.floor(Math.random() * rewardIds.length)]
+        : undefined;
+    if (!rewardId) {
+      fallbackWeapon = (await tx.query.weaponMasters.findFirst()) as unknown as
         | WeaponMaster
         | undefined;
-    const rewardId: string | undefined =
-      rewardIds[Math.floor(Math.random() * rewardIds.length)] ??
-      fallbackWeapon?.id;
+      rewardId = fallbackWeapon?.id;
+    }
     if (!rewardId) return { rewardItemName: null, rewardItem: null };
 
+    const catalogReward = getCatalogItemById(rewardId);
+
     if (options?.deferLootToPending) {
-      const dbReward = await tx.query.weaponMasters.findFirst({
-        where: eq(weaponMasters.id, rewardId),
-      });
-      const catalogReward = dbReward ? null : getCatalogItemById(rewardId);
-      if (!dbReward && catalogReward) {
-        await tx
-          .insert(weaponMasters)
-          .values({
-            id: catalogReward.id,
-            name: catalogReward.name,
-            damage: catalogReward.damage,
-            staminaCost: catalogReward.staminaCost,
-            cooldownTicks: catalogReward.cooldownTicks,
-            castTicks: catalogReward.castTicks,
-            weight: catalogReward.weight,
-            value: catalogReward.value,
-            description: catalogReward.description,
-            iconKey: catalogReward.iconKey,
-            effect: catalogReward.effect,
-          })
-          .onConflictDoNothing();
-      }
-      const resolved = dbReward ?? catalogReward;
+      const resolved =
+        catalogReward ??
+        (fallbackWeapon && fallbackWeapon.id === rewardId
+          ? fallbackWeapon
+          : await tx.query.weaponMasters.findFirst({
+              where: eq(weaponMasters.id, rewardId),
+            }));
       if (!resolved) return { rewardItemName: null, rewardItem: null };
       return {
         rewardItemName: resolved.name,
@@ -616,17 +605,21 @@ export async function applyBattleSettlement(
       };
     }
 
-    const inventory = await tx.query.raidInventoryItems.findMany({
-      where: eq(raidInventoryItems.characterId, characterId),
-    });
-    const reward = await tx.query.weaponMasters.findFirst({
-      where: eq(weaponMasters.id, rewardId),
-    });
+    const reward =
+      catalogReward ??
+      (fallbackWeapon && fallbackWeapon.id === rewardId
+        ? fallbackWeapon
+        : await tx.query.weaponMasters.findFirst({
+            where: eq(weaponMasters.id, rewardId),
+          }));
     if (!reward || weight + reward.weight > character.maxWeight) {
       return { rewardItemName: null, rewardItem: null };
     }
+    if (catalogReward) {
+      await ensureCatalogWeaponMastersByIds(tx, [catalogReward.id]);
+    }
     const slotIndex = findNextAvailableBackpackSlotIndex(
-      inventory.map((item) => item.slotIndex),
+      snapshot.inventory.map((item) => item.slotIndex),
     );
     await tx.insert(raidInventoryItems).values({
       characterId,
