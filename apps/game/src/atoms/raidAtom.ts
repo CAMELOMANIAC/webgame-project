@@ -52,7 +52,8 @@ export const enemyNoiseSignalsAtom = atom<{
 } | null>(null);
 
 export function raidNoiseState(raidId: string, result: RaidNoiseSignals) {
-  const areas = result.noiseSignals ?? (result.noiseSignal ? [result.noiseSignal] : []);
+  const areas =
+    result.noiseSignals ?? (result.noiseSignal ? [result.noiseSignal] : []);
   return areas.length ? { raidId, areas } : null;
 }
 
@@ -72,9 +73,10 @@ export const focusPlayerTriggerAtom = atom<number>(0);
 export const isRecommendDestinationsOpenAtom = atom<boolean>(false);
 
 // 추천 목적지 선택 시 경로 전체가 한눈에 들어오도록 카메라를 맞추는 트리거
-export const focusRouteTargetAtom = atom<{ nodeId: number; seq: number } | null>(
-  null,
-);
+export const focusRouteTargetAtom = atom<{
+  nodeId: number;
+  seq: number;
+} | null>(null);
 
 // 이동 애니메이션 진행률 (0 ~ 1)
 export const navigationProgressAtom = atom<number>(0);
@@ -105,9 +107,6 @@ export const highlightedDistrictIdsAtom = atom<string[]>([]);
 // 필드 네비게이터에서 목표 조합으로 고정(Pin)한 레시피 ID
 export const pinnedRecipeIdAtom = atom<string | null>(null);
 
-// 최근 건물 이벤트 액션 결과 메시지
-export const lastBuildingMessageAtom = atom<string | null>(null);
-
 // 건물 이벤트에서 발생한 NPC 전투 로그 (FieldCombat 훅이 감지하여 즉시 재생)
 export const pendingBuildingCombatAtom = atom<BattleLog | null>(null);
 
@@ -116,4 +115,3 @@ export const dismissedBuildingKeysAtom = atom<Record<string, true>>({});
 
 // 레이드 시작 직후 첫 진입 시 1회성 초기 스캔 펄스를 발동할 레이드 ID
 export const pendingInitialScanRaidIdAtom = atom<string | null>(null);
-
