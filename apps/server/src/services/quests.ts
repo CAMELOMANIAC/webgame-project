@@ -128,10 +128,15 @@ function toJournalMissionItem(
   };
 }
 
+export interface JournalViewOptions {
+  storyTier?: number;
+}
+
 export async function journalView(
   db: DbOrTx,
   userId: string,
   txState?: DialogueTxContext,
+  options?: JournalViewOptions,
 ): Promise<JournalView> {
   let storyTier: number;
   let rows: QuestProgress[];
@@ -146,11 +151,15 @@ export async function journalView(
       where: eq(storyDisclosures.userId, userId),
     });
   } else {
-    const user = await db.query.users.findFirst({
-      where: eq(users.id, userId),
-      columns: { storyTier: true },
-    });
-    if (!user) throw new InventoryError("User not found", 404);
+    let resolvedStoryTier = options?.storyTier;
+    if (typeof resolvedStoryTier !== "number") {
+      const user = await db.query.users.findFirst({
+        where: eq(users.id, userId),
+        columns: { storyTier: true },
+      });
+      if (!user) throw new InventoryError("User not found", 404);
+      resolvedStoryTier = user.storyTier;
+    }
     const [fetchedRows, flagRows, fetchedDisclosures] = await Promise.all([
       db.query.questProgresses.findMany({
         where: eq(questProgresses.userId, userId),
@@ -160,7 +169,7 @@ export async function journalView(
         where: eq(storyDisclosures.userId, userId),
       }),
     ]);
-    storyTier = user.storyTier;
+    storyTier = resolvedStoryTier;
     rows = fetchedRows;
     flags = new Map(flagRows.map((row) => [row.key, row.value]));
     disclosureRows = fetchedDisclosures;
