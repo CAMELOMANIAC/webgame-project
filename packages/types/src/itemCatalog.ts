@@ -650,14 +650,14 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-com-t2a",
     name: "전술 마킹 카빈",
-    damage: 14,
+    damage: 15,
     staminaCost: 16,
     cooldownTicks: 3,
     castTicks: 0,
     weight: 3,
     value: 490,
     description:
-      "장착된 [FIREARM] 수만큼 위력이 증가하며, 모든 [FIREARM] 장비에 피해·치명타와 다음 공격 방어막 60% 관통을 부여합니다. 자신 치명타 적중 시 재사용 -1틱과 기력(+4)을 얻습니다.",
+      "장착된 [FIREARM] 수만큼 위력이 크게 증가하며, 모든 [FIREARM] 장비에 피해·치명타와 다음 공격 방어막 75% 관통을 부여합니다. 자신 치명타 적중 시 재사용 -1틱과 기력(+4)을 얻습니다.",
     iconKey: "RIFLE",
     tags: ["RANGED", "FIREARM", "TECH"],
     effect: {
@@ -666,27 +666,27 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       targetTag: "FIREARM",
       damageBonus: 8,
       critChanceBonus: 0.25,
-      grantModifier: { kind: "SHIELD_PIERCE", ratio: 0.6 },
+      grantModifier: { kind: "SHIELD_PIERCE", ratio: 0.75 },
       reactive: {
         on: "ON_SELF_CRIT",
         every: 1,
         selfHasteTicks: 1,
         staminaRestore: 4,
       },
-      perTag: { tag: "FIREARM", damageBonus: 2 },
+      perTag: { tag: "FIREARM", damageBonus: 3 },
     },
   }),
   makeEquipment({
     id: "eq-com-t2b",
     name: "양단 조준경 카빈",
-    damage: 20,
+    damage: 18,
     staminaCost: 16,
     cooldownTicks: 3,
     castTicks: 0,
     weight: 3,
     value: 470,
     description:
-      "보호막(+4)을 얻고 발동마다 위력이 누적(+1, 최대 6중첩)되며 모든 원거리 슬롯(ALL_RANGED)을 가속·강화하고 치명타 확률을 높입니다. 아군 치명타 적중 시 모든 원거리 슬롯을 1틱 추가 가속합니다.",
+      "보호막(+3)을 얻고 발동마다 위력이 누적(+1, 최대 4중첩)되며 모든 원거리 슬롯(ALL_RANGED)을 가속·강화하고 치명타 확률을 높입니다. 아군 치명타 적중 시 모든 원거리 슬롯을 1틱 추가 가속합니다.",
     iconKey: "RIFLE",
     tags: ["RANGED", "FIREARM"],
     effect: {
@@ -695,11 +695,11 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 2,
       damageBonus: 4,
       critChanceBonus: 0.25,
-      shieldGain: 4,
+      shieldGain: 3,
       rampPerTrigger: {
         damageBonus: 1,
-        maxStacks: 6,
-        maxBonus: 6,
+        maxStacks: 4,
+        maxBonus: 4,
       },
       reactive: {
         on: "ALLY_CRIT",
@@ -805,14 +805,14 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-inf-t2a",
     name: "초전도 공명 코어",
-    damage: 10,
+    damage: 9,
     staminaCost: 14,
     cooldownTicks: 4,
     castTicks: 0,
     weight: 2,
     value: 550,
     description:
-      "발동마다 위력이 누적(+2, 최대 5중첩)되며 인접 양옆 장비를 가속·증폭합니다. 인접 슬롯이 2회 발동할 때마다 자동 공명 방전(피해 7 + 인접 가속 1t)을 일으킵니다.",
+      "발동마다 위력이 누적(+2, 최대 5중첩)되며 인접 양옆 장비를 가속·증폭합니다. 인접 슬롯이 3회 발동할 때마다 자동 공명 방전(피해 6 + 인접 가속 1t)을 일으킵니다.",
     iconKey: "STAFF",
     tags: ["RANGED", "TECH", "ARMOR"],
     effect: {
@@ -828,8 +828,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       },
       reactive: {
         on: "ADJACENT_USE",
-        every: 2,
-        damage: 7,
+        every: 3,
+        damage: 6,
         hasteTarget: "ADJACENT",
         hasteTicks: 1,
       },
@@ -838,14 +838,14 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-inf-t2b",
     name: "양극 과부하 증폭기",
-    damage: 8,
+    damage: 10,
     staminaCost: 14,
-    cooldownTicks: 5,
+    cooldownTicks: 4,
     castTicks: 0,
     weight: 3,
     value: 560,
     description:
-      "경량 전술 드론을 소환(최대 2기)해 원거리 화력을 지원하고 양옆 슬롯을 2틱 가속합니다.",
+      "경량 전술 드론을 소환(최대 2기, 소환 시 본체 보호막 +6)해 원거리 화력을 지원하고 양옆 슬롯을 2틱 가속합니다.",
     iconKey: "STAFF",
     tags: ["RANGED", "TECH"],
     effect: {
@@ -861,6 +861,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
         tags: ["RANGED", "TECH"],
         count: 1,
         maxActive: 2,
+        shieldOnSummon: 6,
         aggroWeight: 0.8,
       },
     },
@@ -1010,14 +1011,14 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-cul-t2a",
     name: "파동 공명검",
-    damage: 17,
+    damage: 16,
     staminaCost: 17,
     cooldownTicks: 5,
     castTicks: 0,
     weight: 4,
     value: 540,
     description:
-      "2회 타격마다 1.25배 위력으로 공격하며 적의 상태이상(부식·과열·재밍)을 기폭(스택당 6 피해)하고, 보호막(+13)을 얻으며 양옆 슬롯을 가속·강화하고 보호막 보너스를 부여합니다.",
+      "2회 타격마다 1.25배 위력으로 공격하며 적의 상태이상(부식·과열·재밍)을 기폭(스택당 6 피해)하고, 보호막(+10)을 얻으며 양옆 슬롯을 가속·강화하고 보호막 보너스를 부여합니다.",
     iconKey: "SWORD",
     tags: ["MELEE", "BLADE", "TECH"],
     effect: {
@@ -1026,7 +1027,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       damageBonus: 10,
       hasteTicks: 2,
       shieldBonus: 3,
-      shieldGain: 13,
+      shieldGain: 10,
       triggerEveryNHits: 2,
       nthHitBonus: { damageMultiplier: 1.25 },
       detonate: {
@@ -1038,14 +1039,14 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-cul-t2b",
     name: "전술 지휘군도",
-    damage: 14,
-    staminaCost: 19,
+    damage: 15,
+    staminaCost: 17,
     cooldownTicks: 5,
     castTicks: 0,
     weight: 4,
     value: 500,
     description:
-      "2회 타격마다 추가 피해(+6)와 함께 적의 부식·과열 스택을 기폭(스택당 4 피해)하고, 보호막(+5)을 얻으며 모든 근접 슬롯(ALL_MELEE)을 가속·강화하고 보호막 보너스를 부여합니다.",
+      "2회 타격마다 추가 피해(+6)와 함께 적의 부식·과열 스택을 기폭(스택당 4 피해)하고, 보호막(+7)을 얻으며 모든 근접 슬롯(ALL_MELEE)을 가속·강화하고 보호막 보너스를 부여합니다.",
     iconKey: "SWORD",
     tags: ["MELEE", "BLADE", "CHEM"],
     effect: {
@@ -1054,7 +1055,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       damageBonus: 9,
       hasteTicks: 2,
       shieldBonus: 6,
-      shieldGain: 5,
+      shieldGain: 7,
       triggerEveryNHits: 2,
       nthHitBonus: { bonusDamage: 6 },
       detonate: {
