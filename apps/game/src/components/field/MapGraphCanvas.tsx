@@ -140,6 +140,7 @@ import {
 } from "@/utils/raidOutro";
 import { readApiResponse } from "@/utils/request";
 import { createRTreeIndex, searchRTreeIndex } from "@/utils/rtreeCulling";
+import { formatBuildingTooltipTitle } from "@/utils/uiCopy";
 
 import mapData from "../../../../../packages/types/src/assets/map_graph.json";
 import * as styles from "./MapGraphCanvas.css";
@@ -1521,9 +1522,7 @@ const MapGraphCanvas = ({
                 ? "T1·T2 조합가능"
                 : "T1 전용 조합"
               : null;
-            const title = b.name
-              ? `${b.name}${categoryKo ? ` · ${categoryKo}` : ""}`
-              : `BUILDING #${b.id}`;
+            const title = formatBuildingTooltipTitle(b.name, categoryKo);
             const statusFlags = isLocked
               ? "봉쇄됨 (진입 불가)"
               : [
@@ -1538,8 +1537,7 @@ const MapGraphCanvas = ({
                 ${title}
               </div>
               <div style="font-size: 11px; color: #b0b3be; font-family: monospace; line-height: 1.4;">
-                ${district.name}<br />
-                Height: ${b.height.toFixed(1)}m · Road #${b.roadNodeId}${statusFlags ? `<br /><span style="color: ${isLocked ? "#ff7162" : "#e2e4ea"};">${statusFlags}</span>` : ""}
+                ${district.name}${statusFlags ? `<br /><span style="color: ${isLocked ? "#ff7162" : "#e2e4ea"};">${statusFlags}</span>` : ""}
               </div>
             `;
           }

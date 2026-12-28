@@ -1,4 +1,5 @@
 import {
+  type ApiErrorCode,
   findNextAvailableBackpackSlotIndex,
   type FoodBuffEffect,
   type InventoryUpdateResponse,
@@ -22,6 +23,7 @@ import {
   type TransactionClient,
   weaponMasters,
 } from "../db";
+import { inferApiErrorCode } from "../routes/errorResponse";
 import { lockCharacter, lockUser, lockUserCharacters } from "./locks";
 
 const equipmentEntry = z.object({
@@ -55,11 +57,14 @@ export const EquipItemSchema = z.object({
 });
 
 export class InventoryError extends Error {
+  public readonly code: ApiErrorCode;
   constructor(
     message: string,
     public readonly statusCode = 400,
+    code?: ApiErrorCode,
   ) {
     super(message);
+    this.code = code ?? inferApiErrorCode(statusCode, message);
   }
 }
 
@@ -68,7 +73,11 @@ export type SlotsInput = z.infer<typeof SlotsSchema>;
 
 export function isSerializationError(error: unknown): boolean {
   let current: unknown = error;
-  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
+  for (
+    let depth = 0;
+    depth < 4 && current && typeof current === "object";
+    depth++
+  ) {
     const record = current as { code?: unknown; cause?: unknown };
     if (record.code === "40001" || record.code === "40P01") {
       return true;
@@ -113,7 +122,10 @@ export async function withInventoryTransaction<T>(
   options?: TransactionRetryOptions,
 ): Promise<T> {
   const isolationLevel = options?.isolationLevel ?? "read committed";
-  const maxAttempts = Math.max(1, options?.maxAttempts ?? DEFAULT_TX_MAX_ATTEMPTS);
+  const maxAttempts = Math.max(
+    1,
+    options?.maxAttempts ?? DEFAULT_TX_MAX_ATTEMPTS,
+  );
   const baseDelayMs = options?.baseDelayMs ?? DEFAULT_TX_BASE_DELAY_MS;
   const maxDelayMs = options?.maxDelayMs ?? DEFAULT_TX_MAX_DELAY_MS;
   const sleep = options?.sleep ?? defaultSleep;
@@ -143,7 +155,10 @@ export async function withInventoryTransaction<T>(
   throw new InventoryError("Inventory transaction failed", 409);
 }
 
-async function resolveCharacterOwnerId(tx: Tx, characterId: string): Promise<string> {
+async function resolveCharacterOwnerId(
+  tx: Tx,
+  characterId: string,
+): Promise<string> {
   const owner = await tx.query.characters.findFirst({
     where: eq(characters.id, characterId),
     columns: { userId: true },
@@ -158,7 +173,10 @@ async function getCharacter(tx: Tx, characterId: string) {
     with: { activeRaid: { columns: { pendingRetreat: true } } },
   });
   if (!character) throw new InventoryError("Character not found", 404);
-  if (character.activeRaid?.pendingRetreat && !character.activeRaid.pendingRetreat.resolution)
+  if (
+    character.activeRaid?.pendingRetreat &&
+    !character.activeRaid.pendingRetreat.resolution
+  )
     throw new InventoryError("전투 결과를 먼저 확정해야 합니다.", 409);
   return character;
 }
@@ -449,9 +467,7 @@ async function writeStashQuantity(
       .where(eq(stashItems.id, first.id));
     const duplicateIds = rows.slice(1).map((row) => row.id);
     if (duplicateIds.length > 0) {
-      await tx
-        .delete(stashItems)
-        .where(inArray(stashItems.id, duplicateIds));
+      await tx.delete(stashItems).where(inArray(stashItems.id, duplicateIds));
     }
   } else {
     await tx.insert(stashItems).values({ userId, weaponMasterId, quantity });
@@ -758,7 +774,10 @@ export async function equipItem(
           | WeaponEffect
           | null
           | undefined;
-        if (sourceEffect?.itemKind === "CONSUMABLE" || sourceEffect?.consumable) {
+        if (
+          sourceEffect?.itemKind === "CONSUMABLE" ||
+          sourceEffect?.consumable
+        ) {
           throw new InventoryError("Consumable items cannot be equipped");
         }
         countItems([], [source]);
@@ -818,7 +837,9 @@ export async function useBaseConsumable(
       throw new InventoryError("Character does not belong to user", 403);
     }
     if (character.isRaiding) {
-      throw new InventoryError("Cannot use base consumable endpoint while raiding");
+      throw new InventoryError(
+        "Cannot use base consumable endpoint while raiding",
+      );
     }
 
     let master: { id: string; name: string; effect: unknown } | undefined;
@@ -922,6 +943,12 @@ export async function removeFromStash(
   });
   const existing = countItems([], rows).get(weaponMasterId) ?? 0;
   if (existing < quantity) return false;
-  await writeStashQuantity(tx, userId, weaponMasterId, rows, existing - quantity);
+  await writeStashQuantity(
+    tx,
+    userId,
+    weaponMasterId,
+    rows,
+    existing - quantity,
+  );
   return true;
 }

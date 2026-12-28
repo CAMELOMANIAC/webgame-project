@@ -51,6 +51,7 @@ import { inventoryMutationKey } from "@/utils/inventoryCache";
 import { mergeRecoveredIntoStash } from "@/utils/loadoutDraft";
 import { getLocalizedErrorMessage } from "@/utils/request";
 import { useStagingEntryDetails } from "@/utils/stagingEntryDetails";
+import { STAT_LABELS } from "@/utils/uiCopy";
 
 import { nodes as mapNodes } from "../../../../../packages/types/src/assets/map_graph.json";
 import * as styles from "./staging.css";
@@ -533,7 +534,7 @@ function ExpeditionStagingScreen() {
                       </div>
                       <span className={styles.entryMeta}>
                         탈출구까지 +{formatRaidTime(travelMinutes)} · -
-                        {fatigueCost} ENG
+                        {fatigueCost} {STAT_LABELS.fatigue}
                       </span>
                       {materialNames.length > 0 && (
                         <span className={styles.entryMaterials}>

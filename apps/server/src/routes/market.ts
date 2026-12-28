@@ -20,7 +20,11 @@ export function registerMarketRoutes(
   fastify.get("/market", async (request, reply) => {
     try {
       if (!request.actorUserId) {
-        throw new InventoryError("Missing X-Dev-User-Id header", 401);
+        throw new InventoryError(
+          "Missing X-Dev-User-Id header",
+          401,
+          "AUTH_REQUIRED",
+        );
       }
       return await getMarketState(database, request.actorUserId);
     } catch (error) {
@@ -32,7 +36,11 @@ export function registerMarketRoutes(
   fastify.post("/market/listings", async (request, reply) => {
     try {
       if (!request.actorUserId) {
-        throw new InventoryError("Missing X-Dev-User-Id header", 401);
+        throw new InventoryError(
+          "Missing X-Dev-User-Id header",
+          401,
+          "AUTH_REQUIRED",
+        );
       }
       const body = CreateMarketListingSchema.parse(request.body);
       return await createMarketListing(database, request.actorUserId, {
@@ -49,7 +57,11 @@ export function registerMarketRoutes(
   fastify.post("/market/listings/:listingId/bid", async (request, reply) => {
     try {
       if (!request.actorUserId) {
-        throw new InventoryError("Missing X-Dev-User-Id header", 401);
+        throw new InventoryError(
+          "Missing X-Dev-User-Id header",
+          401,
+          "AUTH_REQUIRED",
+        );
       }
       const { listingId } = request.params as { listingId: string };
       const body = PlaceMarketBidSchema.parse(request.body);
@@ -65,7 +77,11 @@ export function registerMarketRoutes(
   fastify.post("/market/listings/:listingId/cancel", async (request, reply) => {
     try {
       if (!request.actorUserId) {
-        throw new InventoryError("Missing X-Dev-User-Id header", 401);
+        throw new InventoryError(
+          "Missing X-Dev-User-Id header",
+          401,
+          "AUTH_REQUIRED",
+        );
       }
       const { listingId } = request.params as { listingId: string };
       return await cancelMarketListing(
@@ -82,7 +98,11 @@ export function registerMarketRoutes(
   fastify.post("/market/instant-sell", async (request, reply) => {
     try {
       if (!request.actorUserId) {
-        throw new InventoryError("Missing X-Dev-User-Id header", 401);
+        throw new InventoryError(
+          "Missing X-Dev-User-Id header",
+          401,
+          "AUTH_REQUIRED",
+        );
       }
       const body = InstantSellSchema.parse(request.body);
       return await instantSellMarketItem(database, request.actorUserId, {

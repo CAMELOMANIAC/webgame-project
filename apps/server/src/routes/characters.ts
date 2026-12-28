@@ -15,6 +15,7 @@ import {
   extractRaidExploration,
   resolveLegacyDiscoveredBuildingIds,
 } from "../services/raid";
+import { sendApiError } from "./errorResponse";
 
 function applyBaseRecoveryToCharacter<
   T extends {
@@ -77,7 +78,8 @@ function formatCharacterResponse<
           (encounterTravel?.discoveredBuildingIds === undefined ||
             encounterTravel?.scannedNodeIds === undefined)
         ) {
-          const legacyDiscovered = resolveLegacyDiscoveredBuildingIds(activeRaid);
+          const legacyDiscovered =
+            resolveLegacyDiscoveredBuildingIds(activeRaid);
           const legacyScannedNodes = encounterTravel?.scannedNodeIds ?? [
             activeRaid.currentNodeId,
           ];
@@ -107,17 +109,12 @@ function formatCharacterResponse<
     ...recovered,
     activeRaid: formattedRaid,
     displayName:
-      recovered.displayName ??
-      recovered.variant?.definition?.name ??
-      "생존자",
+      recovered.displayName ?? recovered.variant?.definition?.name ?? "생존자",
     equipment: weapons,
   };
 }
 
-export function registerCharacterRoutes(
-  app: FastifyInstance,
-  db: Database,
-) {
+export function registerCharacterRoutes(app: FastifyInstance, db: Database) {
   app.get<{ Params: { userId: string } }>(
     "/user/:userId/characters",
     async (request) => {
@@ -150,7 +147,12 @@ export function registerCharacterRoutes(
           })
         : null;
       if (!character)
-        return reply.status(404).send({ error: "Character not found" });
+        return sendApiError(
+          reply,
+          404,
+          "CHARACTER_NOT_FOUND",
+          "Character not found",
+        );
       return formatCharacterResponse(character);
     },
   );
@@ -162,7 +164,12 @@ export function registerCharacterRoutes(
         with: characterDetails,
       });
       if (!character)
-        return reply.status(404).send({ error: "Character not found" });
+        return sendApiError(
+          reply,
+          404,
+          "CHARACTER_NOT_FOUND",
+          "Character not found",
+        );
       return formatCharacterResponse(character);
     },
   );
@@ -184,7 +191,12 @@ export function registerCharacterRoutes(
         );
       } catch (error) {
         if (error instanceof InventoryError)
-          return reply.status(error.statusCode).send({ error: error.message });
+          return sendApiError(
+            reply,
+            error.statusCode,
+            error.code,
+            error.message,
+          );
         throw error;
       }
     },
@@ -203,11 +215,19 @@ export function registerCharacterRoutes(
         );
       } catch (error) {
         if (error instanceof z.ZodError)
-          return reply
-            .status(400)
-            .send({ error: "Select a valid character variant" });
+          return sendApiError(
+            reply,
+            400,
+            "INVALID_REQUEST",
+            "Select a valid character variant",
+          );
         if (error instanceof InventoryError)
-          return reply.status(error.statusCode).send({ error: error.message });
+          return sendApiError(
+            reply,
+            error.statusCode,
+            error.code,
+            error.message,
+          );
         throw error;
       }
     },

@@ -9,6 +9,7 @@ import {
   useCharacterRoster,
 } from "@/utils/hooks/useCharacterCollection";
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
+import { STAT_LABELS } from "@/utils/uiCopy";
 
 import defaultSurvivorPortrait from "../../assets/survivor-portrait-tranparent.png";
 import * as styles from "./CharacterCollection.css";
@@ -155,7 +156,7 @@ export default function CharacterCollection({
                   <span
                     className={live.hp <= 0 ? styles.statHpCritical : undefined}
                   >
-                    HP {live.hp}/{character.maxHp}
+                    {STAT_LABELS.hp} {live.hp}/{character.maxHp}
                   </span>
                   <span
                     className={styles.statDivider({ expanded: isExpanded })}
@@ -164,7 +165,7 @@ export default function CharacterCollection({
                     ·
                   </span>
                   <span>
-                    ENG {live.fatigue}/{character.maxFatigue}
+                    {STAT_LABELS.fatigue} {live.fatigue}/{character.maxFatigue}
                   </span>
                   <span
                     className={styles.statDivider({ expanded: isExpanded })}

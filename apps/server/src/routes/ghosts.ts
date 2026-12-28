@@ -3,12 +3,16 @@ import { z } from "zod";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import type { Database } from "../db";
 import { matchGhost } from "../services/ghosts";
+import { sendApiError } from "./errorResponse";
 
 export function registerGhostRoutes(app: FastifyInstance, db: Database) {
   app.post("/ghost/snapshot", async (_request, reply) =>
-    reply
-      .status(405)
-      .send({ error: "Snapshots are recorded by the server during raids" }),
+    sendApiError(
+      reply,
+      405,
+      "METHOD_NOT_ALLOWED",
+      "Snapshots are recorded by the server during raids",
+    ),
   );
   app.get("/ghost/match", async (request, reply) => {
     const query = z
@@ -22,9 +26,12 @@ export function registerGhostRoutes(app: FastifyInstance, db: Database) {
       })
       .safeParse(request.query);
     if (!query.success)
-      return reply
-        .status(400)
-        .send({ error: "Provide a valid nodeId and time" });
+      return sendApiError(
+        reply,
+        400,
+        "INVALID_REQUEST",
+        "Provide a valid nodeId and time",
+      );
     const match = await matchGhost(
       db,
       request.actorUserId!,
@@ -32,7 +39,12 @@ export function registerGhostRoutes(app: FastifyInstance, db: Database) {
       query.data.time,
     );
     if (!match)
-      return reply.status(404).send({ error: "No compatible ghost record" });
+      return sendApiError(
+        reply,
+        404,
+        "GHOST_NOT_FOUND",
+        "No compatible ghost record",
+      );
     return match;
   });
 }

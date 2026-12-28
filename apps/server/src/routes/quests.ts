@@ -1,4 +1,4 @@
-import type { AdvanceQuestDialogueRequest } from "@webgame/types";
+import type { AdvanceQuestDialogueRequest, ApiErrorCode } from "@webgame/types";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -60,7 +60,11 @@ export function registerQuestRoutes(app: FastifyInstance, db: Database) {
     async (request, reply) => {
       try {
         reply.header("Cache-Control", "no-store");
-        return await getQuestDialogue(db, request.params.userId, request.params.questId);
+        return await getQuestDialogue(
+          db,
+          request.params.userId,
+          request.params.questId,
+        );
       } catch (error) {
         return sendInventoryError(reply, error);
       }
@@ -84,12 +88,18 @@ export function registerQuestRoutes(app: FastifyInstance, db: Database) {
           input,
         );
         // 확정된 선택지와 요청이 어긋나면 409와 함께 서버의 최신 대화를 돌려준다.
-        if (!result.ok)
+        if (!result.ok) {
+          const code: ApiErrorCode = "QUEST_DIALOGUE_CONFLICT";
           return reply.status(409).send({
-            error: "message" in result ? result.message : "요청을 처리할 수 없습니다.",
+            code,
+            error:
+              "message" in result
+                ? result.message
+                : "요청을 처리할 수 없습니다.",
             dialogue: result.dialogue,
             journal: result.journal,
           });
+        }
         return { dialogue: result.dialogue, journal: result.journal };
       } catch (error) {
         app.log.error(error);

@@ -7,13 +7,14 @@ import type {
 import { getDefaultStore, useAtomValue, useSetAtom } from "jotai";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import {
-  enemyNoiseSignalsAtom,
-  isInventoryDirtyAtom,
-} from "@/atoms/raidAtom";
+import { enemyNoiseSignalsAtom, isInventoryDirtyAtom } from "@/atoms/raidAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
-import { requestJsonWithTimeout } from "../request";
+import {
+  ApiError,
+  requestJsonWithTimeout,
+  SESSION_REQUIRED_MESSAGE,
+} from "../request";
 import { characterKey } from "./useCharacterCollection";
 import type { CharacterData } from "./useGetCharacter";
 import { raidActionInput } from "./useRaidSession";
@@ -53,7 +54,9 @@ export function useBaseConsumable() {
 
   return useMutation<UseBaseConsumableResult, Error, UseBaseConsumableInput>({
     mutationFn: async ({ characterId, ...body }) => {
-      if (!userId) throw new Error("개발용 계정을 선택하세요.");
+      if (!userId) {
+        throw new ApiError(SESSION_REQUIRED_MESSAGE, 401, "AUTH_REQUIRED");
+      }
       return requestJsonWithTimeout<UseBaseConsumableResult>((signal) =>
         apiFetch(`${API_BASE_URL}/character/${characterId}/consumables/use`, {
           method: "POST",
@@ -89,7 +92,9 @@ export function useRaidConsumable(options?: {
     UseRaidConsumableInput
   >({
     mutationFn: async ({ characterId, slotIndex }) => {
-      if (!userId) throw new Error("개발용 계정을 선택하세요.");
+      if (!userId) {
+        throw new ApiError(SESSION_REQUIRED_MESSAGE, 401, "AUTH_REQUIRED");
+      }
       const characterData = queryClient.getQueryData<CharacterData>(
         characterKey(userId, characterId),
       );

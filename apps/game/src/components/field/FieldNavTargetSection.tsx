@@ -95,6 +95,7 @@ import {
   resolveBuildingImage,
   STATIC_RECOMMENDED_DESTINATIONS,
 } from "@/utils/recommendedDestinations";
+import { STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./FieldNavTargetSection.css";
 
@@ -957,7 +958,7 @@ const FieldNavTargetSection = () => {
                                           {isCurrent
                                             ? "현재 위치"
                                             : dest.fatigueCost > 0
-                                              ? `+${formatRaidTime(dest.travelMinutes)} · -${dest.fatigueCost} ENG`
+                                              ? `+${formatRaidTime(dest.travelMinutes)} · -${dest.fatigueCost} ${STAT_LABELS.fatigue}`
                                               : `+${formatRaidTime(dest.travelMinutes)}`}
                                         </span>
                                       </button>
@@ -1404,7 +1405,7 @@ const FieldNavTargetSection = () => {
                             </span>
                             {showFatigueCost && (
                               <span className={styles.actionCode}>
-                                -{estimatedFatigueCost} ENG
+                                -{estimatedFatigueCost} {STAT_LABELS.fatigue}
                               </span>
                             )}
                           </button>
@@ -1564,7 +1565,7 @@ const FieldNavTargetSection = () => {
                         const timeLabel = `+${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
                         const actionLabel =
                           fatigueCost > 0
-                            ? `${timeLabel} · -${fatigueCost} ENG`
+                            ? `${timeLabel} · -${fatigueCost} ${STAT_LABELS.fatigue}`
                             : timeLabel;
                         return (
                           <button
@@ -1628,7 +1629,7 @@ const FieldNavTargetSection = () => {
                             : (activeIntroEvent?.searchLabel ?? "탐색하기")}
                         </span>
                         <span className={styles.actionCode}>
-                          +00:10 · -{searchCost} ENG
+                          +00:10 · -{searchCost} {STAT_LABELS.fatigue}
                           {isLowSearchFatigue && (
                             <span className={styles.exhaustedMultiplier}>
                               {" "}
@@ -1927,7 +1928,8 @@ const FieldNavTargetSection = () => {
                             </span>
                             <span className={styles.actionCode}>
                               +00:10 · -
-                              {FATIGUE_RULES.buildingActionCosts.CRAFT} ENG
+                              {FATIGUE_RULES.buildingActionCosts.CRAFT}{" "}
+                              {STAT_LABELS.fatigue}
                               {!hasEnoughCraftFatigue && (
                                 <span className={styles.exhaustedMultiplier}>
                                   {" "}

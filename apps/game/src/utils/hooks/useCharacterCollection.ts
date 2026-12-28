@@ -83,7 +83,7 @@ export function useCharacterCollectionActions() {
       );
       if (getDefaultStore().get(selectedUserIdAtom) !== userId) {
         throw new Error(
-          "개발 계정이 변경되었습니다. 생존자를 다시 선택하세요.",
+          "계정 세션이 변경되었습니다. 생존자를 다시 선택하세요.",
         );
       }
       return readApiResponse<{ selectedCharacterId: string }>(

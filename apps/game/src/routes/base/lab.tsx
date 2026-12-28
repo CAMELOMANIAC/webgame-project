@@ -20,6 +20,7 @@ import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useGetStash } from "@/utils/hooks/useGetStash";
 import { useMarket } from "@/utils/hooks/useMarket";
 import { getLocalizedErrorMessage } from "@/utils/request";
+import { STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./lab.css";
 
@@ -152,7 +153,6 @@ function GeneLabScreen() {
         </>
       }
     >
-
       <div className={styles.topBar}>
         <div className={styles.npcMeta}>
           <strong className={styles.npcName}>
@@ -165,9 +165,16 @@ function GeneLabScreen() {
           </strong>
           {character && (
             <div className={styles.statsSummary}>
-              <span>HP {character.maxHp}</span>
-              <span>STA {character.maxStamina}(+{character.staminaRegen})</span>
-              <span>ENG {character.maxFatigue}</span>
+              <span>
+                {STAT_LABELS.hp} {character.maxHp}
+              </span>
+              <span>
+                {STAT_LABELS.stamina} {character.maxStamina}(+
+                {character.staminaRegen})
+              </span>
+              <span>
+                {STAT_LABELS.fatigue} {character.maxFatigue}
+              </span>
               <span>적재 {character.maxWeight}kg</span>
             </div>
           )}
@@ -213,7 +220,9 @@ function GeneLabScreen() {
         <div className={styles.workspace}>
           <section className={styles.panel} aria-label="유전자 슬롯 10개">
             <div className={styles.panelHeader}>
-              <h2 className={styles.panelTitle}>유전자 슬롯 ({slots.length})</h2>
+              <h2 className={styles.panelTitle}>
+                유전자 슬롯 ({slots.length})
+              </h2>
               <span className={styles.capCounters}>
                 희귀 {gradeCounts.RARE}/{GENE_GRADE_CAPS.RARE} · 특급{" "}
                 {gradeCounts.EPIC}/{GENE_GRADE_CAPS.EPIC}
@@ -228,7 +237,9 @@ function GeneLabScreen() {
                     key={`${idx}-${geneId}`}
                     type="button"
                     className={styles.slotCard({ selected: isSelected })}
-                    disabled={Boolean(pendingReroll) && pendingReroll?.slotIndex !== idx}
+                    disabled={
+                      Boolean(pendingReroll) && pendingReroll?.slotIndex !== idx
+                    }
                     onClick={() => setSelectedSlotIndex(idx)}
                   >
                     <div className={styles.slotHeader}>
@@ -240,7 +251,9 @@ function GeneLabScreen() {
                           <span className={styles.uniqueBadge}>고유</span>
                         )}
                         {gene && (
-                          <span className={styles.gradeBadge({ grade: gene.grade })}>
+                          <span
+                            className={styles.gradeBadge({ grade: gene.grade })}
+                          >
                             {GENE_GRADE_LABELS[gene.grade]}
                           </span>
                         )}
@@ -249,9 +262,7 @@ function GeneLabScreen() {
                     <strong className={styles.geneName}>
                       {gene?.name ?? geneId}
                     </strong>
-                    <p className={styles.geneSummary}>
-                      {gene?.summary ?? ""}
-                    </p>
+                    <p className={styles.geneSummary}>{gene?.summary ?? ""}</p>
                   </button>
                 );
               })}
@@ -350,7 +361,10 @@ function GeneLabScreen() {
             ) : (
               <>
                 <div>
-                  <label htmlFor="gene-ampoule-select" className={styles.fieldLabel}>
+                  <label
+                    htmlFor="gene-ampoule-select"
+                    className={styles.fieldLabel}
+                  >
                     유전자 앰플 이식 (선택)
                   </label>
                   <select
@@ -359,7 +373,9 @@ function GeneLabScreen() {
                     value={selectedAmpouleId}
                     onChange={(e) => setSelectedAmpouleId(e.target.value)}
                   >
-                    <option value="">미사용 (현재 생존자 고유 + 공통 풀)</option>
+                    <option value="">
+                      미사용 (현재 생존자 고유 + 공통 풀)
+                    </option>
                     {ownedAmpoules.map((item) => (
                       <option
                         key={item.weaponMaster.id}

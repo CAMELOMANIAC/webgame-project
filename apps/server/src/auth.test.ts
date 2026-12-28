@@ -15,6 +15,8 @@ test("계정을 선택하지 않으면 개인 데이터에 접근하지 못한�
     url: "/user/user/character",
   });
   assert.equal(response.statusCode, 401);
+  assert.equal(response.json().code, "AUTH_REQUIRED");
+  assert.equal(typeof response.json().error, "string");
 });
 
 test("선택한 계정이 다른 사용자의 캐릭터·창고에 접근하지 못한다", async (t) => {
