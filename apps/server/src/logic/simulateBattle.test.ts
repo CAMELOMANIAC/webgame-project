@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ALL_CATALOG_ITEMS,
   type BattleCombatant,
   type BattleEvent,
+  CONSUMABLES,
   ENEMY_ARCHETYPES,
   formatSynergySummary,
+  GENE_CATALOG,
   getCatalogItemById,
   resolveCatalogWeaponData,
   type WeaponData,
@@ -4172,6 +4175,255 @@ test("eq-med-t2a 포함 4슬롯 회복 하이브리드 빌드는 PvP 풀리그�
     overloadDraws / total <= 0.05,
     `Expected overload draw rate <= 5%, got ${overloadDraws}/${total}`,
   );
+});
+
+test("PR #50 6종 프리미티브가 ALL_CATALOG_ITEMS 또는 GENE_CATALOG에 각 1건 이상 배치되고 CONSUMABLES 중 3종 이상이 아키타입 버프를 제공한다", () => {
+  const allEffects = [
+    ...ALL_CATALOG_ITEMS.map((item) => item.effect),
+    ...GENE_CATALOG.flatMap((gene) => [
+      ...(gene.active?.effect ? [gene.active.effect] : []),
+      ...(gene.passive?.reactive ? [{ reactive: gene.passive.reactive }] : []),
+    ]),
+  ];
+
+  assert.ok(
+    allEffects.some((e) => Boolean(e.nthHitBonus)),
+    "nthHitBonus가 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+  assert.ok(
+    allEffects.some((e) => Boolean(e.executeScaling)),
+    "executeScaling이 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+  assert.ok(
+    allEffects.some((e) => Boolean(e.shieldDamageRatio)),
+    "shieldDamageRatio가 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+  assert.ok(
+    allEffects.some((e) => Boolean(e.rampPerTrigger)),
+    "rampPerTrigger가 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+  assert.ok(
+    allEffects.some((e) => e.reactive?.on === "ON_SELF_CRIT"),
+    "ON_SELF_CRIT이 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+  assert.ok(
+    allEffects.some((e) => e.reactive?.on === "ON_HIT_TAKEN"),
+    "ON_HIT_TAKEN이 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+
+  const archetypeConsumables = CONSUMABLES.filter((item) => {
+    const buff = item.effect.consumable?.buff;
+    return Boolean(
+      buff?.startingShieldBonus ||
+      buff?.summonDamageBonus ||
+      buff?.statusBonusStacks,
+    );
+  });
+  assert.ok(
+    archetypeConsumables.length >= 3,
+    `아키타입 연계 CONSUMABLES는 3종 이상이어야 합니다 (현재: ${archetypeConsumables.length})`,
+  );
+});
+
+test("formatSynergySummary가 PR #50 6종 프리미티브와 신규 FoodBuffEffect 필드를 모두 한국어 요약으로 출력한다", () => {
+  const culT2aSummary = formatSynergySummary(
+    getCatalogItemById("eq-cul-t2a")!.effect,
+  );
+  assert.ok(culT2aSummary?.includes("2HIT→×1.25DMG"));
+
+  const culT2bSummary = formatSynergySummary(
+    getCatalogItemById("eq-cul-t2b")!.effect,
+  );
+  assert.ok(culT2bSummary?.includes("2HIT→+6DMG"));
+
+  const logT2bSummary = formatSynergySummary(
+    getCatalogItemById("eq-log-t2b")!.effect,
+  );
+  assert.ok(logT2bSummary?.includes("처형 HP≤60% 잃은HP 40%(최대 +14)"));
+
+  const pubT2bSummary = formatSynergySummary(
+    getCatalogItemById("eq-pub-t2b")!.effect,
+  );
+  assert.ok(pubT2bSummary?.includes("보호막 비례 25%DMG(최대 +10)"));
+
+  const infT2aSummary = formatSynergySummary(
+    getCatalogItemById("eq-inf-t2a")!.effect,
+  );
+  assert.ok(infT2aSummary?.includes("누적 +2DMG(최대 5회, 상한 +10)"));
+
+  const comT2aSummary = formatSynergySummary(
+    getCatalogItemById("eq-com-t2a")!.effect,
+  );
+  assert.ok(comT2aSummary?.includes("자신치명타→자신 -1t/+4ENG"));
+
+  const plateSummary = formatSynergySummary(
+    getCatalogItemById("eq-reactive-plate")!.effect,
+  );
+  assert.ok(plateSummary?.includes("피격시 2회→10DMG/+8ENG"));
+  assert.ok(plateSummary?.includes("보호막 비례 45%DMG(최대 +20)"));
+
+  const rationSummary = formatSynergySummary(
+    getCatalogItemById("food-combat-ration")!.effect,
+  );
+  assert.ok(rationSummary?.includes("시작SHD +10"));
+
+  const summonFoodSummary = formatSynergySummary(
+    getCatalogItemById("food-summon-ration")!.effect,
+  );
+  assert.ok(summonFoodSummary?.includes("소환DMG +2"));
+
+  const statusFoodSummary = formatSynergySummary(
+    getCatalogItemById("food-catalyst-tonic")!.effect,
+  );
+  assert.ok(statusFoodSummary?.includes("상태이상 +1스택"));
+});
+
+test("아키타입 연계 FoodBuffEffect(시작 보호막·소환수 피해·상태이상 스택)가 전투 시뮬레이션에 적용되고 구버전 activeFoodBuff와 호환된다", () => {
+  // 1) startingShieldBonus + summonDamageBonus + statusBonusStacks (fatigue > 0)
+  const buffed = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 100,
+        maxHp: 100,
+        fatigue: 30,
+        activeFoodBuff: {
+          id: "food-archetype-test",
+          name: "아키타입 테스트 식량",
+          startingShieldBonus: 12,
+          summonDamageBonus: 3,
+          statusBonusStacks: 1,
+        },
+        weapons: [
+          weapon({
+            id: "summoner-wpn",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SUMMON",
+              applyStatus: { status: "CORROSION", stacks: 2 },
+              summon: {
+                id: "summon-test-drone",
+                name: "테스트 드론",
+                hp: 20,
+                damage: 4,
+                cooldownTicks: 1,
+                count: 1,
+                maxActive: 1,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.99, maxTicks: 3 },
+  );
+
+  assert.equal(buffed.initialState.players[0]?.shield, 12);
+  const buffedEvents = buffed.timeline.flatMap((entry) => entry.events);
+  const statusApply = buffedEvents.find(
+    (e): e is Extract<BattleEvent, { type: "STATUS_APPLY" }> =>
+      e.type === "STATUS_APPLY" && e.status === "CORROSION",
+  );
+  assert.ok(statusApply);
+  assert.equal(statusApply.stacks, 3); // base 2 + food statusBonusStacks 1
+
+  const summonEvent = buffedEvents.find(
+    (e): e is Extract<BattleEvent, { type: "SUMMON" }> => e.type === "SUMMON",
+  );
+  assert.ok(summonEvent);
+  assert.equal(summonEvent.combatant.weapons[0]?.damage, 7); // base 4 + food summonDamageBonus 3
+
+  // 2) fatigue === 0 일 때는 신규 아키타입 음식 버프가 적용되지 않는다
+  const exhausted = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 100,
+        maxHp: 100,
+        fatigue: 0,
+        activeFoodBuff: {
+          id: "food-archetype-test",
+          name: "아키타입 테스트 식량",
+          startingShieldBonus: 12,
+          summonDamageBonus: 3,
+          statusBonusStacks: 1,
+        },
+        weapons: [
+          weapon({
+            id: "summoner-wpn",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SUMMON",
+              applyStatus: { status: "CORROSION", stacks: 2 },
+              summon: {
+                id: "summon-test-drone",
+                name: "테스트 드론",
+                hp: 20,
+                damage: 4,
+                cooldownTicks: 1,
+                count: 1,
+                maxActive: 1,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.99, maxTicks: 2 },
+  );
+  assert.equal(exhausted.initialState.players[0]?.shield, 0);
+  const exhaustedEvents = exhausted.timeline.flatMap((entry) => entry.events);
+  const exhaustedStatus = exhaustedEvents.find(
+    (e): e is Extract<BattleEvent, { type: "STATUS_APPLY" }> =>
+      e.type === "STATUS_APPLY" && e.status === "CORROSION",
+  );
+  assert.equal(exhaustedStatus?.stacks, 2);
+  const exhaustedSummon = exhaustedEvents.find(
+    (e): e is Extract<BattleEvent, { type: "SUMMON" }> => e.type === "SUMMON",
+  );
+  assert.equal(exhaustedSummon?.combatant.weapons[0]?.damage, 4);
+
+  // 3) 기존 activeFoodBuff 레코드(신규 필드 없음)도 오류 없이 처리된다
+  const legacy = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 100,
+        maxHp: 100,
+        fatigue: 20,
+        activeFoodBuff: {
+          id: "food-legacy",
+          name: "구버전 전투식량",
+          maxHpBonus: 10,
+        },
+        weapons: [
+          weapon({ damage: 10, staminaCost: 0, cooldownTicks: 2 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 100, maxHp: 100 }),
+    ],
+    { random: () => 0.99, maxTicks: 2 },
+  );
+  assert.equal(legacy.initialState.players[0]?.maxHp, 110);
+  assert.equal(legacy.initialState.players[0]?.shield, 0);
 });
 
 test("capturePlayers()가 물리 6슬롯과 유전자 가상 슬롯(virtualWeapons)을 분리 직렬화하고 30틱 유전자 이벤트의 이름을 모두 해석한다", () => {

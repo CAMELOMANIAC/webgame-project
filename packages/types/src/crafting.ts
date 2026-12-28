@@ -29,7 +29,12 @@ export const CRAFTING_RECIPES: readonly CraftingRecipe[] = [
     buildingCategory: "LOGISTICS",
     tier: 1,
     baseEquipmentId: "wpn_dagger",
-    compatibleBaseNames: ["전술 단검", "Secondary Dagger", "Dagger", "secondary"],
+    compatibleBaseNames: [
+      "전술 단검",
+      "Secondary Dagger",
+      "Dagger",
+      "secondary",
+    ],
     materialSlots: ["BIND", "CONDUCT"],
     resultEquipmentId: "eq-log-t1",
   },
@@ -145,7 +150,12 @@ export const CRAFTING_RECIPES: readonly CraftingRecipe[] = [
     buildingCategory: "MEDICAL",
     tier: 1,
     baseEquipmentId: "wpn_lifesaver",
-    compatibleBaseNames: ["응급 생체 팩", "전술 단검", "Life-saver", "Secondary Dagger"],
+    compatibleBaseNames: [
+      "응급 생체 팩",
+      "전술 단검",
+      "Life-saver",
+      "Secondary Dagger",
+    ],
     materialSlots: ["BIO", "CONDUCT"],
     resultEquipmentId: "eq-med-t1",
   },
@@ -166,6 +176,15 @@ export const CRAFTING_RECIPES: readonly CraftingRecipe[] = [
     compatibleBaseNames: ["생체 자극 주입기"],
     materialSlots: ["PHARMA", "BIO"],
     resultEquipmentId: "eq-med-t2b",
+  },
+  {
+    id: "rcp-med-2c",
+    buildingCategory: "MEDICAL",
+    tier: 2,
+    baseEquipmentId: "eq-med-t1",
+    compatibleBaseNames: ["생체 자극 주입기"],
+    materialSlots: ["HIGH_OUTPUT", "BIO"],
+    resultEquipmentId: "eq-med-t2c",
   },
 
   // CULTURAL
@@ -301,7 +320,9 @@ export function listCraftSlotCandidates(
   stock: readonly CraftMaterialStock[],
 ): CraftMaterialStock[] {
   return stock
-    .filter((entry) => entry.quantity > 0 && canFillCraftSlot({ id: entry.id }, tag))
+    .filter(
+      (entry) => entry.quantity > 0 && canFillCraftSlot({ id: entry.id }, tag),
+    )
     .sort((a, b) => a.value - b.value);
 }
 
@@ -335,6 +356,8 @@ export function pickDefaultCraftMaterials(
 export function findWeaponDropDistricts(itemId: string): MapDistrict[] {
   const archetypes = findEnemyArchetypesByDropId(itemId);
   if (archetypes.length === 0) return [];
-  const kinds = new Set(archetypes.flatMap((archetype) => archetype.districtKinds));
+  const kinds = new Set(
+    archetypes.flatMap((archetype) => archetype.districtKinds),
+  );
   return MAP_DISTRICTS.filter((district) => kinds.has(district.kind));
 }

@@ -385,7 +385,7 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "RARE",
     pool: "COMMON",
     summary:
-      "[자동] 12틱마다 기계 원거리 피해 7 · 적 재밍 +1 · 기계 장비 가속 -2t",
+      "[자동] 12틱마다 기계 원거리 피해 7(발동마다 +2, 최대 4중첩) · 적 재밍 +1 · 기계 장비 가속 -2t",
     active: {
       id: "gene-act-static",
       name: "정전기 방출",
@@ -400,6 +400,11 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
         target: "TAG",
         targetTag: "TECH",
         hasteTicks: 2,
+        rampPerTrigger: {
+          damageBonus: 2,
+          maxStacks: 4,
+          maxBonus: 8,
+        },
       },
     },
   },
@@ -514,7 +519,7 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     pool: "UNIQUE",
     ownerDefinitionId: "legacy-survivor",
     summary:
-      "[강도윤 고유·자동·반응] 12틱마다 견제 사격(피해 8 · 재밍 +1) · 화기 관통 50% 부여 · 치명타 시 자신 -3t · 화기 가속 -2t",
+      "[강도윤 고유·자동·반응] 12틱마다 견제 사격(피해 8 · 재밍 +1) · 화기 관통 50% 부여 · 자신 치명타 시 자신 -3t · 화기 가속 -2t",
     active: {
       id: "gene-act-doyun-reflex",
       name: "반사 사격 신경",
@@ -530,7 +535,7 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
         targetTag: "FIREARM",
         grantModifier: { kind: "SHIELD_PIERCE", ratio: 0.5 },
         reactive: {
-          on: "ALLY_CRIT",
+          on: "ON_SELF_CRIT",
           every: 1,
           selfHasteTicks: 3,
           hasteTarget: "TAG",

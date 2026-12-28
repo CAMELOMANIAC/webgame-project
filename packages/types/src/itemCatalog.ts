@@ -612,7 +612,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 440,
     description:
-      "적에게 부식(+2)을 부여하며 모든 [BLADE] 슬롯을 강화하고 장착된 [BLADE] 수만큼 위력이 증가합니다.",
+      "적에게 부식(+2)을 부여하고 체력 60% 이하 적에게 잃은 체력 비례 처형 피해(최대 +14)를 가하며, 모든 [BLADE] 슬롯을 강화하고 장착된 [BLADE] 수만큼 위력이 증가합니다.",
     iconKey: "DAGGER",
     tags: ["MELEE", "BLADE", "CHEM"],
     effect: {
@@ -621,6 +621,11 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       targetTag: "BLADE",
       damageBonus: 5,
       applyStatus: { status: "CORROSION", stacks: 2 },
+      executeScaling: {
+        missingHpDamageMultiplier: 0.4,
+        hpThreshold: 0.6,
+        maxBonusDamage: 14,
+      },
       perTag: { tag: "BLADE", damageBonus: 2 },
     },
   }),
@@ -650,7 +655,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 3,
     value: 490,
     description:
-      "장착된 [FIREARM] 수만큼 위력이 증가하며, 모든 [FIREARM] 장비에 피해·치명타와 다음 공격 방어막 60% 관통을 부여합니다.",
+      "장착된 [FIREARM] 수만큼 위력이 증가하며, 모든 [FIREARM] 장비에 피해·치명타와 방어막 60% 관통을 부여합니다. 자신 치명타 적중 시 재사용 -1틱과 기력(+4)을 얻습니다.",
     iconKey: "RIFLE",
     tags: ["RANGED", "FIREARM", "TECH"],
     effect: {
@@ -660,6 +665,12 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       damageBonus: 14,
       critChanceBonus: 0.35,
       grantModifier: { kind: "SHIELD_PIERCE", ratio: 0.6 },
+      reactive: {
+        on: "ON_SELF_CRIT",
+        every: 1,
+        selfHasteTicks: 1,
+        staminaRestore: 4,
+      },
       perTag: { tag: "FIREARM", damageBonus: 3 },
     },
   }),
@@ -673,7 +684,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 3,
     value: 470,
     description:
-      "모든 원거리 슬롯(ALL_RANGED)을 가속·강화하고 치명타 확률을 높이며, 아군 치명타 적중 시 모든 원거리 슬롯을 1틱 추가 가속합니다.",
+      "발동마다 위력이 누적(+1, 최대 6중첩)되며 모든 원거리 슬롯(ALL_RANGED)을 가속·강화하고 치명타 확률을 높입니다. 아군 치명타 적중 시 모든 원거리 슬롯을 1틱 추가 가속합니다.",
     iconKey: "RIFLE",
     tags: ["RANGED", "FIREARM"],
     effect: {
@@ -682,6 +693,11 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 2,
       damageBonus: 4,
       critChanceBonus: 0.25,
+      rampPerTrigger: {
+        damageBonus: 1,
+        maxStacks: 6,
+        maxBonus: 6,
+      },
       reactive: {
         on: "ALLY_CRIT",
         hasteTarget: "ALL_RANGED",
@@ -746,7 +762,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 4,
     value: 460,
     description:
-      "적에게 재밍(+1)을 걸고 보호막([ARMOR]당 추가)과 스태미나를 확보하며 모든 [BLUNT] 무기의 치명타를 높입니다. 내 보호막이 파괴되면 반격 피해(6)와 기력(+6)을 얻습니다.",
+      "현재 보호막의 25%(최대 +10)만큼 추가 피해를 입히고 적에게 재밍(+1)을 걸며 보호막([ARMOR]당 추가)과 스태미나를 확보하고 모든 [BLUNT] 무기의 치명타를 높입니다. 내 보호막이 파괴되면 반격 피해(6)와 기력(+6)을 얻습니다.",
     iconKey: "AXE",
     tags: ["MELEE", "BLUNT", "ARMOR"],
     effect: {
@@ -756,6 +772,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       critChanceBonus: 0.3,
       staminaRestore: 8,
       shieldGain: 6,
+      shieldDamageRatio: 0.25,
+      shieldDamageMaxBonus: 10,
       applyStatus: { status: "JAM", stacks: 1 },
       reactive: {
         on: "SHIELD_BREAK",
@@ -791,7 +809,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 550,
     description:
-      "인접 양옆 장비를 가속·증폭하며, 인접 슬롯이 2회 발동할 때마다 자동 공명 방전(피해 10 + 인접 가속 1t)을 일으킵니다.",
+      "발동마다 위력이 누적(+2, 최대 5중첩)되며 인접 양옆 장비를 가속·증폭합니다. 인접 슬롯이 2회 발동할 때마다 자동 공명 방전(피해 10 + 인접 가속 1t)을 일으킵니다.",
     iconKey: "STAFF",
     tags: ["RANGED", "TECH", "ARMOR"],
     effect: {
@@ -800,6 +818,11 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 2,
       damageBonus: 7,
       shieldBonus: 7,
+      rampPerTrigger: {
+        damageBonus: 2,
+        maxStacks: 5,
+        maxBonus: 10,
+      },
       reactive: {
         on: "ADJACENT_USE",
         every: 2,
@@ -924,6 +947,39 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       applyStatus: { status: "OVERHEAT", stacks: 2 },
     },
   }),
+  makeEquipment({
+    id: "eq-med-t2c",
+    name: "생체 군체 배양기",
+    damage: 6,
+    staminaCost: 16,
+    cooldownTicks: 6,
+    castTicks: 0,
+    weight: 3,
+    value: 530,
+    description:
+      "배양 생체 군체를 소환(최대 2기)하고 적에게 부식(+1)을 부여하며 보호막(+8)·스태미나(+8) 확보와 함께 양옆 슬롯을 1틱 가속합니다.",
+    iconKey: "HEAL",
+    tags: ["MELEE", "BIO", "CHEM"],
+    effect: {
+      type: "SUMMON",
+      target: "ADJACENT",
+      hasteTicks: 1,
+      shieldGain: 8,
+      staminaRestore: 8,
+      applyStatus: { status: "CORROSION", stacks: 1 },
+      summon: {
+        id: "summon-bio-hive",
+        name: "배양 생체 군체",
+        hp: 16,
+        damage: 5,
+        cooldownTicks: 3,
+        tags: ["MELEE", "BIO"],
+        count: 1,
+        maxActive: 2,
+        aggroWeight: 0.7,
+      },
+    },
+  }),
 
   // 6. CULTURAL (문화)
   makeEquipment({
@@ -935,7 +991,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 4,
     value: 225,
-    description: "2회 타격마다 보호막을 얻고 다음 슬롯을 강화합니다.",
+    description:
+      "2회 타격마다 추가 피해(+2)와 보호막을 얻고 다음 슬롯을 강화합니다.",
     iconKey: "SWORD",
     tags: ["MELEE", "BLADE", "ARMOR"],
     effect: {
@@ -944,19 +1001,20 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       damageBonus: 8,
       shieldGain: 8,
       triggerEveryNHits: 2,
+      nthHitBonus: { bonusDamage: 2 },
     },
   }),
   makeEquipment({
     id: "eq-cul-t2a",
     name: "파동 공명검",
-    damage: 18,
+    damage: 17,
     staminaCost: 17,
     cooldownTicks: 5,
     castTicks: 0,
     weight: 4,
     value: 540,
     description:
-      "2회 타격마다 적의 상태이상(부식·과열·재밍)을 기폭(스택당 6 피해)하고, 보호막(+12)을 얻으며 양옆 슬롯을 가속·강화합니다.",
+      "2회 타격마다 1.25배 위력으로 공격하며 적의 상태이상(부식·과열·재밍)을 기폭(스택당 6 피해)하고, 보호막(+12)을 얻으며 양옆 슬롯을 가속·강화합니다.",
     iconKey: "SWORD",
     tags: ["MELEE", "BLADE", "TECH"],
     effect: {
@@ -966,6 +1024,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 2,
       shieldGain: 12,
       triggerEveryNHits: 2,
+      nthHitBonus: { damageMultiplier: 1.25 },
       detonate: {
         statuses: ["CORROSION", "OVERHEAT", "JAM"],
         damagePerStack: 6,
@@ -982,7 +1041,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 4,
     value: 500,
     description:
-      "2회 타격마다 적의 부식·과열 스택을 기폭(스택당 4 피해)하고, 보호막(+8)을 얻으며 모든 근접 슬롯(ALL_MELEE)을 가속·강화하고 보호막 보너스를 부여합니다.",
+      "2회 타격마다 추가 피해(+6)와 함께 적의 부식·과열 스택을 기폭(스택당 4 피해)하고, 보호막(+8)을 얻으며 모든 근접 슬롯(ALL_MELEE)을 가속·강화하고 보호막 보너스를 부여합니다.",
     iconKey: "SWORD",
     tags: ["MELEE", "BLADE", "CHEM"],
     effect: {
@@ -993,6 +1052,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       shieldBonus: 6,
       shieldGain: 8,
       triggerEveryNHits: 2,
+      nthHitBonus: { bonusDamage: 6 },
       detonate: {
         statuses: ["CORROSION", "OVERHEAT"],
         damagePerStack: 4,
@@ -1037,12 +1097,12 @@ export const CONSUMABLES: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 45,
     description:
-      "피로도를 50 회복하고 피로도가 남아 있는 동안 최대 체력을 10 높입니다.",
+      "피로도를 50 회복하고 피로도가 남아 있는 동안 최대 체력을 10, 전투 시작 보호막을 10 높입니다.",
     consumable: {
       category: "FOOD",
       useMinutes: 0,
       fatigueRestore: 50,
-      buff: { maxHpBonus: 10 },
+      buff: { maxHpBonus: 10, startingShieldBonus: 10 },
     },
   }),
   makeConsumable({
@@ -1072,6 +1132,36 @@ export const CONSUMABLES: readonly CatalogWeaponMaster[] = [
       useMinutes: 0,
       fatigueRestore: 30,
       buff: { tagDamageBonus: { tag: "BLADE", amount: 3 } },
+    },
+  }),
+  makeConsumable({
+    id: "food-summon-ration",
+    name: "드론 제어 전해질 팩",
+    weight: 1,
+    value: 40,
+    description:
+      "피로도를 30 회복하고 피로도가 남아 있는 동안 소환수의 공격력을 2 높입니다.",
+    tags: ["TECH"],
+    consumable: {
+      category: "FOOD",
+      useMinutes: 0,
+      fatigueRestore: 30,
+      buff: { summonDamageBonus: 2 },
+    },
+  }),
+  makeConsumable({
+    id: "food-catalyst-tonic",
+    name: "촉매 반응 강장제",
+    weight: 1,
+    value: 40,
+    description:
+      "피로도를 25 회복하고 피로도가 남아 있는 동안 상태이상 부여 스택을 +1 증가시킵니다.",
+    tags: ["CHEM"],
+    consumable: {
+      category: "FOOD",
+      useMinutes: 0,
+      fatigueRestore: 25,
+      buff: { statusBonusStacks: 1 },
     },
   }),
   makeConsumable({
@@ -1167,7 +1257,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 6,
     value: 400,
     description:
-      "보호막(+12, 방호당 +4)을 전개하고 양끝 슬롯에 보호막 보너스를 주며, 내 보호막이 파괴되면 반격 피해(14)와 기력(+12)을 얻습니다.",
+      "현재 보호막의 45%(최대 +20)만큼 추가 피해를 입히고 보호막(+12, 방호당 +4)을 전개하며 양끝 슬롯에 보호막 보너스를 줍니다. 피격 2회마다 반격 피해(10)와 기력(+8)을 얻습니다.",
     iconKey: "AXE",
     tags: ["MELEE", "ARMOR", "TECH"],
     effect: {
@@ -1175,10 +1265,13 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       target: "EDGES",
       shieldGain: 12,
       shieldBonus: 6,
+      shieldDamageRatio: 0.45,
+      shieldDamageMaxBonus: 20,
       reactive: {
-        on: "SHIELD_BREAK",
-        damage: 14,
-        staminaRestore: 12,
+        on: "ON_HIT_TAKEN",
+        every: 2,
+        damage: 10,
+        staminaRestore: 8,
       },
       perTag: {
         tag: "ARMOR",
@@ -1255,7 +1348,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 4,
     value: 480,
     description:
-      "적중 시 적의 부식·과열 스택을 모두 기폭(스택당 5 피해)하고, 모든 화학 장비의 피해(+6)와 치명타(+15%)를 끌어올립니다.",
+      "체력 65% 이하 적에게 잃은 체력 비례 처형 피해(최대 +20)를 가하고 적의 부식·과열 스택을 모두 기폭(스택당 5 피해)하며, 모든 화학 장비의 피해(+6)와 치명타(+15%)를 끌어올립니다.",
     iconKey: "SWORD",
     strategy: "WEAKEST",
     tags: ["MELEE", "BLADE", "CHEM"],
@@ -1265,6 +1358,11 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       targetTag: "CHEM",
       damageBonus: 6,
       critChanceBonus: 0.15,
+      executeScaling: {
+        missingHpDamageMultiplier: 0.5,
+        hpThreshold: 0.65,
+        maxBonusDamage: 20,
+      },
       detonate: {
         statuses: ["CORROSION", "OVERHEAT"],
         damagePerStack: 5,
@@ -1662,6 +1760,15 @@ export function formatSynergySummary(
       parts.push(
         `[${c.buff.tagDamageBonus.tag}] +${c.buff.tagDamageBonus.amount}DMG`,
       );
+    }
+    if (c.buff?.startingShieldBonus) {
+      parts.push(`시작SHD +${c.buff.startingShieldBonus}`);
+    }
+    if (c.buff?.summonDamageBonus) {
+      parts.push(`소환DMG +${c.buff.summonDamageBonus}`);
+    }
+    if (c.buff?.statusBonusStacks) {
+      parts.push(`상태이상 +${c.buff.statusBonusStacks}스택`);
     }
     if (c.useMinutes > 0) parts.push(`${c.useMinutes}m`);
     return parts.length > 0 ? parts.join(" · ") : null;
