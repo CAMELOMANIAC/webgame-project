@@ -199,15 +199,17 @@ export function countItems(
   return counts;
 }
 
-async function readInventorySnapshot(tx: Tx, characterId: string) {
+export async function readInventorySnapshot(tx: Tx, characterId: string) {
   const [equipment, inventory] = await Promise.all([
     tx.query.characterWeapons.findMany({
       where: eq(characterWeapons.characterId, characterId),
       with: { weaponMaster: true },
+      orderBy: [asc(characterWeapons.slotIndex)],
     }),
     tx.query.raidInventoryItems.findMany({
       where: eq(raidInventoryItems.characterId, characterId),
       with: { weaponMaster: true },
+      orderBy: [asc(raidInventoryItems.slotIndex)],
     }),
   ]);
   const weight =
