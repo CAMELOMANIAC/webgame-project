@@ -21,9 +21,15 @@ import {
   createInitialCombatProjection,
   getSlotProjection,
   resolveAutoFocusedUnitId,
+  resolveCombatWeaponSource,
 } from "./combatProjection.ts";
 
-function makeWeapon(id: string, name: string, cooldownTicks = 3, castTicks = 1) {
+function makeWeapon(
+  id: string,
+  name: string,
+  cooldownTicks = 3,
+  castTicks = 1,
+) {
   return {
     id,
     name,
@@ -90,8 +96,7 @@ function legacyGetTickTransitionDuration(
   for (let i = startIndex; i < tickEvents.length; i++) {
     const current = tickEvents[i];
     const next = tickEvents[i + 1];
-    const isImmediate =
-      current?.type === "DEATH" || next?.type === "DEATH";
+    const isImmediate = current?.type === "DEATH" || next?.type === "DEATH";
     if (!isImmediate) {
       eventDelaySec += 0.25;
     }
@@ -211,18 +216,16 @@ function referenceReduceBattleState(
       hp,
       shield,
       isDead,
-      activeStatuses: (
-        Object.entries(statuses) as [StatusId, number][]
-      ).filter(([, count]) => count > 0),
+      activeStatuses: (Object.entries(statuses) as [StatusId, number][]).filter(
+        ([, count]) => count > 0,
+      ),
       castingSlots: [...castingSlots].sort((a, b) => a - b),
     });
   }
 
   const otherUnits = allUniqueUnits.filter((u) => u.id !== characterId);
   const aliveOtherIds = new Set(
-    otherUnits
-      .filter((u) => !unitTelemetry.get(u.id)?.isDead)
-      .map((u) => u.id),
+    otherUnits.filter((u) => !unitTelemetry.get(u.id)?.isDead).map((u) => u.id),
   );
 
   let autoFocusWithDeadFallback: string | null = null;
@@ -275,11 +278,11 @@ function referenceReduceBattleState(
       if (event.type === "SYNERGY") {
         const hasEffect = Boolean(
           event.hasteTicks ||
-            event.damageBonus ||
-            event.critChanceBonus ||
-            event.shieldBonus ||
-            event.staminaRestore ||
-            event.modifier,
+          event.damageBonus ||
+          event.critChanceBonus ||
+          event.shieldBonus ||
+          event.staminaRestore ||
+          event.modifier,
         );
         if (!hasEffect) return [];
       }
@@ -352,7 +355,11 @@ function referenceReduceBattleState(
   });
 
   return {
-    playerVitals: { hp: playerHp, shield: playerShield, stamina: playerStamina },
+    playerVitals: {
+      hp: playerHp,
+      shield: playerShield,
+      stamina: playerStamina,
+    },
     retreatGauge,
     unitTelemetry,
     autoFocusWithDeadFallback,
@@ -690,10 +697,7 @@ function assertProjectionMatchesReference(
       actualSlot?.lastCastEndTimestamp ?? null,
       refSlot.lastCastEndTimestamp,
     );
-    assert.equal(
-      actualSlot?.lastCooldown?.id ?? null,
-      refSlot.lastCooldownId,
-    );
+    assert.equal(actualSlot?.lastCooldown?.id ?? null, refSlot.lastCooldownId);
     assert.equal(
       actualSlot?.hasteReductionSinceLastCooldown ?? 0,
       refSlot.hasteReduction,
@@ -745,12 +749,7 @@ describe("battleTimelineIndex", () => {
 
       for (const event of legacyEvents) {
         assert.equal(
-          getIndexedTickTransitionDuration(
-            timelineIndex,
-            tick,
-            event.id,
-            true,
-          ),
+          getIndexedTickTransitionDuration(timelineIndex, tick, event.id, true),
           legacyGetTickTransitionDuration(
             flattenedTimeline,
             tick,
@@ -769,7 +768,12 @@ describe("combatProjection parity", () => {
     let projection = createInitialCombatProjection(battleLog);
     const processed: BattleEvent[] = [];
 
-    assertProjectionMatchesReference(projection, battleLog, processed, "player-1");
+    assertProjectionMatchesReference(
+      projection,
+      battleLog,
+      processed,
+      "player-1",
+    );
 
     for (const event of events) {
       processed.push(event);
@@ -1005,5 +1009,65 @@ describe("combatProjection benchmark and O(1) scaling guard", () => {
       scalingRatio < 2.5,
       `Expected amortized O(1) per-event cost scaling (ratio=${scalingRatio.toFixed(2)}, 200ev=${perEvent200.toFixed(5)}ms/ev, 1000ev=${perEvent1000.toFixed(5)}ms/ev)`,
     );
+  });
+
+  it("resolves physical and virtual gene weapons while keeping equippedWeapons physical-only", () => {
+    const hero: PlayerState = {
+      ...makePlayer("hero", "도윤", "A"),
+      virtualWeapons: [
+        {
+          slotIndex: 6,
+          id: "gene-active-overclock",
+          name: "과클럭 펄스",
+          source: "GENE_ACTIVE",
+          tags: ["TECH"],
+        },
+        {
+          slotIndex: 7,
+          id: "gene-react-gene-e-aegis",
+          name: "이지스 방벽",
+          source: "GENE_REACTIVE",
+          tags: ["ARMOR"],
+        },
+      ],
+    };
+
+    const battleLog: BattleLog = {
+      initialState: { players: [hero, makePlayer("enemy", "적", "B")] },
+      timeline: [],
+      finalState: { players: [hero, makePlayer("enemy", "적", "B")] },
+      result: { winnerTeamId: "A", reason: "VICTORY", durationTicks: 1 },
+    };
+
+    const state = createInitialCombatProjection(battleLog, "hero");
+    const heroUnit = state.unitsById.get("hero");
+    assert.ok(heroUnit);
+    // Physical HUD must only contain physical slots (4 non-null weapons in makePlayer), never virtual slots
+    assert.equal(heroUnit.equippedWeapons.length, 4);
+    assert.ok(heroUnit.equippedWeapons.every((entry) => entry.slotIndex < 6));
+
+    // resolveCombatWeaponSource finds physical weapons and virtual gene weapons
+    const physical = resolveCombatWeaponSource(heroUnit.combatant, 0);
+    assert.deepEqual(physical, {
+      name: "도윤 Rifle",
+      isGene: false,
+      source: "EQUIPMENT",
+    });
+
+    const geneActive = resolveCombatWeaponSource(heroUnit.combatant, 6);
+    assert.deepEqual(geneActive, {
+      name: "과클럭 펄스",
+      isGene: true,
+      source: "GENE_ACTIVE",
+    });
+
+    const geneReactive = resolveCombatWeaponSource(heroUnit.combatant, 7);
+    assert.deepEqual(geneReactive, {
+      name: "이지스 방벽",
+      isGene: true,
+      source: "GENE_REACTIVE",
+    });
+
+    assert.equal(resolveCombatWeaponSource(heroUnit.combatant, 99), null);
   });
 });

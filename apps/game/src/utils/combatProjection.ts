@@ -49,6 +49,38 @@ export interface EquippedWeaponEntry {
   weapon: NonNullable<PlayerState["weapons"][number]>;
 }
 
+export interface ResolvedCombatWeaponSource {
+  name: string;
+  isGene: boolean;
+  source: "EQUIPMENT" | "GENE_ACTIVE" | "GENE_REACTIVE";
+}
+
+export function resolveCombatWeaponSource(
+  combatant: PlayerState | undefined,
+  slotIndex: number | undefined,
+): ResolvedCombatWeaponSource | null {
+  if (!combatant || slotIndex === undefined) return null;
+  const physical = combatant.weapons?.[slotIndex];
+  if (physical) {
+    return {
+      name: physical.name,
+      isGene: false,
+      source: "EQUIPMENT",
+    };
+  }
+  const virtual = combatant.virtualWeapons?.find(
+    (entry) => entry.slotIndex === slotIndex,
+  );
+  if (virtual) {
+    return {
+      name: virtual.name,
+      isGene: true,
+      source: virtual.source,
+    };
+  }
+  return null;
+}
+
 export interface UnitCombatProjection {
   id: string;
   name: string;
@@ -203,11 +235,11 @@ function isDirectLogEntry(
   if (event.type === "SYNERGY") {
     return Boolean(
       event.hasteTicks ||
-        event.damageBonus ||
-        event.critChanceBonus ||
-        event.shieldBonus ||
-        event.staminaRestore ||
-        event.modifier,
+      event.damageBonus ||
+      event.critChanceBonus ||
+      event.shieldBonus ||
+      event.staminaRestore ||
+      event.modifier,
     );
   }
 
@@ -377,7 +409,10 @@ export function applyBattleEventToProjection(
       if (!unitsById.has(event.combatant.id)) {
         unitOrder = [...unitOrder, event.combatant.id];
         const nextUnits = new Map(unitsById);
-        nextUnits.set(event.combatant.id, createUnitProjection(event.combatant));
+        nextUnits.set(
+          event.combatant.id,
+          createUnitProjection(event.combatant),
+        );
         unitsById = nextUnits;
       }
       break;
@@ -406,7 +441,10 @@ export function applyBattleEventToProjection(
       }
       const nextShield = event.remainingShield ?? 0;
       const unit = unitsById.get(event.targetId);
-      if (unit && (unit.hp !== event.remainingHp || unit.shield !== nextShield)) {
+      if (
+        unit &&
+        (unit.hp !== event.remainingHp || unit.shield !== nextShield)
+      ) {
         const nextUnits = new Map(unitsById);
         nextUnits.set(event.targetId, {
           ...unit,
