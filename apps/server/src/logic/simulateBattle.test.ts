@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   type BattleCombatant,
   type BattleEvent,
+  formatSynergySummary,
   getCatalogItemById,
   resolveCatalogWeaponData,
   type WeaponData,
@@ -2645,5 +2646,339 @@ test("동일 스펙 미러전 5개 로드아웃(T0~T5)은 결정론적 전투에
       diffPct <= 5,
       `${name} mirror win-rate gap ${diffPct.toFixed(1)}%p exceeded 5%p (P1=${p1Wins}, P2=${p2Wins})`,
     );
+  }
+});
+
+test("기본·제식 장비 4종과 방호 재료 3종의 formatSynergySummary가 새 전투 메커니즘을 표시한다", () => {
+  const expected: ReadonlyArray<readonly [string, string]> = [
+    ["wpn_primary", "SHD +2 · NEXT +3DMG · 3HIT"],
+    ["wpn_dagger", "NEXT -1t · 3HIT"],
+    ["hanlim-relief-carbine", "NEXT +15%CRIT · 2HIT"],
+    ["hanlim-control-baton", "SHD +4 · 보호막파괴→자신 -1t/+6ENG"],
+    ["mat-tape", "SHD +6 · NEXT +3SHD"],
+    ["mat-ceramic", "SHD +9 · [ARMOR]×(+2SHD)"],
+    ["mat-titanium", "SHD +8 · 보호막파괴→2DMG"],
+  ];
+
+  for (const [itemId, summary] of expected) {
+    const item = getCatalogItemById(itemId);
+    assert.ok(item, `Missing catalog item ${itemId}`);
+    assert.equal(formatSynergySummary(item.effect), summary);
+  }
+});
+
+test("기본·제식 장비 4종(wpn_primary, wpn_dagger, hanlim-relief-carbine, hanlim-control-baton)의 경량 전투 메커니즘이 정상 발동한다", () => {
+  const resolveItem = (id: string): WeaponData => {
+    const item = getCatalogItemById(id);
+    assert.ok(item, `Missing catalog item ${id}`);
+    return resolveCatalogWeaponData(item);
+  };
+
+  // 1) wpn_primary: 3타마다 보호막(+2)과 다음 슬롯 피해 +3 부여
+  {
+    const primary = resolveItem("wpn_primary");
+    const log = simulateBattle(
+      [
+        player("p", "A", {
+          stamina: 200,
+          maxStamina: 200,
+          weapons: [
+            { ...primary, cooldownTicks: 1, staminaCost: 0 },
+            weapon({ damage: 10, cooldownTicks: 20, staminaCost: 0 }),
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("e", "B", { hp: 200, maxHp: 200 }),
+      ],
+      { random: () => 0.99, maxTicks: 6 },
+    );
+
+    const events = log.timeline.flatMap((entry) => entry.events);
+    const shields = events.filter(
+      (e): e is Extract<BattleEvent, { type: "SHIELD" }> =>
+        e.type === "SHIELD" && e.targetId === "p" && e.weaponIndex === 0,
+    );
+    const synergies = events.filter(
+      (e): e is Extract<BattleEvent, { type: "SYNERGY" }> =>
+        e.type === "SYNERGY" && e.actorId === "p" && e.sourceSlotIndex === 0,
+    );
+    assert.equal(shields.length, 1);
+    assert.equal(shields[0]?.amount, 2);
+    assert.equal(synergies.length, 1);
+    assert.equal(synergies[0]?.damageBonus, 3);
+    assert.deepEqual(synergies[0]?.targetSlotIndices, [1]);
+  }
+
+  // 2) wpn_dagger: 3타마다 다음 슬롯을 1틱 가속
+  {
+    const dagger = resolveItem("wpn_dagger");
+    const log = simulateBattle(
+      [
+        player("p", "A", {
+          stamina: 200,
+          maxStamina: 200,
+          weapons: [
+            { ...dagger, cooldownTicks: 1, staminaCost: 0 },
+            weapon({ damage: 10, cooldownTicks: 10, staminaCost: 0 }),
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("e", "B", { hp: 200, maxHp: 200 }),
+      ],
+      { random: () => 0.99, maxTicks: 5 },
+    );
+
+    const events = log.timeline.flatMap((entry) => entry.events);
+    const synergies = events.filter(
+      (e): e is Extract<BattleEvent, { type: "SYNERGY" }> =>
+        e.type === "SYNERGY" && e.actorId === "p" && e.sourceSlotIndex === 0,
+    );
+    assert.equal(synergies.length, 1);
+    assert.equal(synergies[0]?.hasteTicks, 1);
+    assert.deepEqual(synergies[0]?.targetSlotIndices, [1]);
+  }
+
+  // 3) hanlim-relief-carbine: 2타마다 다음 슬롯 치명타 확률 +15% 부여
+  {
+    const carbine = resolveItem("hanlim-relief-carbine");
+    const log = simulateBattle(
+      [
+        player("p", "A", {
+          stamina: 200,
+          maxStamina: 200,
+          weapons: [
+            { ...carbine, cooldownTicks: 1, staminaCost: 0 },
+            weapon({ damage: 10, cooldownTicks: 3, staminaCost: 0 }),
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("e", "B", { hp: 200, maxHp: 200 }),
+      ],
+      { random: () => 0.2, maxTicks: 5 },
+    );
+
+    const events = log.timeline.flatMap((entry) => entry.events);
+    const synergies = events.filter(
+      (e): e is Extract<BattleEvent, { type: "SYNERGY" }> =>
+        e.type === "SYNERGY" && e.actorId === "p" && e.sourceSlotIndex === 0,
+    );
+    assert.equal(synergies.length, 1);
+    assert.equal(synergies[0]?.critChanceBonus, 0.15);
+    assert.deepEqual(synergies[0]?.targetSlotIndices, [1]);
+
+    // 기본 치명타 확률(10%)에서는 random=0.2가 비치명타지만 +15% 보너스 후(25%) 치명타 발동
+    const critDamages = events.filter(
+      (e) => e.type === "DAMAGE" && e.targetId === "e" && e.isCritical,
+    );
+    assert.equal(critDamages.length, 1);
+  }
+
+  // 4) hanlim-control-baton: 보호막 파괴 시 기력 +6 회복 및 자신 쿨다운 1틱 단축
+  {
+    const baton = resolveItem("hanlim-control-baton");
+    const log = simulateBattle(
+      [
+        player("p", "A", {
+          hp: 100,
+          maxHp: 100,
+          stamina: 50,
+          maxStamina: 100,
+          staminaRegen: 0,
+          weapons: [
+            { ...baton, cooldownTicks: 4, staminaCost: 10 },
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("e", "B", {
+          hp: 100,
+          maxHp: 100,
+          weapons: [
+            weapon({ damage: 10, cooldownTicks: 20, staminaCost: 0 }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 4 },
+    );
+
+    const events = log.timeline.flatMap((entry) => entry.events);
+    const proc = events.find(
+      (e) =>
+        e.type === "REACTIVE_PROC" &&
+        e.actorId === "p" &&
+        e.trigger === "SHIELD_BREAK",
+    );
+    assert.ok(proc);
+    // T1: baton 사용 (stamina 50->40, cd=4, shield=4), enemy 10dmg -> shield break -> stamina +6 (46), cd 4->3
+    // T2: cd 3->2, T3: cd 2->1, T4: cd 1->0 -> 두 번째 발동 (stamina 46->36)
+    const batonAttacks = events.filter(
+      (e) => e.type === "ATTACK" && e.actorId === "p" && e.weaponIndex === 0,
+    );
+    assert.equal(batonAttacks.length, 2);
+    assert.equal(log.finalState.players[0]?.stamina, 36);
+  }
+});
+
+test("방호 재료 3종(mat-tape, mat-ceramic, mat-titanium)의 슬롯 연쇄·태그 스케일링·보호막 파괴 반격이 정상 발동한다", () => {
+  const resolveItem = (id: string): WeaponData => {
+    const item = getCatalogItemById(id);
+    assert.ok(item, `Missing catalog item ${id}`);
+    return resolveCatalogWeaponData(item);
+  };
+
+  // 1) mat-tape: 보호막 +6 및 다음 슬롯 발동 시 추가 보호막 +3 부여
+  {
+    const tape = resolveItem("mat-tape");
+    const log = simulateBattle(
+      [
+        player("p", "A", {
+          stamina: 100,
+          maxStamina: 100,
+          weapons: [
+            { ...tape, staminaCost: 0, cooldownTicks: 20 },
+            weapon({ damage: 5, staminaCost: 0, cooldownTicks: 20 }),
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("e", "B", { hp: 100, maxHp: 100 }),
+      ],
+      { random: () => 0.99, maxTicks: 2 },
+    );
+
+    const events = log.timeline.flatMap((entry) => entry.events);
+    const shields = events.filter(
+      (e): e is Extract<BattleEvent, { type: "SHIELD" }> =>
+        e.type === "SHIELD" && e.targetId === "p",
+    );
+    assert.equal(shields.length, 2);
+    assert.equal(shields[0]?.amount, 6);
+    assert.equal(shields[1]?.amount, 3);
+    assert.equal(shields[1]?.weaponIndex, 1);
+  }
+
+  // 2) mat-ceramic: [ARMOR] 태그 수에 비례해 보호막 증가 (1개=11, 2개=13)
+  {
+    const ceramic = resolveItem("mat-ceramic");
+    const tape = resolveItem("mat-tape");
+
+    const singleLog = simulateBattle(
+      [
+        player("p", "A", {
+          stamina: 100,
+          maxStamina: 100,
+          weapons: [
+            { ...ceramic, staminaCost: 0, cooldownTicks: 20 },
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("e", "B", { hp: 100, maxHp: 100 }),
+      ],
+      { random: () => 0.99, maxTicks: 1 },
+    );
+
+    const doubleLog = simulateBattle(
+      [
+        player("p", "A", {
+          stamina: 100,
+          maxStamina: 100,
+          weapons: [
+            { ...ceramic, staminaCost: 0, cooldownTicks: 20 },
+            { ...tape, staminaCost: 0, cooldownTicks: 20 },
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("e", "B", { hp: 100, maxHp: 100 }),
+      ],
+      { random: () => 0.99, maxTicks: 1 },
+    );
+
+    const singleShield = singleLog.timeline
+      .flatMap((entry) => entry.events)
+      .find(
+        (e): e is Extract<BattleEvent, { type: "SHIELD" }> =>
+          e.type === "SHIELD" && e.targetId === "p",
+      );
+    const doubleShield = doubleLog.timeline
+      .flatMap((entry) => entry.events)
+      .find(
+        (e): e is Extract<BattleEvent, { type: "SHIELD" }> =>
+          e.type === "SHIELD" && e.targetId === "p",
+      );
+    assert.equal(singleShield?.amount, 11);
+    assert.equal(doubleShield?.amount, 13);
+  }
+
+  // 3) mat-titanium: 보호막 +8 전개 후 파괴 시 반격 피해 2
+  {
+    const titanium = resolveItem("mat-titanium");
+    const log = simulateBattle(
+      [
+        player("p", "A", {
+          hp: 100,
+          maxHp: 100,
+          stamina: 100,
+          maxStamina: 100,
+          weapons: [
+            { ...titanium, staminaCost: 0, cooldownTicks: 20 },
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("e", "B", {
+          hp: 100,
+          maxHp: 100,
+          weapons: [
+            weapon({ damage: 12, staminaCost: 0, cooldownTicks: 20 }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 1 },
+    );
+
+    const events = log.timeline.flatMap((entry) => entry.events);
+    const proc = events.find(
+      (e) =>
+        e.type === "REACTIVE_PROC" &&
+        e.actorId === "p" &&
+        e.trigger === "SHIELD_BREAK",
+    );
+    assert.ok(proc);
+    // 기본 타격 7 + 반격 피해 2 = 총 9 피해
+    assert.equal(log.finalState.players[1]?.hp, 91);
   }
 });
