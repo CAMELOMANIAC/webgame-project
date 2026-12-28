@@ -15,7 +15,11 @@ interface RaidOutroStageProps {
 
 const noopTriggerCombat = () => undefined;
 
-export function RaidOutroBackdrop({ result, stage, onSkip }: RaidOutroStageProps) {
+export function RaidOutroBackdrop({
+  result,
+  stage,
+  onSkip,
+}: RaidOutroStageProps) {
   const navigateRaid = useNavigateRaid();
   const outro = useAtomValue(raidOutroAtom);
   const isDead = result === "DEAD";
@@ -27,6 +31,7 @@ export function RaidOutroBackdrop({ result, stage, onSkip }: RaidOutroStageProps
       <div className={styles.map}>
         <MapGraphCanvas
           isCombat={false}
+          fallbackMode="silent"
           navigateRaid={navigateRaid}
           triggerCombat={noopTriggerCombat}
         />

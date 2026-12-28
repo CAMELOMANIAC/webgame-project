@@ -1,6 +1,6 @@
 import type { BattleLog } from "@webgame/types";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BoxGeometry,
   DirectionalLight,
@@ -16,7 +16,6 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
-  WebGLRenderer,
 } from "three";
 
 import {
@@ -29,6 +28,7 @@ import {
   processedEventsAtom,
 } from "@/atoms/globalAtom";
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
+import { WebGLFallbackCard } from "@/components/common/WebGLFallbackCard";
 import { CombatScene3DController } from "@/utils/combat3d/combatSceneController";
 import {
   COMBAT_NAV_SCALE,
@@ -41,6 +41,12 @@ import {
   CAMERA_FOV_DEG,
   distanceForScale,
 } from "@/utils/map3d/cameraController";
+import {
+  bindWebGLContextEvents,
+  createSafeWebGLRenderer,
+  disposeWebGLRenderer,
+  type WebGLFaultState,
+} from "@/utils/webglRenderer";
 
 import * as styles from "./CombatSandboxStage.css";
 
@@ -178,6 +184,12 @@ export function CombatSandboxStage({
   const [selectedUnitId, setSelectedUnitId] = useAtom(selectedCombatantIdAtom);
   const setForegroundSignal = useSetAtom(combatForegroundSignalAtom);
   const signalSeqRef = useRef(0);
+  const [webglFault, setWebglFault] = useState<WebGLFaultState | null>(null);
+  const [rendererEpoch, setRendererEpoch] = useState(0);
+  const handleRetryWebGL = useCallback(() => {
+    setWebglFault(null);
+    setRendererEpoch((prev) => prev + 1);
+  }, []);
 
   useEffect(() => {
     setSelectedUnitId(null);
@@ -191,11 +203,18 @@ export function CombatSandboxStage({
     const initW = Math.max(1, container.clientWidth || 390);
     const initH = Math.max(1, container.clientHeight || 720);
 
-    const renderer = new WebGLRenderer({
+    const rendererResult = createSafeWebGLRenderer({
       antialias: true,
       alpha: false,
       powerPreference: "high-performance",
     });
+    if (!rendererResult.ok) {
+      setWebglFault(rendererResult.fault);
+      return;
+    }
+
+    const renderer = rendererResult.renderer;
+    setWebglFault(null);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(initW, initH);
     renderer.setClearColor(0x09090b, 1);
@@ -253,8 +272,13 @@ export function CombatSandboxStage({
 
     let rafId = 0;
     let lastTime = performance.now();
+    let isContextLost = false;
 
     const loop = (now: number) => {
+      if (isContextLost) {
+        rafId = 0;
+        return;
+      }
       rafId = requestAnimationFrame(loop);
       const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
@@ -280,20 +304,36 @@ export function CombatSandboxStage({
     };
     rafId = requestAnimationFrame(loop);
 
+    const unbindContextEvents = bindWebGLContextEvents(renderer.domElement, {
+      onContextLost: () => {
+        isContextLost = true;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        setWebglFault({ reason: "context-lost" });
+      },
+      onContextRestored: () => {
+        isContextLost = false;
+        setWebglFault(null);
+        setRendererEpoch((prev) => prev + 1);
+      },
+    });
+
     return () => {
-      cancelAnimationFrame(rafId);
+      unbindContextEvents();
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+      }
       ro.disconnect();
       host.removeEventListener("pointerdown", handleClick);
       controller.dispose();
       controllerRef.current = null;
       cameraRef.current = null;
       streetStage.dispose();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === host) {
-        host.removeChild(renderer.domElement);
-      }
+      disposeWebGLRenderer(renderer, host);
     };
-  }, [setForegroundSignal, setSelectedUnitId]);
+  }, [setForegroundSignal, setSelectedUnitId, rendererEpoch]);
 
   useEffect(() => {
     controllerRef.current?.syncState({
@@ -313,6 +353,7 @@ export function CombatSandboxStage({
     displayEvents,
     selectedUnitId,
     playbackSpeed,
+    rendererEpoch,
   ]);
 
   return (
@@ -324,6 +365,13 @@ export function CombatSandboxStage({
         playerMaxHp={playerMaxHp}
         bottomOffsetPx={24}
       />
+      {webglFault && (
+        <WebGLFallbackCard
+          variant="combat"
+          reason={webglFault.reason}
+          onRetry={handleRetryWebGL}
+        />
+      )}
     </div>
   );
 }

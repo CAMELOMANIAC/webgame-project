@@ -19,6 +19,7 @@ import {
   unacknowledgedRaidResultsAtom,
 } from "@/atoms/raidAtom";
 import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
+import { WebGLCanvasErrorBoundary } from "@/components/common/WebGLCanvasErrorBoundary";
 import { page } from "@/styles/theme.css";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import { lastRaidSummaryKey } from "@/utils/hooks/raidSessionUtils";
@@ -151,9 +152,11 @@ function RaidResultRoute() {
   return (
     <div className={styles.outroRoot}>
       {playOutro && (
-        <Suspense fallback={null}>
-          <RaidOutroBackdrop result={result} stage={stage} onSkip={skip} />
-        </Suspense>
+        <WebGLCanvasErrorBoundary variant="silent">
+          <Suspense fallback={null}>
+            <RaidOutroBackdrop result={result} stage={stage} onSkip={skip} />
+          </Suspense>
+        </WebGLCanvasErrorBoundary>
       )}
       <div
         className={page}

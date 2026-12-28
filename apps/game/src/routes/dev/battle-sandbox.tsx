@@ -27,6 +27,7 @@ import {
 } from "@/atoms/globalAtom";
 import CombatLog from "@/components/combat/CombatLog";
 import { CombatSandboxStage } from "@/components/combat/CombatSandboxStage";
+import { WebGLCanvasErrorBoundary } from "@/components/common/WebGLCanvasErrorBoundary";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import { EMPTY_BATTLE_EVENTS } from "@/utils/battleTimelineIndex";
 import { useBattleData } from "@/utils/hooks/useBattleData";
@@ -464,12 +465,14 @@ function BattleSandboxContent() {
           </div>
         </header>
 
-        <CombatSandboxStage
-          battleLog={battleLog}
-          characterId={PLAYER_ID}
-          playerHp={playerVitals.hp}
-          playerMaxHp={playerVitals.maxHp}
-        />
+        <WebGLCanvasErrorBoundary variant="combat">
+          <CombatSandboxStage
+            battleLog={battleLog}
+            characterId={PLAYER_ID}
+            playerHp={playerVitals.hp}
+            playerMaxHp={playerVitals.maxHp}
+          />
+        </WebGLCanvasErrorBoundary>
       </div>
     );
   }
