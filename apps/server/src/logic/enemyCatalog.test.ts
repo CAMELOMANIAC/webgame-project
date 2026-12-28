@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   type BattleCombatant,
   ENEMY_ARCHETYPES,
+  type EnemyArchetype,
   findEnemyArchetypesByDropId,
   findWeaponDropDistricts,
   getCatalogItemById,
@@ -11,6 +12,7 @@ import {
   resolveEnemyArchetypeWeapons,
   resolveEnemyRewardIds,
   resolveEnemyTier,
+  scaleEnemyArchetypeForTime,
   selectEnemyArchetype,
   STORY_BUILDING_EVENTS,
 } from "@webgame/types";
@@ -422,13 +424,11 @@ function buildTestPlayer(weaponIds: readonly string[]): BattleCombatant {
   };
 }
 
-function runEnemyMatchup(
-  archetypeId: string,
+function runArchetypeMatchup(
+  archetype: EnemyArchetype,
   weaponIds: readonly string[],
   runs = 20,
 ): { winRate: number; avgTicks: number; overloadCount: number } {
-  const archetype = getEnemyArchetypeById(archetypeId);
-  assert.ok(archetype, `Unknown archetype: ${archetypeId}`);
   const enemyTemplate: BattleCombatant = {
     id: `npc:${archetype.id}`,
     displayName: archetype.name,
@@ -462,6 +462,16 @@ function runEnemyMatchup(
     avgTicks: totalTicks / runs,
     overloadCount,
   };
+}
+
+function runEnemyMatchup(
+  archetypeId: string,
+  weaponIds: readonly string[],
+  runs = 20,
+): { winRate: number; avgTicks: number; overloadCount: number } {
+  const archetype = getEnemyArchetypeById(archetypeId);
+  assert.ok(archetype, `Unknown archetype: ${archetypeId}`);
+  return runArchetypeMatchup(archetype, weaponIds, runs);
 }
 
 test("전 티어 27종 아키타입은 표준 로드아웃 기준 목표 TTK 밴드 진입률 80% 이상과 T0·T1 목표 틱을 충족한다", () => {
@@ -575,6 +585,18 @@ test("Tier 2~5 주요 벽·교착 아키타입은 일반 및 비메타 4~5슬롯
     ],
     5: [
       {
+        name: "Std4-T5",
+        weaponIds: ["eq-log-t2a", "eq-cul-t2a", "mat-tape", "mat-wire"],
+      },
+      {
+        name: "Com4-T5",
+        weaponIds: ["eq-com-t2a", "eq-com-t2b", "mat-lens", "mat-battery"],
+      },
+      {
+        name: "Pub4-T5",
+        weaponIds: ["eq-pub-t2a", "eq-pub-t2b", "mat-titanium", "mat-wire"],
+      },
+      {
         name: "Std-T5",
         weaponIds: [
           "eq-log-t2a",
@@ -616,6 +638,7 @@ test("Tier 2~5 주요 벽·교착 아키타입은 일반 및 비메타 4~5슬롯
     "npc-med-t4",
     "npc-patrol-late",
     "npc-ind-juggernaut",
+    "npc-inf-architect",
     "npc-med-swarm",
   ] as const;
 
@@ -625,16 +648,42 @@ test("Tier 2~5 주요 벽·교착 아키타입은 일반 및 비메타 4~5슬롯
     const loadouts = alternativeLoadoutsByTier[archetype.tier]!;
 
     for (const loadout of loadouts) {
-      const stats = runEnemyMatchup(archetypeId, loadout.weaponIds, 20);
-      assert.ok(
-        stats.winRate > 0,
-        `${archetypeId} vs ${loadout.name} hit 0% wipe wall`,
-      );
+      const stats = runArchetypeMatchup(archetype, loadout.weaponIds, 20);
+      const minWinRate = archetype.tier === 5 ? 0.4 : 0;
+      if (minWinRate > 0) {
+        assert.ok(
+          stats.winRate >= minWinRate,
+          `${archetypeId} vs ${loadout.name} winRate=${stats.winRate} should be >= ${minWinRate}`,
+        );
+      } else {
+        assert.ok(
+          stats.winRate > 0,
+          `${archetypeId} vs ${loadout.name} hit 0% wipe wall`,
+        );
+      }
       assert.equal(
         stats.overloadCount,
         0,
         `${archetypeId} vs ${loadout.name} stalled into 40-tick overload (avgTicks=${stats.avgTicks.toFixed(1)})`,
       );
+
+      if (archetype.tier === 5) {
+        const scaled330 = scaleEnemyArchetypeForTime(archetype, 330);
+        const scaledStats = runArchetypeMatchup(
+          scaled330,
+          loadout.weaponIds,
+          20,
+        );
+        assert.ok(
+          scaledStats.winRate >= 0.4,
+          `${archetypeId}@330m (hp=${scaled330.hp}) vs ${loadout.name} winRate=${scaledStats.winRate} should be >= 0.4`,
+        );
+        assert.equal(
+          scaledStats.overloadCount,
+          0,
+          `${archetypeId}@330m (hp=${scaled330.hp}) vs ${loadout.name} stalled into 40-tick overload (avgTicks=${scaledStats.avgTicks.toFixed(1)})`,
+        );
+      }
     }
   }
 });
