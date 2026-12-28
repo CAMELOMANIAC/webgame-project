@@ -16,6 +16,8 @@ import {
 } from "@webgame/types";
 import {
   MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  MAX_HASTE_OVERFLOW_CRIT_BONUS,
+  MAX_HASTE_OVERFLOW_DAMAGE_BONUS,
   MAX_TOTAL_COMBATANTS,
   MAX_TOTAL_SUMMONS_PER_BATTLE,
   simulateBattle,
@@ -4858,6 +4860,204 @@ test("이미 발동한 무기에 쿨다운 0을 초과하는 가속(hasteTicks)�
     .map((ev) => (ev.type === "DAMAGE" ? ev.amount : 0));
 
   assert.deepEqual(fastGunDamages, [10, 14]);
+});
+
+test("여러 틱에 걸쳐 가속 초과가 누적되어도 무기당 피해(+6)와 치명타(+0.24) 보너스 총합 상한을 넘지 않고 발동 후 0으로 초기화된다", () => {
+  const runScenario = (randomValue: number, maxTicks: number) =>
+    simulateBattle(
+      [
+        player("p", "A", {
+          hp: 200,
+          maxHp: 200,
+          stamina: 100,
+          maxStamina: 100,
+          staminaRegen: 20,
+          weapons: [
+            weapon({
+              id: "main-gun",
+              damage: 10,
+              staminaCost: 0,
+              cooldownTicks: 1,
+              tags: ["RANGED", "FIREARM"],
+            }),
+            weapon({
+              id: "haste-buffer-1",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+              },
+            }),
+            weapon({
+              id: "haste-buffer-2",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+              },
+            }),
+            weapon({
+              id: "haste-buffer-3",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+              },
+            }),
+            null,
+            null,
+          ],
+        }),
+        player("dummy", "B", {
+          hp: 500,
+          maxHp: 500,
+        }),
+      ],
+      { random: () => randomValue, maxTicks },
+    );
+
+  const extractDamageEvents = (log: ReturnType<typeof simulateBattle>) =>
+    log.timeline
+      .flatMap((entry) => entry.events)
+      .filter(
+        (ev): ev is Extract<BattleEvent, { type: "DAMAGE" }> =>
+          ev.type === "DAMAGE" && ev.targetId === "dummy",
+      );
+
+  // Tick 1: main-gun fires (10). Ticks 2-4: 3 buffers apply 2 overflow ticks each (total 6 overflow ticks),
+  // capped at +MAX_HASTE_OVERFLOW_DAMAGE_BONUS (+6) and +MAX_HASTE_OVERFLOW_CRIT_BONUS (+0.24).
+  // Tick 5: main-gun fires with 10 + 6 = 16 damage and resets haste bonuses to 0.
+  // Tick 6: main-gun fires again with base 10 damage (no leftover haste bonus).
+  const nonCritHits = extractDamageEvents(runScenario(0.9, 6));
+  assert.deepEqual(
+    nonCritHits.map((ev) => ev.amount),
+    [10, 10 + MAX_HASTE_OVERFLOW_DAMAGE_BONUS, 10],
+  );
+
+  // Base crit 0.1 + capped haste overflow crit 0.24 = 0.34.
+  // Roll 0.33 crits only on the boosted 2nd hit, not on the 1st or post-reset 3rd hit.
+  const justBelowCapCritHits = extractDamageEvents(runScenario(0.33, 6));
+  assert.deepEqual(
+    justBelowCapCritHits.map((ev) => Boolean(ev.isCritical)),
+    [false, true, false],
+  );
+
+  // Roll 0.35 must NOT crit because cumulative haste overflow crit is capped at 0.24 (total 0.34).
+  const justAboveCapCritHits = extractDamageEvents(runScenario(0.35, 5));
+  assert.deepEqual(
+    justAboveCapCritHits.map((ev) => Boolean(ev.isCritical)),
+    [false, false],
+  );
+  assert.equal(MAX_HASTE_OVERFLOW_CRIT_BONUS, 0.24);
+});
+
+test("가속 초과 상한이 적용되어도 일반 SYNERGY 피해·치명타 보너스는 잘리지 않고 독립적으로 합산된다", () => {
+  const runScenario = (randomValue: number) =>
+    simulateBattle(
+      [
+        player("p", "A", {
+          hp: 200,
+          maxHp: 200,
+          stamina: 100,
+          maxStamina: 100,
+          staminaRegen: 20,
+          weapons: [
+            weapon({
+              id: "main-gun",
+              damage: 10,
+              staminaCost: 0,
+              cooldownTicks: 1,
+              tags: ["RANGED", "FIREARM"],
+            }),
+            weapon({
+              id: "haste-buffer-1",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+              },
+            }),
+            weapon({
+              id: "haste-buffer-2",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+              },
+            }),
+            weapon({
+              id: "synergy-buffer",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+                damageBonus: 5,
+                critChanceBonus: 0.2,
+              },
+            }),
+            null,
+            null,
+          ],
+        }),
+        player("dummy", "B", {
+          hp: 500,
+          maxHp: 500,
+        }),
+      ],
+      { random: () => randomValue, maxTicks: 5 },
+    );
+
+  const extractDamageEvents = (log: ReturnType<typeof simulateBattle>) =>
+    log.timeline
+      .flatMap((entry) => entry.events)
+      .filter(
+        (ev): ev is Extract<BattleEvent, { type: "DAMAGE" }> =>
+          ev.type === "DAMAGE" && ev.targetId === "dummy",
+      );
+
+  // Tick 5: base 10 + capped haste overflow 6 + SYNERGY damageBonus 5 = 21.
+  const nonCritHits = extractDamageEvents(runScenario(0.9));
+  assert.deepEqual(
+    nonCritHits.map((ev) => ev.amount),
+    [10, 10 + MAX_HASTE_OVERFLOW_DAMAGE_BONUS + 5],
+  );
+
+  // Total critChance = base 0.1 + capped haste overflow 0.24 + SYNERGY critChanceBonus 0.2 = 0.54.
+  const belowCombinedCrit = extractDamageEvents(runScenario(0.53));
+  assert.deepEqual(
+    belowCombinedCrit.map((ev) => Boolean(ev.isCritical)),
+    [false, true],
+  );
+
+  const aboveCombinedCrit = extractDamageEvents(runScenario(0.55));
+  assert.deepEqual(
+    aboveCombinedCrit.map((ev) => Boolean(ev.isCritical)),
+    [false, false],
+  );
 });
 
 test("대규모 소환수·반응형·상태이상 고정 시드 전투가 최적화 기준선 BattleLog 스냅샷과 완전히 일치한다", () => {

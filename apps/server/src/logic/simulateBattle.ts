@@ -66,6 +66,8 @@ interface SimWeapon extends Omit<WeaponData, "tags"> {
   reactiveProcsThisTick: number;
   pendingDamageBonus: number;
   pendingCritBonus: number;
+  pendingHasteDamageBonus: number;
+  pendingHasteCritBonus: number;
   pendingShieldBonus: number;
   pendingModifiers: SlotModifier[];
   rampStacks: number;
@@ -92,13 +94,15 @@ function applyHasteToWeapon(targetWeapon: SimWeapon, hasteTicks: number): void {
     targetWeapon.damage > 0 &&
     targetWeapon.activationCount > 0
   ) {
-    targetWeapon.pendingDamageBonus += Math.min(
+    targetWeapon.pendingHasteDamageBonus = Math.min(
       MAX_HASTE_OVERFLOW_DAMAGE_BONUS,
-      overflow * HASTE_OVERFLOW_DAMAGE_PER_TICK,
+      targetWeapon.pendingHasteDamageBonus +
+        overflow * HASTE_OVERFLOW_DAMAGE_PER_TICK,
     );
-    targetWeapon.pendingCritBonus = Math.min(
-      targetWeapon.pendingCritBonus + MAX_HASTE_OVERFLOW_CRIT_BONUS,
-      targetWeapon.pendingCritBonus + overflow * HASTE_OVERFLOW_CRIT_PER_TICK,
+    targetWeapon.pendingHasteCritBonus = Math.min(
+      MAX_HASTE_OVERFLOW_CRIT_BONUS,
+      targetWeapon.pendingHasteCritBonus +
+        overflow * HASTE_OVERFLOW_CRIT_PER_TICK,
     );
   }
 }
@@ -536,6 +540,8 @@ export function simulateBattle(
         reactiveProcsThisTick: 0,
         pendingDamageBonus: 0,
         pendingCritBonus: 0,
+        pendingHasteDamageBonus: 0,
+        pendingHasteCritBonus: 0,
         pendingShieldBonus: 0,
         pendingModifiers: [],
         rampStacks: 0,
@@ -1327,8 +1333,12 @@ export function simulateBattle(
         const echoMod = consumeSlotModifier(weapon.pendingModifiers, "ECHO");
         const pendingDamageBonus = weapon.pendingDamageBonus;
         const pendingCritBonus = weapon.pendingCritBonus;
+        const pendingHasteDamageBonus = weapon.pendingHasteDamageBonus;
+        const pendingHasteCritBonus = weapon.pendingHasteCritBonus;
         weapon.pendingDamageBonus = 0;
         weapon.pendingCritBonus = 0;
+        weapon.pendingHasteDamageBonus = 0;
+        weapon.pendingHasteCritBonus = 0;
 
         queuedOffenseActions.push(() => {
           const target = findTarget(actor, weapon, simPlayers, random);
@@ -1388,6 +1398,7 @@ export function simulateBattle(
           let attackDamage =
             baseDamage +
             pendingDamageBonus +
+            pendingHasteDamageBonus +
             interruptBonusDamage +
             summonAliveMeleeBonus +
             summonAliveRangedBonus;
@@ -1470,7 +1481,8 @@ export function simulateBattle(
               foodCritBonus +
               (actor.geneCritChanceBonus ?? 0) +
               selfCritBonus +
-              pendingCritBonus,
+              pendingCritBonus +
+              pendingHasteCritBonus,
           );
 
           const shieldPierce = Math.max(
@@ -1700,6 +1712,8 @@ export function simulateBattle(
               reactiveProcsThisTick: 0,
               pendingDamageBonus: 0,
               pendingCritBonus: 0,
+              pendingHasteDamageBonus: 0,
+              pendingHasteCritBonus: 0,
               pendingShieldBonus: 0,
               pendingModifiers: [],
               rampStacks: 0,
