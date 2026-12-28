@@ -1105,3 +1105,127 @@ test("CORS는 프로젝트 범위로 제한된 CORS_ALLOWED_ORIGIN_PATTERNS를 �
     undefined,
   );
 });
+
+test("백그라운드 스케줄러는 runMarketMaintenance 지연 중에도 expireRaidBattles를 독립 주기로 계속 실행하고 onClose에서 두 작업을 모두 대기한다", async () => {
+  const database = createTestDb();
+  let disconnectCalledAt: number | null = null;
+  let marketFinishedAt: number | null = null;
+  let raidFinishedAt: number | null = null;
+  const originalDisconnect = database.$disconnect.bind(database);
+  Reflect.set(database, "$disconnect", async () => {
+    disconnectCalledAt = Date.now();
+    await originalDisconnect();
+  });
+
+  let raidCalls = 0;
+  let raidInFlight = 0;
+  let maxRaidInFlight = 0;
+  let marketCalls = 0;
+  let marketInFlight = 0;
+  let maxMarketInFlight = 0;
+
+  let releaseMarket!: () => void;
+  let marketStarted!: () => void;
+  const marketStartedPromise = new Promise<void>((resolve) => {
+    marketStarted = resolve;
+  });
+  const marketHold = new Promise<void>((resolve) => {
+    releaseMarket = resolve;
+  });
+
+  let releaseFinalRaid: (() => void) | undefined;
+  let holdNextRaid = false;
+  let finalRaidStarted!: () => void;
+  const finalRaidStartedPromise = new Promise<void>((resolve) => {
+    finalRaidStarted = resolve;
+  });
+
+  const app = buildApp({
+    database,
+    logger: false,
+    raidExpiryIntervalMs: 25,
+    marketMaintenanceIntervalMs: 40,
+    expireRaidBattlesFn: async () => {
+      raidCalls += 1;
+      raidInFlight += 1;
+      maxRaidInFlight = Math.max(maxRaidInFlight, raidInFlight);
+      try {
+        if (holdNextRaid) {
+          holdNextRaid = false;
+          finalRaidStarted();
+          await new Promise<void>((resolve) => {
+            releaseFinalRaid = resolve;
+          });
+        }
+      } finally {
+        raidInFlight -= 1;
+        raidFinishedAt = Date.now();
+      }
+    },
+    runMarketMaintenanceFn: async () => {
+      marketCalls += 1;
+      marketInFlight += 1;
+      maxMarketInFlight = Math.max(maxMarketInFlight, marketInFlight);
+      try {
+        if (marketCalls === 1) {
+          marketStarted();
+          await marketHold;
+        }
+        return { settledCount: 0, replenishedCount: 0 };
+      } finally {
+        marketInFlight -= 1;
+        marketFinishedAt = Date.now();
+      }
+    },
+  });
+
+  await app.listen({ port: 0, host: "127.0.0.1" });
+
+  // 1) runMarketMaintenance가 시작되어 블로킹 상태에 진입한다.
+  await marketStartedPromise;
+  const raidCallsWhenMarketStarted = raidCalls;
+
+  // 2) runMarketMaintenance가 계속 지연되는 동안에도 expireRaidBattles는 여러 번 실행되어야 한다.
+  await new Promise((resolve) => setTimeout(resolve, 140));
+  const raidCallsDuringMarketDelay = raidCalls - raidCallsWhenMarketStarted;
+  assert.ok(
+    raidCallsDuringMarketDelay >= 3,
+    `Expected expireRaidBattles to keep firing during market delay, got ${raidCallsDuringMarketDelay} calls`,
+  );
+  // runMarketMaintenance는 자체 가드로 중첩 실행되지 않아야 한다.
+  assert.equal(marketCalls, 1);
+  assert.equal(maxMarketInFlight, 1);
+  assert.equal(maxRaidInFlight, 1);
+
+  // 3) 두 작업이 모두 진행 중인 상태에서 app.close()를 호출하면 두 작업 완료 후 $disconnect가 실행된다.
+  holdNextRaid = true;
+  await finalRaidStartedPromise;
+
+  const closePromise = app.close();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(
+    disconnectCalledAt,
+    null,
+    "진행 중인 백그라운드 작업이 끝나기 전에 $disconnect가 호출되면 안 된다",
+  );
+
+  releaseFinalRaid?.();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(
+    disconnectCalledAt,
+    null,
+    "marketMaintenanceCheck가 끝나기 전에 $disconnect가 호출되면 안 된다",
+  );
+
+  releaseMarket();
+  await closePromise;
+
+  assert.notEqual(disconnectCalledAt, null);
+  assert.notEqual(marketFinishedAt, null);
+  assert.notEqual(raidFinishedAt, null);
+  assert.ok(
+    disconnectCalledAt! >= marketFinishedAt! &&
+      disconnectCalledAt! >= raidFinishedAt!,
+    "onClose는 raidExpiryCheck와 marketMaintenanceCheck 완료 후 database.$disconnect()를 호출해야 한다",
+  );
+});
