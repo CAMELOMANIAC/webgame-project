@@ -1,21 +1,31 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import {
-  CRAFTING_MATERIALS,
-  swapEquipmentBackpack,
-} from "@webgame/types";
+import { CRAFTING_MATERIALS, swapEquipmentBackpack } from "@webgame/types";
 import { buildApp } from "../app";
-import { createDatabase } from "../db";
 import {
+  characters,
+  createDatabase,
+  type DbOrTx,
+  raidInventoryItems,
+  type StashItem,
+  stashItems,
+} from "../db";
+import {
+  calculateInventoryWeight,
   computeRetryBackoffMs,
   countItems,
   equipItem,
   EquipItemSchema,
   InventoryError,
+  mergeManyIntoStash,
   MoveItemSchema,
+  putManyInBackpack,
   reconcileLoadoutWithStash,
   SlotsSchema,
+  type Tx,
+  unequipOtherCharactersEquipment,
   withInventoryTransaction,
+  writeStashQuantities,
 } from "./inventory";
 
 function createTestDb() {
@@ -276,12 +286,7 @@ test("배치 정산은 캐릭터와 창고의 총 수량을 보존하고 초과 
   assert.equal(storedToStash.get("medkit"), 3);
 
   assert.throws(
-    () =>
-      reconcileLoadoutWithStash(
-        pool,
-        stashCounts,
-        new Map([["rifle", 3]]),
-      ),
+    () => reconcileLoadoutWithStash(pool, stashCounts, new Map([["rifle", 3]])),
     InventoryError,
   );
 });
@@ -369,7 +374,14 @@ test("MATERIAL 아이템도 장착 슬롯 스왑과 서버 장착 API에서 정�
             findFirst: async () => undefined,
             findMany: async () =>
               equipped
-                ? [{ id: "cw-1", slotIndex: 0, weaponMasterId: mat.id, weaponMaster: mat }]
+                ? [
+                    {
+                      id: "cw-1",
+                      slotIndex: 0,
+                      weaponMasterId: mat.id,
+                      weaponMaster: mat,
+                    },
+                  ]
                 : [],
           },
           raidInventoryItems: {
@@ -404,4 +416,529 @@ test("MATERIAL 아이템도 장착 슬롯 스왑과 서버 장착 API에서 정�
     weaponMasterId: mat.id,
   });
   assert.deepEqual(result, { status: "success", weight: mat.weight });
+});
+
+interface MockQueryCounts {
+  stashFindMany: number;
+  stashInsert: number;
+  stashUpdate: number;
+  stashDelete: number;
+  backpackFindMany: number;
+  backpackInsert: number;
+  backpackUpdate: number;
+  characterUpdate: number;
+}
+
+function createStashMockTx(initialRows: StashItem[]) {
+  const counts: MockQueryCounts = {
+    stashFindMany: 0,
+    stashInsert: 0,
+    stashUpdate: 0,
+    stashDelete: 0,
+    backpackFindMany: 0,
+    backpackInsert: 0,
+    backpackUpdate: 0,
+    characterUpdate: 0,
+  };
+  const insertedBatches: unknown[][] = [];
+  const updatedTables: unknown[] = [];
+  const deletedTables: unknown[] = [];
+
+  const tx = {
+    query: {
+      stashItems: {
+        findMany: async () => {
+          counts.stashFindMany++;
+          return [...initialRows].sort((a, b) =>
+            a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+          );
+        },
+      },
+    },
+    insert: (table: unknown) => ({
+      values: async (rows: unknown) => {
+        if (table === stashItems) {
+          counts.stashInsert++;
+          insertedBatches.push(Array.isArray(rows) ? rows : [rows]);
+        }
+      },
+    }),
+    update: (table: unknown) => ({
+      set: (values: unknown) => ({
+        where: async (whereClause: unknown) => {
+          if (table === stashItems) {
+            counts.stashUpdate++;
+            updatedTables.push({ values, whereClause });
+          }
+        },
+      }),
+    }),
+    delete: (table: unknown) => ({
+      where: async (whereClause: unknown) => {
+        if (table === stashItems) {
+          counts.stashDelete++;
+          deletedTables.push({ whereClause });
+        }
+      },
+    }),
+  };
+
+  return {
+    tx: tx as unknown as DbOrTx,
+    counts,
+    insertedBatches,
+    updatedTables,
+    deletedTables,
+  };
+}
+
+test("writeStashQuantities와 mergeManyIntoStash는 빈 입력에서 쿼리를 실행하지 않고 중복 행 병합·검증·O(1) 쿼리를 보장한다", async () => {
+  // 빈 입력은 쿼리 0회
+  const emptyMock = createStashMockTx([]);
+  await writeStashQuantities(emptyMock.tx, "u1", new Map());
+  await mergeManyIntoStash(emptyMock.tx, "u1", []);
+  assert.equal(emptyMock.counts.stashFindMany, 0);
+  assert.equal(emptyMock.counts.stashInsert, 0);
+  assert.equal(emptyMock.counts.stashUpdate, 0);
+  assert.equal(emptyMock.counts.stashDelete, 0);
+
+  // 레거시 중복 행(b > a) 병합 + 배치 내 중복 weaponMasterId 합산 + 신규 삽입
+  const dupMock = createStashMockTx([
+    { id: "row-b", userId: "u1", weaponMasterId: "wpn-1", quantity: 3 },
+    { id: "row-a", userId: "u1", weaponMasterId: "wpn-1", quantity: 2 },
+    { id: "row-c", userId: "u1", weaponMasterId: "wpn-2", quantity: 4 },
+  ]);
+  await mergeManyIntoStash(dupMock.tx, "u1", [
+    { weaponMasterId: "wpn-1", quantity: 1 },
+    { weaponMasterId: "wpn-1", quantity: 4 },
+    { weaponMasterId: "wpn-2", quantity: 2 },
+    { weaponMasterId: "wpn-3", quantity: 5 },
+  ]);
+  assert.equal(dupMock.counts.stashFindMany, 1);
+  assert.equal(dupMock.counts.stashUpdate, 1);
+  assert.equal(dupMock.counts.stashInsert, 1);
+  assert.equal(dupMock.counts.stashDelete, 1);
+  assert.deepEqual(dupMock.insertedBatches, [
+    [{ userId: "u1", weaponMasterId: "wpn-3", quantity: 5 }],
+  ]);
+
+  // writeStashQuantities에서 quantity=0은 기존 행 삭제, 기존 행 갱신, 신규 행 삽입을 각각 1회 배치로 처리
+  const zeroMock = createStashMockTx([
+    { id: "row-a", userId: "u1", weaponMasterId: "wpn-zero", quantity: 2 },
+    { id: "row-b", userId: "u1", weaponMasterId: "wpn-zero", quantity: 3 },
+    { id: "row-c", userId: "u1", weaponMasterId: "wpn-keep", quantity: 1 },
+  ]);
+  await writeStashQuantities(
+    zeroMock.tx,
+    "u1",
+    new Map([
+      ["wpn-zero", 0],
+      ["wpn-keep", 7],
+      ["wpn-new", 4],
+    ]),
+  );
+  assert.equal(zeroMock.counts.stashFindMany, 1);
+  assert.equal(zeroMock.counts.stashUpdate, 1);
+  assert.equal(zeroMock.counts.stashInsert, 1);
+  assert.equal(zeroMock.counts.stashDelete, 1);
+  assert.deepEqual(zeroMock.insertedBatches, [
+    [{ userId: "u1", weaponMasterId: "wpn-new", quantity: 4 }],
+  ]);
+
+  // 0 이하 수량 및 2147483647 오버플로는 쓰기 전 InventoryError
+  const invalidMock = createStashMockTx([
+    {
+      id: "row-1",
+      userId: "u1",
+      weaponMasterId: "wpn-1",
+      quantity: 2147483647,
+    },
+  ]);
+  await assert.rejects(
+    () =>
+      mergeManyIntoStash(invalidMock.tx, "u1", [
+        { weaponMasterId: "wpn-2", quantity: 0 },
+      ]),
+    InventoryError,
+  );
+  await assert.rejects(
+    () =>
+      mergeManyIntoStash(invalidMock.tx, "u1", [
+        { weaponMasterId: "wpn-2", quantity: -3 },
+      ]),
+    InventoryError,
+  );
+  await assert.rejects(
+    () =>
+      mergeManyIntoStash(invalidMock.tx, "u1", [
+        { weaponMasterId: "wpn-1", quantity: 1 },
+      ]),
+    InventoryError,
+  );
+  assert.equal(invalidMock.counts.stashInsert, 0);
+  assert.equal(invalidMock.counts.stashUpdate, 0);
+  assert.equal(invalidMock.counts.stashDelete, 0);
+
+  // 아이템 수가 2개 → 20개로 늘어도 쿼리 수는 O(1) 상수 유지
+  const measureMergeQueries = async (count: number) => {
+    const existing: StashItem[] = Array.from({ length: count }, (_, idx) => ({
+      id: `row-${idx}`,
+      userId: "u1",
+      weaponMasterId: `existing-${idx}`,
+      quantity: 1,
+    }));
+    const m = createStashMockTx(existing);
+    const entries = [
+      ...Array.from({ length: count }, (_, idx) => ({
+        weaponMasterId: `existing-${idx}`,
+        quantity: 2,
+      })),
+      ...Array.from({ length: count }, (_, idx) => ({
+        weaponMasterId: `new-${idx}`,
+        quantity: 3,
+      })),
+    ];
+    await mergeManyIntoStash(m.tx, "u1", entries);
+    return m.counts;
+  };
+  const smallCounts = await measureMergeQueries(2);
+  const largeCounts = await measureMergeQueries(20);
+  assert.deepEqual(largeCounts, smallCounts);
+  assert.equal(largeCounts.stashFindMany, 1);
+  assert.equal(largeCounts.stashUpdate, 1);
+  assert.equal(largeCounts.stashInsert, 1);
+});
+
+test("putManyInBackpack은 입력 순서대로 슬롯을 할당하고 검증·O(1) 배치 쿼리를 유지한다", async () => {
+  const createBackpackMock = (
+    existing: {
+      id: string;
+      characterId: string;
+      weaponMasterId: string;
+      slotIndex: number;
+      quantity: number;
+    }[],
+  ) => {
+    const counts = { findMany: 0, update: 0, insert: 0 };
+    const insertedRows: {
+      characterId: string;
+      weaponMasterId: string;
+      slotIndex: number;
+      quantity: number;
+    }[] = [];
+    const tx = {
+      query: {
+        raidInventoryItems: {
+          findMany: async () => {
+            counts.findMany++;
+            return [...existing].sort((a, b) => a.slotIndex - b.slotIndex);
+          },
+        },
+      },
+      update: (table: unknown) => ({
+        set: () => ({
+          where: async () => {
+            if (table === raidInventoryItems) counts.update++;
+          },
+        }),
+      }),
+      insert: (table: unknown) => ({
+        values: async (rows: unknown) => {
+          if (table === raidInventoryItems) {
+            counts.insert++;
+            const list = Array.isArray(rows) ? rows : [rows];
+            for (const row of list) {
+              insertedRows.push(
+                row as {
+                  characterId: string;
+                  weaponMasterId: string;
+                  slotIndex: number;
+                  quantity: number;
+                },
+              );
+            }
+          }
+        },
+      }),
+    };
+    return { tx: tx as unknown as Tx, counts, insertedRows };
+  };
+
+  // 빈 입력은 쿼리 0회
+  const emptyMock = createBackpackMock([]);
+  await putManyInBackpack(emptyMock.tx, "c1", []);
+  assert.equal(emptyMock.counts.findMany, 0);
+  assert.equal(emptyMock.counts.update, 0);
+  assert.equal(emptyMock.counts.insert, 0);
+
+  // 기존 슬롯 [0, 2] 점유 상태에서 기존 스택 갱신 + 신규 스택 빈 슬롯(1, 3) 순서 할당
+  const slotMock = createBackpackMock([
+    {
+      id: "inv-0",
+      characterId: "c1",
+      weaponMasterId: "existing-a",
+      slotIndex: 0,
+      quantity: 2,
+    },
+    {
+      id: "inv-2",
+      characterId: "c1",
+      weaponMasterId: "existing-b",
+      slotIndex: 2,
+      quantity: 1,
+    },
+  ]);
+  await putManyInBackpack(slotMock.tx, "c1", [
+    { weaponMasterId: "new-first", quantity: 2 },
+    { weaponMasterId: "existing-a", quantity: 3 },
+    { weaponMasterId: "new-first", quantity: 1 },
+    { weaponMasterId: "new-second", quantity: 4 },
+    { weaponMasterId: "existing-b", quantity: 2 },
+  ]);
+  assert.equal(slotMock.counts.findMany, 1);
+  assert.equal(slotMock.counts.update, 1);
+  assert.equal(slotMock.counts.insert, 1);
+  assert.deepEqual(slotMock.insertedRows, [
+    {
+      characterId: "c1",
+      weaponMasterId: "new-first",
+      slotIndex: 1,
+      quantity: 3,
+    },
+    {
+      characterId: "c1",
+      weaponMasterId: "new-second",
+      slotIndex: 3,
+      quantity: 4,
+    },
+  ]);
+
+  // 0 이하·오버플로는 쓰기 전에 InventoryError
+  const overflowMock = createBackpackMock([
+    {
+      id: "inv-0",
+      characterId: "c1",
+      weaponMasterId: "existing-a",
+      slotIndex: 0,
+      quantity: 2147483647,
+    },
+  ]);
+  await assert.rejects(
+    () =>
+      putManyInBackpack(overflowMock.tx, "c1", [
+        { weaponMasterId: "new-item", quantity: 0 },
+      ]),
+    InventoryError,
+  );
+  await assert.rejects(
+    () =>
+      putManyInBackpack(overflowMock.tx, "c1", [
+        { weaponMasterId: "existing-a", quantity: 1 },
+      ]),
+    InventoryError,
+  );
+  assert.equal(overflowMock.counts.update, 0);
+  assert.equal(overflowMock.counts.insert, 0);
+
+  // 아이템 수가 2개 → 20개로 늘어도 O(1) 상수 쿼리 유지
+  const measureBackpack = async (count: number) => {
+    const existing = Array.from({ length: count }, (_, idx) => ({
+      id: `inv-${idx}`,
+      characterId: "c1",
+      weaponMasterId: `exist-${idx}`,
+      slotIndex: idx * 2,
+      quantity: 1,
+    }));
+    const m = createBackpackMock(existing);
+    const entries = [
+      ...Array.from({ length: count }, (_, idx) => ({
+        weaponMasterId: `exist-${idx}`,
+        quantity: 2,
+      })),
+      ...Array.from({ length: count }, (_, idx) => ({
+        weaponMasterId: `fresh-${idx}`,
+        quantity: 1,
+      })),
+    ];
+    await putManyInBackpack(m.tx, "c1", entries);
+    return m.counts;
+  };
+  assert.deepEqual(await measureBackpack(20), await measureBackpack(2));
+});
+
+test("readInventorySnapshot은 characterWeapons와 raidInventoryItems 조회를 병렬 실행한다", async () => {
+  let weaponsStarted = false;
+  let backpackStarted = false;
+  let resolveWeapons!: (rows: unknown[]) => void;
+  let resolveBackpack!: (rows: unknown[]) => void;
+
+  const tx = {
+    query: {
+      characterWeapons: {
+        findMany: () => {
+          weaponsStarted = true;
+          return new Promise<unknown[]>((resolve) => {
+            resolveWeapons = resolve;
+          });
+        },
+      },
+      raidInventoryItems: {
+        findMany: () => {
+          backpackStarted = true;
+          return new Promise<unknown[]>((resolve) => {
+            resolveBackpack = resolve;
+          });
+        },
+      },
+    },
+  };
+
+  const pending = calculateInventoryWeight(tx as unknown as Tx, "c1");
+  // 두 쿼리가 첫 번째 쿼리의 완료를 기다리지 않고 동시에 시작되어야 한다
+  assert.equal(weaponsStarted, true);
+  assert.equal(backpackStarted, true);
+
+  resolveWeapons([{ weaponMaster: { weight: 5, value: 10 } }]);
+  resolveBackpack([{ quantity: 3, weaponMaster: { weight: 2, value: 4 } }]);
+  assert.equal(await pending, 11);
+});
+
+test("unequipOtherCharactersEquipment는 캐릭터·아이템 수가 늘어도 O(1) 쿼리로 창고 병합과 무게를 정확히 계산한다", async (t) => {
+  const runScenario = async (charCount: number, weaponsPerChar: number) => {
+    const database = createTestDb();
+    t.after(() => database.$disconnect());
+
+    const queryCounts = {
+      stashFindMany: 0,
+      stashInsert: 0,
+      stashUpdate: 0,
+      backpackFindMany: 0,
+      characterUpdate: 0,
+    };
+
+    const otherChars = Array.from({ length: charCount }, (_, idx) => ({
+      id: `char-${String(idx + 1).padStart(2, "0")}`,
+    }));
+    const otherEquipped = otherChars.flatMap((c, cIdx) =>
+      Array.from({ length: weaponsPerChar }, (_, wIdx) => {
+        const wmId = `wpn-${String((cIdx + wIdx) % (weaponsPerChar * 2)).padStart(2, "0")}`;
+        return {
+          id: `cw-${c.id}-${wIdx}`,
+          characterId: c.id,
+          weaponMasterId: wmId,
+          slotIndex: wIdx,
+          weaponMaster: {
+            id: wmId,
+            name: wmId,
+            weight: 3,
+            value: 10,
+          },
+        };
+      }),
+    );
+    // 짝수 인덱스 캐릭터만 배낭 아이템 보유, 홀수 인덱스는 빈 배낭(무게 0)
+    const backpackRows = otherChars
+      .filter((_, idx) => idx % 2 === 0)
+      .map((c, idx) => ({
+        id: `inv-${c.id}`,
+        characterId: c.id,
+        weaponMasterId: "bag-item",
+        slotIndex: 0,
+        quantity: idx + 1,
+        weaponMaster: { id: "bag-item", weight: 4, value: 5 },
+      }));
+
+    Reflect.set(
+      database,
+      "transaction",
+      async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          execute: async () => [],
+          query: {
+            characters: {
+              findFirst: async () => ({
+                id: "keep-char",
+                userId: "u1",
+                isRaiding: false,
+                activeRaid: null,
+              }),
+              findMany: async (args: { columns?: { id?: boolean } }) => {
+                // assertNoActiveRaid vs otherChars 구분: isRaiding 조회 시 빈 배열 반환
+                if (
+                  args.columns?.id &&
+                  queryCounts.stashFindMany === 0 &&
+                  !calledActiveRaid
+                ) {
+                  calledActiveRaid = true;
+                  return [];
+                }
+                return otherChars;
+              },
+            },
+            characterWeapons: {
+              findMany: async () => otherEquipped,
+            },
+            raidInventoryItems: {
+              findMany: async () => {
+                queryCounts.backpackFindMany++;
+                return backpackRows;
+              },
+            },
+            stashItems: {
+              findMany: async () => {
+                queryCounts.stashFindMany++;
+                return [];
+              },
+            },
+          },
+          delete: () => ({
+            where: async () => undefined,
+          }),
+          insert: (table: unknown) => ({
+            values: async () => {
+              if (table === stashItems) queryCounts.stashInsert++;
+            },
+          }),
+          update: (table: unknown) => ({
+            set: () => ({
+              where: async () => {
+                if (table === stashItems) queryCounts.stashUpdate++;
+                if (table === characters) queryCounts.characterUpdate++;
+              },
+            }),
+          }),
+        }),
+    );
+
+    let calledActiveRaid = false;
+    const response = await unequipOtherCharactersEquipment(
+      database,
+      "keep-char",
+    );
+    return { response, queryCounts };
+  };
+
+  const small = await runScenario(2, 1);
+  const large = await runScenario(10, 4);
+
+  // 무게 동등성 검증: 짝수 인덱스 캐릭터는 (idx/2 + 1) * 4, 홀수 인덱스는 0
+  assert.deepEqual(small.response.unequippedCharacters, [
+    { characterId: "char-01", weight: 4 },
+    { characterId: "char-02", weight: 0 },
+  ]);
+  assert.equal(large.response.unequippedCharacters.length, 10);
+  assert.deepEqual(large.response.unequippedCharacters.slice(0, 4), [
+    { characterId: "char-01", weight: 4 },
+    { characterId: "char-02", weight: 0 },
+    { characterId: "char-03", weight: 8 },
+    { characterId: "char-04", weight: 0 },
+  ]);
+
+  // O(1) 상수 쿼리 수 검증 (캐릭터 2→10, 아이템 2→40 증가에도 동일)
+  assert.deepEqual(large.queryCounts, small.queryCounts);
+  assert.equal(large.queryCounts.backpackFindMany, 1);
+  assert.equal(large.queryCounts.characterUpdate, 1);
+  assert.equal(large.queryCounts.stashInsert, 1);
+  // stashFindMany: mergeManyIntoStash(1) + 최종 readUserStash(1) = 2
+  assert.equal(large.queryCounts.stashFindMany, 2);
 });

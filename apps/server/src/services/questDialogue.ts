@@ -44,7 +44,11 @@ import {
   MISSION_CHAIN,
   type MissionDefinition,
 } from "../logic/story";
-import { InventoryError, mergeIntoStash, removeFromStash } from "./inventory";
+import {
+  InventoryError,
+  mergeManyIntoStash,
+  removeFromStash,
+} from "./inventory";
 import { lockUser } from "./locks";
 
 type Tx = DbOrTx;
@@ -92,7 +96,10 @@ export async function ensureMissionItems(tx: Tx, itemIds: readonly string[]) {
 // ---------------------------------------------------------------------------
 // 상태 읽기
 
-export async function currentPlayContext(tx: Tx, userId: string): Promise<PlayContext> {
+export async function currentPlayContext(
+  tx: Tx,
+  userId: string,
+): Promise<PlayContext> {
   const raiding = await tx.query.characters.findFirst({
     where: and(eq(characters.userId, userId), eq(characters.isRaiding, true)),
     columns: { activeRaidId: true },
@@ -112,8 +119,14 @@ async function assertNoPendingBattle(tx: Tx, context: PlayContext) {
     throw new InventoryError("전투 결과를 먼저 확정해야 합니다.", 409);
 }
 
-export function objectiveOf(def: MissionDefinition, row: Pick<QuestProgress, "objectiveId"> | undefined) {
-  return def.objectives[row?.objectiveId ?? def.defaultObjectiveId] ?? def.objectives[def.defaultObjectiveId]!;
+export function objectiveOf(
+  def: MissionDefinition,
+  row: Pick<QuestProgress, "objectiveId"> | undefined,
+) {
+  return (
+    def.objectives[row?.objectiveId ?? def.defaultObjectiveId] ??
+    def.objectives[def.defaultObjectiveId]!
+  );
 }
 
 export async function loadDialogueState(
@@ -124,13 +137,21 @@ export async function loadDialogueState(
 ): Promise<DialogueState> {
   const [flagRows, questRows, stashRows, user] = await Promise.all([
     tx.query.storyFlags.findMany({ where: eq(storyFlags.userId, userId) }),
-    tx.query.questProgresses.findMany({ where: eq(questProgresses.userId, userId) }),
+    tx.query.questProgresses.findMany({
+      where: eq(questProgresses.userId, userId),
+    }),
     tx.query.stashItems.findMany({ where: eq(stashItems.userId, userId) }),
-    tx.query.users.findFirst({ where: eq(users.id, userId), columns: { credits: true } }),
+    tx.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { credits: true },
+    }),
   ]);
   const stash = new Map<string, number>();
   for (const row of stashRows)
-    stash.set(row.weaponMasterId, (stash.get(row.weaponMasterId) ?? 0) + row.quantity);
+    stash.set(
+      row.weaponMasterId,
+      (stash.get(row.weaponMasterId) ?? 0) + row.quantity,
+    );
   const occupied = new Set<number>();
   for (const row of questRows) {
     if (row.questId === excludeQuestId) continue;
@@ -146,7 +167,8 @@ export async function loadDialogueState(
         row.questId,
         {
           status: row.status,
-          outcome: row.outcome ?? (row.status === "COMPLETE" ? "COMPLETE" : null),
+          outcome:
+            row.outcome ?? (row.status === "COMPLETE" ? "COMPLETE" : null),
           choices: new Set(row.choiceHistory.map((choice) => choice.choiceId)),
         },
       ]),
@@ -160,14 +182,22 @@ export async function loadDialogueState(
 // ---------------------------------------------------------------------------
 // 대사 기록
 
-function storedSpeaker(def: MissionDefinition, line: DialogueLine): StoredSpeaker {
-  if (line.speaker === "issuer") return { kind: "NPC", contactId: def.issuerContactId };
+function storedSpeaker(
+  def: MissionDefinition,
+  line: DialogueLine,
+): StoredSpeaker {
+  if (line.speaker === "issuer")
+    return { kind: "NPC", contactId: def.issuerContactId };
   if (line.speaker === "player") return { kind: "PLAYER" };
   if (line.speaker === "system") return { kind: "SYSTEM" };
   return { kind: "NPC", contactId: line.speaker.contactId };
 }
 
-function pushLine(w: Working, line: DialogueLine, context: DialogueContextKind) {
+function pushLine(
+  w: Working,
+  line: DialogueLine,
+  context: DialogueContextKind,
+) {
   w.row.transcript = [
     ...w.row.transcript,
     {
@@ -232,20 +262,30 @@ function checkEffects(
   for (const effect of effects) {
     if (effect.type === "ACCEPT_OBJECTIVE") {
       const objective = def.objectives[effect.objectiveId];
-      if (!objective) return { ok: false, message: "알 수 없는 임무 목표입니다." };
+      if (!objective)
+        return { ok: false, message: "알 수 없는 임무 목표입니다." };
       if (state.occupiedTargetNodeIds.has(objective.targetNodeId))
-        return { ok: false, message: "같은 시설을 목표로 하는 임무가 이미 진행 중입니다." };
+        return {
+          ok: false,
+          message: "같은 시설을 목표로 하는 임무가 이미 진행 중입니다.",
+        };
     }
     if (effect.type === "CONSUME_ITEMS") {
-      if (state.inRaid) return { ok: false, message: "탐사 중에는 물자를 전달할 수 없습니다." };
+      if (state.inRaid)
+        return { ok: false, message: "탐사 중에는 물자를 전달할 수 없습니다." };
       for (const item of effect.items) {
         const left = (stash.get(item.weaponId) ?? 0) - item.quantity;
-        if (left < 0) return { ok: false, message: "전달할 물자가 부족합니다." };
+        if (left < 0)
+          return { ok: false, message: "전달할 물자가 부족합니다." };
         stash.set(item.weaponId, left);
       }
     }
     if (effect.type === "SPEND_CREDITS") {
-      if (state.inRaid) return { ok: false, message: "탐사 중에는 크레딧을 전달할 수 없습니다." };
+      if (state.inRaid)
+        return {
+          ok: false,
+          message: "탐사 중에는 크레딧을 전달할 수 없습니다.",
+        };
       credits -= effect.amount;
       if (credits < 0) return { ok: false, message: "크레딧이 부족합니다." };
     }
@@ -253,7 +293,13 @@ function checkEffects(
   return { ok: true };
 }
 
-async function setFlag(tx: Tx, userId: string, key: string, value: FlagValue, questId: string) {
+async function setFlag(
+  tx: Tx,
+  userId: string,
+  key: string,
+  value: FlagValue,
+  questId: string,
+) {
   await tx
     .insert(storyFlags)
     .values({ userId, key, value, sourceQuestId: questId })
@@ -280,12 +326,19 @@ async function applyEffect(
       w.row.recoveredRaidId = null;
       w.dirty = true;
       if (def.announceEffects)
-        pushSystem(w, `[목표] ${objective.targetLabel} [NODE #${objective.targetNodeId}]`, context.kind);
+        pushSystem(
+          w,
+          `[목표] ${objective.targetLabel} [NODE #${objective.targetNodeId}]`,
+          context.kind,
+        );
       return;
     }
     case "GRANT_ITEMS":
     case "GRANT_CREDITS": {
-      const items = effect.type === "GRANT_ITEMS" ? effect.items.filter((item) => item.quantity > 0) : [];
+      const items =
+        effect.type === "GRANT_ITEMS"
+          ? effect.items.filter((item) => item.quantity > 0)
+          : [];
       const credits = effect.type === "GRANT_CREDITS" ? effect.amount : 0;
       if (items.length === 0 && credits <= 0) return;
       if (context.kind === "RAID" && context.raidId) {
@@ -297,33 +350,58 @@ async function applyEffect(
           credits,
         });
         for (const item of items)
-          pushSystem(w, `[지급 예정] ${itemLabel(item.weaponId)} ×${item.quantity}`, context.kind);
-        if (credits > 0) pushSystem(w, `[지급 예정] ${credits} CR`, context.kind);
+          pushSystem(
+            w,
+            `[지급 예정] ${itemLabel(item.weaponId)} ×${item.quantity}`,
+            context.kind,
+          );
+        if (credits > 0)
+          pushSystem(w, `[지급 예정] ${credits} CR`, context.kind);
         return;
       }
       await grantNow(tx, userId, items, credits);
       if (!def.announceEffects) return;
       for (const item of items)
-        pushSystem(w, `[지급] ${itemLabel(item.weaponId)} ×${item.quantity}`, context.kind);
+        pushSystem(
+          w,
+          `[지급] ${itemLabel(item.weaponId)} ×${item.quantity}`,
+          context.kind,
+        );
       if (credits > 0) pushSystem(w, `[지급] ${credits} CR`, context.kind);
       return;
     }
     case "CONSUME_ITEMS":
       for (const item of effect.items) {
-        const removed = await removeFromStash(tx, userId, item.weaponId, item.quantity);
-        if (!removed) throw new InventoryError("전달할 물자가 부족합니다.", 409);
+        const removed = await removeFromStash(
+          tx,
+          userId,
+          item.weaponId,
+          item.quantity,
+        );
+        if (!removed)
+          throw new InventoryError("전달할 물자가 부족합니다.", 409);
         if (def.announceEffects)
-          pushSystem(w, `[전달] ${itemLabel(item.weaponId)} ×${item.quantity}`, context.kind);
+          pushSystem(
+            w,
+            `[전달] ${itemLabel(item.weaponId)} ×${item.quantity}`,
+            context.kind,
+          );
       }
       return;
     case "SPEND_CREDITS": {
       const [updated] = await tx
         .update(users)
-        .set({ credits: sql`${users.credits} - ${effect.amount}`, updatedAt: new Date() })
-        .where(and(eq(users.id, userId), sql`${users.credits} >= ${effect.amount}`))
+        .set({
+          credits: sql`${users.credits} - ${effect.amount}`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(eq(users.id, userId), sql`${users.credits} >= ${effect.amount}`),
+        )
         .returning({ id: users.id });
       if (!updated) throw new InventoryError("크레딧이 부족합니다.", 409);
-      if (def.announceEffects) pushSystem(w, `[전달] ${effect.amount} CR`, context.kind);
+      if (def.announceEffects)
+        pushSystem(w, `[전달] ${effect.amount} CR`, context.kind);
       return;
     }
     case "SET_FLAG":
@@ -347,8 +425,14 @@ async function applyEffect(
       return;
     case "DISCLOSE": {
       const rows = [
-        ...(effect.recordIds ?? []).map((refId) => ({ kind: "RECORD" as const, refId })),
-        ...(effect.contactIds ?? []).map((refId) => ({ kind: "CONTACT" as const, refId })),
+        ...(effect.recordIds ?? []).map((refId) => ({
+          kind: "RECORD" as const,
+          refId,
+        })),
+        ...(effect.contactIds ?? []).map((refId) => ({
+          kind: "CONTACT" as const,
+          refId,
+        })),
       ];
       if (rows.length === 0) return;
       await tx
@@ -357,14 +441,18 @@ async function applyEffect(
         .onConflictDoNothing();
       for (const recordId of effect.recordIds ?? []) {
         const record = getStoryRecordById(recordId);
-        if (record && def.announceEffects) pushSystem(w, `[공개] ${record.title}`, context.kind);
+        if (record && def.announceEffects)
+          pushSystem(w, `[공개] ${record.title}`, context.kind);
       }
       return;
     }
     case "RAISE_STORY_TIER":
       await tx
         .update(users)
-        .set({ storyTier: sql`GREATEST(${users.storyTier}, ${effect.tier})`, updatedAt: new Date() })
+        .set({
+          storyTier: sql`GREATEST(${users.storyTier}, ${effect.tier})`,
+          updatedAt: new Date(),
+        })
         .where(eq(users.id, userId));
       return;
   }
@@ -377,20 +465,38 @@ async function grantNow(
   credits: number,
 ) {
   if (items.length > 0) {
-    await ensureMissionItems(tx, items.map((item) => item.weaponId));
-    for (const item of items) await mergeIntoStash(tx, userId, item.weaponId, item.quantity);
+    await ensureMissionItems(
+      tx,
+      items.map((item) => item.weaponId),
+    );
+    await mergeManyIntoStash(
+      tx,
+      userId,
+      items.map((item) => ({
+        weaponMasterId: item.weaponId,
+        quantity: item.quantity,
+      })),
+    );
   }
   if (credits > 0)
     await tx
       .update(users)
-      .set({ credits: sql`${users.credits} + ${credits}`, updatedAt: new Date() })
+      .set({
+        credits: sql`${users.credits} + ${credits}`,
+        updatedAt: new Date(),
+      })
       .where(eq(users.id, userId));
 }
 
 // ---------------------------------------------------------------------------
 // 진행
 
-async function pinChoices(tx: Tx, userId: string, w: Working, context: PlayContext) {
+async function pinChoices(
+  tx: Tx,
+  userId: string,
+  w: Working,
+  context: PlayContext,
+) {
   const node = getNode(w.def.dialogue, w.row.dialogueNodeId!);
   if (node.kind !== "CHOICE") {
     if (w.row.presentedChoices) {
@@ -408,7 +514,11 @@ async function pinChoices(tx: Tx, userId: string, w: Working, context: PlayConte
     before.context !== context.kind ||
     JSON.stringify(before.choices) !== JSON.stringify(choices);
   if (changed) {
-    w.row.presentedChoices = { nodeId: node.id, context: context.kind, choices };
+    w.row.presentedChoices = {
+      nodeId: node.id,
+      context: context.kind,
+      choices,
+    };
     w.dirty = true;
   }
   return changed;
@@ -437,7 +547,13 @@ async function enterFrom(
     if (stop.outcome === "COMPLETE") {
       w.row.completedAt = new Date();
       // 공개 단계(기록·인물 표시)는 임무 완료로 올린다. 원고에 단계 효과를 따로 쓰지 않아도 된다.
-      await applyEffect(tx, userId, w, { type: "RAISE_STORY_TIER", tier: w.def.grantsStoryTier }, context);
+      await applyEffect(
+        tx,
+        userId,
+        w,
+        { type: "RAISE_STORY_TIER", tier: w.def.grantsStoryTier },
+        context,
+      );
     }
   }
   await pinChoices(tx, userId, w, context);
@@ -465,14 +581,23 @@ async function persist(tx: Tx, userId: string, w: Working) {
       lastRequestFingerprint: row.lastRequestFingerprint,
       updatedAt: new Date(),
     })
-    .where(and(eq(questProgresses.userId, userId), eq(questProgresses.questId, row.questId)));
+    .where(
+      and(
+        eq(questProgresses.userId, userId),
+        eq(questProgresses.questId, row.questId),
+      ),
+    );
   w.dirty = false;
 }
 
 function firstNodeOfKind(
   def: MissionDefinition,
   kind: "AWAIT_OBJECTIVE" | "END",
-): { nodeId: string; entries: Omit<StoredDialogueEntry, "seq">[]; choices: string[] } {
+): {
+  nodeId: string;
+  entries: Omit<StoredDialogueEntry, "seq">[];
+  choices: string[];
+} {
   // 기본 경로(첫 조건 없는 선택지)를 따라가며 대사를 모은다. 효과는 실행하지 않는다.
   const entries: Omit<StoredDialogueEntry, "seq">[] = [];
   const choices: string[] = [];
@@ -511,7 +636,8 @@ function firstNodeOfKind(
 /** 대화 위치가 없는 기존 진행 행을 상태값 기준으로 대화 위치에 옮긴다(효과 미실행). */
 function normalizeLegacy(w: Working) {
   // 대화 위치가 없거나, 정의가 바뀌어 저장된 노드가 사라졌으면 상태값 기준으로 다시 옮긴다.
-  if (w.row.dialogueNodeId && w.def.dialogue.nodes[w.row.dialogueNodeId]) return;
+  if (w.row.dialogueNodeId && w.def.dialogue.nodes[w.row.dialogueNodeId])
+    return;
   const target = w.row.status === "COMPLETE" ? "END" : "AWAIT_OBJECTIVE";
   const path = firstNodeOfKind(w.def, target);
   w.row.dialogueNodeId = path.nodeId;
@@ -531,7 +657,12 @@ function normalizeLegacy(w: Working) {
 }
 
 /** 목표 대기 노드에서 보고 가능(READY)이 되었으면 다음 대화로 넘긴다. */
-async function continueIfReady(tx: Tx, userId: string, w: Working, context: PlayContext) {
+async function continueIfReady(
+  tx: Tx,
+  userId: string,
+  w: Working,
+  context: PlayContext,
+) {
   const node = getNode(w.def.dialogue, w.row.dialogueNodeId!);
   if (node.kind !== "AWAIT_OBJECTIVE" || w.row.status !== "READY") return false;
   w.row.dialogueSeq += 1;
@@ -551,7 +682,10 @@ export async function loadWorking(
   options: { create: boolean },
 ): Promise<Working | null> {
   let row = await tx.query.questProgresses.findFirst({
-    where: and(eq(questProgresses.userId, userId), eq(questProgresses.questId, def.id)),
+    where: and(
+      eq(questProgresses.userId, userId),
+      eq(questProgresses.questId, def.id),
+    ),
   });
   if (!row) {
     if (!options.create) return null;
@@ -569,7 +703,10 @@ export async function loadWorking(
       })
       .onConflictDoNothing();
     row = await tx.query.questProgresses.findFirst({
-      where: and(eq(questProgresses.userId, userId), eq(questProgresses.questId, def.id)),
+      where: and(
+        eq(questProgresses.userId, userId),
+        eq(questProgresses.questId, def.id),
+      ),
     });
     if (!row) throw new InventoryError("Mission progress unavailable", 409);
     if (row.transcript.length === 0 && row.dialogueSeq === 1) {
@@ -580,7 +717,8 @@ export async function loadWorking(
     }
   }
   const w: Working = { def, row, dirty: false };
-  const nodeMissing = !!row.dialogueNodeId && !def.dialogue.nodes[row.dialogueNodeId];
+  const nodeMissing =
+    !!row.dialogueNodeId && !def.dialogue.nodes[row.dialogueNodeId];
   if (nodeMissing && row.status === "OFFERED") {
     // 수락 전 대화는 정의가 바뀌었으면 처음부터 다시 보여준다(효과가 없던 단계).
     w.row.transcript = [];
@@ -596,7 +734,10 @@ export async function loadWorking(
   return w;
 }
 
-export function dialogueView(w: Working, context: PlayContext): QuestDialogueView {
+export function dialogueView(
+  w: Working,
+  context: PlayContext,
+): QuestDialogueView {
   const node = getNode(w.def.dialogue, w.row.dialogueNodeId!);
   const choices = w.row.presentedChoices?.choices ?? [];
   const pending: QuestDialoguePending =
@@ -616,7 +757,10 @@ export function dialogueView(w: Working, context: PlayContext): QuestDialogueVie
     seq: w.row.dialogueSeq,
     readSeq: w.row.readSeq,
     objective: objective
-      ? { targetNodeId: objective.targetNodeId, targetLabel: objective.targetLabel }
+      ? {
+          targetNodeId: objective.targetNodeId,
+          targetLabel: objective.targetLabel,
+        }
       : null,
     transcript: w.row.transcript.map(toDialogueEntry),
     pending,
@@ -650,13 +794,18 @@ async function performChoice(
   context: PlayContext,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const node = getNode(w.def.dialogue, w.row.dialogueNodeId!);
-  if (node.kind !== "CHOICE") return { ok: false, message: "지금은 선택할 수 있는 단계가 아닙니다." };
-  const presented = w.row.presentedChoices?.choices.find((choice) => choice.id === choiceId);
+  if (node.kind !== "CHOICE")
+    return { ok: false, message: "지금은 선택할 수 있는 단계가 아닙니다." };
+  const presented = w.row.presentedChoices?.choices.find(
+    (choice) => choice.id === choiceId,
+  );
   const choice = node.choices.find((item) => item.id === choiceId);
-  if (!presented || !choice) return { ok: false, message: "유효하지 않은 임무 선택지입니다." };
+  if (!presented || !choice)
+    return { ok: false, message: "유효하지 않은 임무 선택지입니다." };
   if (node.availability === "BASE_ONLY" && context.kind === "RAID")
     return { ok: false, message: "거점에서 이어서 진행할 수 있습니다." };
-  if (!presented.enabled) return { ok: false, message: "조건을 충족하지 않은 선택지입니다." };
+  if (!presented.enabled)
+    return { ok: false, message: "조건을 충족하지 않은 선택지입니다." };
   const state = await loadDialogueState(tx, userId, context, w.def.id);
   const check = checkEffects(w.def, choice.effects ?? [], state);
   if (!check.ok) {
@@ -684,8 +833,13 @@ async function performChoice(
     "lines" in nextNode &&
     nextNode.lines[0]?.speaker === "player";
   if (!authoredReply)
-    pushLine(w, { speaker: "player", text: choice.label, pace: "INSTANT" }, context.kind);
-  for (const effect of choice.effects ?? []) await applyEffect(tx, userId, w, effect, context);
+    pushLine(
+      w,
+      { speaker: "player", text: choice.label, pace: "INSTANT" },
+      context.kind,
+    );
+  for (const effect of choice.effects ?? [])
+    await applyEffect(tx, userId, w, effect, context);
   await enterFrom(tx, userId, w, choice.next, context);
   return { ok: true };
 }
@@ -702,14 +856,25 @@ export async function advanceDialogueInTx(
   await assertNoPendingBattle(tx, context);
   const w = await loadWorking(tx, userId, def, context, { create: true });
   if (!w) throw new InventoryError("Mission is not available yet", 409);
-  const fingerprint = JSON.stringify([questId, input.expectedSeq, input.choiceId ?? null]);
+  const fingerprint = JSON.stringify([
+    questId,
+    input.expectedSeq,
+    input.choiceId ?? null,
+  ]);
   if (w.row.lastRequestId === input.requestId) {
     if (w.row.lastRequestFingerprint !== fingerprint)
-      throw new InventoryError("Request id was already used for a different action", 409);
+      throw new InventoryError(
+        "Request id was already used for a different action",
+        409,
+      );
     return { ok: true, dialogue: dialogueView(w, context) };
   }
   if (input.expectedSeq !== w.row.dialogueSeq)
-    return { ok: false, message: "대화가 갱신되었습니다.", dialogue: dialogueView(w, context) };
+    return {
+      ok: false,
+      message: "대화가 갱신되었습니다.",
+      dialogue: dialogueView(w, context),
+    };
   if (!input.choiceId) {
     return {
       ok: false,
@@ -729,17 +894,30 @@ export async function advanceDialogueInTx(
     ? { ok: true, dialogue: dialogueView(w, context) }
     : {
         ok: false,
-        message: "message" in result ? result.message : "요청을 처리할 수 없습니다.",
+        message:
+          "message" in result ? result.message : "요청을 처리할 수 없습니다.",
         dialogue: dialogueView(w, context),
       };
 }
 
-export async function markDialogueReadInTx(tx: Tx, userId: string, questId: string, seq: number) {
+export async function markDialogueReadInTx(
+  tx: Tx,
+  userId: string,
+  questId: string,
+  seq: number,
+) {
   requireDef(questId);
   await tx
     .update(questProgresses)
-    .set({ readSeq: sql`GREATEST(${questProgresses.readSeq}, LEAST(${seq}, ${questProgresses.dialogueSeq}))` })
-    .where(and(eq(questProgresses.userId, userId), eq(questProgresses.questId, questId)));
+    .set({
+      readSeq: sql`GREATEST(${questProgresses.readSeq}, LEAST(${seq}, ${questProgresses.dialogueSeq}))`,
+    })
+    .where(
+      and(
+        eq(questProgresses.userId, userId),
+        eq(questProgresses.questId, questId),
+      ),
+    );
 }
 
 /** 호환 래퍼: 현재 노드에서 효과 조건을 만족하는 기본 선택지를 실행한다. */
@@ -753,9 +931,13 @@ export async function performDefaultChoice(
   const node = getNode(w.def.dialogue, w.row.dialogueNodeId!);
   if (node.kind !== "CHOICE") return false;
   const enabled = new Set(
-    (w.row.presentedChoices?.choices ?? []).filter((choice) => choice.enabled).map((choice) => choice.id),
+    (w.row.presentedChoices?.choices ?? [])
+      .filter((choice) => choice.enabled)
+      .map((choice) => choice.id),
   );
-  const choice = node.choices.find((item) => enabled.has(item.id) && predicate(item));
+  const choice = node.choices.find(
+    (item) => enabled.has(item.id) && predicate(item),
+  );
   if (!choice) return false;
   const result = await performChoice(tx, userId, w, choice.id, context);
   if (!result.ok) {
@@ -778,9 +960,15 @@ export interface ActiveObjective {
   enemyArchetypeId: string;
 }
 
-export async function getActiveObjectives(tx: Tx, userId: string): Promise<ActiveObjective[]> {
+export async function getActiveObjectives(
+  tx: Tx,
+  userId: string,
+): Promise<ActiveObjective[]> {
   const rows = await tx.query.questProgresses.findMany({
-    where: and(eq(questProgresses.userId, userId), eq(questProgresses.status, "ACTIVE")),
+    where: and(
+      eq(questProgresses.userId, userId),
+      eq(questProgresses.status, "ACTIVE"),
+    ),
   });
   const order = new Map(MISSION_CHAIN.map((def, index) => [def.id, index]));
   return rows
@@ -807,7 +995,11 @@ export async function recoverMissionRecord(
 ) {
   const [updated] = await tx
     .update(questProgresses)
-    .set({ status: "RECOVERED", recoveredRaidId: raidId, updatedAt: new Date() })
+    .set({
+      status: "RECOVERED",
+      recoveredRaidId: raidId,
+      updatedAt: new Date(),
+    })
     .where(
       and(
         eq(questProgresses.userId, userId),
@@ -838,9 +1030,14 @@ export async function recoverMissionRecord(
   } else {
     if (node.kind === "AWAIT_OBJECTIVE")
       for (const line of node.recoveredLines ?? []) pushLine(w, line, "RAID");
-    const recoveredLines = node.kind === "AWAIT_OBJECTIVE" ? (node.recoveredLines ?? []) : [];
+    const recoveredLines =
+      node.kind === "AWAIT_OBJECTIVE" ? (node.recoveredLines ?? []) : [];
     if (recoveredLines.length === 0)
-      pushSystem(w, `[기록 확보] ${objectiveOf(def, w.row).targetLabel}`, "RAID");
+      pushSystem(
+        w,
+        `[기록 확보] ${objectiveOf(def, w.row).targetLabel}`,
+        "RAID",
+      );
   }
   await persist(tx, userId, w);
 }
@@ -895,7 +1092,11 @@ export async function finishMissionRaid(
   await settleQuestDeliveries(tx, userId, raidId);
 }
 
-export async function settleQuestDeliveries(tx: Tx, userId: string, raidId: string) {
+export async function settleQuestDeliveries(
+  tx: Tx,
+  userId: string,
+  raidId: string,
+) {
   const deliveries = await tx
     .update(questDeliveries)
     .set({ deliveredAt: new Date() })
@@ -910,7 +1111,10 @@ export async function settleQuestDeliveries(tx: Tx, userId: string, raidId: stri
   if (deliveries.length === 0) return;
   const questIds = [...new Set(deliveries.map((delivery) => delivery.questId))];
   const rows = await tx.query.questProgresses.findMany({
-    where: and(eq(questProgresses.userId, userId), inArray(questProgresses.questId, questIds)),
+    where: and(
+      eq(questProgresses.userId, userId),
+      inArray(questProgresses.questId, questIds),
+    ),
   });
   for (const delivery of deliveries) {
     await grantNow(tx, userId, delivery.items, delivery.credits);
@@ -920,8 +1124,13 @@ export async function settleQuestDeliveries(tx: Tx, userId: string, raidId: stri
     const w: Working = { def, row, dirty: false };
     w.row.dialogueSeq += 1;
     for (const item of delivery.items)
-      pushSystem(w, `[지급] ${itemLabel(item.weaponId)} ×${item.quantity}`, "BASE");
-    if (delivery.credits > 0) pushSystem(w, `[지급] ${delivery.credits} CR`, "BASE");
+      pushSystem(
+        w,
+        `[지급] ${itemLabel(item.weaponId)} ×${item.quantity}`,
+        "BASE",
+      );
+    if (delivery.credits > 0)
+      pushSystem(w, `[지급] ${delivery.credits} CR`, "BASE");
     await persist(tx, userId, w);
   }
 }
