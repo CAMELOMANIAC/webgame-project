@@ -33,7 +33,7 @@ import {
   Vector3,
 } from "three";
 
-import { searchRTreeIndex } from "@/utils/rtreeCulling";
+import { searchRTreeIndex } from "../rtreeCulling.ts";
 
 export interface RoadNode2D {
   x: number;
@@ -1043,13 +1043,25 @@ export function buildLockdownWarningOverlay(): LockdownWarningOverlay {
   mesh.visible = false;
   mesh.renderOrder = 8;
 
+  let lastSignature = "";
+
   const updateBuildings = (
     warningBuildings: readonly Building3D[],
   ): boolean => {
     if (warningBuildings.length === 0) {
+      lastSignature = "";
       mesh.visible = false;
       return false;
     }
+    const nextSignature = warningBuildings
+      .map((b) => b.id)
+      .sort((a, b) => a - b)
+      .join(",");
+    if (nextSignature === lastSignature) {
+      return mesh.visible;
+    }
+    lastSignature = nextSignature;
+
     const positions: number[] = [];
     for (const b of warningBuildings) {
       if (b.coordinates.length < 3) continue;
@@ -1109,6 +1121,7 @@ export function buildLockdownWarningOverlay(): LockdownWarningOverlay {
   };
 
   const dispose = () => {
+    lastSignature = "";
     geo.dispose();
     mat.dispose();
   };
@@ -1149,28 +1162,24 @@ export function buildHoverBuildingOverlay(): HoverBuildingOverlay {
   group.visible = false;
   group.add(fillMesh, lineMesh);
 
+  const MAX_HOVER_GEOMETRY_CACHE_SIZE = 128;
+  const geometryCache = new Map<
+    number,
+    { fillPositions: Float32Array; linePositions: Float32Array }
+  >();
+
   let currentId: number | null = null;
+  let uploadedId: number | null = null;
   let currentLocked = false;
 
-  const clear = () => {
-    currentId = null;
-    group.visible = false;
-  };
-
-  const setBuilding = (building: Building3D | null, isLocked: boolean) => {
-    if (!building || building.coordinates.length < 3) {
-      clear();
-      return;
+  const getCachedGeometryData = (building: Building3D) => {
+    const cached = geometryCache.get(building.id);
+    if (cached) {
+      // LRU 갱신
+      geometryCache.delete(building.id);
+      geometryCache.set(building.id, cached);
+      return cached;
     }
-    if (
-      currentId === building.id &&
-      currentLocked === isLocked &&
-      group.visible
-    ) {
-      return;
-    }
-    currentId = building.id;
-    currentLocked = isLocked;
 
     const pts = ensureOutwardWinding(building.coordinates);
     const h = building.extrudedHeight + 0.22;
@@ -1213,16 +1222,48 @@ export function buildHoverBuildingOverlay(): HoverBuildingOverlay {
       linePositions.push(p1.x, h, p1.y, p2.x, h, p2.y);
     }
 
-    fillGeo.setAttribute(
-      "position",
-      new BufferAttribute(new Float32Array(fillPositions), 3),
-    );
-    fillGeo.computeBoundingSphere();
-    lineGeo.setAttribute(
-      "position",
-      new BufferAttribute(new Float32Array(linePositions), 3),
-    );
-    lineGeo.computeBoundingSphere();
+    const entry = {
+      fillPositions: new Float32Array(fillPositions),
+      linePositions: new Float32Array(linePositions),
+    };
+    geometryCache.set(building.id, entry);
+    if (geometryCache.size > MAX_HOVER_GEOMETRY_CACHE_SIZE) {
+      const oldestKey = geometryCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        geometryCache.delete(oldestKey);
+      }
+    }
+    return entry;
+  };
+
+  const clear = () => {
+    currentId = null;
+    group.visible = false;
+  };
+
+  const setBuilding = (building: Building3D | null, isLocked: boolean) => {
+    if (!building || building.coordinates.length < 3) {
+      clear();
+      return;
+    }
+    if (
+      currentId === building.id &&
+      currentLocked === isLocked &&
+      group.visible
+    ) {
+      return;
+    }
+    currentId = building.id;
+    currentLocked = isLocked;
+
+    if (uploadedId !== building.id) {
+      const { fillPositions, linePositions } = getCachedGeometryData(building);
+      fillGeo.setAttribute("position", new BufferAttribute(fillPositions, 3));
+      fillGeo.computeBoundingSphere();
+      lineGeo.setAttribute("position", new BufferAttribute(linePositions, 3));
+      lineGeo.computeBoundingSphere();
+      uploadedId = building.id;
+    }
 
     // AGENTS.md / DESIGN.md: 일반 호버는 순백(#fafafa), 봉쇄 경고는 레드(#ff7162)
     if (isLocked) {
@@ -1238,6 +1279,9 @@ export function buildHoverBuildingOverlay(): HoverBuildingOverlay {
   };
 
   const dispose = () => {
+    geometryCache.clear();
+    currentId = null;
+    uploadedId = null;
     fillGeo.dispose();
     fillMat.dispose();
     lineGeo.dispose();
@@ -1686,13 +1730,56 @@ export function buildDistrictsGroup(): DistrictsResources {
     disposables.push(texture, material);
   }
 
+  const districtGeometryCache = new Map<
+    string,
+    { fill: readonly number[]; line: readonly number[] }
+  >();
+  let lastVisible: boolean | null = null;
+  let lastHighlightedKey: string | null = null;
+
+  const getDistrictHighlightGeometry = (
+    district: (typeof MAP_DISTRICTS)[number],
+  ) => {
+    const cached = districtGeometryCache.get(district.id);
+    if (cached) return cached;
+
+    const fill: number[] = [];
+    const line: number[] = [];
+    const contour = district.hull.map((p) => new Vector2(p.x, p.y));
+    const tris = ShapeUtils.triangulateShape(contour, []);
+    for (const tri of tris) {
+      const a = district.hull[tri[0]!];
+      const b = district.hull[tri[1]!];
+      const c = district.hull[tri[2]!];
+      if (!a || !b || !c) continue;
+      fill.push(a.x, 0.055, a.y, b.x, 0.055, b.y, c.x, 0.055, c.y);
+    }
+
+    for (let i = 0; i < district.hull.length; i++) {
+      const p1 = district.hull[i]!;
+      const p2 = district.hull[(i + 1) % district.hull.length]!;
+      line.push(p1.x, 0.07, p1.y, p2.x, 0.07, p2.y);
+    }
+
+    const entry = { fill, line };
+    districtGeometryCache.set(district.id, entry);
+    return entry;
+  };
+
   const updateHighlight = (
     highlightedIds: readonly string[],
     visible: boolean,
   ) => {
+    const highlightedSet = new Set(highlightedIds);
+    const nextKey = Array.from(highlightedSet).sort().join("\u001f");
+    if (lastVisible === visible && lastHighlightedKey === nextKey) {
+      return;
+    }
+    lastVisible = visible;
+    lastHighlightedKey = nextKey;
+
     highlightFillMesh.visible = visible;
     highlightLineMesh.visible = visible;
-    const highlightedSet = new Set(highlightedIds);
 
     const fillPositions: number[] = [];
     const linePositions: number[] = [];
@@ -1706,20 +1793,12 @@ export function buildDistrictsGroup(): DistrictsResources {
       }
       if (!visible || !isHighlighted || district.hull.length < 3) continue;
 
-      const contour = district.hull.map((p) => new Vector2(p.x, p.y));
-      const tris = ShapeUtils.triangulateShape(contour, []);
-      for (const tri of tris) {
-        const a = district.hull[tri[0]!];
-        const b = district.hull[tri[1]!];
-        const c = district.hull[tri[2]!];
-        if (!a || !b || !c) continue;
-        fillPositions.push(a.x, 0.055, a.y, b.x, 0.055, b.y, c.x, 0.055, c.y);
+      const geom = getDistrictHighlightGeometry(district);
+      for (const v of geom.fill) {
+        fillPositions.push(v);
       }
-
-      for (let i = 0; i < district.hull.length; i++) {
-        const p1 = district.hull[i]!;
-        const p2 = district.hull[(i + 1) % district.hull.length]!;
-        linePositions.push(p1.x, 0.07, p1.y, p2.x, 0.07, p2.y);
+      for (const v of geom.line) {
+        linePositions.push(v);
       }
     }
 
@@ -1751,6 +1830,9 @@ export function buildDistrictsGroup(): DistrictsResources {
     updateHighlight,
     updateLabelScale,
     dispose: () => {
+      districtGeometryCache.clear();
+      lastVisible = null;
+      lastHighlightedKey = null;
       for (const item of disposables) item.dispose();
     },
   };

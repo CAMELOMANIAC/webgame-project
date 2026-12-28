@@ -23,7 +23,7 @@ import {
   SpriteMaterial,
 } from "three";
 
-import { degToRad } from "./cameraController";
+import { degToRad } from "./cameraController.ts";
 
 const XRAY_PASS1_ORDER = 20;
 const XRAY_PASS2_ORDER = 21;
@@ -656,6 +656,27 @@ export function createCraftFacilityMarkers3D(): CraftFacilityMarkers3D {
     { texture: CanvasTexture; material: SpriteMaterial; aspect: number }
   >();
   let childItems: Group[] = [];
+  let lastFacilities: CraftFacilityMarkerPoint[] = [];
+
+  const isSameFacilities = (
+    prev: readonly CraftFacilityMarkerPoint[],
+    next: readonly CraftFacilityMarkerPoint[],
+  ): boolean => {
+    if (prev.length !== next.length) return false;
+    for (let i = 0; i < prev.length; i++) {
+      const a = prev[i]!;
+      const b = next[i]!;
+      if (
+        a.x !== b.x ||
+        a.z !== b.z ||
+        a.height !== b.height ||
+        a.label !== b.label
+      ) {
+        return false;
+      }
+    }
+    return true;
+  };
 
   const clearChildren = () => {
     for (const item of childItems) {
@@ -674,6 +695,16 @@ export function createCraftFacilityMarkers3D(): CraftFacilityMarkers3D {
   };
 
   const setFacilities = (facilities: readonly CraftFacilityMarkerPoint[]) => {
+    if (isSameFacilities(lastFacilities, facilities)) {
+      return;
+    }
+    lastFacilities = facilities.map((fac) => ({
+      x: fac.x,
+      z: fac.z,
+      height: fac.height,
+      label: fac.label,
+    }));
+
     clearChildren();
     for (const fac of facilities) {
       const markerGroup = new Group();
@@ -705,6 +736,7 @@ export function createCraftFacilityMarkers3D(): CraftFacilityMarkers3D {
     },
     dispose: () => {
       clearChildren();
+      lastFacilities = [];
       ringGeo.dispose();
       front.dispose();
       occluded.dispose();
