@@ -725,7 +725,7 @@ test("실제 DB: expireRaidBattles는 만료된 활성 전투만 병렬 청크�
       const saved = await db.query.raidSessions.findFirst({
         where: eq(raidSessions.id, raid.id),
       });
-      assert.ok(saved?.pendingRetreat);
+      assert.ok(saved?.pendingRetreat && !saved.pendingRetreat.resolution);
       return {
         extraUser,
         char,

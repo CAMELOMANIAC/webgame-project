@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RaidSettlementSummary } from "@webgame/types";
+import type {
+  RaidBattleResult,
+  RaidNavigationResult,
+  RaidSettlementSummary,
+} from "@webgame/types";
 import { createDatabase, raidSessions } from "../db";
+import type {
+  ResolvedPendingRetreat,
+  UnsettledPendingRetreat,
+} from "../logic/retreat";
 import {
   decideRaidBattle,
   extractionNodeIds,
   extractRaid,
   getLastRaidSummary,
+  getPendingRaidBattle,
   getRaidNavigationResult,
+  getRaidNoiseSignals,
+  getRaidPathRisks,
   useRaidConsumable,
 } from "./raid";
 
@@ -533,4 +544,377 @@ test("decideRaidBattle은 활성 세션 일치 시 raidSessions를 재조회하�
   );
   assert.deepEqual(fallback, { resolution: resolvedRetreat.resolution });
   assert.equal(raidFindFirstCalls, 1);
+});
+
+function createMinimalBattleResult(
+  overrides: Partial<RaidBattleResult> = {},
+): RaidBattleResult {
+  return {
+    initialState: { players: [] },
+    timeline: [],
+    finalState: { players: [] },
+    result: {
+      winnerTeamId: "TeamA",
+      reason: "VICTORY",
+      durationTicks: 10,
+    },
+    playerDied: false,
+    rewardItemName: null,
+    ...overrides,
+  };
+}
+
+function createUnsettledRetreat(
+  overrides: Partial<UnsettledPendingRetreat> = {},
+): UnsettledPendingRetreat {
+  const id = overrides.id ?? "battle-slim-1";
+  const openingLog = createMinimalBattleResult({
+    result: {
+      winnerTeamId: null,
+      reason: "RETREAT_PENDING",
+      durationTicks: 4,
+    },
+    retreat: {
+      battleId: id,
+      raidId: "11111111-1111-4111-8111-111111111111",
+      iv: "aXYtMTItYnl0ZXM=",
+      ciphertext: "Y2lwaGVydGV4dC1wYXlsb2Fk".repeat(50),
+    },
+  });
+  return {
+    id,
+    openingLog,
+    fullLog: createMinimalBattleResult(),
+    key: "c2VjcmV0LWtleS0zMi1ieXRlcw==",
+    rewardIds: ["medkit"],
+    hp: 45,
+    returnNodeId: 0,
+    returnBuildingId: null,
+    missionEncounter: false,
+    deadline: Date.now() + 30_000,
+    ready: true,
+    ...overrides,
+  };
+}
+
+test("getRaidNoiseSignals와 getRaidPathRisks는 pendingRetreat·encounterTravel을 제외한 컬럼만 프로젝션 조회한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const capturedActiveRaidOptions: unknown[] = [];
+
+  Reflect.set(
+    database.query.characters,
+    "findFirst",
+    async (options: { with?: { activeRaid?: unknown } }) => {
+      capturedActiveRaidOptions.push(options?.with?.activeRaid);
+      return createBaseCharacter(
+        createBaseRaid({
+          status: "EXTRACTED",
+        }),
+      );
+    },
+  );
+
+  const noise = await getRaidNoiseSignals(database, "user-1", "char-1");
+  assert.deepEqual(noise, { noiseSignals: [], raidId: null });
+
+  const risks = await getRaidPathRisks(database, "user-1", "char-1", [0, 1]);
+  assert.deepEqual(risks, { raidId: null, segmentRisks: [] });
+
+  assert.equal(capturedActiveRaidOptions.length, 2);
+  for (const activeRaidOption of capturedActiveRaidOptions) {
+    assert.equal(typeof activeRaidOption, "object");
+    const columns = (activeRaidOption as { columns?: Record<string, boolean> })
+      .columns;
+    assert.ok(columns);
+    assert.equal(columns.pendingRetreat, undefined);
+    assert.equal(columns.encounterTravel, undefined);
+    assert.equal(columns.ghostRoster, true);
+    assert.equal(columns.id, true);
+    assert.equal(columns.status, true);
+    assert.equal(columns.version, true);
+    assert.equal(columns.entryNodeId, true);
+    assert.equal(columns.time, true);
+  }
+});
+
+test("getRaidNavigationResult는 activeRaid와 폴백 조회 모두에서 ghostRoster·encounterTravel을 제외한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const activeRaid = createBaseRaid();
+  const capturedCharacterActiveRaid: unknown[] = [];
+  const capturedFallbackColumns: unknown[] = [];
+
+  Reflect.set(
+    database.query.characters,
+    "findFirst",
+    async (options: { with?: { activeRaid?: unknown } }) => {
+      capturedCharacterActiveRaid.push(options?.with?.activeRaid);
+      return createBaseCharacter(activeRaid);
+    },
+  );
+  Reflect.set(
+    database.query.raidSessions,
+    "findFirst",
+    async (options: { columns?: Record<string, boolean> }) => {
+      capturedFallbackColumns.push(options?.columns);
+      return {
+        id: "22222222-2222-4222-8222-222222222222",
+        characterId: "char-1",
+        status: "EXTRACTED" as const,
+        version: 4,
+        pendingRetreat: null,
+      };
+    },
+  );
+  Reflect.set(database.query.raidCommands, "findFirst", async () => undefined);
+
+  await getRaidNavigationResult(database, "user-1", "char-1", {
+    raidId: activeRaid.id,
+    expectedVersion: activeRaid.version,
+    requestId: "33333333-3333-4333-8333-333333333333",
+  });
+
+  await assert.rejects(() =>
+    getRaidNavigationResult(database, "user-1", "char-1", {
+      raidId: "22222222-2222-4222-8222-222222222222",
+      expectedVersion: activeRaid.version,
+      requestId: "44444444-4444-4444-8444-444444444444",
+    }),
+  );
+
+  assert.equal(capturedCharacterActiveRaid.length, 2);
+  assert.equal(capturedFallbackColumns.length, 1);
+
+  for (const activeRaidOption of capturedCharacterActiveRaid) {
+    const columns = (activeRaidOption as { columns?: Record<string, boolean> })
+      .columns;
+    assert.ok(columns);
+    assert.equal(columns.ghostRoster, undefined);
+    assert.equal(columns.encounterTravel, undefined);
+    assert.equal(columns.id, true);
+    assert.equal(columns.characterId, true);
+    assert.equal(columns.status, true);
+    assert.equal(columns.version, true);
+    assert.equal(columns.pendingRetreat, true);
+  }
+
+  const fallbackCols = capturedFallbackColumns[0] as Record<string, boolean>;
+  assert.ok(fallbackCols);
+  assert.equal(fallbackCols.ghostRoster, undefined);
+  assert.equal(fallbackCols.encounterTravel, undefined);
+  assert.equal(fallbackCols.id, true);
+  assert.equal(fallbackCols.characterId, true);
+  assert.equal(fallbackCols.status, true);
+  assert.equal(fallbackCols.version, true);
+  assert.equal(fallbackCols.pendingRetreat, true);
+});
+
+test("getPendingRaidBattle은 ghostRoster·encounterTravel 없이 pendingRetreat만 조회하며 미정산/경량 정산/구형 정산 상태를 구분한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const unsettled = createUnsettledRetreat();
+  const slimResolved: ResolvedPendingRetreat = {
+    id: unsettled.id,
+    resolution: {
+      decision: "RETREAT",
+      raid: {
+        id: "11111111-1111-4111-8111-111111111111",
+        status: "ACTIVE",
+        version: 4,
+        currentNodeId: 0,
+        currentBuildingId: null,
+        time: 25,
+      },
+      hp: 45,
+      stamina: 100,
+    },
+  };
+  const legacyResolved = {
+    ...unsettled,
+    resolution: slimResolved.resolution,
+  };
+
+  let currentPending: unknown = unsettled;
+  const capturedActiveRaidOptions: unknown[] = [];
+
+  Reflect.set(
+    database.query.characters,
+    "findFirst",
+    async (options: { with?: { activeRaid?: unknown } }) => {
+      capturedActiveRaidOptions.push(options?.with?.activeRaid);
+      return createBaseCharacter(
+        createBaseRaid({ pendingRetreat: currentPending }),
+      );
+    },
+  );
+
+  const openResult = await getPendingRaidBattle(database, "user-1", "char-1");
+  assert.deepEqual(openResult.battleLog, unsettled.openingLog);
+
+  currentPending = slimResolved;
+  const slimResult = await getPendingRaidBattle(database, "user-1", "char-1");
+  assert.equal(slimResult.battleLog, null);
+
+  currentPending = legacyResolved;
+  const legacyResult = await getPendingRaidBattle(database, "user-1", "char-1");
+  assert.equal(legacyResult.battleLog, null);
+
+  assert.equal(capturedActiveRaidOptions.length, 3);
+  for (const activeRaidOption of capturedActiveRaidOptions) {
+    const columns = (activeRaidOption as { columns?: Record<string, boolean> })
+      .columns;
+    assert.ok(columns);
+    assert.deepEqual(columns, { pendingRetreat: true });
+    assert.equal("ghostRoster" in columns, false);
+    assert.equal("encounterTravel" in columns, false);
+  }
+});
+
+test("decideRaidBattle 정산 후 pendingRetreat는 id·resolution만 남기고 멱등 재시도·이동 결과 확인·대기 전투 조회가 유지된다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const unsettled = createUnsettledRetreat({ ready: false });
+  const activeRaid = createBaseRaid({
+    pendingRetreat: unsettled,
+  });
+  let persistedPending: unknown = unsettled;
+  let persistedVersion = activeRaid.version;
+
+  const mockTx = {
+    execute: async () => [{ id: "char-1" }],
+    query: {
+      characters: {
+        findFirst: async () =>
+          createBaseCharacter(
+            createBaseRaid({
+              version: persistedVersion,
+              pendingRetreat: persistedPending,
+            }),
+          ),
+      },
+      raidSessions: {
+        findFirst: async () =>
+          createBaseRaid({
+            version: persistedVersion,
+            pendingRetreat: persistedPending,
+          }),
+      },
+    },
+    update: (table: unknown) => ({
+      set: (values: Record<string, unknown>) => ({
+        where: async () => {
+          if (table === raidSessions) {
+            if ("pendingRetreat" in values) {
+              persistedPending = values.pendingRetreat;
+            }
+            if (typeof values.version === "number") {
+              persistedVersion = values.version;
+            }
+          }
+        },
+      }),
+    }),
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+  );
+
+  // 1) OPEN 액션에서는 미정산 pendingRetreat 전체 필드가 유지된다.
+  const openDecision = await decideRaidBattle(
+    database,
+    "user-1",
+    "char-1",
+    activeRaid.id,
+    unsettled.id,
+    "OPEN",
+  );
+  assert.ok("remainingMs" in openDecision);
+  assert.ok(
+    persistedPending &&
+      typeof persistedPending === "object" &&
+      "openingLog" in persistedPending &&
+      "fullLog" in persistedPending &&
+      (persistedPending as { ready?: boolean }).ready === true,
+  );
+
+  // 2) RETREAT 정산 후에는 { id, resolution }만 저장되고 대용량 필드는 제거된다.
+  const settledDecision = await decideRaidBattle(
+    database,
+    "user-1",
+    "char-1",
+    activeRaid.id,
+    unsettled.id,
+    "RETREAT",
+  );
+  assert.ok("resolution" in settledDecision && settledDecision.resolution);
+  assert.equal(settledDecision.resolution.decision, "RETREAT");
+
+  const savedPending = persistedPending as Record<string, unknown> | null;
+  assert.ok(savedPending && typeof savedPending === "object");
+  const savedKeys = Object.keys(savedPending);
+  assert.deepEqual(savedKeys.sort(), ["id", "resolution"]);
+  assert.equal(savedPending.id, unsettled.id);
+  assert.deepEqual(savedPending.resolution, settledDecision.resolution);
+  assert.equal("fullLog" in savedPending, false);
+  assert.equal("openingLog" in savedPending, false);
+  assert.equal("key" in savedPending, false);
+  assert.equal("rewardIds" in savedPending, false);
+
+  // 3) 정산 이후 멱등 재시도는 동일한 resolution을 반환한다.
+  const retryDecision = await decideRaidBattle(
+    database,
+    "user-1",
+    "char-1",
+    activeRaid.id,
+    unsettled.id,
+    "RETREAT",
+  );
+  assert.deepEqual(retryDecision, settledDecision);
+
+  // 4) 정산 이후 getPendingRaidBattle은 battleLog: null을 반환한다.
+  Reflect.set(database.query.characters, "findFirst", async () =>
+    createBaseCharacter(
+      createBaseRaid({
+        version: persistedVersion,
+        pendingRetreat: persistedPending,
+      }),
+    ),
+  );
+  const afterPending = await getPendingRaidBattle(database, "user-1", "char-1");
+  assert.equal(afterPending.battleLog, null);
+
+  // 5) 정산 이후에도 getRaidNavigationResult는 battleId === pendingRetreat.id 매칭으로 APPLIED를 반환한다.
+  const navResult: RaidNavigationResult = {
+    encounterTriggered: true,
+    stopNodeId: 1,
+    raid: {
+      id: activeRaid.id,
+      status: "ACTIVE",
+      version: activeRaid.version,
+      currentNodeId: 1,
+      currentBuildingId: null,
+      time: 25,
+    },
+    battleLog: unsettled.openingLog,
+    noiseSignals: [],
+    scannedBuildingIds: [],
+  };
+  Reflect.set(database.query.raidCommands, "findFirst", async () => ({
+    response: navResult,
+  }));
+  const lookup = await getRaidNavigationResult(database, "user-1", "char-1", {
+    raidId: activeRaid.id,
+    expectedVersion: activeRaid.version - 1,
+    requestId: "88888888-8888-4888-8888-888888888888",
+  });
+  assert.equal(lookup.status, "APPLIED");
+  assert.deepEqual(lookup.result, navResult);
 });

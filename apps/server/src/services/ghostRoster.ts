@@ -92,7 +92,10 @@ function isStrictlyAheadOfCursor(
   return compareTextAsc(candidate.characterId, cursor.characterId) < 0;
 }
 
-export async function loadGhostRoster(tx: DbOrTx, raid: RaidSession) {
+export async function loadGhostRoster(
+  tx: DbOrTx,
+  raid: Pick<RaidSession, "id" | "version" | "ghostRoster">,
+) {
   if (raid.ghostRoster) return raid.ghostRoster;
 
   const defeatedCharacterIds = new Set<string>();
