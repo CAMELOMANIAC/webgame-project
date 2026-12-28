@@ -104,6 +104,7 @@ function consumeSlotModifier<K extends SlotModifier["kind"]>(
 interface SimCombatant extends Omit<BattleCombatant, "weapons"> {
   shield: number;
   statuses: Partial<Record<StatusId, number>>;
+  statusSourceTeams?: Partial<Record<StatusId, string>>;
   weapons: Array<SimWeapon | null>;
   equippedSlotCount: number;
   geneCritChanceBonus?: number;
@@ -532,6 +533,8 @@ export function simulateBattle(
   let retreatGauge = 0;
   let retreatDamage = 0;
   let retreatCheckpointEmitted = false;
+  const teamDirectDamage = new Map<string, number>();
+  let overloadSimultaneousDeathTeams: string[] = [];
   const deadUnitIds = new Set<string>(
     simPlayers.filter((player) => player.hp <= 0).map((player) => player.id),
   );
@@ -553,7 +556,7 @@ export function simulateBattle(
       }
     }
     const sustainMultiplier =
-      currentTick < 30 ? 1 : Math.max(0, 1 - (currentTick - 30) * 0.04);
+      currentTick < 30 ? 1 : Math.max(0, 10 - (currentTick - 30)) / 10;
     const emit = (event: BattleEvent) => events.push(event);
     const changeStamina = (actor: SimCombatant, stamina: number) => {
       if (actor.stamina === stamina) return;
@@ -653,6 +656,13 @@ export function simulateBattle(
       if (stacks <= 0 || target.hp <= 0) return;
       const totalStacks = (target.statuses[status] ?? 0) + stacks;
       target.statuses[status] = totalStacks;
+      if (sourceId) {
+        const sourceUnit = simPlayers.find((p) => p.id === sourceId);
+        if (sourceUnit && sourceUnit.teamId !== target.teamId) {
+          if (!target.statusSourceTeams) target.statusSourceTeams = {};
+          target.statusSourceTeams[status] = sourceUnit.teamId;
+        }
+      }
       emit({
         id: generateId(),
         type: "STATUS_APPLY",
@@ -688,10 +698,18 @@ export function simulateBattle(
         shieldPierce?: number;
         isCritical?: boolean;
         attacker?: SimCombatant;
+        attackerTeamId?: string;
         deferDeath?: boolean;
       } = {},
     ) => {
       if (amount <= 0 || target.hp <= 0) return;
+      const attackerTeamId = options.attacker?.teamId ?? options.attackerTeamId;
+      if (attackerTeamId && attackerTeamId !== target.teamId) {
+        teamDirectDamage.set(
+          attackerTeamId,
+          (teamDirectDamage.get(attackerTeamId) ?? 0) + amount,
+        );
+      }
       const clampedPierce = Math.max(0, Math.min(1, options.shieldPierce ?? 0));
       const previousShield = target.shield;
       const shieldableAmount = Math.floor(amount * (1 - clampedPierce));
@@ -1850,12 +1868,17 @@ export function simulateBattle(
         if (overheatStacks <= 0) continue;
         const burnDamage = overheatStacks * 2;
         const nextStacks = overheatStacks - 1;
+        const burnSourceTeamId = unit.statusSourceTeams?.OVERHEAT;
         if (nextStacks > 0) {
           unit.statuses.OVERHEAT = nextStacks;
         } else {
           delete unit.statuses.OVERHEAT;
+          if (unit.statusSourceTeams) delete unit.statusSourceTeams.OVERHEAT;
         }
-        applyDirectDamage(unit, burnDamage, { deferDeath: true });
+        applyDirectDamage(unit, burnDamage, {
+          attackerTeamId: burnSourceTeamId,
+          deferDeath: true,
+        });
         emit({
           id: generateId(),
           type: "STATUS_TICK",
@@ -1875,9 +1898,14 @@ export function simulateBattle(
       aliveTeams(simPlayers).size > 1 &&
       simPlayers.some((u) => u.weapons.some((w) => w !== null))
     ) {
-      const overloadDamage = Math.floor((currentTick - 35) / 5) * 12;
+      const teamsBeforeOverload = aliveTeams(simPlayers);
+      const overloadPercent = Math.floor((currentTick - 35) / 5) * 12;
       for (const unit of simPlayers) {
         if (unit.hp <= 0) continue;
+        const overloadDamage = Math.max(
+          1,
+          Math.ceil((unit.maxHp * overloadPercent) / 100),
+        );
         unit.hp = Math.max(0, unit.hp - overloadDamage);
         emit({
           id: generateId(),
@@ -1891,6 +1919,9 @@ export function simulateBattle(
         });
       }
       resolveDeaths();
+      if (aliveTeams(simPlayers).size === 0) {
+        overloadSimultaneousDeathTeams = [...teamsBeforeOverload];
+      }
     }
     if (
       retreat &&
@@ -1909,10 +1940,34 @@ export function simulateBattle(
   }
 
   const teams = aliveTeams(simPlayers);
+  let winnerTeamId: string | null =
+    teams.size === 1 ? ([...teams][0] ?? null) : null;
+  let reason: BattleLog["result"]["reason"] =
+    teams.size === 1 ? "VICTORY" : teams.size === 0 ? "DRAW" : "MAX_TICKS";
+
+  if (teams.size === 0 && overloadSimultaneousDeathTeams.length > 1) {
+    let bestTeamId: string | null = null;
+    let bestDamage = -1;
+    let isTie = false;
+    for (const teamId of overloadSimultaneousDeathTeams) {
+      const dmg = teamDirectDamage.get(teamId) ?? 0;
+      if (dmg > bestDamage) {
+        bestDamage = dmg;
+        bestTeamId = teamId;
+        isTie = false;
+      } else if (dmg === bestDamage) {
+        isTie = true;
+      }
+    }
+    if (!isTie && bestTeamId !== null) {
+      winnerTeamId = bestTeamId;
+      reason = "VICTORY";
+    }
+  }
+
   const result: BattleLog["result"] = {
-    winnerTeamId: teams.size === 1 ? ([...teams][0] ?? null) : null,
-    reason:
-      teams.size === 1 ? "VICTORY" : teams.size === 0 ? "DRAW" : "MAX_TICKS",
+    winnerTeamId,
+    reason,
     durationTicks: currentTick,
   };
   const endEvent: BattleEvent = {
