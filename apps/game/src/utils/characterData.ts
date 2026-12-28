@@ -5,6 +5,7 @@ import {
   type FoodBuffEffect,
   type InventorySnapshot,
   type Item,
+  type RaidCharacterSnapshot,
   type RaidView,
 } from "@webgame/types";
 import { getDefaultStore } from "jotai";
@@ -309,4 +310,20 @@ export function normalizeCharacterData(data: CharacterResponse): CharacterData {
     inventory,
     raw: rawNormalized,
   };
+}
+
+export function applyRaidCharacterSnapshot(
+  current: CharacterData,
+  snapshot: RaidCharacterSnapshot,
+  extraRawPatch?: Partial<CharacterResponse>,
+): CharacterData {
+  return normalizeCharacterData({
+    ...current.raw,
+    ...(extraRawPatch ?? {}),
+    hp: snapshot.hp,
+    fatigue: snapshot.fatigue,
+    weight: snapshot.weight,
+    equipment: snapshot.equipment,
+    inventory: snapshot.inventory,
+  });
 }
