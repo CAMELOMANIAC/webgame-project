@@ -130,9 +130,17 @@ export const BASE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 5,
     value: 100,
-    description: "균형 잡힌 표준 도검.",
+    description:
+      "균형 잡힌 표준 도검. 3회 타격마다 보호막(+2)을 얻고 다음 슬롯의 피해를 +3 강화합니다.",
     iconKey: "SWORD",
     tags: ["MELEE", "BLADE"],
+    effect: {
+      type: "SYNERGY",
+      target: "NEXT",
+      damageBonus: 3,
+      shieldGain: 2,
+      triggerEveryNHits: 3,
+    },
   }),
   makeEquipment({
     id: "wpn_dagger",
@@ -144,9 +152,16 @@ export const BASE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 3,
     value: 50,
-    description: "가볍고 빠르게 휘두를 수 있는 보조 단검.",
+    description:
+      "가볍고 빠르게 휘두를 수 있는 보조 단검. 3회 타격마다 다음 슬롯을 1틱 가속합니다.",
     iconKey: "DAGGER",
     tags: ["MELEE", "BLADE"],
+    effect: {
+      type: "SYNERGY",
+      target: "NEXT",
+      hasteTicks: 1,
+      triggerEveryNHits: 3,
+    },
   }),
   makeEquipment({
     id: "wpn_lifesaver",
@@ -221,9 +236,16 @@ export const CORPORATE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 3,
     value: 95,
-    description: "기업 구호 부서에서 지급하는 경량 카빈.",
+    description:
+      "기업 구호 부서에서 지급하는 경량 카빈. 2회 타격마다 다음 슬롯의 치명타 확률을 +15% 높입니다.",
     iconKey: "RIFLE",
     tags: ["RANGED", "FIREARM"],
+    effect: {
+      type: "SYNERGY",
+      target: "NEXT",
+      critChanceBonus: 0.15,
+      triggerEveryNHits: 2,
+    },
   }),
   makeEquipment({
     id: "hanlim-control-baton",
@@ -235,12 +257,18 @@ export const CORPORATE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 2,
     value: 75,
-    description: "타격과 동시에 소량의 보호막을 전개하는 기업 제식 충격봉.",
+    description:
+      "타격과 동시에 소량의 보호막을 전개하는 기업 제식 충격봉. 보호막이 파괴되면 기력 +6을 회복하고 자신의 쿨다운을 1틱 단축합니다.",
     iconKey: "STAFF",
     tags: ["MELEE", "BLUNT", "TECH"],
     effect: {
       type: "SHIELD",
       shieldGain: 4,
+      reactive: {
+        on: "SHIELD_BREAK",
+        staminaRestore: 6,
+        selfHasteTicks: 1,
+      },
     },
   }),
 ];
@@ -257,10 +285,15 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     weight: 1,
     value: 15,
     description:
-      "장비 결속용 산업 테이프. 장착 시 즉석 방어로 보호막을 부여합니다.",
+      "장비 결속용 산업 테이프. 보호막(+6)을 얻고 결속된 다음 슬롯 발동 시 추가 보호막(+3)을 부여합니다.",
     tags: ["ARMOR"],
     craftTags: ["BIND"],
-    effect: { type: "SHIELD", shieldGain: 8 },
+    effect: {
+      type: "SYNERGY",
+      target: "NEXT",
+      shieldGain: 6,
+      shieldBonus: 3,
+    },
   }),
   makeMaterial({
     id: "mat-wire",
@@ -368,10 +401,14 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 34,
     description:
-      "과열 억제용 세라믹 방열판. 임시 방패로 활용해 큰 보호막을 얻습니다.",
+      "과열 억제용 세라믹 방열판. 보호막(+9)을 얻고 장착한 [ARMOR] 태그 장비 수마다 보호막을 +2 추가합니다.",
     tags: ["ARMOR", "TECH"],
     craftTags: ["GUARD"],
-    effect: { type: "SHIELD", shieldGain: 14 },
+    effect: {
+      type: "SHIELD",
+      shieldGain: 9,
+      perTag: { tag: "ARMOR", shieldGain: 2 },
+    },
   }),
   // 의료·생체 (4종)
   makeMaterial({
@@ -463,10 +500,15 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 8,
     weight: 2,
     value: 70,
-    description: "초경량 고강도 합금 골격. 타격과 방호를 동시에 수행합니다.",
+    description:
+      "초경량 고강도 합금 골격. 타격과 보호막(+8) 전개를 동시에 수행하며, 보호막이 파괴되면 적에게 2 반격 피해를 줍니다.",
     tags: ["BLUNT", "ARMOR"],
     craftTags: ["HIGH_STRENGTH", "GUARD"],
-    effect: { type: "SHIELD", shieldGain: 10 },
+    effect: {
+      type: "SHIELD",
+      shieldGain: 8,
+      reactive: { on: "SHIELD_BREAK", damage: 2 },
+    },
   }),
   makeMaterial({
     id: "mat-solenoid",
