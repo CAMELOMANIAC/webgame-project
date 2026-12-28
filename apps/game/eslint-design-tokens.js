@@ -145,7 +145,7 @@ export const designTokensPlugin = {
               context.report({
                 node,
                 message:
-                  "Off-token red 0xff716c is forbidden by DESIGN.md. Use pixiColors.negative (0xff7162).",
+                  "Off-token red 0xff716c is forbidden by DESIGN.md. Use rawColors.negative (#ff7162) or 0xff7162.",
               });
             }
           },

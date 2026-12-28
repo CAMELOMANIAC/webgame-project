@@ -6,29 +6,14 @@ export interface SystemFaultInfo {
   description: string;
 }
 
-export class PixiInitError extends Error {
-  constructor(cause: unknown) {
-    const message =
-      cause instanceof Error && cause.message.trim()
-        ? cause.message
-        : String(cause);
-    super(message);
-    this.name = "PixiInitError";
-  }
-}
+const WEBGL_ERROR_RE = /webgl|canvas context|gpu/i;
 
-const WEBGL_OR_PIXI_ERROR_RE = /webgl|pixi|canvas context|gpu/i;
-
-export function isWebglOrPixiError(error: unknown): boolean {
-  if (error instanceof PixiInitError) return true;
+export function isWebglError(error: unknown): boolean {
   if (error instanceof Error) {
-    return (
-      error.name === "PixiInitError" ||
-      WEBGL_OR_PIXI_ERROR_RE.test(error.message)
-    );
+    return WEBGL_ERROR_RE.test(error.message);
   }
   if (typeof error === "string") {
-    return WEBGL_OR_PIXI_ERROR_RE.test(error);
+    return WEBGL_ERROR_RE.test(error);
   }
   return false;
 }
@@ -46,7 +31,7 @@ export function resolveSystemFaultInfo(
     };
   }
 
-  if (isWebglOrPixiError(error)) {
+  if (isWebglError(error)) {
     return {
       code: "ERR-WEBGL",
       title: "전투 그래픽 초기화에 실패했습니다",
