@@ -351,11 +351,12 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
           layout.buildSlots,
           20,
         );
-        if (stats.resultWinRate < 0.5) {
+        const effectiveScore = stats.resultWinRate + stats.drawRate * 0.5;
+        if (effectiveScore < 0.5 || stats.resultWinRate < stats.baseWinRate) {
           failures.push(
             `[${layout.label}] ${recipe.id} (${recipe.baseEquipmentId} -> ${recipe.resultEquipmentId}): ` +
-              `result WR ${(stats.resultWinRate * 100).toFixed(1)}% < 50.0% ` +
-              `(base ${(stats.baseWinRate * 100).toFixed(1)}%, draw ${(stats.drawRate * 100).toFixed(1)}%)`,
+              `score ${(effectiveScore * 100).toFixed(1)}% < 50.0% ` +
+              `(result ${(stats.resultWinRate * 100).toFixed(1)}%, base ${(stats.baseWinRate * 100).toFixed(1)}%, draw ${(stats.drawRate * 100).toFixed(1)}%)`,
           );
         }
       }
@@ -367,10 +368,11 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
       (id) => ["hanlim-control-baton", id, "wpn_giant_slayer"],
       20,
     );
-    if (bluntStats.resultWinRate < 0.5) {
+    const bluntScore = bluntStats.resultWinRate + bluntStats.drawRate * 0.5;
+    if (bluntScore < 0.5 || bluntStats.resultWinRate < bluntStats.baseWinRate) {
       failures.push(
         `[BLUNT 전용] rcp-pub-2b (eq-pub-t1 -> eq-pub-t2b): ` +
-          `result WR ${(bluntStats.resultWinRate * 100).toFixed(1)}% < 50.0%`,
+          `score ${(bluntScore * 100).toFixed(1)}% < 50.0%`,
       );
     }
 
