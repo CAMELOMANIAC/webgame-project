@@ -477,6 +477,24 @@ export class CombatStandee3D {
     return this.isDead && this.deathProgress >= 1;
   }
 
+  public hasActiveAnimation(): boolean {
+    if (this.introProgress < 1) return true;
+    if (
+      Math.abs(this.targetX - this.currentX) > 0.01 ||
+      Math.abs(this.targetY - this.currentY) > 0.01 ||
+      Math.abs(this.targetZ - this.currentZ) > 0.01
+    ) {
+      return true;
+    }
+    if (Math.hypot(this.knockX, this.knockZ) > 0.05) return true;
+    if (this.lungeProgress >= 0) return true;
+    if (this.isSummon && !this.isDead) return true;
+    if (this.isDead && this.deathProgress < 1) return true;
+    if (this.flashAmount > 0.01) return true;
+    if (this.isSelected && !this.isDead) return true;
+    return false;
+  }
+
   public update(
     dt: number,
     nowSec: number,

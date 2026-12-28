@@ -166,7 +166,8 @@ export interface BuildingsResources {
   markDimmed: (buildingIds: readonly number[]) => void;
   markDiscovered: (buildingId: number) => void;
   triggerRevealPing: (buildingId: number, nowMs: number) => void;
-  updateRevealPings: (nowMs: number) => void;
+  updateRevealPings: (nowMs: number) => boolean;
+  hasActiveRevealPings: () => boolean;
   clearRevealPings: () => void;
   setCombatXRayBuildings: (buildingIds: ReadonlySet<number>) => void;
   dispose: () => void;
@@ -675,11 +676,11 @@ export function buildBuildingsResources(
     activePings.set(buildingId, nowMs);
   };
 
-  const updateRevealPings = (nowMs: number) => {
+  const updateRevealPings = (nowMs: number): boolean => {
     if (activePings.size === 0) {
       pingGeo.setDrawRange(0, 0);
       pingLines.visible = false;
-      return;
+      return false;
     }
 
     let totalVertices = 0;
@@ -700,7 +701,7 @@ export function buildBuildingsResources(
     if (totalVertices === 0) {
       pingGeo.setDrawRange(0, 0);
       pingLines.visible = false;
-      return;
+      return false;
     }
 
     ensurePingCapacity(totalVertices);
@@ -728,6 +729,7 @@ export function buildBuildingsResources(
     pingPosAttr.needsUpdate = true;
     pingAlphaAttr.needsUpdate = true;
     pingLines.visible = true;
+    return activePings.size > 0;
   };
 
   const clearRevealPings = () => {
@@ -830,6 +832,7 @@ export function buildBuildingsResources(
     markDiscovered,
     triggerRevealPing,
     updateRevealPings,
+    hasActiveRevealPings: () => activePings.size > 0,
     clearRevealPings,
     setCombatXRayBuildings,
     dispose,

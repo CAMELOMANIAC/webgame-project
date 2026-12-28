@@ -36,7 +36,10 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
  * 단위 반경 원 둘레를 이산 점선 선분으로 생성한다.
  * scale 변환으로 실제 스캔 반경에 맞춰 사용하므로 라인 거리 재계산이 불필요하다.
  */
-function buildDashedUnitCircleGeometry(segments = 64, duty = 0.52): BufferGeometry {
+function buildDashedUnitCircleGeometry(
+  segments = 64,
+  duty = 0.52,
+): BufferGeometry {
   const positions = new Float32Array(segments * 2 * 3);
   const step = (Math.PI * 2) / segments;
   for (let i = 0; i < segments; i++) {
@@ -82,7 +85,8 @@ export interface ScanPulse3DController {
     callbacks?: ScanPulseCallbacks,
     radius?: number,
   ) => void;
-  update: (nowMs: number) => void;
+  update: (nowMs: number) => boolean;
+  isActive: () => boolean;
   cancel: () => void;
   dispose: () => void;
 }
@@ -223,8 +227,8 @@ export function createScanPulse3D(): ScanPulse3DController {
     callbacks = nextCallbacks;
   };
 
-  const update = (nowMs: number) => {
-    if (!active) return;
+  const update = (nowMs: number): boolean => {
+    if (!active) return false;
 
     const elapsedMs = Math.max(0, nowMs - startTimeMs);
 
@@ -334,13 +338,19 @@ export function createScanPulse3D(): ScanPulse3DController {
       }
     }
 
-    if (!ringsAlive && pendingDims.length === 0 && pendingReveals.length === 0) {
+    if (
+      !ringsAlive &&
+      pendingDims.length === 0 &&
+      pendingReveals.length === 0
+    ) {
       const done = callbacks.onComplete;
       active = false;
       callbacks = {};
       hideRings();
       done?.();
     }
+
+    return active;
   };
 
   const dispose = () => {
@@ -358,5 +368,12 @@ export function createScanPulse3D(): ScanPulse3DController {
     }
   };
 
-  return { group, trigger, update, cancel, dispose };
+  return {
+    group,
+    trigger,
+    update,
+    isActive: () => active,
+    cancel,
+    dispose,
+  };
 }

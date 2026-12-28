@@ -519,6 +519,10 @@ export class CombatVfx3D {
     }
   }
 
+  public hasActiveEffects(): boolean {
+    return this.effects.length > 0;
+  }
+
   public clear(): void {
     for (const fx of this.effects) fx.dispose();
     this.effects = [];
