@@ -2,11 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  MAX_EXECUTE_BONUS_DAMAGE,
+  MAX_EXECUTE_MULTIPLIER,
+  MAX_NTH_HIT_BONUS_DAMAGE,
+  MAX_NTH_HIT_DAMAGE_MULTIPLIER,
+  MAX_RAMP_BONUS,
+  MAX_RAMP_STACKS,
+  MAX_SHIELD_DAMAGE_BONUS,
+  MAX_SHIELD_DAMAGE_RATIO,
   MAX_SUMMON_COUNT_PER_USE,
 } from "./simulateBattle";
 import {
   BattleWeaponEffectSchema,
   ConsumableEffectSchema,
+  ReactiveTriggerEventSchema,
   SimulationWeaponEffectSchema,
   SlotModifierSchema,
   StatusIdSchema,
@@ -292,4 +301,153 @@ test("BattleWeaponEffectSchema는 consumable을 허용하고 빈 객체 및 .pos
     reactive: { on: "ALLY_CRIT", damage: 3 },
   });
   assert.deepEqual(stripped, { type: "SYNERGY" });
+});
+
+test("신규 선언형 전투 프리미티브가 SimulationWeaponEffectSchema와 BattleWeaponEffectSchema에서 유효성 및 범위 제약을 검증한다", () => {
+  assert.equal(
+    ReactiveTriggerEventSchema.safeParse("ON_SELF_CRIT").success,
+    true,
+  );
+  assert.equal(
+    ReactiveTriggerEventSchema.safeParse("ON_HIT_TAKEN").success,
+    true,
+  );
+  assert.equal(ReactiveTriggerEventSchema.safeParse("ON_DODGE").success, false);
+
+  const validNewPrimitives = {
+    triggerEveryNHits: 3,
+    nthHitBonus: {
+      damageMultiplier: 1.5,
+      bonusDamage: 8,
+      applyStatus: { status: "OVERHEAT" as const, stacks: 2 },
+      detonate: { statuses: ["CORROSION" as const], damagePerStack: 5 },
+    },
+    executeScaling: {
+      missingHpDamageMultiplier: 0.8,
+      hpThreshold: 0.5,
+      maxBonusDamage: 25,
+    },
+    shieldDamageRatio: 0.5,
+    shieldDamageMaxBonus: 20,
+    rampPerTrigger: {
+      damageBonus: 3,
+      shieldGain: 2,
+      maxStacks: 5,
+      maxBonus: 15,
+    },
+  };
+
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      ...validNewPrimitives,
+      reactive: { on: "ON_SELF_CRIT", selfHasteTicks: 2 },
+    }).success,
+    true,
+  );
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      reactive: { on: "ON_HIT_TAKEN", damage: 6, shieldGain: 4 },
+    }).success,
+    true,
+  );
+  assert.equal(
+    BattleWeaponEffectSchema.safeParse(validNewPrimitives).success,
+    true,
+  );
+
+  // BattleWeaponEffectSchema는 신규 프리미티브 단독 선언도 refine을 통과시킨다
+  assert.equal(
+    BattleWeaponEffectSchema.safeParse({ shieldDamageRatio: 0.4 }).success,
+    true,
+  );
+  assert.equal(
+    BattleWeaponEffectSchema.safeParse({
+      executeScaling: { missingHpDamageMultiplier: 0.5 },
+    }).success,
+    true,
+  );
+  assert.equal(
+    BattleWeaponEffectSchema.safeParse({
+      rampPerTrigger: { damageBonus: 2, maxStacks: 3 },
+    }).success,
+    true,
+  );
+
+  // SimulationWeaponEffectSchema 0 경계 허용
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      nthHitBonus: { bonusDamage: 0 },
+      executeScaling: { missingHpDamageMultiplier: 0, maxBonusDamage: 0 },
+      shieldDamageRatio: 0,
+      shieldDamageMaxBonus: 0,
+      rampPerTrigger: { damageBonus: 0, shieldGain: 0, maxBonus: 0 },
+    }).success,
+    true,
+  );
+
+  // 음수 및 상한 초과 입력은 두 스키마 모두 거부한다
+  const invalidCases: Record<string, unknown>[] = [
+    { nthHitBonus: { damageMultiplier: 0 } },
+    { nthHitBonus: { damageMultiplier: -1 } },
+    { nthHitBonus: { damageMultiplier: MAX_NTH_HIT_DAMAGE_MULTIPLIER + 0.1 } },
+    { nthHitBonus: { bonusDamage: -1 } },
+    { nthHitBonus: { bonusDamage: MAX_NTH_HIT_BONUS_DAMAGE + 1 } },
+    { executeScaling: { missingHpDamageMultiplier: -0.1 } },
+    {
+      executeScaling: {
+        missingHpDamageMultiplier: MAX_EXECUTE_MULTIPLIER + 0.1,
+      },
+    },
+    { executeScaling: { missingHpDamageMultiplier: 0.5, hpThreshold: 0 } },
+    { executeScaling: { missingHpDamageMultiplier: 0.5, hpThreshold: 1.1 } },
+    { executeScaling: { missingHpDamageMultiplier: 0.5, maxBonusDamage: -1 } },
+    {
+      executeScaling: {
+        missingHpDamageMultiplier: 0.5,
+        maxBonusDamage: MAX_EXECUTE_BONUS_DAMAGE + 1,
+      },
+    },
+    { shieldDamageRatio: -0.1 },
+    { shieldDamageRatio: MAX_SHIELD_DAMAGE_RATIO + 0.1 },
+    { shieldDamageMaxBonus: -1 },
+    { shieldDamageMaxBonus: MAX_SHIELD_DAMAGE_BONUS + 1 },
+    { rampPerTrigger: { damageBonus: -1 } },
+    { rampPerTrigger: { shieldGain: -1 } },
+    { rampPerTrigger: { maxStacks: 0 } },
+    { rampPerTrigger: { maxStacks: MAX_RAMP_STACKS + 1 } },
+    { rampPerTrigger: { maxBonus: -1 } },
+    { rampPerTrigger: { maxBonus: MAX_RAMP_BONUS + 1 } },
+  ];
+
+  for (const input of invalidCases) {
+    assert.equal(
+      SimulationWeaponEffectSchema.safeParse(input).success,
+      false,
+      `Expected SimulationWeaponEffectSchema to reject ${JSON.stringify(input)}`,
+    );
+    assert.equal(
+      BattleWeaponEffectSchema.safeParse(input).success,
+      false,
+      `Expected BattleWeaponEffectSchema to reject ${JSON.stringify(input)}`,
+    );
+  }
+
+  // BattleWeaponEffectSchema는 0 경계도 거부한다
+  const battleZeroCases: Record<string, unknown>[] = [
+    { nthHitBonus: { bonusDamage: 0 } },
+    { executeScaling: { missingHpDamageMultiplier: 0 } },
+    { executeScaling: { missingHpDamageMultiplier: 0.5, maxBonusDamage: 0 } },
+    { shieldDamageRatio: 0 },
+    { type: "SHIELD", shieldDamageMaxBonus: 0 },
+    { rampPerTrigger: { damageBonus: 0 } },
+    { rampPerTrigger: { shieldGain: 0 } },
+    { rampPerTrigger: { maxBonus: 0 } },
+  ];
+  for (const input of battleZeroCases) {
+    assert.equal(
+      BattleWeaponEffectSchema.safeParse(input).success,
+      false,
+      `Expected BattleWeaponEffectSchema to reject zero value ${JSON.stringify(input)}`,
+    );
+  }
 });
