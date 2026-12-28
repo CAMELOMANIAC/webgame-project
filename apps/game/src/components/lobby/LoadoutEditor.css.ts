@@ -20,7 +20,7 @@ const skeletonPulse = keyframes({
 export const equipmentRow = style({
   display: "flex",
   alignItems: "stretch",
-  gap: "12px",
+  gap: "8px",
   paddingTop: "4px",
   "@container": {
     [`${appShellContainerName} (max-width: 359px)`]: {
@@ -40,8 +40,11 @@ export const equipmentActions = style({
 
 export const equipmentActionButton = style({
   flex: 1,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
   minHeight: "44px",
-  padding: "8px 12px",
+  padding: "6px 8px",
   borderRadius: vars.radius.control,
   border: `1px solid ${vars.border.strong}`,
   backgroundColor: vars.surface.low,
@@ -50,9 +53,8 @@ export const equipmentActionButton = style({
   fontWeight: 600,
   lineHeight: 1.25,
   textAlign: "center",
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
+  whiteSpace: "normal",
+  wordBreak: "keep-all",
   cursor: "pointer",
   transition: "background-color 0.15s ease, border-color 0.15s ease",
   selectors: {
@@ -106,10 +108,35 @@ export const panelDropZone = recipe({
       },
       false: {},
     },
+    flush: {
+      true: {
+        background: "transparent",
+        border: "1px solid transparent",
+        borderRadius: vars.radius.control,
+        padding: "2px",
+      },
+      false: {},
+    },
   },
+  compoundVariants: [
+    {
+      variants: { flush: true, over: true },
+      style: {
+        borderColor: vars.text.primary,
+        backgroundColor: vars.surface.high,
+      },
+    },
+    {
+      variants: { flush: true, ready: true },
+      style: {
+        borderColor: vars.border.strong,
+      },
+    },
+  ],
   defaultVariants: {
     over: false,
     ready: false,
+    flush: false,
   },
 });
 
@@ -283,4 +310,130 @@ export const skeletonSlot = style({
   border: `1px solid ${vars.border.subtle}`,
   backgroundColor: vars.surface.low,
   animation: `${skeletonPulse} 1.4s ease-in-out infinite`,
+});
+
+export const stickySplitArea = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
+  minWidth: 0,
+});
+
+export const stickyDock = style({
+  position: "sticky",
+  top: "52px",
+  zIndex: 9,
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+  padding: "10px 12px",
+  backgroundColor: vars.surface.mid,
+  border: `1px solid ${vars.border.subtle}`,
+  borderRadius: vars.radius.panel,
+  boxShadow: `0 -6px 0 0 ${vars.surface.base}`,
+});
+
+export const dockTabList = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gap: "6px",
+});
+
+export const dockTabButton = recipe({
+  base: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "2px",
+    minHeight: "40px",
+    padding: "6px 8px",
+    borderRadius: vars.radius.control,
+    fontSize: vars.fontSize.micro,
+    fontWeight: 600,
+    lineHeight: 1.25,
+    textAlign: "center",
+    cursor: "pointer",
+    transition:
+      "background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease",
+    selectors: {
+      "&:hover:not(:disabled)": {
+        borderColor: vars.text.primary,
+        color: vars.text.primary,
+      },
+      "&:focus-visible": {
+        outline: `2px solid ${vars.text.primary}`,
+        outlineOffset: "1px",
+      },
+    },
+  },
+  variants: {
+    active: {
+      true: [
+        cornerBrackets({ tone: "default" }),
+        {
+          backgroundColor: vars.surface.high,
+          border: `1px solid ${vars.text.primary}`,
+          color: vars.text.primary,
+        },
+      ],
+      false: [
+        cornerBrackets({ tone: "none" }),
+        {
+          backgroundColor: vars.surface.low,
+          border: `1px solid ${vars.border.subtle}`,
+          color: vars.text.secondary,
+        },
+      ],
+    },
+    dropOver: {
+      true: {
+        borderColor: vars.text.primary,
+        backgroundColor: vars.surface.high,
+        color: vars.text.primary,
+      },
+      false: {},
+    },
+    dropReady: {
+      true: {
+        borderColor: vars.border.strong,
+      },
+      false: {},
+    },
+  },
+  defaultVariants: {
+    active: false,
+    dropOver: false,
+    dropReady: false,
+  },
+});
+
+export const dockTabTitleRow = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const dockTabMeta = style({
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 500,
+  fontVariantNumeric: "tabular-nums",
+  color: vars.text.secondary,
+});
+
+export const dockTabWeight = style({
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 500,
+  fontVariantNumeric: "tabular-nums",
+  color: vars.color.positive,
+});
+
+export const dockBackpackScroll = style({
+  maxHeight: "140px",
+  overflowY: "auto",
+  paddingTop: "2px",
 });
