@@ -142,6 +142,16 @@ export const loadoutText = style({
   fontSize: "12px",
   color: "rgba(9, 9, 11, 0.7)",
   lineHeight: 1.5,
+  wordBreak: "keep-all",
+  overflowWrap: "break-word",
+});
+
+export const loadoutWeaponName = style({
+  whiteSpace: "nowrap",
+});
+
+export const loadoutSeparator = style({
+  whiteSpace: "pre-wrap",
 });
 
 export const emptySubtext = style({
