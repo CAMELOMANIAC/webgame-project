@@ -7,7 +7,6 @@ import {
 } from "@/atoms/raidAtom";
 import type { CameraSnapshot3D } from "@/utils/map3d/cameraController";
 
-import { nodes as mapNodes } from "../../../../packages/types/src/assets/map_graph.json";
 import {
   OUTRO_HOLD_SECONDS,
   OUTRO_HUD_FADE_SECONDS,
@@ -18,6 +17,9 @@ export { OUTRO_HOLD_SECONDS, OUTRO_HUD_FADE_SECONDS, OUTRO_ZOOM_SECONDS };
 
 let fadeTimer: ReturnType<typeof setTimeout> | null = null;
 let liveCameraReader: (() => CameraSnapshot3D | null) | null = null;
+let liveNodeCoordsReader:
+  | ((nodeId: number) => { x: number; y: number } | null)
+  | null = null;
 
 /** 현재 마운트된 필드 지도의 라이브 카메라 상태를 읽는 함수를 등록한다. */
 export function registerLiveMapCameraReader(
@@ -31,12 +33,24 @@ export function registerLiveMapCameraReader(
   };
 }
 
+/** 현재 마운트된 필드 지도의 노드 좌표 조회 함수를 등록한다. */
+export function registerLiveMapNodeCoordsReader(
+  reader: (nodeId: number) => { x: number; y: number } | null,
+): () => void {
+  liveNodeCoordsReader = reader;
+  return () => {
+    if (liveNodeCoordsReader === reader) {
+      liveNodeCoordsReader = null;
+    }
+  };
+}
+
 /** 탐사 종료(탈출/사망) 직전 플레이어 위치를 기록해 종료 연출을 시작한다 */
 export function beginRaidOutro() {
   const store = getDefaultStore();
   const coords = store.get(playerCoordsAtom);
-  const node = mapNodes[store.get(currentNodeIdAtom)];
-  const focus = coords ?? (node ? { x: node.x, y: node.y } : null);
+  const focus =
+    coords ?? liveNodeCoordsReader?.(store.get(currentNodeIdAtom)) ?? null;
   if (!focus) return;
 
   const startCamera = liveCameraReader?.() ?? undefined;

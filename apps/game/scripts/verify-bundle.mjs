@@ -199,6 +199,14 @@ assert.ok(
   `/field/result (${resultChunkName}) must not statically import Three.js`,
 );
 assert.ok(
+  !resultCombined.includes(nodeFingerprint),
+  `/field/result (${resultChunkName}) must not statically include map_graph.json nodes`,
+);
+assert.ok(
+  !resultCombined.includes(edgeFingerprint),
+  `/field/result (${resultChunkName}) must not statically include map_graph.json edges`,
+);
+assert.ok(
   countOccurrences(resultCombined, "roadNodeId") < 10,
   `/field/result (${resultChunkName}) must not statically include map_graph.json buildings`,
 );
@@ -211,6 +219,105 @@ assert.ok(
   `/field/result (${resultChunkName}) must dynamically import RaidOutro chunk`,
 );
 
+// 4. /base/ and /base/stash chunk checks (no map_graph.nodes leak)
+const stashChunkName = allJsFiles.find((f) => /^stash-[^/]+\.js$/.test(f));
+assert.ok(stashChunkName, "Could not find stash-*.js route chunk");
+const stashGraph = collectStaticGraph(stashChunkName);
+const stashCombined = combinedCode(stashGraph);
+assert.ok(
+  !stashCombined.includes(nodeFingerprint),
+  `/base/stash (${stashChunkName}) must not statically include map_graph.json nodes`,
+);
+assert.ok(
+  !stashCombined.includes(edgeFingerprint),
+  `/base/stash (${stashChunkName}) must not statically include map_graph.json edges`,
+);
+
+const baseIndexChunkName = allJsFiles.find((f) => {
+  if (!/^index-[^/]+\.js$/.test(f) || f === entryChunkName) return false;
+  const code = fs.readFileSync(path.join(assetsDir, f), "utf8");
+  return code.includes("임시 대피 구역") && code.includes("/base/stash");
+});
+assert.ok(baseIndexChunkName, "Could not find /base/ route chunk");
+const baseIndexGraph = collectStaticGraph(baseIndexChunkName);
+const baseIndexCombined = combinedCode(baseIndexGraph);
+assert.ok(
+  !baseIndexCombined.includes(nodeFingerprint),
+  `/base/ (${baseIndexChunkName}) must not statically include map_graph.json nodes`,
+);
+assert.ok(
+  !baseIndexCombined.includes(edgeFingerprint),
+  `/base/ (${baseIndexChunkName}) must not statically include map_graph.json edges`,
+);
+
+// 5. Static JSON asset emission & no inlined buildings/water in any JS chunk
+const allJsonFiles = fs
+  .readdirSync(assetsDir)
+  .filter((f) => f.endsWith(".json"));
+const buildingsJsonName = allJsonFiles.find((f) =>
+  /^map-graph-buildings-[^/]+\.json$/.test(f),
+);
+const waterJsonName = allJsonFiles.find((f) =>
+  /^map-graph-water-[^/]+\.json$/.test(f),
+);
+assert.ok(
+  buildingsJsonName,
+  "Expected hashed map-graph-buildings-*.json static asset in dist/assets",
+);
+assert.ok(
+  waterJsonName,
+  "Expected hashed map-graph-water-*.json static asset in dist/assets",
+);
+
+const emittedBuildings = JSON.parse(
+  fs.readFileSync(path.join(assetsDir, buildingsJsonName), "utf8"),
+);
+const emittedWater = JSON.parse(
+  fs.readFileSync(path.join(assetsDir, waterJsonName), "utf8"),
+);
+assert.equal(
+  emittedBuildings.length,
+  mapGraph.buildings.length,
+  "Emitted buildings JSON asset must match map_graph.json buildings count",
+);
+assert.equal(
+  emittedWater.length,
+  mapGraph.water.length,
+  "Emitted water JSON asset must match map_graph.json water count",
+);
+
+let fieldCoreChunkName = null;
+let fieldCoreChunkBytes = 0;
+for (const jsFile of allJsFiles) {
+  const code = fs.readFileSync(path.join(assetsDir, jsFile), "utf8");
+  assert.ok(
+    countOccurrences(code, "roadNodeId") < 10,
+    `JS chunk (${jsFile}) must not inline map_graph.json buildings`,
+  );
+  assert.ok(
+    !code.includes(buildingFingerprint) &&
+      !code.includes(buildingHeightFingerprint),
+    `JS chunk (${jsFile}) must not inline landmark building "${buildingFingerprint}"`,
+  );
+  assert.ok(
+    !code.includes(waterFingerprint),
+    `JS chunk (${jsFile}) must not inline map_graph.json water`,
+  );
+  if (
+    code.includes("PerspectiveCamera") &&
+    code.length > fieldCoreChunkBytes
+  ) {
+    fieldCoreChunkName = jsFile;
+    fieldCoreChunkBytes = code.length;
+  }
+}
+
+assert.ok(fieldCoreChunkName, "Could not locate Three.js field core JS chunk");
+assert.ok(
+  fieldCoreChunkBytes < 700 * 1024,
+  `Field core JS chunk (${fieldCoreChunkName}) must be reduced by >1 MiB from baseline 1,717.6 KiB (actual: ${(fieldCoreChunkBytes / 1024).toFixed(1)} KiB)`,
+);
+
 console.log(
-  `Bundle verification passed: entry=${entryChunkName} (${entryGraph.get(entryChunkName).length} B), staging=${stagingChunkName}, result=${resultChunkName} (lazy=${resultDynamicImports.join(", ")})`,
+  `Bundle verification passed: entry=${entryChunkName} (${entryGraph.get(entryChunkName).length} B), base=${baseIndexChunkName}, stash=${stashChunkName}, staging=${stagingChunkName}, result=${resultChunkName} (lazy=${resultDynamicImports.join(", ")}), fieldCore=${fieldCoreChunkName} (${(fieldCoreChunkBytes / 1024).toFixed(1)} KiB), assets=[${buildingsJsonName}, ${waterJsonName}]`,
 );

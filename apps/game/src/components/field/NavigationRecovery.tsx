@@ -1,5 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BattleLog, RaidNavigationLookup, RaidNavigationResult } from "@webgame/types";
+import type {
+  BattleLog,
+  RaidNavigationLookup,
+  RaidNavigationResult,
+} from "@webgame/types";
 import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect } from "react";
 
@@ -23,9 +27,13 @@ import { API_BASE_URL, apiFetch } from "@/utils/api";
 import { getBuildingCenter } from "@/utils/getBuildingCenter";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import type { useNavigateRaid } from "@/utils/hooks/useNavigateRaid";
+import {
+  getCachedMapBuildings,
+  loadMapBuildings,
+} from "@/utils/mapGeometryLoader";
 import { ApiError, requestJsonWithTimeout } from "@/utils/request";
 
-import mapData from "../../../../../packages/types/src/assets/map_graph.json";
+import { nodes as mapNodes } from "../../../../../packages/types/src/assets/map_graph.json";
 import * as styles from "./NavigationRecovery.css";
 
 interface Props {
@@ -57,7 +65,14 @@ export default function NavigationRecovery({
   const canRecover =
     !!params && character?.raw.userId === userId && !isMoving && !isCombat;
   const lookup = useQuery({
-    queryKey: ["navigation-result", userId, characterId, raidId, requestId, expectedVersion],
+    queryKey: [
+      "navigation-result",
+      userId,
+      characterId,
+      raidId,
+      requestId,
+      expectedVersion,
+    ],
     enabled: canRecover && !navigation.isPending,
     retry: false,
     refetchOnWindowFocus: false,
@@ -67,12 +82,11 @@ export default function NavigationRecovery({
         expectedVersion: String(expectedVersion),
         requestId: requestId ?? "",
       });
-      return requestJsonWithTimeout<RaidNavigationLookup>(
-        (signal) =>
-          apiFetch(
-            `${API_BASE_URL}/character/${characterId}/raid/navigate/result?${query}`,
-            { signal },
-          ),
+      return requestJsonWithTimeout<RaidNavigationLookup>((signal) =>
+        apiFetch(
+          `${API_BASE_URL}/character/${characterId}/raid/navigate/result?${query}`,
+          { signal },
+        ),
       );
     },
   });
@@ -86,46 +100,100 @@ export default function NavigationRecovery({
     });
   }, [key, requestId, setPending]);
 
-  const applyResult = useCallback((result: RaidNavigationResult) => {
-    const store = getDefaultStore();
-    const currentRequest = store.get(pendingNavigationAtom)[key];
-    if (
-      store.get(selectedUserIdAtom) !== userId ||
-      (currentRequest && currentRequest.params.requestId !== requestId)
-    ) return;
-    const nodeId = result.stopNodeId ?? result.raid.currentNodeId;
-    const destinationBuildingId = result.raid.currentBuildingId;
-    const building = destinationBuildingId == null
-      ? undefined
-      : mapData.buildings.find(
-          (entry) => entry.id === destinationBuildingId && entry.roadNodeId === nodeId,
-        );
-    setNode(nodeId);
-    const node = mapData.nodes[nodeId];
-    setCoords(building ? getBuildingCenter(building) :
-      node ? { x: node.x, y: node.y } : null);
-    setDirty(false);
-    void queryClient.invalidateQueries({ queryKey: ["journal", userId] });
-    if (result.battleLog) {
-      const originalTargetNodeId =
-        params?.path[params.path.length - 1] ?? null;
-      const originalTargetBuildingId = params?.destinationBuildingId ?? null;
-      setTarget(originalTargetNodeId);
-      setTargetBuilding(originalTargetBuildingId);
-      triggerCombat(result.battleLog);
-    } else {
-      setTarget(null);
-      setTargetBuilding(null);
-      setNoiseSignals(raidNoiseState(result.raid.id, result));
-      clearRequest();
-      void queryClient.invalidateQueries({ queryKey: ["character", userId] });
-    }
-  }, [clearRequest, key, params, queryClient, requestId, setCoords, setDirty, setNode, setNoiseSignals, setTarget, setTargetBuilding, triggerCombat, userId]);
+  const applyResult = useCallback(
+    (result: RaidNavigationResult) => {
+      const store = getDefaultStore();
+      const currentRequest = store.get(pendingNavigationAtom)[key];
+      if (
+        store.get(selectedUserIdAtom) !== userId ||
+        (currentRequest && currentRequest.params.requestId !== requestId)
+      )
+        return;
+      const nodeId = result.stopNodeId ?? result.raid.currentNodeId;
+      const destinationBuildingId = result.raid.currentBuildingId;
+      const cachedBuildings = getCachedMapBuildings();
+      const building =
+        destinationBuildingId == null
+          ? undefined
+          : cachedBuildings?.find(
+              (entry) =>
+                entry.id === destinationBuildingId &&
+                entry.roadNodeId === nodeId,
+            );
+      setNode(nodeId);
+      const node = mapNodes[nodeId];
+      setCoords(
+        building
+          ? getBuildingCenter(building)
+          : node
+            ? { x: node.x, y: node.y }
+            : null,
+      );
+      if (destinationBuildingId != null && !cachedBuildings) {
+        void loadMapBuildings()
+          .then((loadedBuildings) => {
+            if (
+              store.get(selectedUserIdAtom) !== userId ||
+              store.get(currentNodeIdAtom) !== nodeId ||
+              store.get(isNavigatingAtom)
+            ) {
+              return;
+            }
+            const matched = loadedBuildings.find(
+              (entry) =>
+                entry.id === destinationBuildingId &&
+                entry.roadNodeId === nodeId,
+            );
+            if (matched) {
+              setCoords(getBuildingCenter(matched));
+            }
+          })
+          .catch(() => undefined);
+      }
+      setDirty(false);
+      void queryClient.invalidateQueries({ queryKey: ["journal", userId] });
+      if (result.battleLog) {
+        const originalTargetNodeId =
+          params?.path[params.path.length - 1] ?? null;
+        const originalTargetBuildingId = params?.destinationBuildingId ?? null;
+        setTarget(originalTargetNodeId);
+        setTargetBuilding(originalTargetBuildingId);
+        triggerCombat(result.battleLog);
+      } else {
+        setTarget(null);
+        setTargetBuilding(null);
+        setNoiseSignals(raidNoiseState(result.raid.id, result));
+        clearRequest();
+        void queryClient.invalidateQueries({ queryKey: ["character", userId] });
+      }
+    },
+    [
+      clearRequest,
+      key,
+      params,
+      queryClient,
+      requestId,
+      setCoords,
+      setDirty,
+      setNode,
+      setNoiseSignals,
+      setTarget,
+      setTargetBuilding,
+      triggerCombat,
+      userId,
+    ],
+  );
 
   const lookupStatus = lookup.data?.status;
   const result = lookup.data?.result;
   useEffect(() => {
-    if (!canRecover || lookup.isFetching || lookup.isError || navigation.isPending) return;
+    if (
+      !canRecover ||
+      lookup.isFetching ||
+      lookup.isError ||
+      navigation.isPending
+    )
+      return;
     if (result) {
       applyResult(result);
     } else if (lookupStatus === "SUPERSEDED") {
@@ -133,17 +201,30 @@ export default function NavigationRecovery({
       clearRequest();
       void queryClient.invalidateQueries({ queryKey: ["character", userId] });
     }
-  }, [applyResult, canRecover, clearRequest, lookup.isError, lookup.isFetching, lookupStatus, navigation.isPending, queryClient, result, userId]);
+  }, [
+    applyResult,
+    canRecover,
+    clearRequest,
+    lookup.isError,
+    lookup.isFetching,
+    lookupStatus,
+    navigation.isPending,
+    queryClient,
+    result,
+    userId,
+  ]);
 
-  if (!canRecover || !params || lookup.isFetching || navigation.isPending) return null;
+  if (!canRecover || !params || lookup.isFetching || navigation.isPending)
+    return null;
 
   const notProcessed = lookup.isSuccess && lookupStatus === "NOT_PROCESSED";
-  const mutationError = navigation.variables?.requestId === requestId
-    ? navigation.error
-    : null;
+  const mutationError =
+    navigation.variables?.requestId === requestId ? navigation.error : null;
   const isRejected = (error: Error | null) =>
     error instanceof ApiError && [400, 403, 404, 409].includes(error.status);
-  const error = lookup.error ?? (notProcessed && isRejected(mutationError) ? mutationError : null);
+  const error =
+    lookup.error ??
+    (notProcessed && isRejected(mutationError) ? mutationError : null);
   const rejected = isRejected(error);
   const retryMove = !error && notProcessed;
   if (!error && !retryMove) return null;
@@ -158,7 +239,9 @@ export default function NavigationRecovery({
         className={styles.button}
         onClick={() => {
           if (rejected) {
-            void queryClient.invalidateQueries({ queryKey: ["character", userId] });
+            void queryClient.invalidateQueries({
+              queryKey: ["character", userId],
+            });
             setDirty(false);
             setCoords(null);
             setTarget(null);

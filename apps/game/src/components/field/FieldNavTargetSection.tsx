@@ -74,11 +74,11 @@ import ItemDetailModal, {
 } from "@/components/itemSlot/ItemDetailModal";
 import { useFieldNavDestinations } from "@/utils/fieldNavRoutes";
 import { useBuildingAction } from "@/utils/hooks/useBuildingAction";
+import { useExtractRaid } from "@/utils/hooks/useExtractRaid";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useJournal } from "@/utils/hooks/useJournal";
 import { useLootAction } from "@/utils/hooks/useLootAction";
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
-import { useRaidSession } from "@/utils/hooks/useRaidSession";
 import {
   estimatePathFatigueCost,
   estimatePathTravelMinutes,
@@ -86,14 +86,11 @@ import {
   getPathFromTree,
 } from "@/utils/pathfinding";
 import {
-  ALL_BUILDINGS_BY_ID,
   BUILDING_CATEGORY_IMAGES,
   BUILDING_CATEGORY_LABELS,
-  LANDMARK_BUILDING_BY_ID,
-  LANDMARK_BUILDING_BY_ROAD_NODE,
   type RecommendedDestination,
   resolveBuildingImage,
-  STATIC_RECOMMENDED_DESTINATIONS,
+  useBuildingDestinationIndex,
 } from "@/utils/recommendedDestinations";
 import { STAT_LABELS } from "@/utils/uiCopy";
 
@@ -144,7 +141,13 @@ const FieldNavTargetSection = () => {
   const recommendToggleRef = useRef<HTMLButtonElement>(null);
   const { data } = useGetCharacter();
   const { data: rules } = useRaidRules();
-  const { extractRaid } = useRaidSession();
+  const extractRaid = useExtractRaid();
+  const {
+    allBuildingsById,
+    landmarkBuildingById,
+    landmarkBuildingByRoadNode,
+    staticRecommendedDestinations,
+  } = useBuildingDestinationIndex();
   const journal = useJournal();
   const nodeId = useAtomValue(currentNodeIdAtom);
   const targetNodeId = useAtomValue(targetNodeIdAtom);
@@ -263,7 +266,7 @@ const FieldNavTargetSection = () => {
   const activeBuildingId = character?.activeRaid?.currentBuildingId ?? null;
   const activeBuilding =
     activeBuildingId !== null
-      ? ALL_BUILDINGS_BY_ID.get(activeBuildingId)
+      ? allBuildingsById.get(activeBuildingId)
       : undefined;
   const activeDistrict = activeBuilding
     ? getBuildingDistrict(activeBuilding)
@@ -361,7 +364,7 @@ const FieldNavTargetSection = () => {
 
   const currentLandmark = useMemo(() => {
     if (playerCoords) {
-      for (const entry of LANDMARK_BUILDING_BY_ID.values()) {
+      for (const entry of landmarkBuildingById.values()) {
         if (
           Math.hypot(
             playerCoords.x - entry.center.x,
@@ -372,18 +375,18 @@ const FieldNavTargetSection = () => {
         }
       }
     }
-    return LANDMARK_BUILDING_BY_ROAD_NODE.get(nodeId);
-  }, [playerCoords, nodeId]);
+    return landmarkBuildingByRoadNode.get(nodeId);
+  }, [playerCoords, nodeId, landmarkBuildingById, landmarkBuildingByRoadNode]);
 
   const targetBuilding =
     targetBuildingId !== null
-      ? ALL_BUILDINGS_BY_ID.get(targetBuildingId)
+      ? allBuildingsById.get(targetBuildingId)
       : undefined;
   const targetLandmark =
     targetBuilding?.name !== undefined
       ? targetBuilding
       : targetNodeId !== null
-        ? LANDMARK_BUILDING_BY_ROAD_NODE.get(targetNodeId)
+        ? landmarkBuildingByRoadNode.get(targetNodeId)
         : undefined;
 
   const { shortestPathTree, recommendedDestinations } = useFieldNavDestinations(
@@ -463,11 +466,11 @@ const FieldNavTargetSection = () => {
     setHighlightedDistrictIds([]);
     if (!canAct) return;
     const usedCraftSet = new Set(exploration?.usedCraftBuildingIds ?? []);
-    const matchingLandmarks = STATIC_RECOMMENDED_DESTINATIONS.filter((dest) => {
+    const matchingLandmarks = staticRecommendedDestinations.filter((dest) => {
       if (dest.buildingCategory !== buildingCategory) return false;
       if (dest.buildingId !== undefined) {
         if (usedCraftSet.has(dest.buildingId)) return false;
-        const b = ALL_BUILDINGS_BY_ID.get(dest.buildingId);
+        const b = allBuildingsById.get(dest.buildingId);
         if (!b) return false;
         if (isBuildingLockedDown(b, raidTime, raidId)) return false;
         if (resolveBuildingMaxCraftTier(b) < requiredTier) return false;
@@ -850,7 +853,7 @@ const FieldNavTargetSection = () => {
                                         ]
                                       : undefined;
                                     const targetBuilding = dest.buildingId
-                                      ? ALL_BUILDINGS_BY_ID.get(dest.buildingId)
+                                      ? allBuildingsById.get(dest.buildingId)
                                       : undefined;
                                     const craftTierBadge =
                                       targetBuilding && dest.buildingCategory
@@ -1334,7 +1337,7 @@ const FieldNavTargetSection = () => {
                           (canReenterBuilding && !canMove);
                         const selectedDestBuilding =
                           targetBuildingId !== null
-                            ? ALL_BUILDINGS_BY_ID.get(targetBuildingId)
+                            ? allBuildingsById.get(targetBuildingId)
                             : undefined;
                         const willTargetLockBeforeArrival =
                           !isMoving &&

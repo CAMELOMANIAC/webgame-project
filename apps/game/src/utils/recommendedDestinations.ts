@@ -21,8 +21,9 @@ import utilityFacilityImg from "@/assets/buildings/utility_facility.jpg";
 import villaImg from "@/assets/buildings/villa.jpg";
 import warehouseImg from "@/assets/buildings/warehouse.jpg";
 
-import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import { getBuildingCenter } from "./getBuildingCenter";
+import { useMapBuildings } from "./mapGeometryLoader";
+import { EMPTY_MAP_BUILDINGS } from "./mapGeometryStore";
 
 export type RecommendedDestinationCategory =
   | "MISSION"
@@ -38,6 +39,24 @@ export interface RecommendedDestination {
   category: RecommendedDestinationCategory;
   buildingCategory?: BuildingCategory;
   subtitle?: string;
+}
+
+export type LandmarkBuilding = MapBuilding & {
+  name: string;
+  category: BuildingCategory;
+};
+
+export interface BuildingDestinationIndex {
+  allBuildingsById: ReadonlyMap<number, MapBuilding>;
+  landmarkBuildingByRoadNode: ReadonlyMap<number, LandmarkBuilding>;
+  landmarkBuildingById: ReadonlyMap<
+    number,
+    {
+      building: LandmarkBuilding;
+      center: { x: number; y: number };
+    }
+  >;
+  staticRecommendedDestinations: readonly RecommendedDestination[];
 }
 
 export { BUILDING_CATEGORY_LABELS } from "./buildingCategoryLabels";
@@ -76,40 +95,68 @@ export function resolveBuildingImage(
   return undefined;
 }
 
-const landmarkBuildings = ((mapData.buildings ?? []) as MapBuilding[]).filter(
-  (building): building is MapBuilding & { name: string; category: BuildingCategory } =>
-    Boolean(building.name && building.category),
-);
+export const EMPTY_BUILDING_DESTINATION_INDEX: BuildingDestinationIndex = {
+  allBuildingsById: new Map(),
+  landmarkBuildingByRoadNode: new Map(),
+  landmarkBuildingById: new Map(),
+  staticRecommendedDestinations: [],
+};
 
-const allBuildings = (mapData.buildings ?? []) as MapBuilding[];
+let lastIndexedBuildings: readonly MapBuilding[] = EMPTY_MAP_BUILDINGS;
+let lastDestinationIndex: BuildingDestinationIndex =
+  EMPTY_BUILDING_DESTINATION_INDEX;
 
-export const ALL_BUILDINGS_BY_ID = new Map(
-  allBuildings.map((building) => [building.id, building]),
-);
+export function buildBuildingDestinationIndex(
+  buildings: readonly MapBuilding[],
+): BuildingDestinationIndex {
+  if (buildings.length === 0) {
+    return EMPTY_BUILDING_DESTINATION_INDEX;
+  }
 
-export const LANDMARK_BUILDING_BY_ROAD_NODE = new Map(
-  landmarkBuildings.map((building) => [building.roadNodeId, building]),
-);
+  const landmarkBuildings = buildings.filter(
+    (building): building is LandmarkBuilding =>
+      Boolean(building.name && building.category),
+  );
 
-export const LANDMARK_BUILDING_BY_ID = new Map(
-  landmarkBuildings.map((building) => [
-    building.id,
-    {
-      building,
-      center: getBuildingCenter(building),
-    },
-  ]),
-);
+  return {
+    allBuildingsById: new Map(
+      buildings.map((building) => [building.id, building]),
+    ),
+    landmarkBuildingByRoadNode: new Map(
+      landmarkBuildings.map((building) => [building.roadNodeId, building]),
+    ),
+    landmarkBuildingById: new Map(
+      landmarkBuildings.map((building) => [
+        building.id,
+        {
+          building,
+          center: getBuildingCenter(building),
+        },
+      ]),
+    ),
+    staticRecommendedDestinations: landmarkBuildings.map((building) => ({
+      id: `landmark-${building.id}`,
+      nodeId: building.roadNodeId,
+      buildingId: building.id,
+      name: building.name,
+      category: "LANDMARK" as const,
+      buildingCategory: building.category,
+    })),
+  };
+}
 
-/**
- * 지도 데이터(map_graph.json)에 등록된 주요 랜드마크 건물 목적지 목록.
- */
-export const STATIC_RECOMMENDED_DESTINATIONS: RecommendedDestination[] =
-  landmarkBuildings.map((building) => ({
-    id: `landmark-${building.id}`,
-    nodeId: building.roadNodeId,
-    buildingId: building.id,
-    name: building.name,
-    category: "LANDMARK" as const,
-    buildingCategory: building.category,
-  }));
+export function getBuildingDestinationIndex(
+  buildings: readonly MapBuilding[],
+): BuildingDestinationIndex {
+  if (buildings === lastIndexedBuildings) {
+    return lastDestinationIndex;
+  }
+  lastIndexedBuildings = buildings;
+  lastDestinationIndex = buildBuildingDestinationIndex(buildings);
+  return lastDestinationIndex;
+}
+
+export function useBuildingDestinationIndex(): BuildingDestinationIndex {
+  const buildings = useMapBuildings();
+  return getBuildingDestinationIndex(buildings);
+}
