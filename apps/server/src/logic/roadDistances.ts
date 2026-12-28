@@ -64,23 +64,57 @@ export function pathTravelMinutes(path: number[], fatigue?: number): number {
   return calculatePathTravelMinutes(mapData.nodes, path, { fatigue });
 }
 
-export function nodesCloserThan(origin: number, minimumDistance: number) {
-  if (origin < 0 || origin >= roads.length) {
-    return [String(origin)];
-  }
+interface NearbyNodesCacheEntry {
+  readonly list: readonly string[];
+  readonly set: ReadonlySet<string>;
+}
+
+/**
+ * 정적 1,131노드 그래프에서 기본 임계값(100, 150) 전체를 수용하면서도
+ * 임의의 minimumDistance 유입 시 메모리 무한 증가를 막는 모듈 캐시 상한.
+ */
+export const NODES_CLOSER_THAN_CACHE_MAX_ENTRIES = 4096;
+
+const nearbyNodesCache = new Map<string, NearbyNodesCacheEntry>();
+let nearbyCacheHits = 0;
+let nearbyCacheMisses = 0;
+let nearbyDijkstraComputations = 0;
+
+export function getNodesCloserThanCacheStats() {
+  return {
+    size: nearbyNodesCache.size,
+    maxEntries: NODES_CLOSER_THAN_CACHE_MAX_ENTRIES,
+    hits: nearbyCacheHits,
+    misses: nearbyCacheMisses,
+    computations: nearbyDijkstraComputations,
+  };
+}
+
+export function clearNodesCloserThanCache() {
+  nearbyNodesCache.clear();
+  nearbyCacheHits = 0;
+  nearbyCacheMisses = 0;
+  nearbyDijkstraComputations = 0;
+}
+
+function computeNodesCloserThan(
+  origin: number,
+  minimumDistance: number,
+): NearbyNodesCacheEntry {
+  nearbyDijkstraComputations++;
   const distances = new Float64Array(roads.length);
   distances.fill(Infinity);
   distances[origin] = 0;
 
   const heap = new NumberMinHeap();
   heap.push(origin, 0);
-  const result: string[] = [];
+  const list: string[] = [];
 
   while (heap.size > 0) {
     const distance = heap.peekPriority();
     const closest = heap.popId();
     if (distance > distances[closest]!) continue;
-    result.push(String(closest));
+    list.push(String(closest));
 
     const neighbors = roads[closest] ?? [];
     for (let i = 0; i < neighbors.length; i++) {
@@ -94,5 +128,54 @@ export function nodesCloserThan(origin: number, minimumDistance: number) {
     }
   }
 
-  return result;
+  return {
+    list,
+    set: new Set(list),
+  };
+}
+
+function getOrComputeNodesCloserThan(
+  origin: number,
+  minimumDistance: number,
+): NearbyNodesCacheEntry {
+  const key = `${origin}:${minimumDistance}`;
+  const cached = nearbyNodesCache.get(key);
+  if (cached) {
+    nearbyCacheHits++;
+    // LRU 순서 갱신
+    nearbyNodesCache.delete(key);
+    nearbyNodesCache.set(key, cached);
+    return cached;
+  }
+
+  nearbyCacheMisses++;
+  const computed = computeNodesCloserThan(origin, minimumDistance);
+  if (nearbyNodesCache.size >= NODES_CLOSER_THAN_CACHE_MAX_ENTRIES) {
+    const oldestKey = nearbyNodesCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      nearbyNodesCache.delete(oldestKey);
+    }
+  }
+  nearbyNodesCache.set(key, computed);
+  return computed;
+}
+
+export function nodesCloserThanSet(
+  origin: number,
+  minimumDistance: number,
+): ReadonlySet<string> {
+  if (!Number.isInteger(origin) || origin < 0 || origin >= roads.length) {
+    return new Set([String(origin)]);
+  }
+  return getOrComputeNodesCloserThan(origin, minimumDistance).set;
+}
+
+export function nodesCloserThan(
+  origin: number,
+  minimumDistance: number,
+): string[] {
+  if (!Number.isInteger(origin) || origin < 0 || origin >= roads.length) {
+    return [String(origin)];
+  }
+  return [...getOrComputeNodesCloserThan(origin, minimumDistance).list];
 }

@@ -175,9 +175,13 @@ export const closeBtn = style({
   fontSize: "16px",
   transition: "border-color 0.15s ease, color 0.15s ease",
   selectors: {
-    "&:hover": {
+    "&:hover:not(:disabled)": {
       borderColor: vars.border.strong,
       color: vars.text.primary,
+    },
+    "&:disabled": {
+      opacity: 0.4,
+      cursor: "not-allowed",
     },
   },
 });
@@ -435,6 +439,20 @@ export const actionButton = recipe({
         selectors: {
           "&:hover:not(:disabled)": {
             borderColor: vars.text.primary,
+          },
+        },
+      },
+      danger: {
+        border: `1px solid ${vars.border.negative}`,
+        backgroundColor: vars.color.negativeBg,
+        color: vars.color.negative,
+        selectors: {
+          "&:hover:not(:disabled)": {
+            borderColor: vars.color.negative,
+          },
+          "&:focus-visible": {
+            outline: `1px solid ${vars.text.primary}`,
+            outlineOffset: "1px",
           },
         },
       },

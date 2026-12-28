@@ -31,8 +31,9 @@ import {
 } from "@webgame/types";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  RiAlertLine,
   RiBuilding2Line,
   RiCloseLine,
   RiCompass3Line,
@@ -72,6 +73,11 @@ import { PendingLootPanel } from "@/components/field/PendingLootPanel";
 import ItemDetailModal, {
   type InspectedItem,
 } from "@/components/itemSlot/ItemDetailModal";
+import {
+  formatExtractionLootLossWarning,
+  isFieldExtractionConfirmationActive,
+  shouldConfirmFieldExtraction,
+} from "@/utils/fieldConfirmations";
 import { useFieldNavDestinations } from "@/utils/fieldNavRoutes";
 import { useBuildingAction } from "@/utils/hooks/useBuildingAction";
 import { useExtractRaid } from "@/utils/hooks/useExtractRaid";
@@ -85,6 +91,7 @@ import {
   findNearestDistrictNode,
   getPathFromTree,
 } from "@/utils/pathfinding";
+import { createPendingLootSignature } from "@/utils/pendingLoot";
 import {
   BUILDING_CATEGORY_IMAGES,
   BUILDING_CATEGORY_LABELS,
@@ -92,7 +99,7 @@ import {
   resolveBuildingImage,
   useBuildingDestinationIndex,
 } from "@/utils/recommendedDestinations";
-import { STAT_LABELS } from "@/utils/uiCopy";
+import { EXHAUSTED_MULTIPLIER_LABEL, STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./FieldNavTargetSection.css";
 
@@ -190,6 +197,9 @@ const FieldNavTargetSection = () => {
     useState<InspectedItem | null>(null);
   const [showAllDestinations, setShowAllDestinations] = useState(false);
   const [showAllRecipes, setShowAllRecipes] = useState(false);
+  const [confirmingExtractKey, setConfirmingExtractKey] = useState<
+    string | null
+  >(null);
   const reduceMotion = useReducedMotion();
   const character = data?.raw;
   const locationName =
@@ -573,17 +583,32 @@ const FieldNavTargetSection = () => {
     selectNearestDestinationForDistricts(findCraftTagDistricts(tag));
   };
 
-  const leave = () => {
-    if (!character || !canAct) return;
-    extractRaid.mutate(character.id);
-  };
-
   const pendingLoot = useMemo(
     () => exploration?.pendingLoot ?? [],
     [exploration?.pendingLoot],
   );
+  const pendingLootKey = useMemo(
+    () => createPendingLootSignature(pendingLoot),
+    [pendingLoot],
+  );
   const currentWeight = character?.weight ?? 0;
   const maxWeight = character?.maxWeight ?? 0;
+
+  const leave = () => {
+    if (!character || !canAct) return;
+    if (shouldConfirmFieldExtraction(pendingLoot.length)) {
+      setConfirmingExtractKey(pendingLootKey);
+      return;
+    }
+    setConfirmingExtractKey(null);
+    extractRaid.mutate(character.id);
+  };
+
+  const confirmLeave = () => {
+    if (!character || !canAct) return;
+    setConfirmingExtractKey(null);
+    extractRaid.mutate(character.id);
+  };
 
   const claimableCount = useMemo(() => {
     let simulatedWeight = currentWeight;
@@ -620,6 +645,21 @@ const FieldNavTargetSection = () => {
     !isCurrentBuildingCompleted &&
     !isActiveBuildingUnsearchable,
   );
+  const canExtractAtLocation = Boolean(
+    atExtraction && !canMove && !isMoving && !canReenterBuilding,
+  );
+  const isConfirmingExtract = isFieldExtractionConfirmationActive({
+    confirmingLootKey: confirmingExtractKey,
+    currentLootKey: pendingLootKey,
+    pendingLootCount: pendingLoot.length,
+    isCombat,
+    isMoving,
+    canExtract: canExtractAtLocation,
+  });
+
+  useEffect(() => {
+    setConfirmingExtractKey(null);
+  }, [isCombat, isMoving, pendingLootKey, canExtractAtLocation]);
   const hasPendingLoot = Boolean(
     pendingLoot.length > 0 && !isMoving && !isCombat && character?.isRaiding,
   );
@@ -1254,7 +1294,7 @@ const FieldNavTargetSection = () => {
                           />
                           {isExhausted && !isMoving && travelMinutes > 0 && (
                             <span className={styles.exhaustedMultiplier}>
-                              ×1.5
+                              {EXHAUSTED_MULTIPLIER_LABEL}
                             </span>
                           )}
                         </span>
@@ -1318,18 +1358,55 @@ const FieldNavTargetSection = () => {
                   isMoving ||
                   hasPending ||
                   Boolean(outro) ? (
-                    atExtraction &&
-                    !canMove &&
-                    !isMoving &&
-                    !canReenterBuilding ? (
-                      <button
-                        type="button"
-                        className={styles.primaryAction}
-                        disabled={!canAct}
-                        onClick={leave}
-                      >
-                        {extractRaid.isPending ? "탈출 처리 중…" : "탈출하기"}
-                      </button>
+                    canExtractAtLocation ? (
+                      isConfirmingExtract ? (
+                        <div className={styles.extractConfirmStack}>
+                          <div
+                            role="alert"
+                            className={styles.extractWarningBanner}
+                          >
+                            <RiAlertLine
+                              size={16}
+                              className={styles.extractWarningIcon}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {formatExtractionLootLossWarning(
+                                pendingLoot.length,
+                              )}
+                            </span>
+                          </div>
+                          <div className={styles.extractConfirmActions}>
+                            <button
+                              type="button"
+                              className={styles.extractConfirmDangerBtn}
+                              disabled={!canAct}
+                              onClick={confirmLeave}
+                            >
+                              {extractRaid.isPending
+                                ? "탈출 처리 중…"
+                                : "전리품 포기 후 탈출"}
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.extractConfirmCancelBtn}
+                              disabled={extractRaid.isPending}
+                              onClick={() => setConfirmingExtractKey(null)}
+                            >
+                              취소
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.primaryAction}
+                          disabled={!canAct}
+                          onClick={leave}
+                        >
+                          {extractRaid.isPending ? "탈출 처리 중…" : "탈출하기"}
+                        </button>
+                      )
                     ) : (
                       (() => {
                         const isReenter =
@@ -1551,7 +1628,7 @@ const FieldNavTargetSection = () => {
                               {isLowFatigue && (
                                 <span className={styles.exhaustedMultiplier}>
                                   {" "}
-                                  ×1.5
+                                  {EXHAUSTED_MULTIPLIER_LABEL}
                                 </span>
                               )}
                             </span>
@@ -1588,7 +1665,7 @@ const FieldNavTargetSection = () => {
                           {isLowSearchFatigue && (
                             <span className={styles.exhaustedMultiplier}>
                               {" "}
-                              ×1.5
+                              {EXHAUSTED_MULTIPLIER_LABEL}
                             </span>
                           )}
                         </span>
@@ -1888,7 +1965,7 @@ const FieldNavTargetSection = () => {
                               {!hasEnoughCraftFatigue && (
                                 <span className={styles.exhaustedMultiplier}>
                                   {" "}
-                                  ×1.5
+                                  {EXHAUSTED_MULTIPLIER_LABEL}
                                 </span>
                               )}
                             </span>

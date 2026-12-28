@@ -18,20 +18,15 @@ import {
 import { InventoryError, withInventoryTransaction } from "./inventory";
 import { lockUser } from "./locks";
 
-export async function ensureCharacterVariantCatalog(
-  db: Database | TransactionClient,
-) {
+function buildCharacterVariantCatalogRows() {
   const uniqueDefs = new Map<string, string>();
   for (const spec of CHARACTER_VARIANT_CATALOG) {
     uniqueDefs.set(spec.definitionId, spec.definitionName);
   }
-  const defRows = [...uniqueDefs.entries()].map(([id, name]) => ({ id, name }));
-  if (defRows.length > 0) {
-    await db
-      .insert(characterDefinitions)
-      .values(defRows)
-      .onConflictDoNothing({ target: characterDefinitions.id });
-  }
+  const defRows = [...uniqueDefs.entries()]
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
   const variantRows = CHARACTER_VARIANT_CATALOG.map((spec) => ({
     id: spec.id,
     definitionId: spec.definitionId,
@@ -40,7 +35,39 @@ export async function ensureCharacterVariantCatalog(
     staminaRegen: spec.stats.staminaRegen,
     maxFatigue: spec.stats.maxFatigue,
     maxWeight: spec.stats.maxWeight,
-  }));
+  })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  return { defRows, variantRows };
+}
+
+export async function ensureCharacterVariantCatalog(
+  db: Database | TransactionClient,
+) {
+  const { defRows, variantRows } = buildCharacterVariantCatalogRows();
+  if (defRows.length > 0) {
+    await db
+      .insert(characterDefinitions)
+      .values(defRows)
+      .onConflictDoNothing({ target: characterDefinitions.id });
+  }
+  if (variantRows.length > 0) {
+    await db
+      .insert(characterVariants)
+      .values(variantRows)
+      .onConflictDoNothing({ target: characterVariants.id });
+  }
+}
+
+export async function syncCharacterVariantCatalog(
+  db: Database | TransactionClient,
+) {
+  const { defRows, variantRows } = buildCharacterVariantCatalogRows();
+  if (defRows.length > 0) {
+    await db
+      .insert(characterDefinitions)
+      .values(defRows)
+      .onConflictDoNothing({ target: characterDefinitions.id });
+  }
   if (variantRows.length > 0) {
     await db
       .insert(characterVariants)
