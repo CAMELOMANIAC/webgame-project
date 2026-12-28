@@ -199,23 +199,33 @@ export function countItems(
   return counts;
 }
 
-async function readInventorySnapshot(tx: Tx, characterId: string) {
-  const [equipment, inventory] = await Promise.all([
-    tx.query.characterWeapons.findMany({
-      where: eq(characterWeapons.characterId, characterId),
-      with: { weaponMaster: true },
-    }),
-    tx.query.raidInventoryItems.findMany({
-      where: eq(raidInventoryItems.characterId, characterId),
-      with: { weaponMaster: true },
-    }),
-  ]);
-  const weight =
+export function computeInventoryWeight(
+  equipment: readonly { weaponMaster: { weight: number } }[],
+  inventory: readonly { quantity: number; weaponMaster: { weight: number } }[],
+) {
+  return (
     equipment.reduce((sum, item) => sum + item.weaponMaster.weight, 0) +
     inventory.reduce(
       (sum, item) => sum + item.weaponMaster.weight * item.quantity,
       0,
-    );
+    )
+  );
+}
+
+export async function readInventorySnapshot(tx: Tx, characterId: string) {
+  const [equipment, inventory] = await Promise.all([
+    tx.query.characterWeapons.findMany({
+      where: eq(characterWeapons.characterId, characterId),
+      with: { weaponMaster: true },
+      orderBy: [asc(characterWeapons.slotIndex)],
+    }),
+    tx.query.raidInventoryItems.findMany({
+      where: eq(raidInventoryItems.characterId, characterId),
+      with: { weaponMaster: true },
+      orderBy: [asc(raidInventoryItems.slotIndex)],
+    }),
+  ]);
+  const weight = computeInventoryWeight(equipment, inventory);
   const value =
     equipment.reduce((sum, item) => sum + item.weaponMaster.value, 0) +
     inventory.reduce(
@@ -944,10 +954,18 @@ export async function unequipOtherCharactersEquipment(
   });
 }
 
+export interface BackpackSlotSnapshot {
+  id: string;
+  weaponMasterId: string;
+  slotIndex: number;
+  quantity: number;
+}
+
 export async function putManyInBackpack(
   tx: Tx,
   characterId: string,
   entries: readonly BackpackInsertEntry[],
+  existingItems?: readonly BackpackSlotSnapshot[],
 ) {
   if (entries.length === 0) return;
 
@@ -964,10 +982,13 @@ export async function putManyInBackpack(
     incoming.set(entry.weaponMasterId, nextQty);
   }
 
-  const items = await tx.query.raidInventoryItems.findMany({
-    where: eq(raidInventoryItems.characterId, characterId),
-    orderBy: [asc(raidInventoryItems.slotIndex)],
-  });
+  const items: readonly BackpackSlotSnapshot[] =
+    existingItems !== undefined
+      ? [...existingItems].sort((a, b) => a.slotIndex - b.slotIndex)
+      : await tx.query.raidInventoryItems.findMany({
+          where: eq(raidInventoryItems.characterId, characterId),
+          orderBy: [asc(raidInventoryItems.slotIndex)],
+        });
 
   const existingStackByWeapon = new Map<string, (typeof items)[number]>();
   for (const item of items) {
@@ -1045,8 +1066,14 @@ export async function putInBackpack(
   characterId: string,
   weaponMasterId: string,
   quantity = 1,
+  existingItems?: readonly BackpackSlotSnapshot[],
 ) {
-  await putManyInBackpack(tx, characterId, [{ weaponMasterId, quantity }]);
+  await putManyInBackpack(
+    tx,
+    characterId,
+    [{ weaponMasterId, quantity }],
+    existingItems,
+  );
 }
 
 export async function equipItem(
