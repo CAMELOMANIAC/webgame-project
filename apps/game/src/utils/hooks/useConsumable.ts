@@ -15,6 +15,7 @@ import {
   ApiError,
   requestJsonWithTimeout,
   SESSION_REQUIRED_MESSAGE,
+  shouldResyncCharacterOnRaidError,
 } from "../request";
 import { raidActionInput } from "./raidSessionUtils";
 import { characterKey } from "./useCharacterCollection";
@@ -81,6 +82,7 @@ export function useBaseConsumable() {
 
 export function useRaidConsumable(options?: {
   onEncounter?: (battleLog: BattleLog) => void;
+  suppressErrorToast?: boolean;
 }) {
   const queryClient = useQueryClient();
   const userId = useAtomValue(selectedUserIdAtom);
@@ -92,6 +94,9 @@ export function useRaidConsumable(options?: {
     Error,
     UseRaidConsumableInput
   >({
+    meta: options?.suppressErrorToast
+      ? { suppressErrorToast: true }
+      : undefined,
     mutationFn: async ({ characterId, slotIndex }) => {
       if (!userId) {
         throw new ApiError(SESSION_REQUIRED_MESSAGE, 401, "AUTH_REQUIRED");
@@ -132,6 +137,13 @@ export function useRaidConsumable(options?: {
       void queryClient.invalidateQueries({
         queryKey: characterKey(userId, vars.characterId),
       });
+    },
+    onError: (error, vars) => {
+      if (userId && shouldResyncCharacterOnRaidError(error)) {
+        void queryClient.invalidateQueries({
+          queryKey: characterKey(userId, vars.characterId),
+        });
+      }
     },
   });
 }
