@@ -1,7 +1,13 @@
 import {
   applyExhaustedTravelMinutes,
+  buildShortestPathTree,
   FATIGUE_RULES,
   getNodeDistrict,
+  type GraphNeighbor,
+  NumberMinHeap,
+  reconstructPathFromTree,
+  reconstructReversePathFromTree,
+  type ShortestPathTree,
 } from "@webgame/types";
 
 import {
@@ -23,13 +29,11 @@ interface Edge {
 const nodes = rawNodes as Node[];
 const edges = rawEdges as unknown as Edge[];
 
-interface Neighbor {
-  id: number;
-  weight: number;
-}
-
 // 1. 인접 리스트를 캐싱 (모듈 초기화 시 1회 수행)
-const adjacencyList = new Map<number, Neighbor[]>();
+const adjacencyList: GraphNeighbor[][] = Array.from(
+  { length: nodes.length },
+  () => [],
+);
 
 // 유클리드 거리 계산
 function getDistance(n1: Node, n2: Node): number {
@@ -159,82 +163,131 @@ edges.forEach((edge) => {
   const weight = baseDist * (ROAD_MULTIPLIER[edge.type] || 1.0);
 
   // 양방향 그래프 처리
-  if (!adjacencyList.has(u)) adjacencyList.set(u, []);
-  if (!adjacencyList.has(v)) adjacencyList.set(v, []);
-
-  adjacencyList.get(u)!.push({ id: v, weight });
-  adjacencyList.get(v)!.push({ id: u, weight });
+  adjacencyList[u]!.push({ id: v, weight });
+  adjacencyList[v]!.push({ id: u, weight });
 });
 
+const MAX_SHORTEST_PATH_TREE_CACHE_SIZE = 8;
+const shortestPathTreeCache = new Map<number, ShortestPathTree>();
+
+function touchCachedTree(startId: number): ShortestPathTree | undefined {
+  const cached = shortestPathTreeCache.get(startId);
+  if (!cached) return undefined;
+  shortestPathTreeCache.delete(startId);
+  shortestPathTreeCache.set(startId, cached);
+  return cached;
+}
+
 /**
- * A* 알고리즘을 사용하여 최단 경로를 구합니다.
+ * 단일 출발지 최단 경로 트리를 조회합니다(최근 8개 출발 노드 LRU 캐시).
+ * 다중 목적지 경로 탐색 시 그래프를 한 번만 순회하도록 공유할 때 사용합니다.
+ */
+export function getShortestPathTree(startId: number): ShortestPathTree {
+  if (startId < 0 || startId >= nodes.length) {
+    return buildShortestPathTree(adjacencyList, startId);
+  }
+  const cached = touchCachedTree(startId);
+  if (cached) return cached;
+
+  const tree = buildShortestPathTree(adjacencyList, startId);
+  if (shortestPathTreeCache.size >= MAX_SHORTEST_PATH_TREE_CACHE_SIZE) {
+    const oldestKey = shortestPathTreeCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      shortestPathTreeCache.delete(oldestKey);
+    }
+  }
+  shortestPathTreeCache.set(startId, tree);
+  return tree;
+}
+
+export function clearShortestPathTreeCache(): void {
+  shortestPathTreeCache.clear();
+}
+
+export function getShortestPathTreeCacheSize(): number {
+  return shortestPathTreeCache.size;
+}
+
+export function getPathFromTree(
+  tree: ShortestPathTree,
+  targetId: number,
+): number[] {
+  return reconstructPathFromTree(tree, targetId);
+}
+
+export function getReversePathFromTree(
+  tree: ShortestPathTree,
+  fromId: number,
+): number[] {
+  return reconstructReversePathFromTree(tree, fromId);
+}
+
+/**
+ * 이진 최소 힙 기반 A* 알고리즘을 사용하여 최단 경로를 구합니다.
+ * 출발 노드의 최단 경로 트리가 캐시에 있으면 O(경로 길이)로 즉시 복원합니다.
  * @param startId 시작 노드 인덱스
  * @param targetId 목적지 노드 인덱스
  * @returns 경로 노드 인덱스 배열 (경로가 없을 경우 빈 배열)
  */
 export function findShortestPath(startId: number, targetId: number): number[] {
   if (startId === targetId) return [startId];
-  if (startId < 0 || startId >= nodes.length || targetId < 0 || targetId >= nodes.length) {
+  if (
+    startId < 0 ||
+    startId >= nodes.length ||
+    targetId < 0 ||
+    targetId >= nodes.length
+  ) {
     return [];
   }
 
-  // gScore: 시작 노드로부터의 실제 이동 비용
-  const gScore = new Map<number, number>();
-  // fScore: gScore + heuristic(목적지까지의 남은 예상 비용)
-  const fScore = new Map<number, number>();
-  // cameFrom: 역추적을 위한 이전 노드 맵
-  const cameFrom = new Map<number, number>();
+  const cachedTree = touchCachedTree(startId);
+  if (cachedTree) {
+    return reconstructPathFromTree(cachedTree, targetId);
+  }
 
-  gScore.set(startId, 0);
-  
+  const nodeCount = nodes.length;
+  const gScore = new Float64Array(nodeCount);
+  gScore.fill(Infinity);
+  const cameFrom = new Int32Array(nodeCount);
+  cameFrom.fill(-1);
+  const closed = new Uint8Array(nodeCount);
+
+  gScore[startId] = 0;
+
   const startNode = nodes[startId]!;
   const targetNode = nodes[targetId]!;
-  fScore.set(startId, getDistance(startNode, targetNode));
+  const openHeap = new NumberMinHeap();
+  openHeap.push(startId, getDistance(startNode, targetNode));
 
-  // openSet: 탐색 대기 중인 노드들
-  const openSet = new Set<number>([startId]);
-
-  while (openSet.size > 0) {
-    // fScore가 가장 낮은 노드를 openSet에서 선택
-    let currentId = -1;
-    let minFScore = Infinity;
-    
-    openSet.forEach((id) => {
-      const score = fScore.get(id) ?? Infinity;
-      if (score < minFScore) {
-        minFScore = score;
-        currentId = id;
-      }
-    });
-
+  while (openHeap.size > 0) {
+    const currentId = openHeap.popId();
     if (currentId === -1 || currentId === targetId) {
       break;
     }
+    if (closed[currentId] === 1) continue;
+    closed[currentId] = 1;
 
-    openSet.delete(currentId);
+    const neighbors = adjacencyList[currentId]!;
+    const currentGScore = gScore[currentId]!;
 
-    const neighbors = adjacencyList.get(currentId) || [];
-    const currentGScore = gScore.get(currentId) ?? Infinity;
-
-    for (const neighbor of neighbors) {
+    for (let i = 0; i < neighbors.length; i++) {
+      const neighbor = neighbors[i]!;
+      if (closed[neighbor.id] === 1) continue;
       const tentativeGScore = currentGScore + neighbor.weight;
-      const neighborGScore = gScore.get(neighbor.id) ?? Infinity;
 
-      if (tentativeGScore < neighborGScore) {
-        cameFrom.set(neighbor.id, currentId);
-        gScore.set(neighbor.id, tentativeGScore);
-        
+      if (tentativeGScore < gScore[neighbor.id]!) {
+        cameFrom[neighbor.id] = currentId;
+        gScore[neighbor.id] = tentativeGScore;
+
         const neighborNode = nodes[neighbor.id]!;
         const hScore = getDistance(neighborNode, targetNode);
-        fScore.set(neighbor.id, tentativeGScore + hScore);
-
-        openSet.add(neighbor.id);
+        openHeap.push(neighbor.id, tentativeGScore + hScore);
       }
     }
   }
 
   // targetId가 도달 불가능할 때 처리
-  if (!cameFrom.has(targetId)) {
+  if (cameFrom[targetId] === -1) {
     return [];
   }
 
@@ -243,8 +296,8 @@ export function findShortestPath(startId: number, targetId: number): number[] {
   let curr = targetId;
   while (curr !== startId) {
     path.push(curr);
-    const prev = cameFrom.get(curr);
-    if (prev === undefined) break;
+    const prev = cameFrom[curr]!;
+    if (prev === -1) break;
     curr = prev;
   }
   path.push(startId);
@@ -263,40 +316,38 @@ export function findNearestDistrictNode(
     return startId;
   }
 
-  const dist = new Map<number, number>([[startId, 0]]);
-  const visited = new Set<number>();
-  const openSet = new Set<number>([startId]);
+  const nodeCount = nodes.length;
+  const dist = new Float64Array(nodeCount);
+  dist.fill(Infinity);
+  dist[startId] = 0;
+  const visited = new Uint8Array(nodeCount);
 
-  while (openSet.size > 0) {
-    let currentId = -1;
-    let minDist = Infinity;
-    openSet.forEach((id) => {
-      const d = dist.get(id) ?? Infinity;
-      if (d < minDist) {
-        minDist = d;
-        currentId = id;
-      }
-    });
+  const openHeap = new NumberMinHeap();
+  openHeap.push(startId, 0);
 
+  while (openHeap.size > 0) {
+    const minDist = openHeap.peekPriority();
+    const currentId = openHeap.popId();
     if (currentId === -1) break;
+    if (visited[currentId] === 1) continue;
+
     if (targetDistricts.has(getNodeDistrict(currentId).id)) {
       return currentId;
     }
 
-    openSet.delete(currentId);
-    visited.add(currentId);
+    visited[currentId] = 1;
 
-    const neighbors = adjacencyList.get(currentId) ?? [];
-    for (const neighbor of neighbors) {
-      if (visited.has(neighbor.id)) continue;
+    const neighbors = adjacencyList[currentId]!;
+    for (let i = 0; i < neighbors.length; i++) {
+      const neighbor = neighbors[i]!;
+      if (visited[neighbor.id] === 1) continue;
       const nextDist = minDist + neighbor.weight;
-      if (nextDist < (dist.get(neighbor.id) ?? Infinity)) {
-        dist.set(neighbor.id, nextDist);
-        openSet.add(neighbor.id);
+      if (nextDist < dist[neighbor.id]!) {
+        dist[neighbor.id] = nextDist;
+        openHeap.push(neighbor.id, nextDist);
       }
     }
   }
 
   return null;
 }
-

@@ -1,7 +1,11 @@
 import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import { cornerBrackets, vars } from "@/styles/theme.css";
+import {
+  appShellContainerName,
+  cornerBrackets,
+  vars,
+} from "@/styles/theme.css";
 
 export const topBar = style({
   display: "flex",
@@ -71,8 +75,8 @@ export const workspace = style({
   gridTemplateColumns: "minmax(0, 1.35fr) minmax(280px, 1fr)",
   gap: "16px",
   alignItems: "start",
-  "@media": {
-    "(max-width: 820px)": {
+  "@container": {
+    [`${appShellContainerName} (max-width: 820px)`]: {
       gridTemplateColumns: "minmax(0, 1fr)",
     },
   },
@@ -114,8 +118,8 @@ export const slotGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
   gap: "8px",
-  "@media": {
-    "(max-width: 560px)": {
+  "@container": {
+    [`${appShellContainerName} (max-width: 560px)`]: {
       gridTemplateColumns: "minmax(0, 1fr)",
     },
   },
