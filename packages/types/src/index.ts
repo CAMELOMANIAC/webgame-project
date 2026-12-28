@@ -83,6 +83,7 @@ export interface SummonDefinition {
   shieldOnSummon?: number;
   respawnOnlyWhenEmpty?: boolean;
   healOnReactivate?: number;
+  aggroWeight?: number;
 }
 
 export type StatusId = "CORROSION" | "OVERHEAT" | "JAM";

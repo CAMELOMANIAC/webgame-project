@@ -20,6 +20,10 @@ export const MAX_SUMMON_COUNT_PER_USE = 10;
 export const MAX_ACTIVE_SUMMONS_PER_SUMMONER = 10;
 export const MAX_TOTAL_SUMMONS_PER_BATTLE = 64;
 export const MAX_TOTAL_COMBATANTS = 64;
+export const LOW_HP_TARGET_RATIO = 0.25;
+export const DEFAULT_MAIN_AGGRO_WEIGHT = 1.0;
+export const DEFAULT_SUMMON_AGGRO_WEIGHT = 0.65;
+const AGGRO_WEIGHT_SCORE_SCALE = 20;
 
 interface SimulationOptions {
   retreat?: {
@@ -93,6 +97,7 @@ interface SimCombatant extends Omit<BattleCombatant, "weapons"> {
   isSummon?: boolean;
   summonerId?: string;
   summonMasterId?: string;
+  aggroWeight?: number;
 }
 
 function capturePlayers(players: SimCombatant[]): PlayerState[] {
@@ -307,6 +312,26 @@ function resolveSynergyTargets(
   return Array.from(new Set(candidates.filter(isTargetable)));
 }
 
+function getAggroWeight(combatant: SimCombatant): number {
+  if (
+    combatant.aggroWeight !== undefined &&
+    Number.isFinite(combatant.aggroWeight) &&
+    combatant.aggroWeight > 0
+  ) {
+    return combatant.aggroWeight;
+  }
+  return combatant.isSummon
+    ? DEFAULT_SUMMON_AGGRO_WEIGHT
+    : DEFAULT_MAIN_AGGRO_WEIGHT;
+}
+
+function getSafeHpRatio(combatant: SimCombatant): number {
+  if (!Number.isFinite(combatant.maxHp) || combatant.maxHp <= 0) {
+    return 1;
+  }
+  return Math.max(0, Math.min(1, combatant.hp / combatant.maxHp));
+}
+
 function findTarget(
   actor: SimCombatant,
   weapon: SimWeapon,
@@ -316,17 +341,34 @@ function findTarget(
   const enemies = players.filter(
     (player) => player.teamId !== actor.teamId && player.hp > 0,
   );
+  if (enemies.length === 0) {
+    return undefined;
+  }
   if (weapon.strategy === "RANDOM") {
-    return enemies[Math.floor(random() * enemies.length)];
+    const totalWeight = enemies.reduce(
+      (sum, enemy) => sum + getAggroWeight(enemy),
+      0,
+    );
+    if (totalWeight <= 0) {
+      return enemies[Math.floor(random() * enemies.length)];
+    }
+    let roll = random() * totalWeight;
+    for (const enemy of enemies) {
+      roll -= getAggroWeight(enemy);
+      if (roll < 0) {
+        return enemy;
+      }
+    }
+    return enemies[enemies.length - 1];
   }
   return enemies
     .map((enemy) => {
+      const hpRatio = getSafeHpRatio(enemy);
       let score =
-        100 + (enemy.hp < 20 ? 50 : 0) + (1 - enemy.hp / enemy.maxHp) * 30;
-      if (weapon.strategy === "WEAKEST")
-        score += (1 - enemy.hp / enemy.maxHp) * 50;
-      if (weapon.strategy === "STRONGEST")
-        score += (enemy.hp / enemy.maxHp) * 50;
+        100 + (hpRatio <= LOW_HP_TARGET_RATIO ? 50 : 0) + (1 - hpRatio) * 30;
+      if (weapon.strategy === "WEAKEST") score += (1 - hpRatio) * 50;
+      if (weapon.strategy === "STRONGEST") score += hpRatio * 50;
+      score += (getAggroWeight(enemy) - 1) * AGGRO_WEIGHT_SCORE_SCALE;
       return { enemy, score: score + random() * 15 };
     })
     .sort((a, b) => b.score - a.score)[0]?.enemy;
@@ -1166,6 +1208,7 @@ export function simulateBattle(
             isSummon: true,
             summonerId: actor.id,
             summonMasterId: summonDef.id,
+            aggroWeight: summonDef.aggroWeight,
             weapons: summonWeapons,
             equippedSlotCount: summonWeapons.length,
           };

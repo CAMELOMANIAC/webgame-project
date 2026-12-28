@@ -125,9 +125,38 @@ test("SimulationWeaponEffectSchema는 빈 객체와 0 값 경계 및 시뮬레�
         cooldownTicks: 5,
         count: MAX_SUMMON_COUNT_PER_USE,
         maxActive: MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+        aggroWeight: 1.35,
       },
     }).success,
     true,
+  );
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      type: "SUMMON",
+      summon: {
+        id: "drone-1",
+        name: "정찰 드론",
+        hp: 10,
+        damage: 1,
+        cooldownTicks: 5,
+        aggroWeight: 0,
+      },
+    }).success,
+    false,
+  );
+  assert.equal(
+    SimulationWeaponEffectSchema.safeParse({
+      type: "SUMMON",
+      summon: {
+        id: "drone-1",
+        name: "정찰 드론",
+        hp: 10,
+        damage: 1,
+        cooldownTicks: 5,
+        aggroWeight: -0.5,
+      },
+    }).success,
+    false,
   );
   assert.equal(
     SimulationWeaponEffectSchema.safeParse({
@@ -188,8 +217,7 @@ test("BattleWeaponEffectSchema는 consumable을 허용하고 빈 객체 및 .pos
       },
     },
   };
-  const parsedConsumable =
-    BattleWeaponEffectSchema.safeParse(consumableEffect);
+  const parsedConsumable = BattleWeaponEffectSchema.safeParse(consumableEffect);
   assert.equal(parsedConsumable.success, true);
   assert.deepEqual(parsedConsumable.data, consumableEffect);
 
@@ -210,6 +238,17 @@ test("BattleWeaponEffectSchema는 consumable을 허용하고 빈 객체 및 .pos
         damage: 0,
         cooldownTicks: 5,
         healOnReactivate: 0,
+      },
+    },
+    {
+      type: "SUMMON",
+      summon: {
+        id: "drone-1",
+        name: "정찰 드론",
+        hp: 10,
+        damage: 0,
+        cooldownTicks: 5,
+        aggroWeight: 0,
       },
     },
     { perTag: { tag: "TECH", damageBonus: 0 } },
@@ -238,9 +277,11 @@ test("BattleWeaponEffectSchema는 consumable을 허용하고 빈 객체 및 .pos
       cooldownTicks: 5,
       shieldOnSummon: 0,
       healOnReactivate: 1,
+      aggroWeight: 0.65,
     },
   });
   assert.equal(allowedZeroFields.success, true);
+  assert.equal(allowedZeroFields.data.summon?.aggroWeight, 0.65);
 
   // 시뮬레이션 전용 필드는 strip된다
   const stripped = BattleWeaponEffectSchema.parse({
