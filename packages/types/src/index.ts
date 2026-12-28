@@ -15,6 +15,7 @@ export * from "./genes";
 export * from "./questDialogue";
 export * from "./pathfindingGraph";
 export * from "./roadTravel";
+export * from "./statLabels";
 export * from "./synergy";
 export type TargetingStrategy = "WEAKEST" | "STRONGEST" | "RANDOM";
 export type ItemKind = "EQUIPMENT" | "MATERIAL" | "CONSUMABLE";

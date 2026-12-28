@@ -11,6 +11,7 @@ import type {
   WeaponTag,
 } from "./index";
 import type { CraftTag } from "./craftTags";
+import { STAT_LABELS } from "./statLabels";
 
 export const WEAPON_TAG_LABELS: Record<WeaponTag, string> = {
   MELEE: "근접",
@@ -258,7 +259,7 @@ export const CORPORATE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 75,
     description:
-      "타격과 동시에 소량의 보호막을 전개하는 기업 제식 충격봉. 보호막이 파괴되면 기력 +6을 회복하고 자신의 쿨다운을 1틱 단축합니다.",
+      "타격과 동시에 소량의 보호막을 전개하는 기업 제식 충격봉. 보호막이 파괴되면 스태미나 +6을 회복하고 자신의 쿨다운을 1틱 단축합니다.",
     iconKey: "STAFF",
     tags: ["MELEE", "BLUNT", "TECH"],
     effect: {
@@ -501,7 +502,7 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 70,
     description:
-      "초경량 고강도 합금 골격. 타격과 보호막(+8) 전개를 동시에 수행하며, 보호막이 파괴되면 기력 +5를 회복합니다.",
+      "초경량 고강도 합금 골격. 타격과 보호막(+8) 전개를 동시에 수행하며, 보호막이 파괴되면 스태미나 +5를 회복합니다.",
     tags: ["BLUNT", "ARMOR"],
     craftTags: ["HIGH_STRENGTH", "GUARD"],
     effect: {
@@ -657,7 +658,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 3,
     value: 490,
     description:
-      "장착된 [FIREARM] 수만큼 위력이 증가하며, 모든 [FIREARM] 장비에 피해·치명타와 다음 공격 방어막 60% 관통을 부여합니다. 자신 치명타 적중 시 재사용 -1틱과 기력(+4)을 얻습니다.",
+      "장착된 [FIREARM] 수만큼 위력이 증가하며, 모든 [FIREARM] 장비에 피해·치명타와 다음 공격 방어막 60% 관통을 부여합니다. 자신 치명타 적중 시 재사용 -1틱과 스태미나(+4)를 얻습니다.",
     iconKey: "RIFLE",
     tags: ["RANGED", "FIREARM", "TECH"],
     effect: {
@@ -765,7 +766,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 4,
     value: 460,
     description:
-      "현재 보호막의 25%(최대 +10)만큼 추가 피해를 입히고 적에게 재밍(+1)을 걸며 보호막([ARMOR]당 추가)과 스태미나를 확보하고 모든 [BLUNT] 무기의 치명타를 높입니다. 내 보호막이 파괴되면 반격 피해(4)와 기력(+4)을 얻습니다.",
+      "현재 보호막의 25%(최대 +10)만큼 추가 피해를 입히고 적에게 재밍(+1)을 걸며 보호막([ARMOR]당 추가)과 스태미나를 확보하고 모든 [BLUNT] 무기의 치명타를 높입니다. 내 보호막이 파괴되면 반격 피해(4)와 스태미나(+4)을 얻습니다.",
     iconKey: "AXE",
     tags: ["MELEE", "BLUNT", "ARMOR"],
     effect: {
@@ -1261,7 +1262,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 6,
     value: 400,
     description:
-      "현재 보호막의 45%(최대 +20)만큼 추가 피해를 입히고 보호막(+12, 방호당 +4)을 전개하며 양끝 슬롯에 보호막 보너스를 줍니다. 피격 2회마다 반격 피해(10)와 기력(+8)을 얻습니다.",
+      "현재 보호막의 45%(최대 +20)만큼 추가 피해를 입히고 보호막(+12, 방호당 +4)을 전개하며 양끝 슬롯에 보호막 보너스를 줍니다. 피격 2회마다 반격 피해(10)와 스태미나(+8)을 얻습니다.",
     iconKey: "AXE",
     tags: ["MELEE", "ARMOR", "TECH"],
     effect: {
@@ -1417,7 +1418,7 @@ export const STANDALONE_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 500,
     description:
-      "배고픈 나노 개미떼 3기를 한꺼번에 풀어놓습니다. 소환수가 파괴될 때마다 쿨다운을 2틱 줄이고 기력(+8)을 회복합니다.",
+      "배고픈 나노 개미떼 3기를 한꺼번에 풀어놓습니다. 소환수가 파괴될 때마다 쿨다운을 2틱 줄이고 스태미나(+8)을 회복합니다.",
     iconKey: "DAGGER",
     tags: ["MELEE", "BIO", "CHEM"],
     effect: {
@@ -1702,8 +1703,8 @@ const TARGET_LABELS: Record<SynergyTargetRule, string> = {
   PREV: "PREV",
   ADJACENT: "ADJ",
   EDGES: "EDGE",
-  ALL_MELEE: "MELEE",
-  ALL_RANGED: "RANGED",
+  ALL_MELEE: WEAPON_TAG_LABELS.MELEE,
+  ALL_RANGED: WEAPON_TAG_LABELS.RANGED,
   ALL_OTHER: "ALL",
   TAG: "TAG",
 };
@@ -1751,27 +1752,39 @@ export function formatSynergySummary(
   const parts: string[] = [];
   if (effect.consumable) {
     const c = effect.consumable;
-    if (c.hpRestore) parts.push(`HP +${c.hpRestore}`);
-    if (c.fatigueRestore) parts.push(`FAT +${c.fatigueRestore}`);
-    if (c.buff?.maxHpBonus) parts.push(`MAXHP +${c.buff.maxHpBonus}`);
-    if (c.buff?.meleeDamageBonus)
-      parts.push(`MELEE +${c.buff.meleeDamageBonus}DMG`);
+    if (c.hpRestore) parts.push(`${STAT_LABELS.hp} +${c.hpRestore}`);
+    if (c.fatigueRestore)
+      parts.push(`${STAT_LABELS.fatigue} +${c.fatigueRestore}`);
+    if (c.buff?.maxHpBonus)
+      parts.push(`최대 ${STAT_LABELS.hp} +${c.buff.maxHpBonus}`);
+    if (c.buff?.meleeDamageBonus) {
+      parts.push(
+        `${WEAPON_TAG_LABELS.MELEE} ${STAT_LABELS.damage} +${c.buff.meleeDamageBonus}`,
+      );
+    }
     if (c.buff?.rangedCooldownReductionTicks) {
-      parts.push(`RANGED -${c.buff.rangedCooldownReductionTicks}t`);
+      parts.push(
+        `${WEAPON_TAG_LABELS.RANGED} -${c.buff.rangedCooldownReductionTicks}t`,
+      );
     }
     if (c.buff?.critChanceBonus) {
-      parts.push(`CRIT +${Math.round(c.buff.critChanceBonus * 100)}%`);
+      parts.push(
+        `${STAT_LABELS.crit} +${Math.round(c.buff.critChanceBonus * 100)}%`,
+      );
     }
     if (c.buff?.tagDamageBonus) {
+      const tagLabel =
+        WEAPON_TAG_LABELS[c.buff.tagDamageBonus.tag] ??
+        c.buff.tagDamageBonus.tag;
       parts.push(
-        `[${c.buff.tagDamageBonus.tag}] +${c.buff.tagDamageBonus.amount}DMG`,
+        `[${tagLabel}] ${STAT_LABELS.damage} +${c.buff.tagDamageBonus.amount}`,
       );
     }
     if (c.buff?.startingShieldBonus) {
-      parts.push(`시작SHD +${c.buff.startingShieldBonus}`);
+      parts.push(`시작 ${STAT_LABELS.shield} +${c.buff.startingShieldBonus}`);
     }
     if (c.buff?.summonDamageBonus) {
-      parts.push(`소환DMG +${c.buff.summonDamageBonus}`);
+      parts.push(`소환 ${STAT_LABELS.damage} +${c.buff.summonDamageBonus}`);
     }
     if (c.buff?.statusBonusStacks) {
       parts.push(`상태이상 +${c.buff.statusBonusStacks}스택`);
@@ -1779,7 +1792,8 @@ export function formatSynergySummary(
     if (c.useMinutes > 0) parts.push(`${c.useMinutes}m`);
     return parts.length > 0 ? parts.join(" · ") : null;
   }
-  if (effect.shieldGain) parts.push(`SHD +${effect.shieldGain}`);
+  if (effect.shieldGain)
+    parts.push(`${STAT_LABELS.shield} +${effect.shieldGain}`);
   if (effect.shieldPierce && effect.shieldPierce > 0) {
     parts.push(`관통 ${Math.round(effect.shieldPierce * 100)}%`);
   }
@@ -1789,19 +1803,31 @@ export function formatSynergySummary(
         ? `[${effect.targetTag}]`
         : TARGET_LABELS[effect.target];
     if (effect.hasteTicks) parts.push(`${label} -${effect.hasteTicks}t`);
-    if (effect.damageBonus) parts.push(`${label} +${effect.damageBonus}DMG`);
-    if (effect.critChanceBonus)
-      parts.push(`${label} +${Math.round(effect.critChanceBonus * 100)}%CRIT`);
-    if (effect.shieldBonus) parts.push(`${label} +${effect.shieldBonus}SHD`);
+    if (effect.damageBonus) {
+      parts.push(`${label} +${effect.damageBonus} ${STAT_LABELS.damage}`);
+    }
+    if (effect.critChanceBonus) {
+      parts.push(
+        `${label} +${Math.round(effect.critChanceBonus * 100)}% ${STAT_LABELS.crit}`,
+      );
+    }
+    if (effect.shieldBonus) {
+      parts.push(`${label} +${effect.shieldBonus} ${STAT_LABELS.shield}`);
+    }
     if (effect.grantModifier) {
       parts.push(`${label} ${formatSlotModifierLabel(effect.grantModifier)}`);
     }
   } else if (effect.critChanceBonus) {
-    parts.push(`CRIT +${Math.round(effect.critChanceBonus * 100)}%`);
+    parts.push(
+      `${STAT_LABELS.crit} +${Math.round(effect.critChanceBonus * 100)}%`,
+    );
   }
-  if (effect.staminaRestore) parts.push(`ENG +${effect.staminaRestore}`);
-  if (effect.type === "HEAL" && effect.amount)
-    parts.push(`HP +${effect.amount}`);
+  if (effect.staminaRestore) {
+    parts.push(`${STAT_LABELS.stamina} +${effect.staminaRestore}`);
+  }
+  if (effect.type === "HEAL" && effect.amount) {
+    parts.push(`${STAT_LABELS.hp} +${effect.amount}`);
+  }
   if (effect.type === "SUMMON" && effect.summon) {
     const s = effect.summon;
     const countPart = (s.count ?? 1) > 1 ? `×${s.count}` : "";
@@ -1809,7 +1835,9 @@ export function formatSynergySummary(
       s.maxActive && s.maxActive > (s.count ?? 1)
         ? `(최대 ${s.maxActive})`
         : "";
-    parts.push(`소환 ${s.name}${countPart}${maxPart} HP${s.hp}/DMG${s.damage}`);
+    parts.push(
+      `소환 ${s.name}${countPart}${maxPart} ${STAT_LABELS.hp}${s.hp}/${STAT_LABELS.damage}${s.damage}`,
+    );
   }
   if (effect.applyStatus) {
     parts.push(
@@ -1824,23 +1852,25 @@ export function formatSynergySummary(
     const pct = Math.round(e.missingHpDamageMultiplier * 100);
     const thresholdPart =
       e.hpThreshold !== undefined
-        ? `HP≤${Math.round(e.hpThreshold * 100)}% `
+        ? `${STAT_LABELS.hp}≤${Math.round(e.hpThreshold * 100)}% `
         : "";
     const maxPart = e.maxBonusDamage ? `(최대 +${e.maxBonusDamage})` : "";
-    parts.push(`처형 ${thresholdPart}잃은HP ${pct}%${maxPart}`);
+    parts.push(`처형 ${thresholdPart}잃은${STAT_LABELS.hp} ${pct}%${maxPart}`);
   }
   if (effect.shieldDamageRatio && effect.shieldDamageRatio > 0) {
     const pct = Math.round(effect.shieldDamageRatio * 100);
     const maxPart = effect.shieldDamageMaxBonus
       ? `(최대 +${effect.shieldDamageMaxBonus})`
       : "";
-    parts.push(`보호막 비례 ${pct}%DMG${maxPart}`);
+    parts.push(
+      `${STAT_LABELS.shield} 비례 ${pct}% ${STAT_LABELS.damage}${maxPart}`,
+    );
   }
   if (effect.rampPerTrigger) {
     const r = effect.rampPerTrigger;
     const rParts: string[] = [];
-    if (r.damageBonus) rParts.push(`+${r.damageBonus}DMG`);
-    if (r.shieldGain) rParts.push(`+${r.shieldGain}SHD`);
+    if (r.damageBonus) rParts.push(`+${r.damageBonus} ${STAT_LABELS.damage}`);
+    if (r.shieldGain) rParts.push(`+${r.shieldGain} ${STAT_LABELS.shield}`);
     if (rParts.length > 0) {
       const capParts: string[] = [];
       if (r.maxStacks) capParts.push(`최대 ${r.maxStacks}회`);
@@ -1856,12 +1886,14 @@ export function formatSynergySummary(
         ? `${REACTIVE_TRIGGER_LABELS[r.on]} ${r.every}회`
         : REACTIVE_TRIGGER_LABELS[r.on];
     const rParts: string[] = [];
-    if (r.damage) rParts.push(`${r.damage}DMG`);
+    if (r.damage) rParts.push(`${r.damage} ${STAT_LABELS.damage}`);
     if (r.hasteTicks) rParts.push(`-${r.hasteTicks}t`);
     if (r.selfHasteTicks) rParts.push(`자신 -${r.selfHasteTicks}t`);
-    if (r.staminaRestore) rParts.push(`+${r.staminaRestore}ENG`);
-    if (r.shieldGain) rParts.push(`+${r.shieldGain}SHD`);
-    if (r.healAmount) rParts.push(`+${r.healAmount}HP`);
+    if (r.staminaRestore) {
+      rParts.push(`+${r.staminaRestore} ${STAT_LABELS.stamina}`);
+    }
+    if (r.shieldGain) rParts.push(`+${r.shieldGain} ${STAT_LABELS.shield}`);
+    if (r.healAmount) rParts.push(`+${r.healAmount} ${STAT_LABELS.hp}`);
     if (r.applyStatus) {
       rParts.push(
         `${STATUS_LABELS[r.applyStatus.status]} +${r.applyStatus.stacks}`,
@@ -1876,14 +1908,20 @@ export function formatSynergySummary(
   }
   if (effect.perTag) {
     const perTagParts: string[] = [];
-    if (effect.perTag.damageBonus)
-      perTagParts.push(`+${effect.perTag.damageBonus}DMG`);
-    if (effect.perTag.shieldGain)
-      perTagParts.push(`+${effect.perTag.shieldGain}SHD`);
-    if (effect.perTag.healAmount)
-      perTagParts.push(`+${effect.perTag.healAmount}HP`);
-    if (effect.perTag.staminaRestore)
-      perTagParts.push(`+${effect.perTag.staminaRestore}ENG`);
+    if (effect.perTag.damageBonus) {
+      perTagParts.push(`+${effect.perTag.damageBonus} ${STAT_LABELS.damage}`);
+    }
+    if (effect.perTag.shieldGain) {
+      perTagParts.push(`+${effect.perTag.shieldGain} ${STAT_LABELS.shield}`);
+    }
+    if (effect.perTag.healAmount) {
+      perTagParts.push(`+${effect.perTag.healAmount} ${STAT_LABELS.hp}`);
+    }
+    if (effect.perTag.staminaRestore) {
+      perTagParts.push(
+        `+${effect.perTag.staminaRestore} ${STAT_LABELS.stamina}`,
+      );
+    }
     if (perTagParts.length > 0) {
       parts.push(`[${effect.perTag.tag}]×(${perTagParts.join("/")})`);
     }
@@ -1892,9 +1930,13 @@ export function formatSynergySummary(
     const b = effect.nthHitBonus;
     const nthParts: string[] = [];
     if (b.damageMultiplier && b.damageMultiplier > 1) {
-      nthParts.push(`×${Number(b.damageMultiplier.toFixed(2))}DMG`);
+      nthParts.push(
+        `×${Number(b.damageMultiplier.toFixed(2))} ${STAT_LABELS.damage}`,
+      );
     }
-    if (b.bonusDamage) nthParts.push(`+${b.bonusDamage}DMG`);
+    if (b.bonusDamage) {
+      nthParts.push(`+${b.bonusDamage} ${STAT_LABELS.damage}`);
+    }
     if (b.applyStatus) {
       nthParts.push(
         `${STATUS_LABELS[b.applyStatus.status]} +${b.applyStatus.stacks}`,
