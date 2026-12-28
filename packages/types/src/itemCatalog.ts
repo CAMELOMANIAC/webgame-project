@@ -1532,7 +1532,9 @@ export const STATUS_LABELS: Record<StatusId, string> = {
 export const REACTIVE_TRIGGER_LABELS: Record<ReactiveTriggerEvent, string> = {
   ADJACENT_USE: "인접발동",
   ALLY_CRIT: "치명타시",
+  ON_SELF_CRIT: "자신치명타",
   SHIELD_BREAK: "보호막파괴",
+  ON_HIT_TAKEN: "피격시",
   SUMMON_DEATH: "소환수파괴",
 };
 

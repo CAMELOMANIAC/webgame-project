@@ -1,6 +1,14 @@
 import { z } from "zod";
 import {
   MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  MAX_EXECUTE_BONUS_DAMAGE,
+  MAX_EXECUTE_MULTIPLIER,
+  MAX_NTH_HIT_BONUS_DAMAGE,
+  MAX_NTH_HIT_DAMAGE_MULTIPLIER,
+  MAX_RAMP_BONUS,
+  MAX_RAMP_STACKS,
+  MAX_SHIELD_DAMAGE_BONUS,
+  MAX_SHIELD_DAMAGE_RATIO,
   MAX_SUMMON_COUNT_PER_USE,
 } from "./simulateBattle";
 
@@ -28,6 +36,25 @@ export const SynergyTargetRuleSchema = z.enum([
 ]);
 
 export const StatusIdSchema = z.enum(["CORROSION", "OVERHEAT", "JAM"]);
+
+export const ReactiveTriggerEventSchema = z.enum([
+  "ADJACENT_USE",
+  "ALLY_CRIT",
+  "ON_SELF_CRIT",
+  "SHIELD_BREAK",
+  "ON_HIT_TAKEN",
+  "SUMMON_DEATH",
+]);
+
+const StatusApplicationSchema = z.object({
+  status: StatusIdSchema,
+  stacks: z.number().int().positive(),
+});
+
+const DetonateEffectSchema = z.object({
+  statuses: z.array(StatusIdSchema).optional(),
+  damagePerStack: z.number().int().positive(),
+});
 
 export const SlotModifierSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -114,22 +141,71 @@ export const SimulationWeaponEffectSchema = BaseWeaponEffectSchema.extend({
   critChanceBonus: z.number().min(0).max(1).optional(),
   shieldBonus: z.number().int().nonnegative().optional(),
   staminaRestore: z.number().int().nonnegative().optional(),
+  nthHitBonus: z
+    .object({
+      damageMultiplier: z
+        .number()
+        .finite()
+        .positive()
+        .max(MAX_NTH_HIT_DAMAGE_MULTIPLIER)
+        .optional(),
+      bonusDamage: z
+        .number()
+        .int()
+        .nonnegative()
+        .max(MAX_NTH_HIT_BONUS_DAMAGE)
+        .optional(),
+      applyStatus: StatusApplicationSchema.optional(),
+      detonate: DetonateEffectSchema.optional(),
+    })
+    .optional(),
+  executeScaling: z
+    .object({
+      missingHpDamageMultiplier: z
+        .number()
+        .finite()
+        .min(0)
+        .max(MAX_EXECUTE_MULTIPLIER),
+      hpThreshold: z.number().positive().max(1).optional(),
+      maxBonusDamage: z
+        .number()
+        .int()
+        .nonnegative()
+        .max(MAX_EXECUTE_BONUS_DAMAGE)
+        .optional(),
+    })
+    .optional(),
+  shieldDamageRatio: z
+    .number()
+    .finite()
+    .min(0)
+    .max(MAX_SHIELD_DAMAGE_RATIO)
+    .optional(),
+  shieldDamageMaxBonus: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(MAX_SHIELD_DAMAGE_BONUS)
+    .optional(),
+  rampPerTrigger: z
+    .object({
+      damageBonus: z
+        .number()
+        .int()
+        .nonnegative()
+        .max(MAX_RAMP_BONUS)
+        .optional(),
+      shieldGain: z.number().int().nonnegative().max(MAX_RAMP_BONUS).optional(),
+      maxStacks: z.number().int().positive().max(MAX_RAMP_STACKS).optional(),
+      maxBonus: z.number().int().nonnegative().max(MAX_RAMP_BONUS).optional(),
+    })
+    .optional(),
   grantModifier: SlotModifierSchema.optional(),
-  applyStatus: z
-    .object({
-      status: StatusIdSchema,
-      stacks: z.number().int().positive(),
-    })
-    .optional(),
-  detonate: z
-    .object({
-      statuses: z.array(StatusIdSchema).optional(),
-      damagePerStack: z.number().int().positive(),
-    })
-    .optional(),
+  applyStatus: StatusApplicationSchema.optional(),
+  detonate: DetonateEffectSchema.optional(),
   reactive: z
     .object({
-      on: z.enum(["ADJACENT_USE", "ALLY_CRIT", "SHIELD_BREAK", "SUMMON_DEATH"]),
+      on: ReactiveTriggerEventSchema,
       every: z.number().int().positive().optional(),
       damage: z.number().int().nonnegative().optional(),
       hasteTarget: SynergyTargetRuleSchema.optional(),
@@ -161,6 +237,60 @@ export const BattleWeaponEffectSchema = BaseWeaponEffectSchema.extend({
   critChanceBonus: z.number().positive().max(1).optional(),
   shieldBonus: z.number().int().positive().optional(),
   staminaRestore: z.number().int().positive().optional(),
+  nthHitBonus: z
+    .object({
+      damageMultiplier: z
+        .number()
+        .finite()
+        .positive()
+        .max(MAX_NTH_HIT_DAMAGE_MULTIPLIER)
+        .optional(),
+      bonusDamage: z
+        .number()
+        .int()
+        .positive()
+        .max(MAX_NTH_HIT_BONUS_DAMAGE)
+        .optional(),
+      applyStatus: StatusApplicationSchema.optional(),
+      detonate: DetonateEffectSchema.optional(),
+    })
+    .optional(),
+  executeScaling: z
+    .object({
+      missingHpDamageMultiplier: z
+        .number()
+        .finite()
+        .positive()
+        .max(MAX_EXECUTE_MULTIPLIER),
+      hpThreshold: z.number().positive().max(1).optional(),
+      maxBonusDamage: z
+        .number()
+        .int()
+        .positive()
+        .max(MAX_EXECUTE_BONUS_DAMAGE)
+        .optional(),
+    })
+    .optional(),
+  shieldDamageRatio: z
+    .number()
+    .finite()
+    .positive()
+    .max(MAX_SHIELD_DAMAGE_RATIO)
+    .optional(),
+  shieldDamageMaxBonus: z
+    .number()
+    .int()
+    .positive()
+    .max(MAX_SHIELD_DAMAGE_BONUS)
+    .optional(),
+  rampPerTrigger: z
+    .object({
+      damageBonus: z.number().int().positive().max(MAX_RAMP_BONUS).optional(),
+      shieldGain: z.number().int().positive().max(MAX_RAMP_BONUS).optional(),
+      maxStacks: z.number().int().positive().max(MAX_RAMP_STACKS).optional(),
+      maxBonus: z.number().int().positive().max(MAX_RAMP_BONUS).optional(),
+    })
+    .optional(),
   perTag: z
     .object({
       tag: WeaponTagSchema,
@@ -176,5 +306,9 @@ export const BattleWeaponEffectSchema = BaseWeaponEffectSchema.extend({
     val.itemKind !== undefined ||
     val.tags !== undefined ||
     val.shieldGain !== undefined ||
-    val.perTag !== undefined,
+    val.perTag !== undefined ||
+    val.nthHitBonus !== undefined ||
+    val.executeScaling !== undefined ||
+    val.shieldDamageRatio !== undefined ||
+    val.rampPerTrigger !== undefined,
 );
