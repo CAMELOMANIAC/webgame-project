@@ -1,4 +1,8 @@
-import { createGlobalTheme, style } from "@vanilla-extract/css";
+import {
+  createContainer,
+  createGlobalTheme,
+  style,
+} from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
 import {
@@ -10,6 +14,8 @@ import {
 } from "./tokens";
 
 export { pixiColors, rawColors, rawFontSizePx, rawFontSizes, rawFontWeights };
+
+export const appShellContainerName = createContainer();
 
 export const vars = createGlobalTheme(":root", {
   font: {

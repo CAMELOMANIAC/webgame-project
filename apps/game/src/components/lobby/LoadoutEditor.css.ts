@@ -2,7 +2,11 @@ import { keyframes, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
 import { itemSlotSize } from "@/components/itemSlot/ItemSlot.css";
-import { cornerBrackets, vars } from "@/styles/theme.css";
+import {
+  appShellContainerName,
+  cornerBrackets,
+  vars,
+} from "@/styles/theme.css";
 
 const skeletonPulse = keyframes({
   "0%, 100%": {
@@ -18,8 +22,8 @@ export const equipmentRow = style({
   alignItems: "stretch",
   gap: "12px",
   paddingTop: "4px",
-  "@media": {
-    "(max-width: 359px)": {
+  "@container": {
+    [`${appShellContainerName} (max-width: 359px)`]: {
       flexDirection: "column",
     },
   },
@@ -73,8 +77,8 @@ export const equipmentStrip = style({
   flexWrap: "wrap",
   justifyContent: "flex-start",
   gap: "8px",
-  "@media": {
-    "(max-width: 440px)": {
+  "@container": {
+    [`${appShellContainerName} (max-width: 440px)`]: {
       gap: "6px",
     },
   },
