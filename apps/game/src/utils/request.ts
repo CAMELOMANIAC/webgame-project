@@ -68,7 +68,7 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   RAID_NOT_FOUND: "진행 중인 탐사 세션을 찾을 수 없습니다.",
   RAID_NOT_ACTIVE: "현재 활성 상태인 탐사가 아닙니다.",
   RAID_CONFLICT:
-    "탐사 상태가 변경되었습니다. 최신 상태를 확인한 뒤 다시 시도하세요.",
+    "탐사 상태가 변경되었습니다. 최신 상태를 동기화했으니 다시 시도하세요.",
   RAID_BATTLE_PENDING: "전투 결과를 먼저 확정해야 합니다.",
   RAID_BATTLE_NOT_FOUND: "전투 결과를 찾을 수 없습니다.",
   RAID_ALREADY_ACTIVE: "이미 탐사가 진행 중이거나 출격 준비 상태가 아닙니다.",
@@ -170,25 +170,55 @@ export function getLocalizedErrorMessage(
   return fallback;
 }
 
+const RAID_RESYNC_ERROR_CODES = new Set<ApiErrorCode>([
+  "RAID_CONFLICT",
+  "INVENTORY_ITEM_NOT_FOUND",
+  "INVENTORY_QUANTITY_MISMATCH",
+  "RAID_LOOT_NOT_FOUND",
+]);
+
+export function shouldResyncCharacterOnRaidError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  if (error.status === 409 || error.status === 408) return true;
+  return error.code !== undefined && RAID_RESYNC_ERROR_CODES.has(error.code);
+}
+
+export interface RequestTimeoutOptions {
+  timeoutMs?: number;
+  timeoutMessage?: string;
+  networkErrorMessage?: string;
+  fallbackMessage?: string;
+}
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+export const DEFAULT_REQUEST_TIMEOUT_MESSAGE =
+  "서버 응답 시간이 초과되었습니다. 상태를 확인한 뒤 다시 시도하세요.";
+export const DEFAULT_REQUEST_NETWORK_ERROR_MESSAGE =
+  "서버에 연결할 수 없습니다. 네트워크 상태를 확인한 뒤 다시 시도하세요.";
+
 export async function requestJsonWithTimeout<T>(
   perform: (signal: AbortSignal) => Promise<Response>,
-  timeoutMs = 15000,
+  timeoutOrOptions: number | RequestTimeoutOptions = DEFAULT_REQUEST_TIMEOUT_MS,
 ): Promise<T> {
+  const options: RequestTimeoutOptions =
+    typeof timeoutOrOptions === "number"
+      ? { timeoutMs: timeoutOrOptions }
+      : timeoutOrOptions;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const timeoutMessage =
+    options.timeoutMessage ?? DEFAULT_REQUEST_TIMEOUT_MESSAGE;
+  const networkErrorMessage =
+    options.networkErrorMessage ?? DEFAULT_REQUEST_NETWORK_ERROR_MESSAGE;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await readApiResponse<T>(await perform(controller.signal));
+    return await readApiResponse<T>(
+      await perform(controller.signal),
+      options.fallbackMessage,
+    );
   } catch (error) {
-    if (controller.signal.aborted)
-      throw new ApiError(
-        "서버 응답이 늦어 이동을 멈췄습니다. 결과를 다시 확인하세요.",
-        408,
-      );
-    if (error instanceof TypeError)
-      throw new ApiError(
-        "서버에 연결할 수 없습니다. 연결 후 이동 결과를 다시 확인하세요.",
-        0,
-      );
+    if (controller.signal.aborted) throw new ApiError(timeoutMessage, 408);
+    if (error instanceof TypeError) throw new ApiError(networkErrorMessage, 0);
     throw error;
   } finally {
     clearTimeout(timeout);

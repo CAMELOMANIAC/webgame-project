@@ -53,7 +53,8 @@ interface SimulationOptions {
   maxTicks?: number;
 }
 
-interface SimWeapon extends WeaponData {
+interface SimWeapon extends Omit<WeaponData, "tags"> {
+  tags: readonly WeaponTag[];
   currentCooldown: number;
   castingTicksRemaining: number;
   castStaminaPaid: number;
@@ -169,7 +170,7 @@ function capturePlayers(players: SimCombatant[]): PlayerState[] {
         source: weapon.id.startsWith("gene-react-")
           ? "GENE_REACTIVE"
           : "GENE_ACTIVE",
-        tags: getWeaponTags(weapon),
+        tags: [...weapon.tags],
       });
     }
     return {
@@ -202,7 +203,7 @@ function capturePlayers(players: SimCombatant[]): PlayerState[] {
                 cooldownTicks: weapon.cooldownTicks,
                 castTicks: weapon.castTicks,
                 weight: weapon.weight,
-                tags: getWeaponTags(weapon),
+                tags: [...weapon.tags],
               }
             : null,
         ),
@@ -211,32 +212,44 @@ function capturePlayers(players: SimCombatant[]): PlayerState[] {
   });
 }
 
-function aliveTeams(players: SimCombatant[]) {
-  return new Set(
-    players.filter((player) => player.hp > 0).map((player) => player.teamId),
-  );
+function aliveTeams(players: SimCombatant[]): Set<string> {
+  const teams = new Set<string>();
+  for (const player of players) {
+    if (player.hp > 0) teams.add(player.teamId);
+  }
+  return teams;
 }
 
-function getActiveSummons(
-  players: SimCombatant[],
-  summonerId: string,
-  summonMasterId: string,
-): SimCombatant[] {
-  return players.filter(
-    (p) =>
-      p.hp > 0 &&
-      p.summonerId === summonerId &&
-      p.summonMasterId === summonMasterId,
-  );
+function hasMultipleAliveTeams(players: SimCombatant[]): boolean {
+  let firstTeamId: string | undefined;
+  for (const player of players) {
+    if (player.hp <= 0) continue;
+    if (firstTeamId === undefined) {
+      firstTeamId = player.teamId;
+    } else if (player.teamId !== firstTeamId) {
+      return true;
+    }
+  }
+  return false;
 }
 
-function getActiveSummonsBySummoner(
+function hasAnyAliveCombatant(players: SimCombatant[]): boolean {
+  for (const player of players) {
+    if (player.hp > 0) return true;
+  }
+  return false;
+}
+
+function hasActiveSummonBySummoner(
   players: SimCombatant[],
   summonerId: string,
-): SimCombatant[] {
-  return players.filter(
-    (p) => p.hp > 0 && p.isSummon && p.summonerId === summonerId,
-  );
+): boolean {
+  for (const p of players) {
+    if (p.hp > 0 && p.isSummon && p.summonerId === summonerId) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function getEffectiveSummonMaxActive(maxActive?: number): number {
@@ -265,6 +278,7 @@ function canUseEffect(
   actor: SimCombatant,
   weapon: SimWeapon,
   players: SimCombatant[],
+  pendingSummons: SimCombatant[],
   summonCounter: number,
 ) {
   const effect = weapon.effect;
@@ -292,28 +306,38 @@ function canUseEffect(
     !effect.staminaRestore &&
     !effect.perTag
   ) {
-    const active = getActiveSummons(players, actor.id, effect.summon.id);
-    if (effect.summon.respawnOnlyWhenEmpty && active.length > 0) {
+    const summonDef = effect.summon;
+    const targetShield = summonDef.shieldOnSummon ?? 0;
+    let activeCount = 0;
+    let summonerActiveCount = 0;
+    let needsRefresh = false;
+    const scanSummons = (list: SimCombatant[]) => {
+      for (const p of list) {
+        if (p.hp <= 0 || p.summonerId !== actor.id) continue;
+        if (p.isSummon) {
+          summonerActiveCount++;
+        }
+        if (p.summonMasterId === summonDef.id) {
+          activeCount++;
+          if (p.hp < p.maxHp || p.shield < targetShield) {
+            needsRefresh = true;
+          }
+        }
+      }
+    };
+    scanSummons(players);
+    scanSummons(pendingSummons);
+    if (summonDef.respawnOnlyWhenEmpty && activeCount > 0) {
       return false;
     }
-    const effectiveMaxActive = getEffectiveSummonMaxActive(
-      effect.summon.maxActive,
-    );
-    const summonerActiveCount = getActiveSummonsBySummoner(
-      players,
-      actor.id,
-    ).length;
+    const effectiveMaxActive = getEffectiveSummonMaxActive(summonDef.maxActive);
     const isAtCapacity =
-      active.length >= effectiveMaxActive ||
+      activeCount >= effectiveMaxActive ||
       summonerActiveCount >= MAX_ACTIVE_SUMMONS_PER_SUMMONER ||
       summonCounter >= MAX_TOTAL_SUMMONS_PER_BATTLE ||
-      players.length >= MAX_TOTAL_COMBATANTS;
+      players.length + pendingSummons.length >= MAX_TOTAL_COMBATANTS;
     if (isAtCapacity) {
-      if (active.length > 0 && effect.summon.healOnReactivate) {
-        const targetShield = effect.summon.shieldOnSummon ?? 0;
-        const needsRefresh = active.some(
-          (s) => s.hp < s.maxHp || s.shield < targetShield,
-        );
+      if (activeCount > 0 && summonDef.healOnReactivate) {
         if (!needsRefresh) return false;
       } else {
         return false;
@@ -362,40 +386,55 @@ function findTarget(
   players: SimCombatant[],
   random: () => number,
 ) {
-  const enemies = players.filter(
-    (player) => player.teamId !== actor.teamId && player.hp > 0,
-  );
-  if (enemies.length === 0) {
-    return undefined;
-  }
   if (weapon.strategy === "RANDOM") {
-    const totalWeight = enemies.reduce(
-      (sum, enemy) => sum + getAggroWeight(enemy),
-      0,
-    );
+    let enemyCount = 0;
+    let totalWeight = 0;
+    let lastEnemy: SimCombatant | undefined;
+    for (const player of players) {
+      if (player.teamId === actor.teamId || player.hp <= 0) continue;
+      enemyCount++;
+      totalWeight += getAggroWeight(player);
+      lastEnemy = player;
+    }
+    if (enemyCount === 0) {
+      return undefined;
+    }
     if (totalWeight <= 0) {
-      return enemies[Math.floor(random() * enemies.length)];
+      let targetIndex = Math.floor(random() * enemyCount);
+      for (const player of players) {
+        if (player.teamId === actor.teamId || player.hp <= 0) continue;
+        if (targetIndex === 0) return player;
+        targetIndex--;
+      }
+      return lastEnemy;
     }
     let roll = random() * totalWeight;
-    for (const enemy of enemies) {
-      roll -= getAggroWeight(enemy);
+    for (const player of players) {
+      if (player.teamId === actor.teamId || player.hp <= 0) continue;
+      roll -= getAggroWeight(player);
       if (roll < 0) {
-        return enemy;
+        return player;
       }
     }
-    return enemies[enemies.length - 1];
+    return lastEnemy;
   }
-  return enemies
-    .map((enemy) => {
-      const hpRatio = getSafeHpRatio(enemy);
-      let score =
-        100 + (hpRatio <= LOW_HP_TARGET_RATIO ? 50 : 0) + (1 - hpRatio) * 10;
-      if (weapon.strategy === "WEAKEST") score += (1 - hpRatio) * 50;
-      if (weapon.strategy === "STRONGEST") score += hpRatio * 50;
-      score += (getAggroWeight(enemy) - 1) * AGGRO_WEIGHT_SCORE_SCALE;
-      return { enemy, score: score + random() * 15 };
-    })
-    .sort((a, b) => b.score - a.score)[0]?.enemy;
+  let bestEnemy: SimCombatant | undefined;
+  let bestScore = -Infinity;
+  for (const enemy of players) {
+    if (enemy.teamId === actor.teamId || enemy.hp <= 0) continue;
+    const hpRatio = getSafeHpRatio(enemy);
+    let score =
+      100 + (hpRatio <= LOW_HP_TARGET_RATIO ? 50 : 0) + (1 - hpRatio) * 10;
+    if (weapon.strategy === "WEAKEST") score += (1 - hpRatio) * 50;
+    if (weapon.strategy === "STRONGEST") score += hpRatio * 50;
+    score += (getAggroWeight(enemy) - 1) * AGGRO_WEIGHT_SCORE_SCALE;
+    score += random() * 15;
+    if (bestEnemy === undefined || score > bestScore) {
+      bestEnemy = enemy;
+      bestScore = score;
+    }
+  }
+  return bestEnemy;
 }
 
 /** 서버가 실행하는 전투 규칙. 입력과 난수 원본을 변경하지 않는다. */
@@ -520,6 +559,10 @@ export function simulateBattle(
       currentWeaponIndex: player.currentWeaponIndex ?? 0,
     };
   });
+  const simPlayerById = new Map<string, SimCombatant>();
+  for (const player of simPlayers) {
+    simPlayerById.set(player.id, player);
+  }
   const initialState = { players: capturePlayers(simPlayers) };
   const timeline: BattleLogEntry[] = [];
   let eventCounter = 0;
@@ -535,7 +578,7 @@ export function simulateBattle(
   );
   const generateId = () => `event-${eventCounter++}`;
 
-  while (aliveTeams(simPlayers).size > 1 && currentTick < maxTicks) {
+  while (hasMultipleAliveTeams(simPlayers) && currentTick < maxTicks) {
     currentTick++;
     const events: BattleEvent[] = [];
     const pendingSummons: SimCombatant[] = [];
@@ -588,42 +631,44 @@ export function simulateBattle(
           w.castStaminaPaid = 0;
         }
       });
-      for (const dependent of [...simPlayers, ...pendingSummons]) {
-        if (
-          dependent.summonerId === unit.id &&
-          dependent.hp > 0 &&
-          !deadUnitIds.has(dependent.id)
-        ) {
-          dependent.hp = 0;
-          dependent.shield = 0;
-          deadUnitIds.add(dependent.id);
-          emit({
-            id: generateId(),
-            type: "DEATH",
-            playerId: dependent.id,
-            timestamp: currentTick,
-          });
-          dependent.weapons.forEach((w, idx) => {
-            if (w && w.castingTicksRemaining > 0) {
-              emit({
-                id: generateId(),
-                type: "CAST_CANCEL",
-                actorId: dependent.id,
-                weaponIndex: idx,
-                reason: "DEATH",
-                timestamp: currentTick,
-              });
-              w.castingTicksRemaining = 0;
-              w.castStaminaPaid = 0;
-            }
-          });
+      const killDependentSummons = (list: SimCombatant[]) => {
+        for (const dependent of list) {
+          if (
+            dependent.summonerId === unit.id &&
+            dependent.hp > 0 &&
+            !deadUnitIds.has(dependent.id)
+          ) {
+            dependent.hp = 0;
+            dependent.shield = 0;
+            deadUnitIds.add(dependent.id);
+            emit({
+              id: generateId(),
+              type: "DEATH",
+              playerId: dependent.id,
+              timestamp: currentTick,
+            });
+            dependent.weapons.forEach((w, idx) => {
+              if (w && w.castingTicksRemaining > 0) {
+                emit({
+                  id: generateId(),
+                  type: "CAST_CANCEL",
+                  actorId: dependent.id,
+                  weaponIndex: idx,
+                  reason: "DEATH",
+                  timestamp: currentTick,
+                });
+                w.castingTicksRemaining = 0;
+                w.castStaminaPaid = 0;
+              }
+            });
+          }
         }
-      }
+      };
+      killDependentSummons(simPlayers);
+      killDependentSummons(pendingSummons);
       if (unit.isSummon && unit.summonerId) {
-        const summoner = simPlayers.find(
-          (p) => p.id === unit.summonerId && p.hp > 0,
-        );
-        if (summoner) {
+        const summoner = simPlayerById.get(unit.summonerId);
+        if (summoner && summoner.hp > 0) {
           dispatchReactive(summoner, "SUMMON_DEATH");
         }
       }
@@ -651,11 +696,10 @@ export function simulateBattle(
       fromReactive = false,
     ) => {
       if (stacks <= 0 || target.hp <= 0) return;
+      const sourceUnit = sourceId ? simPlayerById.get(sourceId) : undefined;
       const source =
-        !fromReactive && sourceId
-          ? simPlayers.find(
-              (p) => p.id === sourceId && p.teamId !== target.teamId,
-            )
+        !fromReactive && sourceUnit && sourceUnit.teamId !== target.teamId
+          ? sourceUnit
           : undefined;
       const foodStatusBonus =
         source && (source.fatigue ?? 1) > 0
@@ -664,12 +708,9 @@ export function simulateBattle(
       const effectiveStacks = stacks + Math.max(0, foodStatusBonus);
       const totalStacks = (target.statuses[status] ?? 0) + effectiveStacks;
       target.statuses[status] = totalStacks;
-      if (sourceId) {
-        const sourceUnit = simPlayers.find((p) => p.id === sourceId);
-        if (sourceUnit && sourceUnit.teamId !== target.teamId) {
-          if (!target.statusSourceTeams) target.statusSourceTeams = {};
-          target.statusSourceTeams[status] = sourceUnit.teamId;
-        }
+      if (sourceUnit && sourceUnit.teamId !== target.teamId) {
+        if (!target.statusSourceTeams) target.statusSourceTeams = {};
+        target.statusSourceTeams[status] = sourceUnit.teamId;
       }
       emit({
         id: generateId(),
@@ -687,7 +728,7 @@ export function simulateBattle(
           weaponIndex !== undefined ? source.weapons[weaponIndex] : undefined;
         dispatchReactive(source, "STATUS_APPLY", {
           sourceSlotIndex: weaponIndex,
-          sourceTags: sourceWeapon ? getWeaponTags(sourceWeapon) : undefined,
+          sourceTags: sourceWeapon ? sourceWeapon.tags : undefined,
           status,
           target,
         });
@@ -834,7 +875,7 @@ export function simulateBattle(
       trigger: ReactiveTriggerEvent,
       context?: {
         sourceSlotIndex?: number;
-        sourceTags?: WeaponTag[];
+        sourceTags?: readonly WeaponTag[];
         status?: StatusId;
         target?: SimCombatant;
         attacker?: SimCombatant;
@@ -849,7 +890,7 @@ export function simulateBattle(
           trigger === "STATUS_APPLY");
       if (
         (!allowZeroHp && owner.hp <= 0) ||
-        (!inActionPhase && aliveTeams(simPlayers).size <= 1) ||
+        (!inActionPhase && !hasMultipleAliveTeams(simPlayers)) ||
         reactiveDepth >= MAX_REACTIVE_DEPTH
       ) {
         return;
@@ -857,7 +898,7 @@ export function simulateBattle(
       for (let idx = 0; idx < owner.weapons.length; idx++) {
         if (
           (!allowZeroHp && owner.hp <= 0) ||
-          (!inActionPhase && aliveTeams(simPlayers).size <= 1)
+          (!inActionPhase && !hasMultipleAliveTeams(simPlayers))
         ) {
           break;
         }
@@ -888,13 +929,14 @@ export function simulateBattle(
           }
         }
         if (reactive.triggerTag) {
-          if (!(context?.sourceTags ?? []).includes(reactive.triggerTag)) {
+          const tags = context?.sourceTags;
+          if (!tags || !tags.includes(reactive.triggerTag)) {
             continue;
           }
         }
         if (reactive.triggerTags && reactive.triggerTags.length > 0) {
-          const tags = context?.sourceTags ?? [];
-          if (!reactive.triggerTags.some((t) => tags.includes(t))) {
+          const tags = context?.sourceTags;
+          if (!tags || !reactive.triggerTags.some((t) => tags.includes(t))) {
             continue;
           }
         }
@@ -1106,17 +1148,16 @@ export function simulateBattle(
       const currentRampDamage = weapon.rampDamageBonus;
       const currentRampShield = weapon.rampShieldBonus;
       const perTagRule = eff?.perTag;
-      const perTagCount = perTagRule
-        ? actor.weapons
-            .slice(0, actor.equippedSlotCount)
-            .reduce(
-              (count, w) =>
-                w && getWeaponTags(w).includes(perTagRule.tag)
-                  ? count + 1
-                  : count,
-              0,
-            )
-        : 0;
+      let perTagCount = 0;
+      if (perTagRule) {
+        const limit = Math.min(actor.equippedSlotCount, actor.weapons.length);
+        for (let i = 0; i < limit; i++) {
+          const w = actor.weapons[i];
+          if (w && w.tags.includes(perTagRule.tag)) {
+            perTagCount++;
+          }
+        }
+      }
       const perTagDamage = (perTagRule?.damageBonus ?? 0) * perTagCount;
       const perTagShield = (perTagRule?.shieldGain ?? 0) * perTagCount;
       const perTagHeal = (perTagRule?.healAmount ?? 0) * perTagCount;
@@ -1216,7 +1257,7 @@ export function simulateBattle(
           });
           dispatchReactive(actor, "ALLY_CRIT", {
             sourceSlotIndex: weaponIndex,
-            sourceTags: getWeaponTags(weapon),
+            sourceTags: weapon.tags,
             target,
           });
         }
@@ -1287,8 +1328,8 @@ export function simulateBattle(
           const hasActiveSummon =
             ((actor.geneSummonAliveMeleeBonus ?? 0) > 0 ||
               (actor.geneSummonAliveRangedBonus ?? 0) > 0) &&
-            getActiveSummonsBySummoner(simPlayers, actor.id).length > 0;
-          const weaponTags = getWeaponTags(weapon);
+            hasActiveSummonBySummoner(simPlayers, actor.id);
+          const weaponTags = weapon.tags;
           const summonAliveMeleeBonus =
             hasActiveSummon && weaponTags.includes("MELEE")
               ? (actor.geneSummonAliveMeleeBonus ?? 0)
@@ -1521,13 +1562,21 @@ export function simulateBattle(
 
       if (eff?.type === "SUMMON" && eff.summon) {
         const summonDef = eff.summon;
-        const allUnits = [...simPlayers, ...pendingSummons];
-        const activeSummons = getActiveSummons(
-          allUnits,
-          actor.id,
-          summonDef.id,
-        );
-        const currentActive = activeSummons.length;
+        let currentActive = 0;
+        let summonerActiveCount = 0;
+        const countSummons = (list: SimCombatant[]) => {
+          for (const p of list) {
+            if (p.hp <= 0 || p.summonerId !== actor.id) continue;
+            if (p.isSummon) {
+              summonerActiveCount++;
+            }
+            if (p.summonMasterId === summonDef.id) {
+              currentActive++;
+            }
+          }
+        };
+        countSummons(simPlayers);
+        countSummons(pendingSummons);
         const canSpawn = !summonDef.respawnOnlyWhenEmpty || currentActive === 0;
         const rawCount = summonDef.count ?? 1;
         const desiredCount = Number.isFinite(rawCount)
@@ -1543,10 +1592,6 @@ export function simulateBattle(
           0,
           effectiveMaxActive - currentActive,
         );
-        const summonerActiveCount = getActiveSummonsBySummoner(
-          allUnits,
-          actor.id,
-        ).length;
         const availableForSummoner = Math.max(
           0,
           MAX_ACTIVE_SUMMONS_PER_SUMMONER - summonerActiveCount,
@@ -1555,7 +1600,7 @@ export function simulateBattle(
           0,
           Math.min(
             MAX_TOTAL_SUMMONS_PER_BATTLE - summonCounter,
-            MAX_TOTAL_COMBATANTS - allUnits.length,
+            MAX_TOTAL_COMBATANTS - (simPlayers.length + pendingSummons.length),
           ),
         );
         const availableSlots = Math.min(
@@ -1575,6 +1620,11 @@ export function simulateBattle(
           summonDef.damage > 0
             ? summonDef.damage + Math.max(0, foodSummonDamageBonus)
             : summonDef.damage;
+        const summonWeaponTags = getWeaponTags({
+          id: `${summonDef.id}-attack`,
+          name: summonDef.name,
+          tags: summonDef.tags,
+        });
 
         for (let i = 0; i < spawnCount; i++) {
           const summonId = `${actor.id}:summon:${summonDef.id}:${summonCounter++}`;
@@ -1592,7 +1642,7 @@ export function simulateBattle(
               weight: 0,
               value: 0,
               strategy: summonDef.strategy,
-              tags: summonDef.tags,
+              tags: summonWeaponTags,
               currentCooldown: 0,
               castingTicksRemaining: 0,
               castStaminaPaid: 0,
@@ -1654,33 +1704,44 @@ export function simulateBattle(
           const targetShield = Math.floor(
             (summonDef.shieldOnSummon ?? 0) * sustainMultiplier,
           );
-          for (const summon of activeSummons) {
-            if (scaledHeal > 0 && summon.hp < summon.maxHp) {
-              const beforeHp = summon.hp;
-              summon.hp = Math.min(summon.maxHp, summon.hp + scaledHeal);
-              emit({
-                id: generateId(),
-                type: "HEAL",
-                targetId: summon.id,
-                amount: summon.hp - beforeHp,
-                remainingHp: summon.hp,
-                timestamp: currentTick,
-              });
+          const refreshActiveSummons = (list: SimCombatant[]) => {
+            for (const summon of list) {
+              if (
+                summon.hp <= 0 ||
+                summon.summonerId !== actor.id ||
+                summon.summonMasterId !== summonDef.id
+              ) {
+                continue;
+              }
+              if (scaledHeal > 0 && summon.hp < summon.maxHp) {
+                const beforeHp = summon.hp;
+                summon.hp = Math.min(summon.maxHp, summon.hp + scaledHeal);
+                emit({
+                  id: generateId(),
+                  type: "HEAL",
+                  targetId: summon.id,
+                  amount: summon.hp - beforeHp,
+                  remainingHp: summon.hp,
+                  timestamp: currentTick,
+                });
+              }
+              if (targetShield > summon.shield) {
+                const shieldGain = targetShield - summon.shield;
+                summon.shield = targetShield;
+                emit({
+                  id: generateId(),
+                  type: "SHIELD",
+                  targetId: summon.id,
+                  amount: shieldGain,
+                  currentShield: summon.shield,
+                  weaponIndex,
+                  timestamp: currentTick,
+                });
+              }
             }
-            if (targetShield > summon.shield) {
-              const shieldGain = targetShield - summon.shield;
-              summon.shield = targetShield;
-              emit({
-                id: generateId(),
-                type: "SHIELD",
-                targetId: summon.id,
-                amount: shieldGain,
-                currentShield: summon.shield,
-                weaponIndex,
-                timestamp: currentTick,
-              });
-            }
-          }
+          };
+          refreshActiveSummons(simPlayers);
+          refreshActiveSummons(pendingSummons);
         }
       }
 
@@ -1732,7 +1793,7 @@ export function simulateBattle(
       });
 
       if (weaponIndex < actor.equippedSlotCount) {
-        const sourceTags = getWeaponTags(weapon);
+        const sourceTags = weapon.tags;
         queuedOffenseActions.push(() => {
           dispatchReactive(actor, "ADJACENT_USE", {
             sourceSlotIndex: weaponIndex,
@@ -1844,7 +1905,8 @@ export function simulateBattle(
           !canUseEffect(
             actor,
             weapon,
-            [...simPlayers, ...pendingSummons],
+            simPlayers,
+            pendingSummons,
             summonCounter,
           )
         )
@@ -1895,9 +1957,12 @@ export function simulateBattle(
     // 3단계(정산): 사망 일괄 처리, pendingSummons 합류, OVERHEAT, 과부하 피해 및 퇴각 체크포인트 확정
     resolveDeaths();
     if (pendingSummons.length > 0) {
-      simPlayers.push(...pendingSummons);
+      for (const summon of pendingSummons) {
+        simPlayers.push(summon);
+        simPlayerById.set(summon.id, summon);
+      }
     }
-    if (currentTick % 2 === 0 && aliveTeams(simPlayers).size > 1) {
+    if (currentTick % 2 === 0 && hasMultipleAliveTeams(simPlayers)) {
       const overheatUnits = simPlayers.filter(
         (unit) => unit.hp > 0 && (unit.statuses.OVERHEAT ?? 0) > 0,
       );
@@ -1933,7 +1998,7 @@ export function simulateBattle(
     if (
       currentTick >= 40 &&
       currentTick % 5 === 0 &&
-      aliveTeams(simPlayers).size > 1 &&
+      hasMultipleAliveTeams(simPlayers) &&
       simPlayers.some((u) => u.weapons.some((w) => w !== null))
     ) {
       const teamsBeforeOverload = aliveTeams(simPlayers);
@@ -1957,7 +2022,7 @@ export function simulateBattle(
         });
       }
       resolveDeaths();
-      if (aliveTeams(simPlayers).size === 0) {
+      if (!hasAnyAliveCombatant(simPlayers)) {
         overloadSimultaneousDeathTeams = [...teamsBeforeOverload];
       }
     }
@@ -1966,9 +2031,7 @@ export function simulateBattle(
       pendingRetreatEventId !== null &&
       !retreatCheckpointEmitted
     ) {
-      const retreatTarget = simPlayers.find(
-        (unit) => unit.id === retreat.playerId,
-      );
+      const retreatTarget = simPlayerById.get(retreat.playerId);
       if (retreatTarget && retreatTarget.hp > 0) {
         retreatCheckpointEmitted = true;
         retreat.onReady(pendingRetreatEventId, capturePlayers(simPlayers));

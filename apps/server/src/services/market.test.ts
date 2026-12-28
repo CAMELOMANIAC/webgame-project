@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ALL_CATALOG_ITEMS,
   getCatalogItemById,
   NPC_BASE_SUPPLY_ITEM_IDS,
   resolveNpcAutoBuyMaxUnitPrice,
@@ -14,6 +15,8 @@ import {
   AUCTION_SETTLEMENT_CONCURRENCY,
   cancelMarketListing,
   createMarketListing,
+  getMarketAuctions,
+  getMarketStash,
   getMarketState,
   instantSellMarketItem,
   placeMarketBid,
@@ -549,9 +552,13 @@ test("getMarketState는 정산·NPC 보충 쓰기 없이 5개 읽기 쿼리를 �
         return [];
       }),
   );
-  Reflect.set(database.query.stashItems, "findMany", async () =>
-    trackParallel(() => []),
-  );
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      where: () => ({
+        groupBy: async () => trackParallel(() => []),
+      }),
+    }),
+  }));
 
   const state = await getMarketState(database, "user-1");
 
@@ -658,7 +665,13 @@ test("getMarketState는 판매자·입찰자 매물이 겹쳐도 중복 없이 u
     if (idx === 1) return sellerRows;
     return bidderRows;
   });
-  Reflect.set(database.query.stashItems, "findMany", async () => []);
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      where: () => ({
+        groupBy: async () => [],
+      }),
+    }),
+  }));
 
   const state = await getMarketState(database, "user-1");
 
@@ -1072,4 +1085,418 @@ test("settleExpiredAuctions는 제한된 병렬 워커로 배치 상한 내에�
       `실패한 매물(${failedId}) 로그가 기록되어야 한다`,
     );
   }
+});
+
+test("getMarketAuctions는 카탈로그 아이템에 대해 stashItems·weaponMaster 조인·weaponMasters 조회 없이 경량 응답을 반환한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
+  const catalogItem = getCatalogItemById(catalogItemId)!;
+  const now = new Date();
+
+  let stashQueryCalls = 0;
+  let weaponMasterQueryCalls = 0;
+  let weaponMasterJoinCalls = 0;
+
+  Reflect.set(database, "select", () => {
+    stashQueryCalls += 1;
+    throw new Error("getMarketAuctions must not query stashItems via select");
+  });
+  Reflect.set(database.query.stashItems, "findMany", async () => {
+    stashQueryCalls += 1;
+    throw new Error("getMarketAuctions must not query stashItems.findMany");
+  });
+  Reflect.set(database.query.weaponMasters, "findMany", async () => {
+    weaponMasterQueryCalls += 1;
+    return [];
+  });
+  Reflect.set(database.query.users, "findFirst", async () => ({
+    id: "user-1",
+    credits: 2500,
+  }));
+
+  let callIdx = 0;
+  Reflect.set(
+    database.query.marketListings,
+    "findMany",
+    async (args?: { with?: Record<string, unknown> }) => {
+      if (args?.with && "weaponMaster" in args.with) {
+        weaponMasterJoinCalls += 1;
+      }
+      const idx = callIdx;
+      callIdx += 1;
+      if (idx === 0) {
+        return [
+          {
+            id: "active-1",
+            sellerUserId: null,
+            isNpcSeller: true,
+            weaponMasterId: catalogItemId,
+            quantity: 2,
+            startingBid: 200,
+            currentBid: null,
+            highestBidderUserId: null,
+            bidCount: 0,
+            status: "ACTIVE" as const,
+            settledByNpc: false,
+            endsAt: new Date(now.getTime() + 60_000),
+            createdAt: now,
+            updatedAt: now,
+            seller: null,
+          },
+        ];
+      }
+      return [];
+    },
+  );
+
+  const result = await getMarketAuctions(database, "user-1");
+
+  assert.equal(stashQueryCalls, 0);
+  assert.equal(weaponMasterJoinCalls, 0);
+  assert.equal(weaponMasterQueryCalls, 0);
+  assert.equal("stash" in result, false);
+  assert.equal(result.credits, 2500);
+  assert.equal(result.listings.length, 1);
+  assert.equal(result.listings[0]!.name, catalogItem.name);
+  assert.equal(result.listings[0]!.value, catalogItem.value);
+  assert.equal(result.listings[0]!.iconKey, catalogItem.iconKey);
+});
+
+test("getMarketAuctions는 비카탈로그 weaponMasterId가 섞인 경우에만 단일 inArray 배치 폴백 조회로 메타데이터를 채운다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
+  const legacyItemId = "legacy-custom-relic-01";
+  const now = new Date();
+
+  let weaponMasterJoinCalls = 0;
+  let weaponMasterBatchCalls = 0;
+
+  Reflect.set(database.query.users, "findFirst", async () => ({
+    id: "user-1",
+    credits: 1000,
+  }));
+  Reflect.set(
+    database.query.weaponMasters,
+    "findMany",
+    async (args?: { where?: unknown }) => {
+      weaponMasterBatchCalls += 1;
+      assert.ok(args?.where, "inArray where 조건이 전달되어야 한다");
+      return [
+        {
+          id: legacyItemId,
+          name: "구형 커스텀 유물",
+          description: "레거시 DB 전용 아이템",
+          weight: 5,
+          value: 777,
+          iconKey: "legacy-relic",
+          damage: 25,
+          effect: { itemKind: "EQUIPMENT", tags: ["MELEE", "TECH"] },
+        },
+      ];
+    },
+  );
+
+  let callIdx = 0;
+  Reflect.set(
+    database.query.marketListings,
+    "findMany",
+    async (args?: { with?: Record<string, unknown> }) => {
+      if (args?.with && "weaponMaster" in args.with) {
+        weaponMasterJoinCalls += 1;
+      }
+      const idx = callIdx;
+      callIdx += 1;
+      if (idx === 0) {
+        return [
+          {
+            id: "listing-catalog",
+            sellerUserId: "other-user",
+            isNpcSeller: false,
+            weaponMasterId: catalogItemId,
+            quantity: 1,
+            startingBid: 100,
+            currentBid: null,
+            highestBidderUserId: null,
+            bidCount: 0,
+            status: "ACTIVE" as const,
+            settledByNpc: false,
+            endsAt: new Date(now.getTime() + 60_000),
+            createdAt: now,
+            updatedAt: now,
+            seller: { nickname: "생존자A" },
+          },
+          {
+            id: "listing-legacy",
+            sellerUserId: "user-1",
+            isNpcSeller: false,
+            weaponMasterId: legacyItemId,
+            quantity: 1,
+            startingBid: 500,
+            currentBid: null,
+            highestBidderUserId: null,
+            bidCount: 0,
+            status: "ACTIVE" as const,
+            settledByNpc: false,
+            endsAt: new Date(now.getTime() + 120_000),
+            createdAt: now,
+            updatedAt: now,
+            seller: { nickname: "나" },
+          },
+        ];
+      }
+      return [];
+    },
+  );
+
+  const result = await getMarketAuctions(database, "user-1");
+
+  assert.equal(weaponMasterJoinCalls, 0);
+  assert.equal(weaponMasterBatchCalls, 1);
+  assert.equal(result.listings.length, 2);
+
+  const legacyView = result.listings.find((l) => l.id === "listing-legacy");
+  assert.ok(legacyView);
+  assert.equal(legacyView.name, "구형 커스텀 유물");
+  assert.equal(legacyView.description, "레거시 DB 전용 아이템");
+  assert.equal(legacyView.weight, 5);
+  assert.equal(legacyView.value, 777);
+  assert.equal(legacyView.iconKey, "legacy-relic");
+  assert.equal(legacyView.damage, 25);
+  assert.equal(legacyView.itemKind, "EQUIPMENT");
+  assert.deepEqual(legacyView.tags, ["MELEE", "TECH"]);
+});
+
+test("getMarketStash는 SQL SUM 집계를 사용하고 quantity <= 0 제외·한국어 이름순 정렬·카탈로그 우선 폴백을 보장한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const idA = "med-bandage"; // 카탈로그
+  const idB = "wpn_dagger"; // 카탈로그
+  const legacyId = "legacy-custom-mat-01"; // 비카탈로그
+
+  let rawFindManyCalls = 0;
+  let selectGroupByCalls = 0;
+  let weaponMasterBatchCalls = 0;
+
+  Reflect.set(database.query.stashItems, "findMany", async () => {
+    rawFindManyCalls += 1;
+    throw new Error("getMarketStash must aggregate in SQL instead of findMany");
+  });
+
+  // SQL GROUP BY 결과 시뮬레이션 (다중 행이 합산된 상태 + 0 이하 방어 검증 포함)
+  Reflect.set(database, "select", () => ({
+    from: (table: unknown) => {
+      assert.equal(table, stashItems);
+      return {
+        where: () => ({
+          groupBy: async (col: unknown) => {
+            selectGroupByCalls += 1;
+            assert.equal(col, stashItems.weaponMasterId);
+            return [
+              { weaponMasterId: idB, quantity: 5 },
+              { weaponMasterId: idA, quantity: 3 },
+              { weaponMasterId: "food-energy-bar", quantity: 0 },
+              { weaponMasterId: "mat-tape", quantity: -2 },
+            ];
+          },
+        }),
+      };
+    },
+  }));
+  Reflect.set(database.query.weaponMasters, "findMany", async () => {
+    weaponMasterBatchCalls += 1;
+    return [];
+  });
+
+  // 1) 카탈로그 전용: weaponMasters 폴백 0회
+  const catalogOnly = await getMarketStash(database, "user-1");
+  assert.equal(rawFindManyCalls, 0);
+  assert.equal(selectGroupByCalls, 1);
+  assert.equal(weaponMasterBatchCalls, 0);
+  assert.equal(catalogOnly.stash.length, 2);
+
+  const expectedSorted = [getCatalogItemById(idA)!, getCatalogItemById(idB)!]
+    .map((c) => c.name)
+    .sort((a, b) => a.localeCompare(b, "ko"));
+  assert.deepEqual(
+    catalogOnly.stash.map((entry) => entry.name),
+    expectedSorted,
+  );
+
+  // 2) 비카탈로그 아이템 혼합: 단일 inArray 배치 폴백 1회 + 한국어 이름순 정렬
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      where: () => ({
+        groupBy: async () => [
+          { weaponMasterId: idB, quantity: 4 },
+          { weaponMasterId: legacyId, quantity: 7 },
+        ],
+      }),
+    }),
+  }));
+  Reflect.set(database.query.weaponMasters, "findMany", async () => {
+    weaponMasterBatchCalls += 1;
+    return [
+      {
+        id: legacyId,
+        name: "가나다 커스텀 재료",
+        description: "비카탈로그 재료",
+        weight: 2,
+        value: 200,
+        iconKey: "legacy-mat",
+        damage: 0,
+        effect: { type: "MATERIAL", itemKind: "MATERIAL" },
+      },
+    ];
+  });
+
+  const mixed = await getMarketStash(database, "user-1");
+  assert.equal(weaponMasterBatchCalls, 1);
+  assert.equal(mixed.stash.length, 2);
+  assert.equal(mixed.stash[0]!.weaponMasterId, legacyId);
+  assert.equal(mixed.stash[0]!.quantity, 7);
+  assert.equal(
+    mixed.stash[0]!.instantSellPrice,
+    resolveNpcInstantSellPrice(200),
+  );
+  assert.equal(
+    mixed.stash[0]!.npcAutoBuyUnitPrice,
+    resolveNpcAutoBuyMaxUnitPrice(200),
+  );
+  assert.equal(mixed.stash[0]!.itemKind, "MATERIAL");
+});
+
+test("벤치마크 회귀: 활성 매물 120건·창고 100건 픽스처에서 경매 폴링은 stash 쿼리 0회·weaponMaster 조인 0회이며 응답 JSON 크기를 유의미하게 절감한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const now = new Date();
+  const catalogItems = ALL_CATALOG_ITEMS;
+  assert.ok(catalogItems.length > 0);
+
+  const activeRows = Array.from({ length: 120 }, (_, i) => {
+    const item = catalogItems[i % catalogItems.length]!;
+    return {
+      id: `bench-listing-${i}`,
+      sellerUserId: null,
+      isNpcSeller: true,
+      weaponMasterId: item.id,
+      quantity: 1 + (i % 5),
+      startingBid: item.value * (1 + (i % 5)),
+      currentBid: null,
+      highestBidderUserId: null,
+      bidCount: 0,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: new Date(now.getTime() + (i + 1) * 10_000),
+      createdAt: now,
+      updatedAt: now,
+      seller: null,
+    };
+  });
+
+  // 100개 창고 품목 (카탈로그 아이템 + 고유 비카탈로그 없는 순수 카탈로그 100건 시뮬레이션)
+  const aggregatedStashRows = Array.from({ length: 100 }, (_, i) => {
+    const item = catalogItems[i % catalogItems.length]!;
+    return {
+      weaponMasterId: item.id,
+      quantity: 1 + (i % 10),
+    };
+  });
+
+  let totalQueries = 0;
+  let stashQueries = 0;
+  let weaponMasterJoins = 0;
+  let weaponMasterFallbackQueries = 0;
+
+  Reflect.set(database.query.users, "findFirst", async () => {
+    totalQueries += 1;
+    return { id: "user-bench", credits: 99999 };
+  });
+  Reflect.set(
+    database.query.marketListings,
+    "findMany",
+    async (args?: { with?: Record<string, unknown>; limit?: number }) => {
+      totalQueries += 1;
+      if (args?.with && "weaponMaster" in args.with) {
+        weaponMasterJoins += 1;
+      }
+      if (args?.limit === 120) {
+        return activeRows;
+      }
+      return [];
+    },
+  );
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      where: () => ({
+        groupBy: async () => {
+          totalQueries += 1;
+          stashQueries += 1;
+          return aggregatedStashRows;
+        },
+      }),
+    }),
+  }));
+  Reflect.set(database.query.weaponMasters, "findMany", async () => {
+    totalQueries += 1;
+    weaponMasterFallbackQueries += 1;
+    return [];
+  });
+
+  // 최적화 후: 15초 폴링 경로 (getMarketAuctions)
+  const pollResponse = await getMarketAuctions(database, "user-bench");
+  const pollMetrics = {
+    totalQueries,
+    stashQueries,
+    weaponMasterJoins,
+    weaponMasterFallbackQueries,
+    jsonBytes: Buffer.byteLength(JSON.stringify(pollResponse), "utf8"),
+  };
+
+  // 변경 전 동등 응답 크기(기존 GET /market 전체 상태에 창고 100건 포함) 측정
+  totalQueries = 0;
+  stashQueries = 0;
+  weaponMasterJoins = 0;
+  weaponMasterFallbackQueries = 0;
+  const fullStateResponse = await getMarketState(database, "user-bench");
+  const legacyPayloadBytes = Buffer.byteLength(
+    JSON.stringify(fullStateResponse),
+    "utf8",
+  );
+  const savedBytes = legacyPayloadBytes - pollMetrics.jsonBytes;
+  const reductionRatio = savedBytes / legacyPayloadBytes;
+
+  // 회귀 가드: 최적화 되돌림 시 즉시 실패
+  assert.equal(pollMetrics.totalQueries, 4, "폴링당 DB 쿼리는 4회여야 한다");
+  assert.equal(
+    pollMetrics.stashQueries,
+    0,
+    "폴링당 stashItems 쿼리는 0회여야 한다",
+  );
+  assert.equal(
+    pollMetrics.weaponMasterJoins,
+    0,
+    "폴링당 weaponMaster 조인은 0회여야 한다",
+  );
+  assert.equal(
+    pollMetrics.weaponMasterFallbackQueries,
+    0,
+    "카탈로그 아이템만 있을 때 weaponMasters 폴백 조회는 0회여야 한다",
+  );
+  assert.equal(
+    "stash" in pollResponse,
+    false,
+    "폴링 응답에 stash 배열이 포함되지 않아야 한다",
+  );
+  assert.equal(pollResponse.listings.length, 120);
+  assert.equal(fullStateResponse.stash.length, 100);
+  assert.ok(
+    savedBytes > 0 && reductionRatio >= 0.2,
+    `응답 JSON 크기가 최소 20% 이상 절감되어야 한다 (before=${legacyPayloadBytes}B, after=${pollMetrics.jsonBytes}B, reduction=${(reductionRatio * 100).toFixed(1)}%)`,
+  );
 });

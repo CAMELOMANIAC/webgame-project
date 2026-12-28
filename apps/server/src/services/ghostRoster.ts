@@ -23,7 +23,7 @@ import {
 } from "../db";
 import { findEnemyNoiseSignals } from "../logic/ghostNoise";
 import { patrolsForRaid } from "../logic/ghostPatrols";
-import { nodesCloserThan } from "../logic/roadDistances";
+import { nodesCloserThanSet } from "../logic/roadDistances";
 import { gameRules } from "../logic/rules";
 import { toGhostMatch } from "./ghosts";
 
@@ -92,6 +92,84 @@ function isStrictlyAheadOfCursor(
   return compareTextAsc(candidate.characterId, cursor.characterId) < 0;
 }
 
+function upperBoundByTime(steps: readonly TimedStep[], value: number): number {
+  let low = 0;
+  let high = steps.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (steps[mid]!.time <= value) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
+/**
+ * `time` 오름차순으로 정렬된 `steps`에서 `targetTime`과 가장 가까운 유효 스텝을
+ * O(log S) 이진 탐색으로 찾는다.
+ *
+ * 기존 선형 구현과 동일한 규칙을 유지한다:
+ * - `targetTime > 0`이면 `step.time <= 0`인 스텝 제외
+ * - `Math.abs(step.time - targetTime) <= matchWindowMinutes` 범위 내에서 최소 거리 선택
+ * - 거리 동률 시 `step.time <= targetTime`인 과거·현재 스텝 우선
+ * - 동일 `time` 중복 스텝은 가장 뒤 인덱스를 선택해 `previous` 참조까지 일치시킴
+ */
+export function findClosestStep<T extends TimedStep>(
+  steps: readonly T[],
+  targetTime: number,
+  matchWindowMinutes = gameRules.ghost.matchWindowMinutes,
+): { step: T; previous: T | undefined } | null {
+  const length = steps.length;
+  if (length === 0) return null;
+
+  const rightStart = upperBoundByTime(steps, targetTime);
+  const leftIndex = rightStart - 1;
+
+  let leftDiff = Infinity;
+  if (leftIndex >= 0) {
+    const leftTime = steps[leftIndex]!.time;
+    if (!(targetTime > 0 && leftTime <= 0)) {
+      const diff = targetTime - leftTime;
+      if (diff <= matchWindowMinutes) {
+        leftDiff = diff;
+      }
+    }
+  }
+
+  let rightDiff = Infinity;
+  if (rightStart < length) {
+    const rightTime = steps[rightStart]!.time;
+    if (!(targetTime > 0 && rightTime <= 0)) {
+      const diff = rightTime - targetTime;
+      if (diff <= matchWindowMinutes) {
+        rightDiff = diff;
+      }
+    }
+  }
+
+  if (leftDiff === Infinity && rightDiff === Infinity) {
+    return null;
+  }
+
+  // 거리가 같을 때는 step.time <= targetTime(leftIndex)을 우선한다.
+  // leftIndex는 이미 동일 time 중복 스텝 중 가장 뒤 인덱스이다.
+  let bestIndex: number;
+  if (leftDiff <= rightDiff) {
+    bestIndex = leftIndex;
+  } else {
+    // rightStart 측에 동일 time 중복 스텝이 있으면 가장 뒤 인덱스를 선택한다.
+    const rightTime = steps[rightStart]!.time;
+    bestIndex = upperBoundByTime(steps, rightTime) - 1;
+  }
+
+  return {
+    step: steps[bestIndex]!,
+    previous: bestIndex > 0 ? steps[bestIndex - 1] : undefined,
+  };
+}
+
 export async function loadGhostRoster(
   tx: DbOrTx,
   raid: Pick<RaidSession, "id" | "version" | "ghostRoster">,
@@ -150,7 +228,6 @@ export function createGhostTracker(
     gte(ghostSnapshots.createdAt, oldest),
     lte(ghostSnapshots.createdAt, now),
   ];
-  const nearby = new Map<string, Set<string>>();
   const routes = new Map<string, RouteStep[]>();
   const patrols = patrolsForRaid(raid.id, raid.entryNodeId);
   let candidatesLoaded = false;
@@ -162,38 +239,6 @@ export function createGhostTracker(
   let candidateCursor: CandidateCursor | null = null;
   let candidatesExhausted = false;
   let candidatePagesLoaded = 0;
-
-  function findClosestStep<T extends TimedStep>(
-    steps: T[],
-    targetTime: number,
-  ) {
-    let bestIndex = -1;
-    let bestDiff = Infinity;
-    for (let index = 0; index < steps.length; index++) {
-      const step = steps[index]!;
-      if (targetTime > 0 && step.time <= 0) continue;
-      const diff = Math.abs(step.time - targetTime);
-      if (diff > matchWindowMinutes) continue;
-      if (
-        diff < bestDiff ||
-        (diff === bestDiff &&
-          bestIndex !== -1 &&
-          step.time <= targetTime &&
-          steps[bestIndex]!.time > targetTime) ||
-        (diff === bestDiff &&
-          bestIndex !== -1 &&
-          step.time <= targetTime === steps[bestIndex]!.time <= targetTime)
-      ) {
-        bestDiff = diff;
-        bestIndex = index;
-      }
-    }
-    if (bestIndex === -1) return null;
-    return {
-      step: steps[bestIndex]!,
-      previous: bestIndex > 0 ? steps[bestIndex - 1] : undefined,
-    };
-  }
 
   function crosses(
     active: { step: TimedStep; previous?: TimedStep } | null,
@@ -400,13 +445,7 @@ export function createGhostTracker(
   }
 
   function nearbyNodesFor(playerNode: number, minimumDistance: number) {
-    const distanceKey = `${playerNode}:${minimumDistance}`;
-    let nearbySet = nearby.get(distanceKey);
-    if (!nearbySet) {
-      nearbySet = new Set(nodesCloserThan(playerNode, minimumDistance));
-      nearby.set(distanceKey, nearbySet);
-    }
-    return nearbySet;
+    return nodesCloserThanSet(playerNode, minimumDistance);
   }
 
   async function fill(time: number, playerNode: number, initial = false) {

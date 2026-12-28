@@ -175,9 +175,13 @@ export const closeBtn = style({
   fontSize: "16px",
   transition: "border-color 0.15s ease, color 0.15s ease",
   selectors: {
-    "&:hover": {
+    "&:hover:not(:disabled)": {
       borderColor: vars.border.strong,
       color: vars.text.primary,
+    },
+    "&:disabled": {
+      opacity: 0.4,
+      cursor: "not-allowed",
     },
   },
 });

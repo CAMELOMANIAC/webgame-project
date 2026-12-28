@@ -1,10 +1,17 @@
-import { type FoodBuffEffect, WEAPON_TAG_LABELS } from "@webgame/types";
+import {
+  FATIGUE_RULES,
+  type FoodBuffEffect,
+  WEAPON_TAG_LABELS,
+} from "@webgame/types";
 
 export const STAT_LABELS = {
   hp: "HP",
   stamina: "STM",
   fatigue: "피로도",
 } as const;
+
+export const EXHAUSTED_MULTIPLIER_LABEL = `×${FATIGUE_RULES.exhaustedTravelMultiplier}`;
+export const EXHAUSTED_STATUS_BADGE_LABEL = `탈진 · 이동 ${EXHAUSTED_MULTIPLIER_LABEL}`;
 
 export function formatFoodBuffLabel(
   activeBuff: FoodBuffEffect | null | undefined,

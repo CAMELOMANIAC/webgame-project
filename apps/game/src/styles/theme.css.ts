@@ -45,6 +45,7 @@ export const vars = createGlobalTheme(":root", {
     strong: rawColors.borderStrong,
     control: rawColors.borderControl,
     positive: rawColors.borderPositive,
+    warning: rawColors.borderWarning,
     negative: rawColors.borderNegative,
   },
   text: {
@@ -56,6 +57,8 @@ export const vars = createGlobalTheme(":root", {
   color: {
     positive: rawColors.positive,
     positiveBg: rawColors.positiveBg,
+    warning: rawColors.warning,
+    warningBg: rawColors.warningBg,
     negative: rawColors.negative,
     negativeBg: rawColors.negativeBg,
     ctaBg: rawColors.ctaBg,
