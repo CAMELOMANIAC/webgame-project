@@ -144,10 +144,6 @@ export function degToRad(deg: number): number {
   return (deg * Math.PI) / 180;
 }
 
-export function radToDeg(rad: number): number {
-  return (rad * 180) / Math.PI;
-}
-
 /** 진행 방향(yawRad) 기준 수평 전방 단위 벡터 (북쪽 -Z가 0°). */
 export function yawToForwardXZ(yawRad: number): { fwdX: number; fwdZ: number } {
   return {

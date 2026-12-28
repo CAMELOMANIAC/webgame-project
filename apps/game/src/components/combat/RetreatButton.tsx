@@ -12,7 +12,6 @@ export const RETREAT_STATUS = {
 } as const;
 
 export type RetreatStatusKey = keyof typeof RETREAT_STATUS;
-export type RetreatStatus = (typeof RETREAT_STATUS)[RetreatStatusKey];
 export type RetreatClosedState = "CONTINUED" | "EXPIRED";
 
 export interface RetreatButtonProps {
@@ -57,7 +56,9 @@ export const RetreatButton = ({
     const updateBar = () => {
       const remaining = Math.max(0, countdown.endsAt - performance.now());
       const progress =
-        countdown.durationMs > 0 ? Math.min(1, remaining / countdown.durationMs) : 0;
+        countdown.durationMs > 0
+          ? Math.min(1, remaining / countdown.durationMs)
+          : 0;
 
       if (remaining <= 0) {
         setIsDepleted(true);
@@ -149,6 +150,3 @@ export const RetreatButton = ({
     </div>
   );
 };
-
-export default RetreatButton;
-export { RetreatButton as RetreadButton };
