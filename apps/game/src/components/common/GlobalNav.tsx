@@ -18,7 +18,8 @@ import { useJournal } from "@/utils/hooks/useJournal";
 
 import * as styles from "./GlobalNav.css";
 
-const isQuestTab = (to: string) => to === "/field/quest" || to === "/base/quest";
+const isQuestTab = (to: string) =>
+  to === "/field/quest" || to === "/base/quest";
 
 const raidTabs = [
   {
@@ -89,7 +90,10 @@ export default function GlobalNav({
       (pathname === "/base/quarters" || pathname === "/base/lab")
     )
       return index === 1;
-    if (isQuestTab(link.to) && (pathname === link.to || pathname.startsWith(`${link.to}/`)))
+    if (
+      isQuestTab(link.to) &&
+      (pathname === link.to || pathname.startsWith(`${link.to}/`))
+    )
       return true;
     if (pathname !== link.to) return false;
     return (
@@ -128,7 +132,10 @@ export default function GlobalNav({
               <span className={styles.iconWrap}>
                 <Icon className={styles.navIcon} />
                 {unread && isQuestTab(link.to) && (
-                  <span className={styles.unreadDot} aria-label="새 임무 연락" />
+                  <span
+                    className={styles.unreadDot}
+                    aria-label="새 임무 연락"
+                  />
                 )}
               </span>
               <span className={styles.navLabel}>{label}</span>

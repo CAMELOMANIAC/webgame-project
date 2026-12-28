@@ -25,9 +25,21 @@ const buildingsById = new Map<number, MapBuilding>(
 describe("레이드별 탐색 가능 건물 사전 배치 및 반경 스캔", () => {
   it("동일 raidId에는 결정적으로 같은 목록을 반환하고 다른 raidId에는 다른 목록을 반환한다", () => {
     const entryNode = mapData.nodes[0];
-    const first = resolveRaidSearchableBuildingIds(mapBuildings, "raid-a", entryNode);
-    const repeat = resolveRaidSearchableBuildingIds(mapBuildings, "raid-a", entryNode);
-    const second = resolveRaidSearchableBuildingIds(mapBuildings, "raid-b", entryNode);
+    const first = resolveRaidSearchableBuildingIds(
+      mapBuildings,
+      "raid-a",
+      entryNode,
+    );
+    const repeat = resolveRaidSearchableBuildingIds(
+      mapBuildings,
+      "raid-a",
+      entryNode,
+    );
+    const second = resolveRaidSearchableBuildingIds(
+      mapBuildings,
+      "raid-b",
+      entryNode,
+    );
 
     assert.deepEqual(first, repeat);
     assert.notDeepEqual(first, second);
@@ -54,11 +66,17 @@ describe("레이드별 탐색 가능 건물 사전 배치 및 반경 스캔", ()
     const normalBuilding = mapBuildings.find((b) => !b.category);
     assert.ok(normalBuilding);
     assert.equal(isBuildingEnterable(normalBuilding, []), false);
-    assert.equal(isBuildingEnterable(normalBuilding, [normalBuilding.id]), true);
+    assert.equal(
+      isBuildingEnterable(normalBuilding, [normalBuilding.id]),
+      true,
+    );
   });
 
   it("구역별 maxLoot 할당량을 충족하고 대부분 최소 이격 거리를 유지한다", () => {
-    const ids = resolveRaidSearchableBuildingIds(mapBuildings, "raid-quota-check");
+    const ids = resolveRaidSearchableBuildingIds(
+      mapBuildings,
+      "raid-quota-check",
+    );
     const countByDistrict = new Map<string, number>();
     for (const id of ids) {
       const b = buildingsById.get(id)!;
@@ -79,7 +97,9 @@ describe("레이드별 탐색 가능 건물 사전 배치 및 반경 스캔", ()
       const a = getBuildingCenter(buildingsById.get(ids[i]!)!);
       for (let j = i + 1; j < ids.length; j++) {
         const b = getBuildingCenter(buildingsById.get(ids[j]!)!);
-        if (Math.hypot(a.x - b.x, a.y - b.y) < SEARCHABLE_BUILDING_MIN_SPACING) {
+        if (
+          Math.hypot(a.x - b.x, a.y - b.y) < SEARCHABLE_BUILDING_MIN_SPACING
+        ) {
           tooClosePairs += 1;
         }
       }
@@ -111,7 +131,11 @@ describe("레이드별 탐색 가능 건물 사전 배치 및 반경 스캔", ()
 
   it("findSearchableBuildingsInRadius는 반경 내 건물을 거리 오름차순으로 반환한다", () => {
     const center = mapData.nodes[0]!;
-    const ids = resolveRaidSearchableBuildingIds(mapBuildings, "raid-radius", center);
+    const ids = resolveRaidSearchableBuildingIds(
+      mapBuildings,
+      "raid-radius",
+      center,
+    );
     const hits = findSearchableBuildingsInRadius(
       buildingsById,
       ids,

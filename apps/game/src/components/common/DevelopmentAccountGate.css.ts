@@ -36,13 +36,6 @@ export const accountIdentity = style({
   gap: "8px",
 });
 
-export const statusDot = style({
-  width: "6px",
-  height: "6px",
-  borderRadius: "50%",
-  backgroundColor: vars.color.positive,
-});
-
 export const monoCode = style({
   fontFamily: vars.font.mono,
   fontVariantNumeric: "tabular-nums",
@@ -89,13 +82,6 @@ export const panelText = style({
 export const headerBlock = style({
   paddingBottom: "12px",
   borderBottom: `1px solid ${vars.border.subtle}`,
-});
-
-export const telemetryLabel = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  color: vars.text.muted,
-  letterSpacing: "0.05em",
 });
 
 export const userList = style({

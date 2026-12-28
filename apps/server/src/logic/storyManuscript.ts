@@ -76,7 +76,8 @@ function callOf(text: string, line: number): { name: string; args: string } {
     if (char === "(") depth += 1;
     if (char === ")") {
       depth -= 1;
-      if (depth === 0) return { name: match[1]!, args: source.slice(match[0].length, index) };
+      if (depth === 0)
+        return { name: match[1]!, args: source.slice(match[0].length, index) };
     }
   }
   fail(line, `괄호가 닫히지 않았습니다: ${text}`);
@@ -103,14 +104,25 @@ export function parseCondition(text: string, line: number): Condition {
   switch (name) {
     case "ALL":
     case "ANY":
-      return { type: name, of: splitTopLevel(args).map((part) => parseCondition(part, line)) };
+      return {
+        type: name,
+        of: splitTopLevel(args).map((part) => parseCondition(part, line)),
+      };
     case "NOT":
       return { type: "NOT", of: parseCondition(args, line) };
     case "QUEST_OUTCOME": {
       const [questId, outcome] = splitTopLevel(args);
-      if (!questId || !outcome || !["COMPLETE", "DECLINED", "FAILED"].includes(outcome))
+      if (
+        !questId ||
+        !outcome ||
+        !["COMPLETE", "DECLINED", "FAILED"].includes(outcome)
+      )
         fail(line, `QUEST_OUTCOME 형식 오류: ${text}`);
-      return { type: "QUEST_OUTCOME", questId, outcome: outcome as QuestOutcome };
+      return {
+        type: "QUEST_OUTCOME",
+        questId,
+        outcome: outcome as QuestOutcome,
+      };
     }
     case "FLAG": {
       const match = /^([\w-]+)\s*(?:==\s*(.+))?$/.exec(args.trim());
@@ -121,7 +133,11 @@ export function parseCondition(text: string, line: number): Condition {
     }
     case "HAS_ITEM": {
       const [item] = parseItems(args, line);
-      return { type: "HAS_ITEM", itemId: item!.weaponId, quantity: item!.quantity };
+      return {
+        type: "HAS_ITEM",
+        itemId: item!.weaponId,
+        quantity: item!.quantity,
+      };
     }
     case "CREDITS_GTE":
       return { type: "CREDITS_GTE", amount: Number(args) };
@@ -159,7 +175,11 @@ export function parseEffects(text: string, line: number): Effect[] {
       case "SET_FLAG": {
         const match = /^([\w-]+)\s*=\s*(.+)$/.exec(args.trim());
         if (!match) fail(line, `SET_FLAG 형식 오류: ${part}`);
-        return { type: "SET_FLAG", key: match[1]!, value: parseValue(match[2]!) };
+        return {
+          type: "SET_FLAG",
+          key: match[1]!,
+          value: parseValue(match[2]!),
+        };
       }
       case "DISCLOSE": {
         const records = /records:\s*(\[[^\]]*\])/.exec(args)?.[1];
@@ -197,7 +217,8 @@ function parseSpeakerLine(text: string, line: number): DialogueLine | null {
   let pauseBeforeMs = 0;
   for (const token of meta!.split(",").map((item) => item.trim())) {
     if (PACES[token]) pace = PACES[token];
-    else if (/^[\d.]+초 쉼$/.test(token)) pauseBeforeMs = Math.round(Number.parseFloat(token) * 1000);
+    else if (/^[\d.]+초 쉼$/.test(token))
+      pauseBeforeMs = Math.round(Number.parseFloat(token) * 1000);
     else fail(line, `알 수 없는 연출 표기 [${token}]`);
   }
   return {
@@ -217,7 +238,10 @@ interface RawNode {
   body: { text: string; line: number }[];
 }
 
-function buildNode(raw: RawNode, graphLines: Map<string, number>): DialogueNode {
+function buildNode(
+  raw: RawNode,
+  graphLines: Map<string, number>,
+): DialogueNode {
   const header = raw.header;
   const lines: DialogueLine[] = [];
   const at: (line: number, message: string) => never = (line, message) =>
@@ -230,7 +254,8 @@ function buildNode(raw: RawNode, graphLines: Map<string, number>): DialogueNode 
     for (const { text, line } of raw.body) {
       const when = /^- when:\s*(.+?)\s*→\s*([\w-]+)$/.exec(text);
       const other = /^- otherwise\s*→\s*([\w-]+)$/.exec(text);
-      if (when) cases.push({ when: parseCondition(when[1]!, line), next: when[2]! });
+      if (when)
+        cases.push({ when: parseCondition(when[1]!, line), next: when[2]! });
       else if (other) otherwise = other[1]!;
       else at(line, `BRANCH 줄 형식 오류: ${text}`);
     }
@@ -239,8 +264,11 @@ function buildNode(raw: RawNode, graphLines: Map<string, number>): DialogueNode 
   }
 
   if (header.startsWith("END")) {
-    const outcome = /END:\s*(COMPLETE|DECLINED|FAILED)/.exec(header)?.[1] as QuestOutcome | undefined;
-    if (!outcome) at(raw.line, "END 결과(COMPLETE/DECLINED/FAILED)가 없습니다.");
+    const outcome = /END:\s*(COMPLETE|DECLINED|FAILED)/.exec(header)?.[1] as
+      | QuestOutcome
+      | undefined;
+    if (!outcome)
+      at(raw.line, "END 결과(COMPLETE/DECLINED/FAILED)가 없습니다.");
     for (const { text, line } of raw.body) {
       const spoken = parseSpeakerLine(text, line);
       if (spoken) lines.push(spoken);
@@ -255,8 +283,10 @@ function buildNode(raw: RawNode, graphLines: Map<string, number>): DialogueNode 
     for (const { text, line } of raw.body) {
       const spoken = parseSpeakerLine(text, line);
       if (spoken) lines.push(spoken);
-      else if (/^onRecovered\s*→/.test(text)) recovered = /→\s*([\w-]+)/.exec(text)?.[1];
-      else if (/^onReady\s*→/.test(text)) ready = /→\s*([\w-]+)/.exec(text)?.[1];
+      else if (/^onRecovered\s*→/.test(text))
+        recovered = /→\s*([\w-]+)/.exec(text)?.[1];
+      else if (/^onReady\s*→/.test(text))
+        ready = /→\s*([\w-]+)/.exec(text)?.[1];
       else at(line, `AWAIT 줄 형식 오류: ${text}`);
     }
     if (!ready) at(raw.line, "onReady가 없습니다.");
@@ -270,15 +300,16 @@ function buildNode(raw: RawNode, graphLines: Map<string, number>): DialogueNode 
   }
 
   if (header.startsWith("CHOICE")) {
-    const availability = /availability:\s*(BASE_ONLY|ANYWHERE)/.exec(header)?.[1] as
-      | "BASE_ONLY"
-      | "ANYWHERE"
-      | undefined;
+    const availability = /availability:\s*(BASE_ONLY|ANYWHERE)/.exec(
+      header,
+    )?.[1] as "BASE_ONLY" | "ANYWHERE" | undefined;
     const choices: DialogueChoice[] = [];
-    let current: (Omit<DialogueChoice, "next"> & { next?: string }) | null = null;
+    let current: (Omit<DialogueChoice, "next"> & { next?: string }) | null =
+      null;
     const flush = (line: number) => {
       if (!current) return;
-      if (!current.next) at(line, `선택지 "${current.label}"의 다음 노드가 없습니다.`);
+      if (!current.next)
+        at(line, `선택지 "${current.label}"의 다음 노드가 없습니다.`);
       choices.push(current as DialogueChoice);
       current = null;
     };
@@ -299,7 +330,9 @@ function buildNode(raw: RawNode, graphLines: Map<string, number>): DialogueNode 
         else at(line, `선택 노드 줄 형식 오류: ${text}`);
         continue;
       }
-      const condition = /^\[조건:\s*(.+?)\s*\/\s*조건 문구:\s*"(.+)"\]$/.exec(text);
+      const condition = /^\[조건:\s*(.+?)\s*\/\s*조건 문구:\s*"(.+)"\]$/.exec(
+        text,
+      );
       const effects = /^→ 효과:\s*(.+)$/.exec(text);
       const target = ARROW_TARGET.exec(text);
       if (condition) {
@@ -332,7 +365,13 @@ function buildNode(raw: RawNode, graphLines: Map<string, number>): DialogueNode 
       else at(line, `대사 노드 줄 형식 오류: ${text}`);
     }
     if (!next) at(raw.line, "다음 노드(→)가 없습니다.");
-    return { id: raw.id, kind: "LINES", lines, next, ...(effects ? { effects } : {}) };
+    return {
+      id: raw.id,
+      kind: "LINES",
+      lines,
+      next,
+      ...(effects ? { effects } : {}),
+    };
   }
 
   at(raw.line, `알 수 없는 노드 종류: ${header}`);
@@ -359,7 +398,10 @@ function parseHeader(block: { text: string; line: number }[]) {
         ? parseCondition(unlockMatch[1]!, line)
         : { type: "ALL", of: [] };
     }
-    const objective = /^- ([\w-]+):\s*(.+?)\s*\/\s*노드\s*#(\d+)\s*\/\s*임무 적\s*([\w-]+)/.exec(text);
+    const objective =
+      /^- ([\w-]+):\s*(.+?)\s*\/\s*노드\s*#(\d+)\s*\/\s*임무 적\s*([\w-]+)/.exec(
+        text,
+      );
     if (objective)
       objectives[objective[1]!] = {
         id: objective[1]!,
@@ -371,7 +413,8 @@ function parseHeader(block: { text: string; line: number }[]) {
   if (!act) fail(first.line, `${id}: 막이 없습니다.`);
   if (!issuerContactId) fail(first.line, `${id}: 발령자 ID가 없습니다.`);
   if (!unlock) fail(first.line, `${id}: 해금 조건이 없습니다.`);
-  if (Object.keys(objectives).length === 0) fail(first.line, `${id}: 목표가 없습니다.`);
+  if (Object.keys(objectives).length === 0)
+    fail(first.line, `${id}: 목표가 없습니다.`);
   return { id, act, issuerContactId, unlock, objectives };
 }
 
@@ -383,7 +426,8 @@ export function parseStoryManuscript(source: string): ManuscriptMission[] {
   let current: { text: string; line: number }[] = [];
   allLines.forEach((text, index) => {
     if (text.startsWith("```")) {
-      if (inFence && current.some((item) => item.text.startsWith("[임무]"))) blocks.push(current);
+      if (inFence && current.some((item) => item.text.startsWith("[임무]")))
+        blocks.push(current);
       inFence = !inFence;
       current = [];
       return;
@@ -393,12 +437,19 @@ export function parseStoryManuscript(source: string): ManuscriptMission[] {
 
   return blocks.map((block) => {
     const nodeStart = block.findIndex((item) => item.text.startsWith("[노드]"));
-    const header = parseHeader(nodeStart >= 0 ? block.slice(0, nodeStart) : block);
+    const header = parseHeader(
+      nodeStart >= 0 ? block.slice(0, nodeStart) : block,
+    );
     const rawNodes: RawNode[] = [];
     for (const item of block.slice(nodeStart)) {
       const start = /^\[노드\]\s*([\w-]+)\s*\((.+)\)\s*$/.exec(item.text);
       if (start) {
-        rawNodes.push({ id: start[1]!, header: start[2]!, line: item.line, body: [] });
+        rawNodes.push({
+          id: start[1]!,
+          header: start[2]!,
+          line: item.line,
+          body: [],
+        });
         continue;
       }
       const text = item.text.trim();
@@ -410,7 +461,8 @@ export function parseStoryManuscript(source: string): ManuscriptMission[] {
     const graphLines = new Map<string, number>();
     const nodes: Record<string, DialogueNode> = {};
     for (const raw of rawNodes) {
-      if (nodes[raw.id]) fail(raw.line, `${header.id}: 노드 ID ${raw.id}가 중복됩니다.`);
+      if (nodes[raw.id])
+        fail(raw.line, `${header.id}: 노드 ID ${raw.id}가 중복됩니다.`);
       nodes[raw.id] = buildNode(raw, graphLines);
     }
     // onRecovered가 가리키는 대사 노드는 목표 대기 노드의 회수 직후 대사로 합친다.
@@ -419,10 +471,18 @@ export function parseStoryManuscript(source: string): ManuscriptMission[] {
       if (node.kind !== "AWAIT_OBJECTIVE" || !recoveredFrom) continue;
       const source = nodes[recoveredFrom];
       if (!source || source.kind !== "LINES" || source.next !== node.id)
-        fail(graphLines.get(node.id) ?? 0, `${header.id}/${node.id}: onRecovered는 이 노드로 돌아오는 대사 노드여야 합니다.`);
+        fail(
+          graphLines.get(node.id) ?? 0,
+          `${header.id}/${node.id}: onRecovered는 이 노드로 돌아오는 대사 노드여야 합니다.`,
+        );
       if (source.effects?.length)
-        fail(graphLines.get(recoveredFrom) ?? 0, `${header.id}/${recoveredFrom}: 회수 직후 대사에는 효과를 둘 수 없습니다.`);
-      const { recoveredFrom: _drop, ...rest } = node as typeof node & { recoveredFrom?: string };
+        fail(
+          graphLines.get(recoveredFrom) ?? 0,
+          `${header.id}/${recoveredFrom}: 회수 직후 대사에는 효과를 둘 수 없습니다.`,
+        );
+      const { recoveredFrom: _drop, ...rest } = node as typeof node & {
+        recoveredFrom?: string;
+      };
       void _drop;
       nodes[node.id] = { ...rest, recoveredLines: source.lines };
       delete nodes[recoveredFrom];

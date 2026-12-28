@@ -11,6 +11,7 @@ import {
 } from "@/atoms/raidAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
+import type { SerializedLoadoutSlots } from "../characterData";
 import { readApiResponse } from "../request";
 import { characterKey } from "./useCharacterCollection";
 import type { CharacterData } from "./useGetCharacter";
@@ -33,17 +34,7 @@ export function raidActionInput(
   };
 }
 
-export interface StartRaidLoadoutInput {
-  equipment: Array<{
-    weaponMasterId: string;
-    slotIndex: number;
-  }>;
-  inventory: Array<{
-    weaponMasterId: string;
-    slotIndex: number;
-    quantity: number;
-  }>;
-}
+export type StartRaidLoadoutInput = SerializedLoadoutSlots;
 
 export type StartRaidInput =
   | string

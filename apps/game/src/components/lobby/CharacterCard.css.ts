@@ -144,13 +144,6 @@ export const loadoutText = style({
   lineHeight: 1.5,
 });
 
-export const emptySubtext = style({
-  margin: 0,
-  fontSize: "13px",
-  color: "rgba(9, 9, 11, 0.65)",
-  lineHeight: 1.5,
-});
-
 // 카드 하단: 카드 제목이 아래로 내려와 "탐사 준비"가 됨
 export const cardFooter = style({
   position: "relative",

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type ToastItem, toastsAtom } from "@/atoms/toastAtom";
 
+import { formatMessageToastTitle } from "./formatMessageToastTitle";
 import * as styles from "./ToastViewport.css";
 
 const EXIT_FALLBACK_MS = 220;
@@ -127,7 +128,7 @@ function ToastCard({ toast }: { toast: ToastItem }) {
             </div>
           )}
           <span className={styles.speaker}>
-            {toast.speakerName ? `${toast.speakerName}로부터 메시지` : "새 메시지"}
+            {formatMessageToastTitle(toast.speakerName)}
           </span>
         </button>
         <CloseButton onClick={() => startExitRef.current()} />

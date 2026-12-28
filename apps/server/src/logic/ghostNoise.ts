@@ -5,7 +5,6 @@ const cellSize = 48;
 const hearingDistance = 140;
 const radius = Math.ceil(Math.hypot(cellSize / 2, cellSize / 2));
 
-
 export function findEnemyNoiseSignals(
   playerNodeId: number,
   ghostNodeIds: Iterable<string>,

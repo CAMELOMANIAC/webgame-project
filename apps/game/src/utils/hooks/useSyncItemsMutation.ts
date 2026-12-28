@@ -5,7 +5,11 @@ import { useAtomValue } from "jotai";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
-import { type CharacterData, characterKey } from "../characterData";
+import {
+  type CharacterData,
+  characterKey,
+  serializeLoadoutSlots,
+} from "../characterData";
 import { inventoryMutationKey, setCachedInventory } from "../inventoryCache";
 import { readApiResponse } from "../request";
 
@@ -26,20 +30,7 @@ export const useSyncItemsMutation = () => {
     meta: { errorToastKey: "loadout-mutation-error" },
     mutationFn: async ({ characterId, data }: SyncItemsParams) => {
       // 1. 서버 전송용 데이터 가공 (빈 아이템 제외)
-      const equipment = data.raw.equipment
-        .filter((w) => w.weaponMaster !== null)
-        .map((w) => ({
-          weaponMasterId: w.weaponMaster!.id,
-          slotIndex: w.slotIndex,
-        }));
-
-      const inventory = data.raw.inventory
-        .filter((i) => i.weaponMaster !== null)
-        .map((i) => ({
-          weaponMasterId: i.weaponMaster!.id,
-          slotIndex: i.slotIndex,
-          quantity: i.quantity,
-        }));
+      const payload = serializeLoadoutSlots(data.raw);
 
       const response = await apiFetch(
         `${API_BASE_URL}/character/${characterId}/slots/sync`,
@@ -48,7 +39,7 @@ export const useSyncItemsMutation = () => {
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ equipment, inventory }),
+          body: JSON.stringify(payload),
         },
       );
 

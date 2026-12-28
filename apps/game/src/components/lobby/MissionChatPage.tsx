@@ -16,24 +16,36 @@ interface MissionChatPageProps {
   backTo: "/base/quest" | "/field/quest";
 }
 
-export function MissionChatPage({ contactId, questId, backTo }: MissionChatPageProps) {
+export function MissionChatPage({
+  contactId,
+  questId,
+  backTo,
+}: MissionChatPageProps) {
   const userId = useAtomValue(selectedUserIdAtom);
   const journal = useJournal();
   const navigate = useNavigate();
 
-  const missions = useMemo(() => journal.data?.missions ?? [], [journal.data?.missions]);
-  const contacts = useMemo(() => journal.data?.contacts ?? [], [journal.data?.contacts]);
+  const missions = useMemo(
+    () => journal.data?.missions ?? [],
+    [journal.data?.missions],
+  );
+  const contacts = useMemo(
+    () => journal.data?.contacts ?? [],
+    [journal.data?.contacts],
+  );
 
   const npcThreads = useMemo(
     () => buildNpcThreads(contacts, missions),
     [contacts, missions],
   );
 
-  const thread = npcThreads.find((item) => item.contactId === contactId) ?? null;
+  const thread =
+    npcThreads.find((item) => item.contactId === contactId) ?? null;
 
   const activeMission = thread
-    ? ((questId ? thread.missions.find((item) => item.id === questId) : undefined) ??
-      thread.primaryMission)
+    ? ((questId
+        ? thread.missions.find((item) => item.id === questId)
+        : undefined) ?? thread.primaryMission)
     : null;
 
   const handleBack = () => {
@@ -100,12 +112,16 @@ export function MissionChatPage({ contactId, questId, backTo }: MissionChatPageP
                 />
               ) : (
                 <div className={styles.chatEmptyWrap}>
-                  <p className={styles.emptyState}>아직 도착한 연락이 없습니다.</p>
+                  <p className={styles.emptyState}>
+                    아직 도착한 연락이 없습니다.
+                  </p>
                 </div>
               )
             ) : (
               <div className={styles.chatEmptyWrap}>
-                <p className={styles.emptyState}>선택된 통신 채널이 없습니다.</p>
+                <p className={styles.emptyState}>
+                  선택된 통신 채널이 없습니다.
+                </p>
               </div>
             )}
           </section>

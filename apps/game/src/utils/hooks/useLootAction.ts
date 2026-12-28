@@ -7,7 +7,8 @@ import type {
 import { useRaidActionMutation } from "./useRaidActionMutation";
 
 export interface LootActionParams
-  extends Omit<
+  extends
+    Omit<
       RaidLootActionInput,
       keyof RaidActionInput | "equipment" | "inventory"
     >,

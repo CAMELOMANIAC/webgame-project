@@ -1,8 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import type { InternalMarketSettleResponse } from "@webgame/types";
 import type { FastifyInstance } from "fastify";
+import { requireActorUserId } from "../auth";
 import type { Database } from "../db";
-import { InventoryError } from "../services/inventory";
 import {
   cancelMarketListing,
   createMarketListing,
@@ -48,14 +48,7 @@ export function registerMarketRoutes(
 ) {
   fastify.get("/market", async (request, reply) => {
     try {
-      if (!request.actorUserId) {
-        throw new InventoryError(
-          "Missing X-Dev-User-Id header",
-          401,
-          "AUTH_REQUIRED",
-        );
-      }
-      return await getMarketState(database, request.actorUserId);
+      return await getMarketState(database, requireActorUserId(request));
     } catch (error) {
       fastify.log.error(error);
       return sendInventoryError(reply, error);
@@ -64,15 +57,9 @@ export function registerMarketRoutes(
 
   fastify.post("/market/listings", async (request, reply) => {
     try {
-      if (!request.actorUserId) {
-        throw new InventoryError(
-          "Missing X-Dev-User-Id header",
-          401,
-          "AUTH_REQUIRED",
-        );
-      }
+      const actorUserId = requireActorUserId(request);
       const body = CreateMarketListingSchema.parse(request.body);
-      return await createMarketListing(database, request.actorUserId, {
+      return await createMarketListing(database, actorUserId, {
         weaponMasterId: body.weaponMasterId,
         quantity: body.quantity,
         startingBid: body.startingBid,
@@ -85,16 +72,10 @@ export function registerMarketRoutes(
 
   fastify.post("/market/listings/:listingId/bid", async (request, reply) => {
     try {
-      if (!request.actorUserId) {
-        throw new InventoryError(
-          "Missing X-Dev-User-Id header",
-          401,
-          "AUTH_REQUIRED",
-        );
-      }
+      const actorUserId = requireActorUserId(request);
       const { listingId } = request.params as { listingId: string };
       const body = PlaceMarketBidSchema.parse(request.body);
-      return await placeMarketBid(database, request.actorUserId, listingId, {
+      return await placeMarketBid(database, actorUserId, listingId, {
         amount: body.amount,
       });
     } catch (error) {
@@ -105,19 +86,9 @@ export function registerMarketRoutes(
 
   fastify.post("/market/listings/:listingId/cancel", async (request, reply) => {
     try {
-      if (!request.actorUserId) {
-        throw new InventoryError(
-          "Missing X-Dev-User-Id header",
-          401,
-          "AUTH_REQUIRED",
-        );
-      }
+      const actorUserId = requireActorUserId(request);
       const { listingId } = request.params as { listingId: string };
-      return await cancelMarketListing(
-        database,
-        request.actorUserId,
-        listingId,
-      );
+      return await cancelMarketListing(database, actorUserId, listingId);
     } catch (error) {
       fastify.log.error(error);
       return sendInventoryError(reply, error);
@@ -126,15 +97,9 @@ export function registerMarketRoutes(
 
   fastify.post("/market/instant-sell", async (request, reply) => {
     try {
-      if (!request.actorUserId) {
-        throw new InventoryError(
-          "Missing X-Dev-User-Id header",
-          401,
-          "AUTH_REQUIRED",
-        );
-      }
+      const actorUserId = requireActorUserId(request);
       const body = InstantSellSchema.parse(request.body);
-      return await instantSellMarketItem(database, request.actorUserId, {
+      return await instantSellMarketItem(database, actorUserId, {
         weaponMasterId: body.weaponMasterId,
         quantity: body.quantity,
       });

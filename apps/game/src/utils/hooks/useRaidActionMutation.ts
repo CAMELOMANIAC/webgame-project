@@ -11,6 +11,10 @@ import { isInventoryDirtyAtom } from "@/atoms/raidAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
 import {
+  type SerializedLoadoutSlots,
+  serializeLoadoutSlots,
+} from "../characterData";
+import {
   ApiError,
   requestJsonWithTimeout,
   SESSION_REQUIRED_MESSAGE,
@@ -21,15 +25,6 @@ import type { CharacterData, CharacterResponse } from "./useGetCharacter";
 
 export interface RaidActionParamsBase extends Partial<RaidActionInput> {
   characterId: string;
-}
-
-interface SerializedDirtyLoadout {
-  equipment?: { weaponMasterId: string; slotIndex: number }[];
-  inventory?: {
-    weaponMasterId: string;
-    slotIndex: number;
-    quantity: number;
-  }[];
 }
 
 interface RaidActionMutationBaseOptions<TResult extends { raid: RaidView }> {
@@ -93,7 +88,7 @@ export function useRaidActionMutation<
       const { characterId, ...rest } = params;
       const body: Omit<TParams, "characterId"> &
         RaidActionInput &
-        SerializedDirtyLoadout = {
+        Partial<SerializedLoadoutSlots> = {
         ...rest,
         raidId: params.raidId ?? "",
         expectedVersion: params.expectedVersion ?? 0,
@@ -112,19 +107,11 @@ export function useRaidActionMutation<
 
       const isInventoryDirty = getDefaultStore().get(isInventoryDirtyAtom);
       if (isInventoryDirty && characterData) {
-        body.equipment = characterData.raw.equipment
-          .filter((w) => w.weaponMaster !== null)
-          .map((w) => ({
-            weaponMasterId: w.weaponMaster!.id,
-            slotIndex: w.slotIndex,
-          }));
-        body.inventory = characterData.raw.inventory
-          .filter((i) => i.weaponMaster !== null)
-          .map((i) => ({
-            weaponMasterId: i.weaponMaster!.id,
-            slotIndex: i.slotIndex,
-            quantity: i.quantity,
-          }));
+        const { equipment, inventory } = serializeLoadoutSlots(
+          characterData.raw,
+        );
+        body.equipment = equipment;
+        body.inventory = inventory;
       }
 
       const res = await requestJsonWithTimeout<TResponse>((signal) =>

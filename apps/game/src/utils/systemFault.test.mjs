@@ -35,7 +35,7 @@ describe("resolveSystemFaultInfo", () => {
     assert.equal(info.title, "예기치 않은 시스템 오류가 발생했습니다");
   });
 
-  test("WebGLInitError 또는 WebGL 오류는 ERR-WEBGL과 3D 그래픽 안내 문구로 분류한다", () => {
+  test("WebGLInitError 또는 WebGL·캔버스 컨텍스트·GPU 오류는 ERR-WEBGL과 3D 그래픽 안내 문구로 분류한다", () => {
     const webglInfo = resolveSystemFaultInfo(
       "runtime-error",
       new WebGLInitError("WebGL context unavailable"),
@@ -50,8 +50,25 @@ describe("resolveSystemFaultInfo", () => {
       new Error("Failed to create WebGL2 context"),
     );
     assert.equal(routeWebglInfo.code, "ERR-WEBGL");
+
+    const gpuErrorInfo = resolveSystemFaultInfo(
+      "runtime-error",
+      new Error("GPU device lost"),
+    );
+    assert.equal(gpuErrorInfo.code, "ERR-WEBGL");
+
+    const canvasContextInfo = resolveSystemFaultInfo(
+      "runtime-error",
+      "canvas context unavailable",
+    );
+    assert.equal(canvasContextInfo.code, "ERR-WEBGL");
+
+    assert.equal(isWebGLError("Failed to create WebGL context"), true);
+    assert.equal(isWebGLError("GPU device lost"), true);
     assert.equal(isWebGLError("GPU canvas context unavailable"), true);
+    assert.equal(isWebGLError("canvas context unavailable"), true);
     assert.equal(isWebGLError(new Error("Network timeout")), false);
+    assert.equal(isWebGLError("Unexpected failure"), false);
   });
 });
 

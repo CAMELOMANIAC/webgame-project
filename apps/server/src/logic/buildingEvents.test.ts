@@ -28,9 +28,16 @@ test("모든 스토리 건물 이벤트는 고유 ID, 유효한 보상 아이템
   const seenIds = new Set<string>();
 
   for (const event of STORY_BUILDING_EVENTS) {
-    assert.equal(seenIds.has(event.id), false, `duplicate event id: ${event.id}`);
+    assert.equal(
+      seenIds.has(event.id),
+      false,
+      `duplicate event id: ${event.id}`,
+    );
     seenIds.add(event.id);
-    assert.ok(event.choices && event.choices.length >= 2, `event ${event.id} needs choices`);
+    assert.ok(
+      event.choices && event.choices.length >= 2,
+      `event ${event.id} needs choices`,
+    );
 
     for (const choice of event.choices) {
       for (const outcome of choice.outcomes ?? []) {
@@ -53,7 +60,9 @@ test("모든 스토리 건물 이벤트는 고유 ID, 유효한 보상 아이템
 
 test("모든 일반 건물 이미지 유형(luxury_house 포함)에 최소 1개 이상의 스토리 이벤트가 존재한다", () => {
   for (const key of ALL_NORMAL_IMAGE_KEYS) {
-    const count = STORY_BUILDING_EVENTS.filter((e) => e.imageKey === key).length;
+    const count = STORY_BUILDING_EVENTS.filter(
+      (e) => e.imageKey === key,
+    ).length;
     assert.ok(count >= 1, `missing story event for imageKey=${key}`);
   }
 });
@@ -119,9 +128,14 @@ test("모든 건물 이벤트 ID는 고유하며 확정된 ID로 같은 이벤�
   for (const event of ALL_BUILDING_EVENTS) {
     assert.equal(getBuildingEventById(event.id), event);
   }
-  const unarmed = resolveBuildingIntroEvent({ id: 100, height: 20 }, { kind: "RESIDENTIAL" }, [], {
-    isUnarmed: true,
-  });
+  const unarmed = resolveBuildingIntroEvent(
+    { id: 100, height: 20 },
+    { kind: "RESIDENTIAL" },
+    [],
+    {
+      isUnarmed: true,
+    },
+  );
   assert.equal(getBuildingEventById(unarmed.id), unarmed);
   assert.equal(getBuildingEventById(undefined), undefined);
   assert.equal(getBuildingEventById("missing-event"), undefined);

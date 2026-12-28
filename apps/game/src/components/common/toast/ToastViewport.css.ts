@@ -14,15 +14,14 @@ const exit = keyframes({
 });
 
 export const viewport = style({
-  position: "fixed",
-  top: "16px",
-  left: "50%",
-  transform: "translateX(-50%)",
+  position: "absolute",
+  top: "var(--toast-top-inset, 16px)",
+  left: "16px",
+  right: "16px",
   zIndex: 1100,
   display: "flex",
   flexDirection: "column",
   gap: "8px",
-  width: "min(420px, calc(100vw - 32px))",
   pointerEvents: "none",
 });
 

@@ -20,7 +20,7 @@
 ## 1. 모노레포 및 명령어 규칙
 
 - 패키지 매니저는 **`pnpm`만 사용**합니다(`npm`, `npx` 금지, 일회성 실행은 `pnpm dlx`).
-- 구성: `apps/game`(React 19 · Vite · TanStack Router · Jotai · React Query · Vanilla Extract · Three.js · PixiJS), `apps/server`(Fastify · Drizzle ORM · PostgreSQL), `packages/types`(`@webgame/types`).
+- 구성: `apps/game`(React 19 · Vite · TanStack Router · Jotai · React Query · Vanilla Extract · Three.js), `apps/server`(Fastify · Drizzle ORM · PostgreSQL), `packages/types`(`@webgame/types`).
 - 패키지 추가/실행: `pnpm add <pkg> --filter <workspace>`, `pnpm --filter <workspace> <script>`.
 
 ---
@@ -32,18 +32,21 @@
    - **문서(`*.md`, 단 `docs/quest-story-dialogue.md` 제외)·주석/포맷팅·단순 텍스트 리터럴·CSS 수치 변경(속성·임포트·토큰·타입 변경 없음)·임포트/타입 변경 없는 정적 에셋 교체·비빌드 메타 파일(`.gitignore`, 에디터 설정, `.env.example` 등)**: 테스트·빌드·린트 등 검증을 실행하지 않습니다(최종 커밋 전 포함).
    - **PR 작업 시 에이전트 로컬 검증과 CI 역할 분리**: GitHub Actions CI가 실행되는 PR 작업에서는 코딩 에이전트가 로컬에서 전체 모노레포 `pnpm check-types`, `pnpm test`, `pnpm build`, `pnpm lint` 및 전체 `pnpm --filter server test:integration`을 중복 실행하지 않습니다.
      - **코딩 에이전트(로컬 타깃 확인)**: 수정한 파일·패키지 범위의 타깃 확인만 수행합니다(예: 수정한 테스트 파일 실행, 변경 패키지의 `pnpm --filter <workspace> check-types`/린트, `docs/quest-story-dialogue.md` 수정 시 `pnpm --filter server story:generate` 등 특화 스크립트).
-     - **GitHub Actions CI(전체 워크스페이스 최종 검증)**: 전체 모노레포 최종 검증(`Check Types`, `Lint`, `Test`, `Build`, `Integration Test`)은 GitHub Actions CI에 위임합니다. CI가 실패하면 실패 잡의 로그를 확인해 원인을 수정하고 재검증합니다.
-   - **CI가 실행되지 않는 로컬 전용 작업**: 필요 시 변경 범위에 맞춰 패키지 단위(`pnpm --filter <workspace> ...`) 또는 전체 검증(`pnpm check-types`, `pnpm test`, `pnpm build`, `pnpm lint`)을 선택 실행합니다.
+     - **GitHub Actions CI(전체 워크스페이스 최종 검증)**: 전체 모노레포 최종 검증(`Format Check`, `Check Types`, `Lint`, `Test`, `Build`, `Integration Test`)은 GitHub Actions CI에 위임합니다. CI가 실패하면 실패 잡의 로그를 확인해 원인을 수정하고 재검증합니다.
+   - **CI가 실행되지 않는 로컬 전용 작업**: 필요 시 변경 범위에 맞춰 패키지 단위(`pnpm --filter <workspace> ...`) 또는 전체 검증(`pnpm format:check`, `pnpm check-types`, `pnpm test`, `pnpm build`, `pnpm lint`)을 선택 실행합니다.
    - **포맷팅·CSS 린트 및 프리커밋 훅**:
-     - `pnpm format:check`: 저장소 루트에서 파일을 수정하지 않고 Prettier 포맷 검사를 실행합니다(`pnpm format`은 쓰기 모드).
+     - `pnpm format:check`: 저장소 루트에서 파일을 수정하지 않고 `**/*.{ts,tsx,md}` 대상 Prettier 포맷 검사를 실행합니다(미포맷 파일이 있으면 0이 아닌 종료 코드로 실패하며 CI `Format Check` 잡에서도 동일하게 실행됩니다).
+     - `pnpm format`: 저장소 루트에서 Prettier 쓰기 모드로 포맷을 일괄 정리합니다(로컬 훅을 거치지 않았거나 CI `Format Check`가 실패한 경우 실행해 스타일을 맞춥니다).
      - `pnpm --filter game lint:css`: `apps/game/stylelint.config.cjs` 기준으로 `apps/game/src/**/*.css`에 대해 `stylelint`를 실행합니다(`pnpm --filter game lint`에 포함됨).
      - **자동 프리커밋 훅 (`.husky/pre-commit`)**: 커밋 시 `pnpm exec lint-staged`가 자동 실행되어 스테이징된 `*.{ts,tsx,md}` 파일에 Prettier, 스테이징된 워크스페이스 소스 파일에 ESLint(`--max-warnings 0`), 스테이징된 `apps/game/**/*.css` 파일에 Stylelint(`--max-warnings 0`)를 적용하며 오류 시 커밋을 차단합니다. (`pnpm install` 시 `prepare` 스크립트가 Husky 훅을 자동 초기화합니다.)
-   - **GitHub Actions CI (`.github/workflows/ci.yml`)**: `dev` 및 `main` 대상 `pull_request`와 `push`에서 아래 5개 병렬 잡이 자동 실행되며, `apps/server` 통합 테스트 경계(로컬 `webgame_test_*` DB 전용)를 포함한 전체 워크스페이스 최종 검증을 담당합니다.
+   - **GitHub Actions CI (`.github/workflows/ci.yml`)**: `dev` 및 `main` 대상 `pull_request`·`push`와 재사용 호출(`workflow_call`)에서 아래 6개 병렬 잡이 자동 실행되며, `apps/server` 통합 테스트 경계(로컬 `webgame_test_*` DB 전용)를 포함한 전체 워크스페이스 최종 검증을 담당합니다.
+     - `Format Check` (`format-check`) → `pnpm format:check`
      - `Check Types` (`check-types`) → `pnpm check-types`
      - `Lint` (`lint`) → `pnpm lint`
      - `Test` (`test`) → `pnpm test`
      - `Build` (`build`) → `pnpm build`
      - `Integration Test` (`integration-test`) → `postgres:16-alpine`(`127.0.0.1:5432/webgame_test_ci`) 기동 후 `pnpm --filter server db:push --force` → `pnpm --filter server test:integration`
+   - **GitHub Actions 배포 (`.github/workflows/deploy.yml`)**: 태그(`v*`, `preview-*`) 푸시와 수동(`workflow_dispatch`) 배포 시 `verify` 잡이 `.github/workflows/ci.yml`을 `workflow_call`로 선행 실행해 6개 검증 잡을 모두 통과한 경우에만 배포를 진행합니다. `deploy-server`·`deploy-game`은 GitHub Environments(`production`/`preview`) 보호 아래 루트 `package.json`·`pnpm-lock.yaml`에 고정된 `pnpm exec vercel`로 사전 빌드 및 배포를 수행합니다.
 3. **커밋 단위**: 서로 다른 작업을 거대한 단일 커밋으로 묶지 말고 논리적 단위로 잘게 나눕니다.
 4. **커밋 메시지**: Conventional Commits(`type(scope): 요약`), **요약과 본문은 한국어**로 작성합니다.
 

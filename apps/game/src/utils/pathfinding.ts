@@ -1,6 +1,9 @@
 import {
-  applyExhaustedTravelMinutes,
   buildShortestPathTree,
+  calculatePathFatigueCost,
+  calculatePathTravelMinutes,
+  calculateRoadFatigueCost,
+  calculateRoadTravelMinutes,
   FATIGUE_RULES,
   getNodeDistrict,
   type GraphNeighbor,
@@ -40,37 +43,16 @@ function getDistance(n1: Node, n2: Node): number {
   return Math.sqrt((n1.x - n2.x) ** 2 + (n1.y - n2.y) ** 2);
 }
 
-const STEP_UNIT_MINUTES = 10;
-const MAX_EDGE_MINUTES = 60;
-const DISTANCE_PER_STEP_UNIT = 20;
-const BUILDING_MOVE_MINUTES = 10;
-
-function baseRoadTravelMinutes(from: number, to: number): number {
-  if (from === to) return BUILDING_MOVE_MINUTES;
-  const fromNode = nodes[from];
-  const toNode = nodes[to];
-  if (!fromNode || !toNode) return STEP_UNIT_MINUTES;
-  const length = getDistance(fromNode, toNode);
-  const rawMinutes =
-    Math.round(length / DISTANCE_PER_STEP_UNIT) * STEP_UNIT_MINUTES;
-  return Math.min(MAX_EDGE_MINUTES, Math.max(STEP_UNIT_MINUTES, rawMinutes));
-}
-
 export function roadTravelMinutes(
   from: number,
   to: number,
   fatigue?: number,
 ): number {
-  return applyExhaustedTravelMinutes(baseRoadTravelMinutes(from, to), fatigue);
+  return calculateRoadTravelMinutes(nodes, from, to, fatigue);
 }
 
 export function roadFatigueCost(from: number, to: number): number {
-  if (from === to) return FATIGUE_RULES.buildingMoveFatigueCost;
-  const steps = Math.max(
-    1,
-    Math.round(baseRoadTravelMinutes(from, to) / STEP_UNIT_MINUTES),
-  );
-  return steps * FATIGUE_RULES.fatiguePerStepUnit;
+  return calculateRoadFatigueCost(nodes, from, to);
 }
 
 export function estimateSpentFatigueAtProgress(
@@ -115,15 +97,7 @@ export function estimatePathFatigueCost(
   path: number[],
   hasTargetBuilding = false,
 ): number {
-  if (path.length === 0) return 0;
-  if (path.length === 1) {
-    return hasTargetBuilding ? FATIGUE_RULES.buildingMoveFatigueCost : 0;
-  }
-  let total = 0;
-  for (let index = 1; index < path.length; index++) {
-    total += roadFatigueCost(path[index - 1]!, path[index]!);
-  }
-  return total;
+  return calculatePathFatigueCost(nodes, path, { hasTargetBuilding });
 }
 
 export function estimatePathTravelMinutes(
@@ -131,16 +105,10 @@ export function estimatePathTravelMinutes(
   hasTargetBuilding = false,
   fatigue?: number,
 ): number {
-  if (path.length === 1) {
-    return hasTargetBuilding
-      ? applyExhaustedTravelMinutes(BUILDING_MOVE_MINUTES, fatigue)
-      : 0;
-  }
-  let total = 0;
-  for (let index = 1; index < path.length; index++) {
-    total += roadTravelMinutes(path[index - 1]!, path[index]!, fatigue);
-  }
-  return total;
+  return calculatePathTravelMinutes(nodes, path, {
+    hasTargetBuilding,
+    fatigue,
+  });
 }
 
 // 도로 타입에 따른 가중치 배율 (대로변 선호)

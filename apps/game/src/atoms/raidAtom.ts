@@ -107,9 +107,6 @@ export const highlightedDistrictIdsAtom = atom<string[]>([]);
 // 필드 네비게이터에서 목표 조합으로 고정(Pin)한 레시피 ID
 export const pinnedRecipeIdAtom = atom<string | null>(null);
 
-// 최근 건물 이벤트 액션 결과 메시지
-export const lastBuildingMessageAtom = atom<string | null>(null);
-
 // 건물 이벤트에서 발생한 NPC 전투 로그 (FieldCombat 훅이 감지하여 즉시 재생)
 export const pendingBuildingCombatAtom = atom<BattleLog | null>(null);
 
