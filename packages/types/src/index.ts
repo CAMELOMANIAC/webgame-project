@@ -29,6 +29,9 @@ export interface FoodBuffEffect {
     tag: WeaponTag;
     amount: number;
   };
+  startingShieldBonus?: number;
+  summonDamageBonus?: number;
+  statusBonusStacks?: number;
 }
 
 export interface ConsumableEffect {
