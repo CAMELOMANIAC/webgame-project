@@ -348,6 +348,9 @@ export const raidSessions = pgTable(
       table.characterId,
       table.startedAt,
     ),
+    index("RaidSession_ended_characterId_endedAt_startedAt_idx")
+      .on(table.characterId, table.endedAt, table.startedAt)
+      .where(sql`${table.status} IN ('EXTRACTED', 'DEAD')`),
     index("RaidSession_active_pendingRetreat_deadline_idx")
       .on(sql`((${table.pendingRetreat}->>'deadline')::bigint)`)
       .where(
@@ -864,6 +867,14 @@ export const marketListings = pgTable(
     index("MarketListing_highestBidderUserId_status_idx").on(
       table.highestBidderUserId,
       table.status,
+    ),
+    index("MarketListing_sellerUserId_updatedAt_idx").on(
+      table.sellerUserId,
+      table.updatedAt,
+    ),
+    index("MarketListing_highestBidderUserId_updatedAt_idx").on(
+      table.highestBidderUserId,
+      table.updatedAt,
     ),
   ],
 );

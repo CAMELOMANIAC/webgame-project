@@ -48,6 +48,7 @@ export const vars = createGlobalTheme(":root", {
     subtle: rawColors.borderSubtle,
     grid: rawColors.borderGrid,
     strong: rawColors.borderStrong,
+    control: rawColors.borderControl,
     positive: rawColors.borderPositive,
     negative: rawColors.borderNegative,
   },

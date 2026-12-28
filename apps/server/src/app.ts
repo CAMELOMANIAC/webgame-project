@@ -168,7 +168,16 @@ interface AppOptions {
   corsOrigins?: string | readonly string[];
   corsOriginPatterns?: string | readonly string[];
   internalCronSecret?: string;
+  raidExpiryIntervalMs?: number;
+  marketMaintenanceIntervalMs?: number;
+  expireRaidBattlesFn?: (database: Database) => Promise<void>;
+  runMarketMaintenanceFn?: (
+    database: Database,
+  ) => Promise<{ settledCount: number; replenishedCount: number }>;
 }
+
+const DEFAULT_RAID_EXPIRY_INTERVAL_MS = 1_000;
+const DEFAULT_MARKET_MAINTENANCE_INTERVAL_MS = 5_000;
 
 export function buildApp({
   database = defaultDatabase,
@@ -177,6 +186,10 @@ export function buildApp({
   corsOrigins,
   corsOriginPatterns,
   internalCronSecret,
+  raidExpiryIntervalMs = DEFAULT_RAID_EXPIRY_INTERVAL_MS,
+  marketMaintenanceIntervalMs = DEFAULT_MARKET_MAINTENANCE_INTERVAL_MS,
+  expireRaidBattlesFn = expireRaidBattles,
+  runMarketMaintenanceFn = runMarketMaintenance,
 }: AppOptions = {}) {
   const fastify = Fastify({ logger });
   const allowedOrigins = resolveAllowedCorsOrigins(corsOrigins);
@@ -222,31 +235,37 @@ export function buildApp({
   registerRaidRoutes(fastify, database);
   registerQuestRoutes(fastify, database);
   fastify.get("/health", async () => ({ status: "ok" }));
-  let expiryTimer: ReturnType<typeof setInterval> | undefined;
-  let expiryCheck: Promise<void> | undefined;
-  let marketTick = 0;
+  let raidExpiryTimer: ReturnType<typeof setInterval> | undefined;
+  let marketMaintenanceTimer: ReturnType<typeof setInterval> | undefined;
+  let raidExpiryCheck: Promise<void> | undefined;
+  let marketMaintenanceCheck: Promise<void> | undefined;
   fastify.addHook("onListen", async () => {
-    expiryTimer = setInterval(() => {
-      if (expiryCheck) return;
-      marketTick = (marketTick + 1) % 5;
-      const runAuctionSettlement = marketTick === 0;
-      expiryCheck = Promise.all([
-        expireRaidBattles(database),
-        runAuctionSettlement
-          ? runMarketMaintenance(database)
-          : Promise.resolve({ settledCount: 0, replenishedCount: 0 }),
-      ])
+    raidExpiryTimer = setInterval(() => {
+      if (raidExpiryCheck) return;
+      raidExpiryCheck = expireRaidBattlesFn(database)
         .then(() => undefined)
         .catch((error: unknown) => fastify.log.error(error))
         .finally(() => {
-          expiryCheck = undefined;
+          raidExpiryCheck = undefined;
         });
-    }, 1_000);
-    expiryTimer.unref();
+    }, raidExpiryIntervalMs);
+    raidExpiryTimer.unref();
+
+    marketMaintenanceTimer = setInterval(() => {
+      if (marketMaintenanceCheck) return;
+      marketMaintenanceCheck = runMarketMaintenanceFn(database)
+        .then(() => undefined)
+        .catch((error: unknown) => fastify.log.error(error))
+        .finally(() => {
+          marketMaintenanceCheck = undefined;
+        });
+    }, marketMaintenanceIntervalMs);
+    marketMaintenanceTimer.unref();
   });
   fastify.addHook("onClose", async () => {
-    clearInterval(expiryTimer);
-    await expiryCheck;
+    clearInterval(raidExpiryTimer);
+    clearInterval(marketMaintenanceTimer);
+    await Promise.allSettled([raidExpiryCheck, marketMaintenanceCheck]);
     await database.$disconnect();
   });
 

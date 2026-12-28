@@ -259,7 +259,7 @@ export const enemyWeaponSlotIndex = style({
   fontFamily: vars.font.mono,
   fontVariantNumeric: "tabular-nums",
   fontSize: vars.fontSize.micro,
-  color: vars.text.disabled,
+  color: vars.text.muted,
 });
 
 export const actionLogList = style({

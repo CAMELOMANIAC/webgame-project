@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
   Navigate,
@@ -23,6 +24,7 @@ import { QuestMessageNotifier } from "@/components/common/QuestMessageNotifier";
 import { ToastViewport } from "@/components/common/toast/ToastViewport";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
+import { prefetchBootstrapQueries } from "@/utils/bootstrapPrefetch";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { OUTRO_HUD_FADE_SECONDS } from "@/utils/raidOutroConstants";
 
@@ -125,10 +127,16 @@ function RouteComponent() {
 }
 
 function GameLayout() {
+  const queryClient = useQueryClient();
   const { pathname } = useLocation();
   const reduceMotion = useReducedMotion();
   const path = pathname.replace(/\/$/, "");
   const userId = useAtomValue(selectedUserIdAtom);
+
+  useEffect(() => {
+    if (!userId) return;
+    prefetchBootstrapQueries(queryClient, userId, path);
+  }, [path, queryClient, userId]);
   const pending = useAtomValue(pendingNavigationAtom);
   const isCombat = useAtomValue(isCombatAtom);
   const isNavigating = useAtomValue(isNavigatingAtom);
