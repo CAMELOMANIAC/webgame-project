@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+import type { InternalMarketSettleResponse } from "@webgame/types";
 import type { FastifyInstance } from "fastify";
 import type { Database } from "../db";
 import { InventoryError } from "../services/inventory";
@@ -10,12 +12,39 @@ import {
   InstantSellSchema,
   placeMarketBid,
   PlaceMarketBidSchema,
+  runMarketMaintenance,
 } from "../services/market";
+import { sendApiError } from "./errorResponse";
 import { sendInventoryError } from "./inventory";
+
+export interface MarketRouteOptions {
+  internalCronSecret?: string;
+}
+
+function resolveInternalCronSecret(override?: string): string | null {
+  const candidate =
+    override ?? process.env.INTERNAL_CRON_SECRET ?? process.env.CRON_SECRET;
+  const trimmed = candidate?.trim();
+  return trimmed ? trimmed : null;
+}
+
+function isAuthorizedBearerToken(
+  authorizationHeader: string | string[] | undefined,
+  expectedSecret: string,
+): boolean {
+  if (typeof authorizationHeader !== "string") return false;
+  const match = /^Bearer\s+(.+)$/i.exec(authorizationHeader.trim());
+  if (!match?.[1]) return false;
+  const provided = Buffer.from(match[1], "utf8");
+  const expected = Buffer.from(expectedSecret, "utf8");
+  if (provided.length !== expected.length) return false;
+  return timingSafeEqual(provided, expected);
+}
 
 export function registerMarketRoutes(
   fastify: FastifyInstance,
   database: Database,
+  options?: MarketRouteOptions,
 ) {
   fastify.get("/market", async (request, reply) => {
     try {
@@ -112,6 +141,47 @@ export function registerMarketRoutes(
     } catch (error) {
       fastify.log.error(error);
       return sendInventoryError(reply, error);
+    }
+  });
+
+  fastify.post("/internal/market/settle", async (request, reply) => {
+    const expectedSecret = resolveInternalCronSecret(
+      options?.internalCronSecret,
+    );
+    if (!expectedSecret) {
+      return sendApiError(
+        reply,
+        503,
+        "AUTH_NOT_CONFIGURED",
+        "Internal settlement secret is not configured",
+      );
+    }
+    if (
+      !isAuthorizedBearerToken(request.headers.authorization, expectedSecret)
+    ) {
+      return sendApiError(
+        reply,
+        401,
+        "AUTH_REQUIRED",
+        "Invalid or missing internal settlement credentials",
+      );
+    }
+    try {
+      const { settledCount, replenishedCount } =
+        await runMarketMaintenance(database);
+      return {
+        status: "ok",
+        settledCount,
+        replenishedCount,
+      } satisfies InternalMarketSettleResponse;
+    } catch (error) {
+      fastify.log.error(error);
+      return sendApiError(
+        reply,
+        500,
+        "INTERNAL_ERROR",
+        "Failed to settle expired auctions",
+      );
     }
   });
 }

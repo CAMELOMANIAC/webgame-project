@@ -1,5 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { CharacterGeneProfile, CharacterVariantStats } from "@webgame/types";
+import type {
+  CharacterGeneProfile,
+  CharacterVariantStats,
+} from "@webgame/types";
 import { useAtomValue } from "jotai";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
@@ -7,6 +10,7 @@ import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { API_BASE_URL, apiFetch } from "../api";
 import { characterKey } from "../characterData";
 import { readApiResponse } from "../request";
+import { creditsQueryKey } from "./useGetCredits";
 
 export function useGeneLab(characterId: string | null | undefined) {
   const userId = useAtomValue(selectedUserIdAtom);
@@ -19,6 +23,7 @@ export function useGeneLab(characterId: string | null | undefined) {
       }),
       queryClient.invalidateQueries({ queryKey: ["characters", userId] }),
       queryClient.invalidateQueries({ queryKey: ["stash", userId] }),
+      queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) }),
       queryClient.invalidateQueries({ queryKey: ["market"] }),
     ]);
   };
@@ -26,9 +31,12 @@ export function useGeneLab(characterId: string | null | undefined) {
   const initGenes = useMutation({
     mutationFn: async (targetCharacterId: string) =>
       readApiResponse<{ geneProfile: CharacterGeneProfile }>(
-        await apiFetch(`${API_BASE_URL}/character/${targetCharacterId}/genes/init`, {
-          method: "POST",
-        }),
+        await apiFetch(
+          `${API_BASE_URL}/character/${targetCharacterId}/genes/init`,
+          {
+            method: "POST",
+          },
+        ),
       ),
     onSuccess: invalidateAll,
   });

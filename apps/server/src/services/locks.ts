@@ -1,5 +1,5 @@
-import { sql } from "drizzle-orm";
-import type { TransactionClient } from "../db";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { marketListings, type TransactionClient } from "../db";
 
 function compareIds(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -143,6 +143,26 @@ export async function lockMarketListing(
 }
 
 /**
+ * 만료된 활성 경매 매물 1건을 FOR UPDATE SKIP LOCKED로 선점한다.
+ * 다른 워커가 이미 잠근 행은 블로킹 없이 건너뛴다.
+ */
+export async function claimExpiredMarketListing(
+  tx: TransactionClient,
+  now: Date,
+): Promise<string | null> {
+  const rows = await tx
+    .select({ id: marketListings.id })
+    .from(marketListings)
+    .where(
+      and(eq(marketListings.status, "ACTIVE"), lte(marketListings.endsAt, now)),
+    )
+    .orderBy(asc(marketListings.endsAt), asc(marketListings.id))
+    .limit(1)
+    .for("update", { skipLocked: true });
+  return rows[0]?.id ?? null;
+}
+
+/**
  * 다중 애그리게이트 루트를 전역 락 순서(User → Character → MarketListing, 각 테이블 내 PK 오름차순)로 잠근다.
  */
 export async function lockAggregateRoots(
@@ -167,6 +187,8 @@ export async function lockAggregateRoots(
 /**
  * 락 획득 순서 재시도가 필요할 때 withInventoryTransaction이 백오프 후 재실행하도록 유도하는 오류를 만든다.
  */
-export function createRetryableLockConflict(message = "Lock target changed concurrently"): Error {
+export function createRetryableLockConflict(
+  message = "Lock target changed concurrently",
+): Error {
   return Object.assign(new Error(message), { code: "40001" });
 }
