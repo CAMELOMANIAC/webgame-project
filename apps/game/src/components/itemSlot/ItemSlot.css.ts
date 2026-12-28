@@ -92,7 +92,7 @@ export const slotIndex = style({
   fontFamily: vars.font.mono,
   fontSize: vars.fontSize.micro,
   lineHeight: 1,
-  color: vars.text.disabled,
+  color: vars.text.muted,
   fontVariantNumeric: "tabular-nums",
   textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",
   pointerEvents: "none",
@@ -156,7 +156,8 @@ export const itemImage = style({
   objectFit: "contain",
   pointerEvents: "none",
   userSelect: "none",
-  filter: "saturate(0.55) contrast(1.04) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85))",
+  filter:
+    "saturate(0.55) contrast(1.04) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85))",
 });
 
 export const fallbackIcon = style({

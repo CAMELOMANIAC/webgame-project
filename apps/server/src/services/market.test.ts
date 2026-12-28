@@ -10,6 +10,8 @@ import {
 import { createDatabase, marketListings, stashItems, users } from "../db";
 import { InventoryError } from "./inventory";
 import {
+  AUCTION_SETTLEMENT_BATCH_LIMIT,
+  AUCTION_SETTLEMENT_CONCURRENCY,
   cancelMarketListing,
   createMarketListing,
   getMarketState,
@@ -509,7 +511,7 @@ test("instantSellMarketItem은 카탈로그에 없는 아이템의 value와 name
   ]);
 });
 
-test("getMarketState는 정산·NPC 보충 쓰기 없이 4개 읽기 쿼리를 병렬 실행한다", async (t) => {
+test("getMarketState는 정산·NPC 보충 쓰기 없이 5개 읽기 쿼리를 병렬 실행한다", async (t) => {
   const database = createTestDb();
   t.after(() => database.$disconnect());
 
@@ -555,13 +557,131 @@ test("getMarketState는 정산·NPC 보충 쓰기 없이 4개 읽기 쿼리를 �
 
   assert.equal(state.credits, 1234);
   assert.equal(transactionCalls, 0);
-  assert.equal(marketFindManyCalls, 2);
+  assert.equal(marketFindManyCalls, 3);
   assert.equal(
     maxConcurrent,
-    4,
-    "4개 독립 읽기 쿼리가 Promise.all로 동시 실행되어야 한다",
+    5,
+    "5개 독립 읽기 쿼리가 Promise.all로 동시 실행되어야 한다",
   );
   assert.ok(activeWhereCaptured, "활성 매물 조회 where 조건이 존재해야 한다");
+});
+
+test("getMarketState는 판매자·입찰자 매물이 겹쳐도 중복 없이 updatedAt 내림차순 최대 30건을 반환한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
+  const catalogItem = getCatalogItemById(catalogItemId)!;
+  const weaponMaster: MockWeaponMaster = {
+    id: catalogItem.id,
+    name: catalogItem.name,
+    description: catalogItem.description,
+    weight: catalogItem.weight,
+    value: catalogItem.value,
+    iconKey: catalogItem.iconKey,
+    damage: catalogItem.damage,
+    effect: catalogItem.effect,
+  };
+
+  const baseMs = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const makeRow = (
+    id: string,
+    updatedOffsetSec: number,
+    overrides: Partial<{
+      sellerUserId: string | null;
+      highestBidderUserId: string | null;
+    }> = {},
+  ) => ({
+    id,
+    sellerUserId: overrides.sellerUserId ?? "user-1",
+    isNpcSeller: false,
+    weaponMasterId: catalogItemId,
+    quantity: 1,
+    startingBid: 100,
+    currentBid: 120,
+    highestBidderUserId: overrides.highestBidderUserId ?? null,
+    bidCount: 1,
+    status: "ACTIVE" as const,
+    settledByNpc: false,
+    endsAt: new Date(baseMs + 3_600_000),
+    createdAt: new Date(baseMs),
+    updatedAt: new Date(baseMs + updatedOffsetSec * 1_000),
+    seller: { nickname: "생존자" },
+    weaponMaster,
+  });
+
+  // 판매자 매물 20건(짝수 초 100..62) + 중복 매물 2건(초 99, 95)
+  const sellerRows = [
+    makeRow("dup-high", 99, {
+      sellerUserId: "user-1",
+      highestBidderUserId: "user-1",
+    }),
+    makeRow("dup-mid", 95, {
+      sellerUserId: "user-1",
+      highestBidderUserId: "user-1",
+    }),
+    ...Array.from({ length: 20 }, (_, i) =>
+      makeRow(`seller-${i}`, 100 - i * 2, {
+        sellerUserId: "user-1",
+        highestBidderUserId: "other-user",
+      }),
+    ),
+  ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+
+  // 입찰자 매물 20건(홀수 초 97..59) + 동일한 중복 매물 2건(초 99, 95)
+  const bidderRows = [
+    makeRow("dup-high", 99, {
+      sellerUserId: "user-1",
+      highestBidderUserId: "user-1",
+    }),
+    makeRow("dup-mid", 95, {
+      sellerUserId: "user-1",
+      highestBidderUserId: "user-1",
+    }),
+    ...Array.from({ length: 20 }, (_, i) =>
+      makeRow(`bidder-${i}`, 97 - i * 2, {
+        sellerUserId: "other-seller",
+        highestBidderUserId: "user-1",
+      }),
+    ),
+  ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+
+  let callIndex = 0;
+  Reflect.set(database.query.users, "findFirst", async () => ({
+    id: "user-1",
+    credits: 500,
+  }));
+  Reflect.set(database.query.marketListings, "findMany", async () => {
+    const idx = callIndex;
+    callIndex += 1;
+    if (idx === 0) return [];
+    if (idx === 1) return sellerRows;
+    return bidderRows;
+  });
+  Reflect.set(database.query.stashItems, "findMany", async () => []);
+
+  const state = await getMarketState(database, "user-1");
+
+  const expectedIds = [
+    ...new Map(
+      [...sellerRows, ...bidderRows].map((row) => [row.id, row]),
+    ).values(),
+  ]
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+    .slice(0, 30)
+    .map((row) => row.id);
+
+  assert.equal(state.myListings.length, 30);
+  assert.equal(
+    new Set(state.myListings.map((item) => item.id)).size,
+    30,
+    "중복 매물이 제거되어야 한다",
+  );
+  assert.deepEqual(
+    state.myListings.map((item) => item.id),
+    expectedIds,
+    "updatedAt 내림차순 상위 30건 순서가 정확히 일치해야 한다",
+  );
 });
 
 test("createMarketListing·placeMarketBid·cancelMarketListing은 동기 정산을 호출하지 않으며 cancelMarketListing은 만료 매물을 409로 거부한다", async (t) => {
@@ -805,20 +925,151 @@ test("settleExpiredAuctions는 FOR UPDATE SKIP LOCKED로 선점하며 4가지 �
   const settled = await settleExpiredAuctions(database, now);
 
   assert.equal(settled, 4);
-  // 4건 정산 + 마지막 빈 선점(종료)까지 총 5회 FOR UPDATE SKIP LOCKED 호출
-  assert.equal(skipLockedCalls.length, 5);
+  // 4건 정산 + 워커별 빈 선점(종료)까지 FOR UPDATE SKIP LOCKED 호출
+  assert.equal(skipLockedCalls.length, 4 + AUCTION_SETTLEMENT_CONCURRENCY);
   for (const call of skipLockedCalls) {
     assert.equal(call.strength, "update");
     assert.equal(call.skipLocked, true);
   }
-  assert.deepEqual(listingUpdates, [
-    { status: "SOLD", settledByNpc: false },
-    { status: "SOLD", currentBid: autoBuyMax, settledByNpc: true },
-    { status: "EXPIRED", settledByNpc: false },
-    { status: "EXPIRED", settledByNpc: false },
-  ]);
+  const sortUpdates = (rows: Array<Record<string, unknown>>) =>
+    [...rows].sort((a, b) =>
+      JSON.stringify(a).localeCompare(JSON.stringify(b)),
+    );
+  assert.deepEqual(
+    sortUpdates(listingUpdates),
+    sortUpdates([
+      { status: "SOLD", settledByNpc: false },
+      { status: "SOLD", currentBid: autoBuyMax, settledByNpc: true },
+      { status: "EXPIRED", settledByNpc: false },
+      { status: "EXPIRED", settledByNpc: false },
+    ]),
+  );
   assert.equal(stashInserts.length, 2);
-  assert.equal(stashInserts[0]?.userId, "bidder-1");
-  assert.equal(stashInserts[1]?.userId, "seller-3");
+  assert.deepEqual(stashInserts.map((entry) => entry.userId).sort(), [
+    "bidder-1",
+    "seller-3",
+  ]);
   assert.equal(userCreditUpdates.length, 2);
+});
+
+test("settleExpiredAuctions는 제한된 병렬 워커로 배치 상한 내에서 정산하고 개별 매물 오류를 격리한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
+  const item = getCatalogItemById(itemId)!;
+  const now = new Date();
+  const past = new Date(now.getTime() - 5_000);
+
+  // 배치 상한(50)보다 많은 60건의 만료 매물 중 2건에서 오류를 주입한다.
+  const totalListings = AUCTION_SETTLEMENT_BATCH_LIMIT + 10;
+  const failingIds = new Set(["listing-3", "listing-17"]);
+  const queue = Array.from({ length: totalListings }, (_, index) => ({
+    id: `listing-${index}`,
+    sellerUserId: null,
+    isNpcSeller: true,
+    weaponMasterId: itemId,
+    quantity: 1,
+    startingBid: 100,
+    currentBid: null,
+    highestBidderUserId: null,
+    bidCount: 0,
+    status: "ACTIVE" as const,
+    settledByNpc: false,
+    endsAt: past,
+    createdAt: past,
+    weaponMaster: { value: item.value },
+  }));
+
+  let inFlight = 0;
+  let maxConcurrent = 0;
+  const settledIds: string[] = [];
+  const loggedErrors: string[] = [];
+  const originalConsoleError = console.error;
+  console.error = (...args: unknown[]) => {
+    loggedErrors.push(args.map(String).join(" "));
+  };
+  t.after(() => {
+    console.error = originalConsoleError;
+  });
+
+  Reflect.set(database.query.marketListings, "findFirst", async () => ({
+    id: queue[0]?.id ?? "none",
+  }));
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      inFlight += 1;
+      maxConcurrent = Math.max(maxConcurrent, inFlight);
+      try {
+        let claimed: (typeof queue)[number] | undefined;
+        const tx = {
+          select: () => ({
+            from: () => ({
+              where: () => ({
+                orderBy: () => ({
+                  limit: () => ({
+                    for: async () => {
+                      await new Promise((resolve) => setTimeout(resolve, 4));
+                      claimed = queue.shift();
+                      return claimed ? [{ id: claimed.id }] : [];
+                    },
+                  }),
+                }),
+              }),
+            }),
+          }),
+          execute: async () => [],
+          query: {
+            marketListings: {
+              findFirst: async () => {
+                if (claimed && failingIds.has(claimed.id)) {
+                  throw new Error(`simulated failure for ${claimed.id}`);
+                }
+                return claimed;
+              },
+            },
+            stashItems: {
+              findMany: async () => [],
+            },
+          },
+          update: () => ({
+            set: () => ({
+              where: async () => {
+                if (claimed) {
+                  settledIds.push(claimed.id);
+                }
+              },
+            }),
+          }),
+        };
+        return await cb(tx);
+      } finally {
+        inFlight -= 1;
+      }
+    },
+  );
+
+  const settledCount = await settleExpiredAuctions(database, now);
+
+  assert.equal(settledCount, AUCTION_SETTLEMENT_BATCH_LIMIT - failingIds.size);
+  assert.equal(
+    settledIds.length,
+    AUCTION_SETTLEMENT_BATCH_LIMIT - failingIds.size,
+  );
+  assert.equal(queue.length, totalListings - AUCTION_SETTLEMENT_BATCH_LIMIT);
+  assert.equal(
+    maxConcurrent,
+    AUCTION_SETTLEMENT_CONCURRENCY,
+    `동시 실행 워커 수는 AUCTION_SETTLEMENT_CONCURRENCY(${AUCTION_SETTLEMENT_CONCURRENCY})로 제한되어야 한다`,
+  );
+  assert.equal(loggedErrors.length, failingIds.size);
+  for (const failedId of failingIds) {
+    assert.ok(
+      loggedErrors.some((msg) => msg.includes(`listing=${failedId}`)),
+      `실패한 매물(${failedId}) 로그가 기록되어야 한다`,
+    );
+  }
 });

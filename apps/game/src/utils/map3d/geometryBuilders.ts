@@ -479,7 +479,29 @@ export function buildBuildingsResources(
   );
   specialOutlines.renderOrder = 8;
 
+  const INITIAL_XRAY_VERTICES = 256;
+  let xrayCapacityVertices = INITIAL_XRAY_VERTICES;
+  let xrayPosArray = new Float32Array(xrayCapacityVertices * 3);
+  let xrayPosAttr = new BufferAttribute(xrayPosArray, 3);
+  xrayPosAttr.setUsage(DynamicDrawUsage);
+
   const xrayGeo = new BufferGeometry();
+  xrayGeo.setAttribute("position", xrayPosAttr);
+  xrayGeo.setDrawRange(0, 0);
+
+  const ensureXRayCapacity = (neededVertices: number) => {
+    if (neededVertices <= xrayCapacityVertices) return;
+    let nextCapacity = xrayCapacityVertices;
+    while (nextCapacity < neededVertices) {
+      nextCapacity *= 2;
+    }
+    xrayCapacityVertices = nextCapacity;
+    xrayPosArray = new Float32Array(xrayCapacityVertices * 3);
+    xrayPosAttr = new BufferAttribute(xrayPosArray, 3);
+    xrayPosAttr.setUsage(DynamicDrawUsage);
+    xrayGeo.setAttribute("position", xrayPosAttr);
+  };
+
   const xrayMat = new LineBasicMaterial({
     color: 0xfafafa,
     transparent: true,
@@ -751,16 +773,20 @@ export function buildBuildingsResources(
       if (identical) return;
     }
 
+    positionAttr.clearUpdateRanges();
     let posChanged = false;
     // Restore previously flattened buildings
     for (const id of lastXRayIds) {
       if (buildingIds.has(id)) continue;
       const range = vertexRanges.get(id);
       if (!range) continue;
-      const end = (range.startVertex + range.vertexCount) * 3;
-      for (let i = range.startVertex * 3; i < end; i++) {
+      const offset = range.startVertex * 3;
+      const count = range.vertexCount * 3;
+      const end = offset + count;
+      for (let i = offset; i < end; i++) {
         positionArray[i] = basePositionArray[i]!;
       }
+      positionAttr.addUpdateRange(offset, count);
       posChanged = true;
     }
 
@@ -769,10 +795,13 @@ export function buildBuildingsResources(
       if (lastXRayIds.has(id)) continue;
       const range = vertexRanges.get(id);
       if (!range) continue;
-      const end = (range.startVertex + range.vertexCount) * 3;
-      for (let i = range.startVertex * 3; i < end; i += 3) {
+      const offset = range.startVertex * 3;
+      const count = range.vertexCount * 3;
+      const end = offset + count;
+      for (let i = offset; i < end; i += 3) {
         positionArray[i + 1] = 0.01;
       }
+      positionAttr.addUpdateRange(offset, count);
       posChanged = true;
     }
 
@@ -782,26 +811,36 @@ export function buildBuildingsResources(
     }
 
     if (lastXRayIds.size === 0) {
+      xrayGeo.setDrawRange(0, 0);
       xrayLines.visible = false;
       return;
     }
-    const segs: number[] = [];
+
+    let totalFloats = 0;
     for (const id of lastXRayIds) {
       const edges = xrayEdgesById.get(id);
       if (!edges) continue;
-      for (let i = 0; i < edges.length; i++) {
-        segs.push(edges[i]!);
-      }
+      totalFloats += edges.length;
     }
-    if (segs.length === 0) {
+    const totalVertices = Math.floor(totalFloats / 3);
+    if (totalVertices === 0) {
+      xrayGeo.setDrawRange(0, 0);
       xrayLines.visible = false;
       return;
     }
-    xrayGeo.setAttribute(
-      "position",
-      new BufferAttribute(new Float32Array(segs), 3),
-    );
-    xrayGeo.computeBoundingSphere();
+
+    ensureXRayCapacity(totalVertices);
+    let floatOffset = 0;
+    for (const id of lastXRayIds) {
+      const edges = xrayEdgesById.get(id);
+      if (!edges || edges.length === 0) continue;
+      xrayPosArray.set(edges, floatOffset);
+      floatOffset += edges.length;
+    }
+    xrayGeo.setDrawRange(0, totalVertices);
+    xrayPosAttr.clearUpdateRanges();
+    xrayPosAttr.addUpdateRange(0, floatOffset);
+    xrayPosAttr.needsUpdate = true;
     xrayLines.visible = true;
   };
 

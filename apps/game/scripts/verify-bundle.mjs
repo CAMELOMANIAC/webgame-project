@@ -3,7 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const gameDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+import {
+  ENEMY_ARCHETYPES,
+  GENE_CATALOG,
+  STORY_BUILDING_EVENTS,
+} from "@webgame/types";
+
+const gameDir = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
 const distDir = path.join(gameDir, "dist");
 const assetsDir = path.join(distDir, "assets");
 const mapGraphPath = path.resolve(
@@ -31,7 +40,9 @@ function getStaticImports(code) {
 
 function getDynamicImports(code) {
   const imports = new Set();
-  for (const match of code.matchAll(/import\(\s*["']\.\/([^"']+\.js)["']\s*\)/g)) {
+  for (const match of code.matchAll(
+    /import\(\s*["']\.\/([^"']+\.js)["']\s*\)/g,
+  )) {
     imports.add(match[1]);
   }
   return [...imports];
@@ -72,11 +83,20 @@ const nodeFingerprint = `${sampleNode.x}`;
 const sampleBuilding = mapGraph.buildings.find((b) => b.name && b.category);
 const buildingFingerprint = sampleBuilding.name;
 const buildingHeightFingerprint = `${sampleBuilding.height}`;
-const sampleWater = mapGraph.water.find(
-  (pt) => String(pt.y).length >= 12,
-);
+const sampleWater = mapGraph.water.find((pt) => String(pt.y).length >= 12);
 const waterFingerprint = `${sampleWater.y}`;
 const edgeFingerprint = `{source:${mapGraph.edges[0].source},target:${mapGraph.edges[0].target},type:"${mapGraph.edges[0].type}"}`;
+
+// Unique literal fingerprints from @webgame/types runtime catalogs that must be tree-shaken out of the entry chunk
+const sampleEnemy = ENEMY_ARCHETYPES[0];
+assert.ok(sampleEnemy, "Expected at least one entry in ENEMY_ARCHETYPES");
+const sampleBuildingEvent = STORY_BUILDING_EVENTS[0];
+assert.ok(
+  sampleBuildingEvent,
+  "Expected at least one entry in STORY_BUILDING_EVENTS",
+);
+const sampleGene = GENE_CATALOG[0];
+assert.ok(sampleGene, "Expected at least one entry in GENE_CATALOG");
 
 // 1. Entry chunk check
 const indexHtml = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
@@ -111,6 +131,21 @@ assert.ok(
 assert.ok(
   !BUILDING_IMAGE_PATTERN.test(entryCombined),
   `Entry chunk (${entryChunkName}) must not reference building .jpg assets`,
+);
+assert.ok(
+  !entryCombined.includes(sampleEnemy.id) &&
+    !entryCombined.includes(sampleEnemy.name),
+  `Entry chunk (${entryChunkName}) must not include enemyCatalog data (${sampleEnemy.id})`,
+);
+assert.ok(
+  !entryCombined.includes(sampleBuildingEvent.id) &&
+    !entryCombined.includes(sampleBuildingEvent.title),
+  `Entry chunk (${entryChunkName}) must not include buildingEvents data (${sampleBuildingEvent.id})`,
+);
+assert.ok(
+  !entryCombined.includes(sampleGene.id) &&
+    !entryCombined.includes(sampleGene.name),
+  `Entry chunk (${entryChunkName}) must not include genes data (${sampleGene.id})`,
 );
 
 // 2. /base/staging chunk check

@@ -626,9 +626,12 @@ async function performRaidAction<T>(
   return withInventoryTransaction(database, async (tx) => {
     await lockUser(tx, userId);
     const character = await ownedCharacter(tx, userId, characterId);
-    const raid = await tx.query.raidSessions.findFirst({
-      where: eq(raidSessions.id, input.raidId),
-    });
+    const raid =
+      character.activeRaid && character.activeRaid.id === input.raidId
+        ? character.activeRaid
+        : await tx.query.raidSessions.findFirst({
+            where: eq(raidSessions.id, input.raidId),
+          });
     if (!raid || raid.characterId !== characterId)
       throw new InventoryError("Raid does not belong to this character", 403);
     const previous = await tx.query.raidCommands.findFirst({
@@ -719,12 +722,17 @@ export async function getRaidNavigationResult(
   input: RaidActionInput,
 ): Promise<RaidNavigationLookup> {
   const character = await readOwnedCharacter(database, userId, characterId);
-  const raid = await database.query.raidSessions.findFirst({
-    where: and(
-      eq(raidSessions.id, input.raidId),
-      eq(raidSessions.characterId, characterId),
-    ),
-  });
+  const raid =
+    character.activeRaid &&
+    character.activeRaid.id === input.raidId &&
+    character.activeRaid.characterId === characterId
+      ? character.activeRaid
+      : await database.query.raidSessions.findFirst({
+          where: and(
+            eq(raidSessions.id, input.raidId),
+            eq(raidSessions.characterId, characterId),
+          ),
+        });
   if (!raid) throw new InventoryError("Raid not found", 404);
 
   const command = await database.query.raidCommands.findFirst({
@@ -1055,10 +1063,9 @@ export async function extractRaid(
     RaidActionSchema.parse(input) as RaidActionInput,
     "EXTRACT",
     {},
-    async (tx, raid) => {
+    async (tx, raid, character) => {
       if (!extractionNodeIds.includes(raid.currentNodeId))
         throw new InventoryError("This node is not an extraction point");
-      const character = await ownedCharacter(tx, userId, characterId);
       const inventory = await tx.query.raidInventoryItems.findMany({
         where: eq(raidInventoryItems.characterId, characterId),
         with: { weaponMaster: true },
@@ -1142,8 +1149,7 @@ export async function useRaidConsumable(
       equipment: input.equipment ?? null,
       inventory: input.inventory ?? null,
     },
-    async (tx, raid) => {
-      const character = await ownedCharacter(tx, userId, characterId);
+    async (tx, raid, character) => {
       if (input.equipment && input.inventory) {
         await syncSlotsInTransaction(tx, characterId, {
           equipment: input.equipment,
@@ -1493,12 +1499,17 @@ export async function decideRaidBattle(
     async (tx): Promise<RetreatDecisionResult> => {
       await lockUser(tx, userId);
       const character = await ownedCharacter(tx, userId, characterId);
-      const raid = await tx.query.raidSessions.findFirst({
-        where: and(
-          eq(raidSessions.id, raidId),
-          eq(raidSessions.characterId, characterId),
-        ),
-      });
+      const raid =
+        character.activeRaid &&
+        character.activeRaid.id === raidId &&
+        character.activeRaid.characterId === characterId
+          ? character.activeRaid
+          : await tx.query.raidSessions.findFirst({
+              where: and(
+                eq(raidSessions.id, raidId),
+                eq(raidSessions.characterId, characterId),
+              ),
+            });
       const pending = raid?.pendingRetreat;
       if (!raid || !pending || pending.id !== battleId)
         throw new InventoryError("전투 결과를 찾을 수 없습니다.", 404);
@@ -1692,7 +1703,18 @@ interface InternalExplorationState extends RaidExplorationState {
   settlementSummary?: RaidSettlementSummary;
 }
 
-function readExplorationState(raid: RaidSession): InternalExplorationState {
+type ExplorationStateRaidInput = Pick<
+  RaidSession,
+  | "id"
+  | "entryNodeId"
+  | "currentNodeId"
+  | "currentBuildingId"
+  | "encounterTravel"
+>;
+
+function readExplorationState(
+  raid: ExplorationStateRaidInput,
+): InternalExplorationState {
   const raw = raid.encounterTravel;
   const searchableBuildingIds =
     raw?.searchableBuildingIds !== undefined
@@ -1917,19 +1939,44 @@ export async function getLastRaidSummary(
   if (character.userId !== userId) {
     throw new InventoryError("User does not own this character", 403);
   }
-  const latestEnded = await database.query.raidSessions.findFirst({
-    where: and(
-      eq(raidSessions.characterId, characterId),
-      inArray(raidSessions.status, ["EXTRACTED", "DEAD"]),
-    ),
-    orderBy: [desc(raidSessions.endedAt), desc(raidSessions.startedAt)],
-  });
+  const [latestEnded] = await database
+    .select({
+      id: raidSessions.id,
+      status: raidSessions.status,
+      time: raidSessions.time,
+      settlementSummary: sql<RaidSettlementSummary | null>`${raidSessions.encounterTravel}->'settlementSummary'`,
+    })
+    .from(raidSessions)
+    .where(
+      and(
+        eq(raidSessions.characterId, characterId),
+        inArray(raidSessions.status, ["EXTRACTED", "DEAD"]),
+      ),
+    )
+    .orderBy(desc(raidSessions.endedAt), desc(raidSessions.startedAt))
+    .limit(1);
   if (!latestEnded) return null;
-  if (latestEnded.encounterTravel?.settlementSummary) {
-    return latestEnded.encounterTravel.settlementSummary;
+  if (latestEnded.settlementSummary) {
+    return latestEnded.settlementSummary;
   }
+  const [legacySession] = await database
+    .select({
+      entryNodeId: raidSessions.entryNodeId,
+      currentNodeId: raidSessions.currentNodeId,
+      currentBuildingId: raidSessions.currentBuildingId,
+      encounterTravel: raidSessions.encounterTravel,
+    })
+    .from(raidSessions)
+    .where(eq(raidSessions.id, latestEnded.id))
+    .limit(1);
   const status = latestEnded.status === "DEAD" ? "DEAD" : "EXTRACTED";
-  const exp = readExplorationState(latestEnded);
+  const exp = readExplorationState({
+    id: latestEnded.id,
+    entryNodeId: legacySession?.entryNodeId ?? 0,
+    currentNodeId: legacySession?.currentNodeId ?? 0,
+    currentBuildingId: legacySession?.currentBuildingId ?? null,
+    encounterTravel: legacySession?.encounterTravel ?? null,
+  });
   return buildSettlementSummary({
     raidId: latestEnded.id,
     status,

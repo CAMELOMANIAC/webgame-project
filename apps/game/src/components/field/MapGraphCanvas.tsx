@@ -30,12 +30,7 @@ import {
   combatForegroundSignalAtom,
   selectedCombatantIdAtom,
 } from "@/atoms/battleLayoutAtom";
-import {
-  battleLogAtom,
-  battlePlaybackSpeedAtom,
-  displayEventsAtom,
-  processedEventsAtom,
-} from "@/atoms/globalAtom";
+import { battleLogAtom, battlePlaybackSpeedAtom } from "@/atoms/globalAtom";
 import {
   pendingNavigationAtom,
   pendingNavigationKey,
@@ -71,10 +66,11 @@ import {
   computeCombatCameraTarget,
 } from "@/utils/combat3d/formation";
 import {
-  areSetsEqual,
-  findOccludingBuildingIds,
+  computeBaseCombatCameraXZ,
+  createCombatOcclusionTracker,
 } from "@/utils/combat3d/occlusion";
 import type { CombatAnchor3D } from "@/utils/combat3d/types";
+import { useCombatSceneStoreSync } from "@/utils/combat3d/useCombatSceneStoreSync";
 import { getBuildingCenter } from "@/utils/getBuildingCenter";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import type {
@@ -458,6 +454,7 @@ const MapGraphCanvas = ({
     yawRad: 0,
   });
   const lastXRayIdsRef = useRef<Set<number>>(new Set());
+  const combatOcclusionTrackerRef = useRef(createCombatOcclusionTracker());
   const combatSignalSeqRef = useRef(0);
   const lockdownPulseActiveRef = useRef(false);
   const lockdownPulseStartRef = useRef(0);
@@ -476,8 +473,6 @@ const MapGraphCanvas = ({
   const [isSceneReady, setIsSceneReady] = useState(false);
   const focusPlayerTrigger = useAtomValue(focusPlayerTriggerAtom);
   const battleLog = useAtomValue(battleLogAtom);
-  const processedEvents = useAtomValue(processedEventsAtom);
-  const displayEvents = useAtomValue(displayEventsAtom);
   const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
   const [selectedCombatantId, setSelectedCombatantId] = useAtom(
     selectedCombatantIdAtom,
@@ -640,6 +635,7 @@ const MapGraphCanvas = ({
       } else {
         handles.combatController.reset();
         setSelectedCombatantId(null);
+        combatOcclusionTrackerRef.current.reset();
         if (lastXRayIdsRef.current.size > 0) {
           lastXRayIdsRef.current = new Set();
           handles.buildings.setCombatXRayBuildings(lastXRayIdsRef.current);
@@ -1201,17 +1197,19 @@ const MapGraphCanvas = ({
         });
         const currentBuildingId =
           characterDataRef.current?.raw.activeRaid?.currentBuildingId ?? null;
-        const occludedIds = findOccludingBuildingIds(
-          { x: camera.position.x, z: camera.position.z },
+        const baseCameraPos = computeBaseCombatCameraXZ(state, offsets);
+        const occlusionResult = combatOcclusionTrackerRef.current.update(
+          baseCameraPos,
           combatController.getFocusWorldPoints(),
           buildingsRTreeRef.current,
           currentBuildingId,
         );
-        if (!areSetsEqual(lastXRayIdsRef.current, occludedIds)) {
-          lastXRayIdsRef.current = occludedIds;
-          handles.buildings.setCombatXRayBuildings(occludedIds);
+        if (occlusionResult.changed) {
+          lastXRayIdsRef.current = occlusionResult.occludedIds;
+          handles.buildings.setCombatXRayBuildings(occlusionResult.occludedIds);
         }
       } else {
+        combatOcclusionTrackerRef.current.reset();
         if (lastXRayIdsRef.current.size > 0) {
           lastXRayIdsRef.current = new Set();
           handles.buildings.setCombatXRayBuildings(lastXRayIdsRef.current);
@@ -2046,32 +2044,18 @@ const MapGraphCanvas = ({
     playerCoords,
   ]);
 
-  // 2.1.5. 3D 전투 컨트롤러 상태 동기화
-  useEffect(() => {
-    const handles = handlesRef.current;
-    if (!isSceneReady || !handles) return;
-    handles.combatController.syncState({
-      isCombat,
-      battleLog,
-      characterId: characterData?.raw.id,
-      anchor: combatAnchorRef.current,
-      processedEvents,
-      displayEvents,
-      selectedUnitId: selectedCombatantId,
-      playbackSpeed,
-    });
-    requestRender();
-  }, [
+  // 2.1.5. 3D 전투 컨트롤러 상태 동기화 (고빈도 전투 이벤트는 Jotai store.sub으로 직접 구독)
+  useCombatSceneStoreSync({
     isSceneReady,
     isCombat,
     battleLog,
-    characterData?.raw.id,
-    processedEvents,
-    displayEvents,
-    selectedCombatantId,
+    characterId: characterData?.raw.id,
+    selectedUnitId: selectedCombatantId,
     playbackSpeed,
+    getController: () => handlesRef.current?.combatController,
+    getAnchor: () => combatAnchorRef.current,
     requestRender,
-  ]);
+  });
 
   // 탐사 종료 직전 라이브 카메라 상태 및 노드 좌표를 캡처할 수 있도록 리더 등록
   useEffect(() => {

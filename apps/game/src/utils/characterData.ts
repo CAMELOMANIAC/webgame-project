@@ -20,6 +20,9 @@ export const characterKey = (
   characterId: string | null | undefined,
 ) => ["character", userId, characterId] as const;
 
+export const selectedCharacterKey = (userId: string | null | undefined) =>
+  ["selected-character", userId] as const;
+
 export interface CharacterResponse {
   id: string;
   displayName: string;
@@ -56,6 +59,57 @@ export interface CharacterData {
   raw: CharacterResponse;
 }
 
+async function resolveCharacterResponse(
+  queryClient: QueryClient,
+  userId: string | null | undefined,
+  fetchCharacter: () => Promise<CharacterResponse>,
+  signal?: AbortSignal,
+): Promise<CharacterData> {
+  let data = await fetchCharacter();
+  if (data.isRaiding && data.activeRaid?.status !== "ACTIVE") {
+    const response = await apiFetch(
+      `${API_BASE_URL}/character/${data.id}/raid/recover`,
+      {
+        method: "POST",
+        signal,
+      },
+    );
+    if (!response.ok) await readApiResponse(response);
+    data = await fetchCharacter();
+    void queryClient.invalidateQueries({
+      queryKey: ["characters", userId],
+    });
+  }
+
+  const normalized = normalizeCharacterData(data);
+  const store = getDefaultStore();
+  if (store.get(isInventoryDirtyAtom)) {
+    const cached = queryClient.getQueryData<CharacterData>(
+      characterKey(userId, data.id),
+    );
+    if (
+      cached &&
+      data.isRaiding &&
+      hasSameItemPool(cached.raw, normalized.raw)
+    ) {
+      return {
+        ...normalized,
+        equipment: cached.equipment,
+        inventory: cached.inventory,
+        raw: {
+          ...normalized.raw,
+          equipment: cached.raw.equipment,
+          inventory: cached.raw.inventory,
+          weight: cached.raw.weight,
+        },
+      };
+    }
+    store.set(isInventoryDirtyAtom, false);
+  }
+
+  return normalized;
+}
+
 export function createCharacterQueryOptions(
   queryClient: QueryClient,
   userId: string | null | undefined,
@@ -71,46 +125,41 @@ export function createCharacterQueryOptions(
       const url = `${API_BASE_URL}/character/${characterId}`;
       const fetchCharacter = async () =>
         readApiResponse<CharacterResponse>(await apiFetch(url, { signal }));
-      let data = await fetchCharacter();
-      if (data.isRaiding && data.activeRaid?.status !== "ACTIVE") {
-        const response = await apiFetch(`${url}/raid/recover`, {
-          method: "POST",
-          signal,
-        });
-        if (!response.ok) await readApiResponse(response);
-        data = await fetchCharacter();
-        void queryClient.invalidateQueries({
-          queryKey: ["characters", userId],
-        });
-      }
+      return resolveCharacterResponse(
+        queryClient,
+        userId,
+        fetchCharacter,
+        signal,
+      );
+    },
+    staleTime: Infinity,
+  };
+}
 
-      const normalized = normalizeCharacterData(data);
-      const store = getDefaultStore();
-      if (store.get(isInventoryDirtyAtom)) {
-        const cached = queryClient.getQueryData<CharacterData>(
-          characterKey(userId, characterId),
-        );
-        if (
-          cached &&
-          data.isRaiding &&
-          hasSameItemPool(cached.raw, normalized.raw)
-        ) {
-          return {
-            ...normalized,
-            equipment: cached.equipment,
-            inventory: cached.inventory,
-            raw: {
-              ...normalized.raw,
-              equipment: cached.raw.equipment,
-              inventory: cached.raw.inventory,
-              weight: cached.raw.weight,
-            },
-          };
-        }
-        store.set(isInventoryDirtyAtom, false);
+export function createSelectedCharacterQueryOptions(
+  queryClient: QueryClient,
+  userId: string | null | undefined,
+) {
+  return {
+    queryKey: selectedCharacterKey(userId),
+    queryFn: async ({
+      signal,
+    }: {
+      signal?: AbortSignal;
+    }): Promise<CharacterData> => {
+      const url = `${API_BASE_URL}/user/${userId}/character`;
+      const fetchCharacter = async () =>
+        readApiResponse<CharacterResponse>(await apiFetch(url, { signal }));
+      const result = await resolveCharacterResponse(
+        queryClient,
+        userId,
+        fetchCharacter,
+        signal,
+      );
+      if (!signal?.aborted) {
+        queryClient.setQueryData(characterKey(userId, result.raw.id), result);
       }
-
-      return normalized;
+      return result;
     },
     staleTime: Infinity,
   };

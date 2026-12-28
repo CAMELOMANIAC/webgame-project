@@ -90,23 +90,20 @@ export const characterDefinitions = pgTable("CharacterDefinition", {
   name: text("name").notNull(),
 });
 
-export const characterVariants = pgTable(
-  "CharacterVariant",
-  {
-    id: text("id").primaryKey(),
-    definitionId: text("definitionId")
-      .notNull()
-      .references(() => characterDefinitions.id, {
-        onDelete: "restrict",
-        onUpdate: "cascade",
-      }),
-    maxHp: integer("maxHp").notNull().default(100),
-    maxStamina: integer("maxStamina").notNull().default(100),
-    staminaRegen: integer("staminaRegen").notNull().default(10),
-    maxFatigue: integer("maxFatigue").notNull().default(100),
-    maxWeight: integer("maxWeight").notNull().default(50),
-  },
-);
+export const characterVariants = pgTable("CharacterVariant", {
+  id: text("id").primaryKey(),
+  definitionId: text("definitionId")
+    .notNull()
+    .references(() => characterDefinitions.id, {
+      onDelete: "restrict",
+      onUpdate: "cascade",
+    }),
+  maxHp: integer("maxHp").notNull().default(100),
+  maxStamina: integer("maxStamina").notNull().default(100),
+  staminaRegen: integer("staminaRegen").notNull().default(10),
+  maxFatigue: integer("maxFatigue").notNull().default(100),
+  maxWeight: integer("maxWeight").notNull().default(50),
+});
 
 export const characters = pgTable(
   "Character",
@@ -351,6 +348,9 @@ export const raidSessions = pgTable(
       table.characterId,
       table.startedAt,
     ),
+    index("RaidSession_ended_characterId_endedAt_startedAt_idx")
+      .on(table.characterId, table.endedAt, table.startedAt)
+      .where(sql`${table.status} IN ('EXTRACTED', 'DEAD')`),
     index("RaidSession_active_pendingRetreat_deadline_idx")
       .on(sql`((${table.pendingRetreat}->>'deadline')::bigint)`)
       .where(
@@ -829,10 +829,13 @@ export const marketListings = pgTable(
     quantity: integer("quantity").notNull().default(1),
     startingBid: integer("startingBid").notNull(),
     currentBid: integer("currentBid"),
-    highestBidderUserId: text("highestBidderUserId").references(() => users.id, {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }),
+    highestBidderUserId: text("highestBidderUserId").references(
+      () => users.id,
+      {
+        onDelete: "set null",
+        onUpdate: "cascade",
+      },
+    ),
     bidCount: integer("bidCount").notNull().default(0),
     status: marketListingStatusEnum("status").notNull().default("ACTIVE"),
     settledByNpc: boolean("settledByNpc").notNull().default(false),
@@ -858,6 +861,14 @@ export const marketListings = pgTable(
     index("MarketListing_highestBidderUserId_status_idx").on(
       table.highestBidderUserId,
       table.status,
+    ),
+    index("MarketListing_sellerUserId_updatedAt_idx").on(
+      table.sellerUserId,
+      table.updatedAt,
+    ),
+    index("MarketListing_highestBidderUserId_updatedAt_idx").on(
+      table.highestBidderUserId,
+      table.updatedAt,
     ),
   ],
 );

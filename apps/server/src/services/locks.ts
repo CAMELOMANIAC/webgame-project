@@ -59,6 +59,28 @@ export async function lockUserWithCredits(
   };
 }
 
+export async function lockUserWithStoryState(
+  tx: TransactionClient,
+  userId: string,
+): Promise<{ id: string; credits: number; storyTier: number } | null> {
+  const result = await tx.execute(
+    sql`SELECT "id", "credits", "storyTier" FROM "User" WHERE "id" = ${userId} FOR UPDATE`,
+  );
+  const row = extractRows(result)[0];
+  if (!row || typeof row.id !== "string") {
+    return null;
+  }
+  const credits = Number(row.credits ?? 0);
+  const storyTier = Number(row.storyTier ?? 0);
+  return {
+    id: row.id,
+    credits: Number.isFinite(credits) ? Math.max(0, Math.floor(credits)) : 0,
+    storyTier: Number.isFinite(storyTier)
+      ? Math.max(0, Math.floor(storyTier))
+      : 0,
+  };
+}
+
 export async function lockUsersWithCredits(
   tx: TransactionClient,
   userIds: readonly string[],

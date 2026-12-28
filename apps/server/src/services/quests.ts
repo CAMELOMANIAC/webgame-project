@@ -19,7 +19,12 @@ import {
   type TransactionClient,
   users,
 } from "../db";
-import { choiceReachesAccept, getNode, isMissionUnlocked } from "../logic/questDialogue";
+import {
+  choiceReachesAccept,
+  type FlagValue,
+  getNode,
+  isMissionUnlocked,
+} from "../logic/questDialogue";
 import {
   disclosedStory,
   firstMission,
@@ -33,14 +38,16 @@ import { requireUserAtBase } from "./characters";
 import { InventoryError, withInventoryTransaction } from "./inventory";
 import { lockUser } from "./locks";
 import {
-  advanceDialogueInTx,
-  currentPlayContext,
+  advanceDialogueWithStateInTx,
+  type DialogueTxContext,
   finishMissionRaid as finishQuestRaid,
   getDialogueInTx,
+  loadDialogueTxContext,
   loadWorking,
   markDialogueReadInTx,
   objectiveOf,
   performDefaultChoice,
+  type PlayContext,
   toDialogueEntry,
 } from "./questDialogue";
 
@@ -50,7 +57,10 @@ export {
   recoverMissionRecord,
 } from "./questDialogue";
 
-function dialogueStateOf(def: MissionDefinition, row: QuestProgress | undefined): MissionDialogueState {
+function dialogueStateOf(
+  def: MissionDefinition,
+  row: QuestProgress | undefined,
+): MissionDialogueState {
   if (!row) return "NEEDS_INPUT";
   if (!row.dialogueNodeId) {
     if (row.status === "COMPLETE") return "DONE";
@@ -90,7 +100,10 @@ function lastMessagePreviewOf(def: MissionDefinition, row?: QuestProgress) {
   return offerFirstLine(def);
 }
 
-function toJournalMissionItem(def: MissionDefinition, row?: QuestProgress): JournalMissionItem {
+function toJournalMissionItem(
+  def: MissionDefinition,
+  row?: QuestProgress,
+): JournalMissionItem {
   const objective = objectiveOf(def, row);
   const unread = row
     ? row.transcript.filter((entry) => entry.seq > row.readSeq).length
@@ -115,27 +128,56 @@ function toJournalMissionItem(def: MissionDefinition, row?: QuestProgress): Jour
   };
 }
 
-export async function journalView(db: DbOrTx, userId: string): Promise<JournalView> {
-  const user = await db.query.users.findFirst({
-    where: eq(users.id, userId),
-    columns: { storyTier: true },
-  });
-  if (!user) throw new InventoryError("User not found", 404);
-  const [rows, flagRows, disclosureRows] = await Promise.all([
-    db.query.questProgresses.findMany({ where: eq(questProgresses.userId, userId) }),
-    db.query.storyFlags.findMany({ where: eq(storyFlags.userId, userId) }),
-    db.query.storyDisclosures.findMany({ where: eq(storyDisclosures.userId, userId) }),
-  ]);
-  const byQuestId = new Map(rows.map((row) => [row.questId, row]));
+export async function journalView(
+  db: DbOrTx,
+  userId: string,
+  txState?: DialogueTxContext,
+): Promise<JournalView> {
+  let storyTier: number;
+  let rows: QuestProgress[];
+  let flags: ReadonlyMap<string, FlagValue>;
+  let disclosureRows: (typeof storyDisclosures.$inferSelect)[];
+  if (txState) {
+    if (!txState.userFound) throw new InventoryError("User not found", 404);
+    storyTier = txState.storyTier;
+    rows = [...txState.questRows.values()];
+    flags = txState.flags;
+    disclosureRows = await db.query.storyDisclosures.findMany({
+      where: eq(storyDisclosures.userId, userId),
+    });
+  } else {
+    const user = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { storyTier: true },
+    });
+    if (!user) throw new InventoryError("User not found", 404);
+    const [fetchedRows, flagRows, fetchedDisclosures] = await Promise.all([
+      db.query.questProgresses.findMany({
+        where: eq(questProgresses.userId, userId),
+      }),
+      db.query.storyFlags.findMany({ where: eq(storyFlags.userId, userId) }),
+      db.query.storyDisclosures.findMany({
+        where: eq(storyDisclosures.userId, userId),
+      }),
+    ]);
+    storyTier = user.storyTier;
+    rows = fetchedRows;
+    flags = new Map(flagRows.map((row) => [row.key, row.value]));
+    disclosureRows = fetchedDisclosures;
+  }
+  const byQuestId = txState
+    ? txState.questRows
+    : new Map(rows.map((row) => [row.questId, row]));
   const unlockState = {
     inRaid: false,
-    flags: new Map(flagRows.map((row) => [row.key, row.value])),
+    flags,
     quests: new Map(
       rows.map((row) => [
         row.questId,
         {
           status: row.status,
-          outcome: row.outcome ?? (row.status === "COMPLETE" ? "COMPLETE" : null),
+          outcome:
+            row.outcome ?? (row.status === "COMPLETE" ? "COMPLETE" : null),
           choices: new Set(row.choiceHistory.map((choice) => choice.choiceId)),
         },
       ]),
@@ -147,15 +189,20 @@ export async function journalView(db: DbOrTx, userId: string): Promise<JournalVi
   const visible = MISSION_CHAIN.filter(
     (def) => byQuestId.has(def.id) || isMissionUnlocked(def, unlockState),
   );
-  const missions = visible.map((def) => toJournalMissionItem(def, byQuestId.get(def.id)));
+  const missions = visible.map((def) =>
+    toJournalMissionItem(def, byQuestId.get(def.id)),
+  );
   const currentMission =
-    missions.find((item) => item.status !== "COMPLETE" && item.status !== "LOCKED") ??
+    missions.find(
+      (item) => item.status !== "COMPLETE" && item.status !== "LOCKED",
+    ) ??
     missions.at(-1) ??
     toJournalMissionItem(MISSION_CHAIN[0]!);
 
   const activeObjectives: JournalActiveObjective[] = visible.flatMap((def) => {
     const row = byQuestId.get(def.id);
-    if (!row || (row.status !== "ACTIVE" && row.status !== "RECOVERED")) return [];
+    if (!row || (row.status !== "ACTIVE" && row.status !== "RECOVERED"))
+      return [];
     const objective = objectiveOf(def, row);
     return [
       {
@@ -184,22 +231,32 @@ export async function journalView(db: DbOrTx, userId: string): Promise<JournalVi
     ];
   });
 
-  const story = disclosedStory(user.storyTier);
+  const story = disclosedStory(storyTier);
   const knownRecordIds = new Set(story.records.map((record) => record.id));
   const extraRecords = disclosureRows
     .filter((row) => row.kind === "RECORD" && !knownRecordIds.has(row.refId))
     .map((row) => getStoryRecordById(row.refId))
     .filter((record): record is NonNullable<typeof record> => !!record)
-    .map(({ id, title, content, minimumTier }) => ({ id, title, content, tier: minimumTier }));
+    .map(({ id, title, content, minimumTier }) => ({
+      id,
+      title,
+      content,
+      tier: minimumTier,
+    }));
   const knownContactIds = new Set(story.contacts.map((contact) => contact.id));
   const extraContacts = disclosureRows
     .filter((row) => row.kind === "CONTACT" && !knownContactIds.has(row.refId))
     .map((row) => getStoryContactById(row.refId))
     .filter((contact): contact is NonNullable<typeof contact> => !!contact)
-    .map(({ id, name, role, affiliation }) => ({ id, name, role, affiliation }));
+    .map(({ id, name, role, affiliation }) => ({
+      id,
+      name,
+      role,
+      affiliation,
+    }));
 
   return {
-    storyTier: user.storyTier,
+    storyTier,
     mission: currentMission,
     missions,
     activeObjectives,
@@ -212,7 +269,11 @@ export async function journalView(db: DbOrTx, userId: string): Promise<JournalVi
 // ---------------------------------------------------------------------------
 // 대화 API
 
-export async function getQuestDialogue(db: Database, userId: string, questId: string) {
+export async function getQuestDialogue(
+  db: Database,
+  userId: string,
+  questId: string,
+) {
   return getDialogueInTx(db, userId, questId);
 }
 
@@ -223,8 +284,13 @@ export async function advanceQuestDialogue(
   input: AdvanceQuestDialogueRequest,
 ) {
   return withInventoryTransaction(db, async (tx) => {
-    const result = await advanceDialogueInTx(tx, userId, questId, input);
-    return { ...result, journal: await journalView(tx, userId) };
+    const { txState, ...result } = await advanceDialogueWithStateInTx(
+      tx,
+      userId,
+      questId,
+      input,
+    );
+    return { ...result, journal: await journalView(tx, userId, txState) };
   });
 }
 
@@ -244,19 +310,15 @@ export async function markQuestDialogueRead(
 // ---------------------------------------------------------------------------
 // 호환 래퍼(기존 수락·보고 API)
 
-function chainOrderedRows(rows: QuestProgress[]) {
-  return new Map(rows.map((row) => [row.questId, row]));
-}
-
-async function resolveMissionToAccept(tx: TransactionClient, userId: string, questId?: string) {
+function resolveMissionToAccept(
+  byQuestId: ReadonlyMap<string, QuestProgress>,
+  questId?: string,
+) {
   if (questId) {
     const def = getMissionDefinitionById(questId);
     if (!def) throw new InventoryError("Unknown mission", 404);
     return def;
   }
-  const byQuestId = chainOrderedRows(
-    await tx.query.questProgresses.findMany({ where: eq(questProgresses.userId, userId) }),
-  );
   return (
     MISSION_CHAIN.find((def) => {
       const status = byQuestId.get(def.id)?.status;
@@ -265,25 +327,54 @@ async function resolveMissionToAccept(tx: TransactionClient, userId: string, que
   );
 }
 
-export async function acceptMission(db: Database, userId: string, questId?: string) {
+export async function acceptMission(
+  db: Database,
+  userId: string,
+  questId?: string,
+) {
+  if (questId && !getMissionDefinitionById(questId)) {
+    throw new InventoryError("Unknown mission", 404);
+  }
   return withInventoryTransaction(db, async (tx) => {
     await requireUserAtBase(tx, userId);
-    const def = await resolveMissionToAccept(tx, userId, questId);
-    const context = await currentPlayContext(tx, userId);
-    const w = await loadWorking(tx, userId, def, context, { create: true });
-    if (!w) throw new InventoryError("Previous mission must be completed first", 409);
+    const txState = await loadDialogueTxContext(tx, userId);
+    const def = resolveMissionToAccept(txState.questRows, questId);
+    const context: PlayContext = { kind: "BASE", raidId: null };
+    const w = await loadWorking(
+      tx,
+      userId,
+      def,
+      context,
+      { create: true },
+      txState,
+    );
+    if (!w)
+      throw new InventoryError("Previous mission must be completed first", 409);
     // 제안 대화의 질문 선택지를 거쳐 수락 선택지까지 진행한다(목표가 여럿이면 첫 목표).
     for (let step = 0; step < 20 && w.row.status === "OFFERED"; step++) {
-      const accepted = await performDefaultChoice(tx, userId, w, context, (choice) =>
-        (choice.effects ?? []).some((effect) => effect.type === "ACCEPT_OBJECTIVE"),
+      const accepted = await performDefaultChoice(
+        tx,
+        userId,
+        w,
+        context,
+        (choice) =>
+          (choice.effects ?? []).some(
+            (effect) => effect.type === "ACCEPT_OBJECTIVE",
+          ),
+        txState,
       );
       if (accepted) break;
-      const moved = await performDefaultChoice(tx, userId, w, context, (choice) =>
-        choiceReachesAccept(def.dialogue, choice),
+      const moved = await performDefaultChoice(
+        tx,
+        userId,
+        w,
+        context,
+        (choice) => choiceReachesAccept(def.dialogue, choice),
+        txState,
       );
       if (!moved) break;
     }
-    return journalView(tx, userId);
+    return journalView(tx, userId, txState);
   });
 }
 
@@ -291,38 +382,58 @@ export async function acceptFirstMission(db: Database, userId: string) {
   return acceptMission(db, userId, firstMission.id);
 }
 
-async function resolveMissionToReport(tx: TransactionClient, userId: string, questId?: string) {
+function resolveMissionToReport(
+  byQuestId: ReadonlyMap<string, QuestProgress>,
+  questId?: string,
+) {
   if (questId) {
     const def = getMissionDefinitionById(questId);
     if (!def) throw new InventoryError("Unknown mission", 404);
     return def;
   }
-  const byQuestId = chainOrderedRows(
-    await tx.query.questProgresses.findMany({ where: eq(questProgresses.userId, userId) }),
-  );
   return (
     MISSION_CHAIN.find((def) => byQuestId.get(def.id)?.status === "READY") ??
     MISSION_CHAIN.find((def) => {
       const status = byQuestId.get(def.id)?.status;
-      return status !== undefined && status !== "COMPLETE" && status !== "LOCKED";
+      return (
+        status !== undefined && status !== "COMPLETE" && status !== "LOCKED"
+      );
     }) ??
     MISSION_CHAIN[0]!
   );
 }
 
-export async function reportMission(db: Database, userId: string, questId?: string) {
+export async function reportMission(
+  db: Database,
+  userId: string,
+  questId?: string,
+) {
+  if (questId && !getMissionDefinitionById(questId)) {
+    throw new InventoryError("Unknown mission", 404);
+  }
   return withInventoryTransaction(db, async (tx) => {
     await requireUserAtBase(tx, userId);
-    const def = await resolveMissionToReport(tx, userId, questId);
-    const context = await currentPlayContext(tx, userId);
-    const w = await loadWorking(tx, userId, def, context, { create: false });
-    if (w?.row.status === "COMPLETE") return journalView(tx, userId);
+    const txState = await loadDialogueTxContext(tx, userId);
+    const def = resolveMissionToReport(txState.questRows, questId);
+    const context: PlayContext = { kind: "BASE", raidId: null };
+    const w = await loadWorking(
+      tx,
+      userId,
+      def,
+      context,
+      { create: false },
+      txState,
+    );
+    if (w?.row.status === "COMPLETE") return journalView(tx, userId, txState);
     const reported =
       w?.row.status === "READY" &&
-      (await performDefaultChoice(tx, userId, w, context, () => true));
+      (await performDefaultChoice(tx, userId, w, context, () => true, txState));
     if (!reported)
-      throw new InventoryError("Recover the record and extract before reporting", 409);
-    return journalView(tx, userId);
+      throw new InventoryError(
+        "Recover the record and extract before reporting",
+        409,
+      );
+    return journalView(tx, userId, txState);
   });
 }
 

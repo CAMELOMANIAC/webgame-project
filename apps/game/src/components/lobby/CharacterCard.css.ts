@@ -64,8 +64,10 @@ export const portraitWrap = style({
   pointerEvents: "none",
   overflow: "hidden",
   // 카드 좌측 텍스트 영역과의 경계에만 부드러운 좌측 페이드 마스크를 적용
-  WebkitMaskImage: "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 40%, #000 42%)",
-  maskImage: "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 40%, #000 42%)",
+  WebkitMaskImage:
+    "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 40%, #000 42%)",
+  maskImage:
+    "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 40%, #000 42%)",
 });
 
 export const portraitImage = recipe({
@@ -124,13 +126,13 @@ export const hpNumber = style({
 export const hpMax = style({
   fontSize: "13px",
   fontWeight: 600,
-  color: "rgba(9, 9, 11, 0.45)",
+  color: "rgba(9, 9, 11, 0.6)",
 });
 
 export const hpUnit = style({
   fontSize: vars.fontSize.micro,
   fontWeight: 700,
-  color: "rgba(9, 9, 11, 0.5)",
+  color: "rgba(9, 9, 11, 0.6)",
   letterSpacing: "0.04em",
 });
 

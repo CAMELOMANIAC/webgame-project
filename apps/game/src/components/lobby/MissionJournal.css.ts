@@ -332,7 +332,7 @@ export const npcPreview = recipe({
     emphasis: {
       unread: { color: vars.text.primary },
       normal: { color: vars.text.secondary },
-      idle: { color: vars.text.disabled },
+      idle: { color: vars.text.muted },
     },
   },
 });
