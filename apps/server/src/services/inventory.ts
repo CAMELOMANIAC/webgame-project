@@ -200,14 +200,16 @@ export function countItems(
 }
 
 async function readInventorySnapshot(tx: Tx, characterId: string) {
-  const equipment = await tx.query.characterWeapons.findMany({
-    where: eq(characterWeapons.characterId, characterId),
-    with: { weaponMaster: true },
-  });
-  const inventory = await tx.query.raidInventoryItems.findMany({
-    where: eq(raidInventoryItems.characterId, characterId),
-    with: { weaponMaster: true },
-  });
+  const [equipment, inventory] = await Promise.all([
+    tx.query.characterWeapons.findMany({
+      where: eq(characterWeapons.characterId, characterId),
+      with: { weaponMaster: true },
+    }),
+    tx.query.raidInventoryItems.findMany({
+      where: eq(raidInventoryItems.characterId, characterId),
+      with: { weaponMaster: true },
+    }),
+  ]);
   const weight =
     equipment.reduce((sum, item) => sum + item.weaponMaster.weight, 0) +
     inventory.reduce(
@@ -418,15 +420,12 @@ export async function syncLoadoutWithStashInTransaction(
       .values(data.inventory.map((item) => ({ ...item, characterId })));
   }
 
-  for (const [weaponMasterId, nextQty] of changedStashQuantities) {
-    await writeStashQuantity(
-      tx,
-      userId,
-      weaponMasterId,
-      stashRowsByWeapon.get(weaponMasterId) ?? [],
-      nextQty,
-    );
-  }
+  await writeStashQuantities(
+    tx,
+    userId,
+    changedStashQuantities,
+    stashRowsByWeapon,
+  );
 
   const snapshot = await updateInventorySnapshot(tx, character);
   return {
@@ -436,6 +435,117 @@ export async function syncLoadoutWithStashInTransaction(
   };
 }
 
+const MAX_ITEM_QUANTITY = 2147483647;
+
+export interface StashMergeEntry {
+  weaponMasterId: string;
+  quantity: number;
+}
+
+export interface BackpackInsertEntry {
+  weaponMasterId: string;
+  quantity?: number;
+}
+
+function sortByIdAsc<T extends { id: string }>(rows: readonly T[]): T[] {
+  if (rows.length <= 1) return [...rows];
+  return [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+export async function writeStashQuantities(
+  tx: DbOrTx,
+  userId: string,
+  quantitiesByWeapon: ReadonlyMap<string, number>,
+  prefetchedRowsByWeapon?: ReadonlyMap<string, StashItem[]>,
+) {
+  if (quantitiesByWeapon.size === 0) return;
+
+  for (const quantity of quantitiesByWeapon.values()) {
+    if (
+      !Number.isSafeInteger(quantity) ||
+      quantity < 0 ||
+      quantity > MAX_ITEM_QUANTITY
+    ) {
+      throw new InventoryError("Invalid stash quantity");
+    }
+  }
+
+  let rowsByWeapon: ReadonlyMap<string, StashItem[]>;
+  if (prefetchedRowsByWeapon) {
+    rowsByWeapon = prefetchedRowsByWeapon;
+  } else {
+    const weaponMasterIds = [...quantitiesByWeapon.keys()];
+    const existingRows = await tx.query.stashItems.findMany({
+      where: and(
+        eq(stashItems.userId, userId),
+        inArray(stashItems.weaponMasterId, weaponMasterIds),
+      ),
+      orderBy: [asc(stashItems.id)],
+    });
+    const grouped = new Map<string, StashItem[]>();
+    for (const row of existingRows) {
+      const list = grouped.get(row.weaponMasterId);
+      if (list) list.push(row);
+      else grouped.set(row.weaponMasterId, [row]);
+    }
+    rowsByWeapon = grouped;
+  }
+
+  const updates: { id: string; quantity: number }[] = [];
+  const inserts: {
+    userId: string;
+    weaponMasterId: string;
+    quantity: number;
+  }[] = [];
+  const idsToDelete: string[] = [];
+
+  for (const [weaponMasterId, quantity] of quantitiesByWeapon) {
+    const rows = sortByIdAsc(rowsByWeapon.get(weaponMasterId) ?? []);
+    const first = rows[0];
+    if (quantity === 0) {
+      for (const row of rows) idsToDelete.push(row.id);
+    } else if (first) {
+      updates.push({ id: first.id, quantity });
+      for (const dup of rows.slice(1)) idsToDelete.push(dup.id);
+    } else {
+      inserts.push({ userId, weaponMasterId, quantity });
+    }
+  }
+
+  if (updates.length === 1) {
+    const only = updates[0]!;
+    await tx
+      .update(stashItems)
+      .set({ quantity: only.quantity })
+      .where(eq(stashItems.id, only.id));
+  } else if (updates.length > 1) {
+    const caseChunks = [sql`CASE ${stashItems.id}`];
+    for (const entry of updates) {
+      caseChunks.push(sql`WHEN ${entry.id} THEN ${entry.quantity}::integer`);
+    }
+    caseChunks.push(sql`END`);
+    await tx
+      .update(stashItems)
+      .set({ quantity: sql.join(caseChunks, sql` `) })
+      .where(
+        inArray(
+          stashItems.id,
+          updates.map((entry) => entry.id),
+        ),
+      );
+  }
+
+  if (inserts.length === 1) {
+    await tx.insert(stashItems).values(inserts[0]!);
+  } else if (inserts.length > 1) {
+    await tx.insert(stashItems).values(inserts);
+  }
+
+  if (idsToDelete.length > 0) {
+    await tx.delete(stashItems).where(inArray(stashItems.id, idsToDelete));
+  }
+}
+
 async function writeStashQuantity(
   tx: DbOrTx,
   userId: string,
@@ -443,35 +553,65 @@ async function writeStashQuantity(
   rows: StashItem[],
   quantity: number,
 ) {
-  if (
-    !Number.isSafeInteger(quantity) ||
-    quantity < 0 ||
-    quantity > 2147483647
-  ) {
-    throw new InventoryError("Invalid stash quantity");
-  }
-  const first = rows[0];
-  if (quantity === 0) {
-    await tx
-      .delete(stashItems)
-      .where(
-        and(
-          eq(stashItems.userId, userId),
-          eq(stashItems.weaponMasterId, weaponMasterId),
-        ),
-      );
-  } else if (first) {
-    await tx
-      .update(stashItems)
-      .set({ quantity })
-      .where(eq(stashItems.id, first.id));
-    const duplicateIds = rows.slice(1).map((row) => row.id);
-    if (duplicateIds.length > 0) {
-      await tx.delete(stashItems).where(inArray(stashItems.id, duplicateIds));
+  await writeStashQuantities(
+    tx,
+    userId,
+    new Map([[weaponMasterId, quantity]]),
+    new Map([[weaponMasterId, rows]]),
+  );
+}
+
+export async function mergeManyIntoStash(
+  tx: DbOrTx,
+  userId: string,
+  entries: readonly StashMergeEntry[],
+) {
+  if (entries.length === 0) return;
+
+  const deltas = new Map<string, number>();
+  for (const entry of entries) {
+    if (
+      !Number.isSafeInteger(entry.quantity) ||
+      entry.quantity <= 0 ||
+      entry.quantity > MAX_ITEM_QUANTITY
+    ) {
+      throw new InventoryError("Invalid stash quantity");
     }
-  } else {
-    await tx.insert(stashItems).values({ userId, weaponMasterId, quantity });
+    const nextDelta = (deltas.get(entry.weaponMasterId) ?? 0) + entry.quantity;
+    if (!Number.isSafeInteger(nextDelta) || nextDelta > MAX_ITEM_QUANTITY) {
+      throw new InventoryError("Invalid stash quantity");
+    }
+    deltas.set(entry.weaponMasterId, nextDelta);
   }
+
+  const weaponMasterIds = [...deltas.keys()];
+  const existingRows = await tx.query.stashItems.findMany({
+    where: and(
+      eq(stashItems.userId, userId),
+      inArray(stashItems.weaponMasterId, weaponMasterIds),
+    ),
+    orderBy: [asc(stashItems.id)],
+  });
+
+  const rowsByWeapon = new Map<string, StashItem[]>();
+  for (const row of existingRows) {
+    const list = rowsByWeapon.get(row.weaponMasterId);
+    if (list) list.push(row);
+    else rowsByWeapon.set(row.weaponMasterId, [row]);
+  }
+
+  const existingCounts = countItems([], existingRows);
+  const nextQuantities = new Map<string, number>();
+  for (const [weaponMasterId, delta] of deltas) {
+    const existing = existingCounts.get(weaponMasterId) ?? 0;
+    const total = existing + delta;
+    if (!Number.isSafeInteger(total) || total > MAX_ITEM_QUANTITY) {
+      throw new InventoryError("Invalid stash quantity");
+    }
+    nextQuantities.set(weaponMasterId, total);
+  }
+
+  await writeStashQuantities(tx, userId, nextQuantities, rowsByWeapon);
 }
 
 export async function mergeIntoStash(
@@ -480,21 +620,7 @@ export async function mergeIntoStash(
   weaponMasterId: string,
   quantity: number,
 ) {
-  const rows = await tx.query.stashItems.findMany({
-    where: and(
-      eq(stashItems.userId, userId),
-      eq(stashItems.weaponMasterId, weaponMasterId),
-    ),
-    orderBy: [asc(stashItems.id)],
-  });
-  const existing = countItems([], rows).get(weaponMasterId) ?? 0;
-  await writeStashQuantity(
-    tx,
-    userId,
-    weaponMasterId,
-    rows,
-    existing + quantity,
-  );
+  await mergeManyIntoStash(tx, userId, [{ weaponMasterId, quantity }]);
 }
 
 async function assertNoActiveRaid(
@@ -608,11 +734,13 @@ export async function unequipAllEquipment(
         .delete(characterWeapons)
         .where(eq(characterWeapons.characterId, characterId));
       const counts = countItems(equipped, []);
-      for (const [weaponMasterId, quantity] of [...counts.entries()].sort(
-        ([a], [b]) => a.localeCompare(b),
-      )) {
-        await mergeIntoStash(tx, character.userId, weaponMasterId, quantity);
-      }
+      await mergeManyIntoStash(
+        tx,
+        character.userId,
+        [...counts.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([weaponMasterId, quantity]) => ({ weaponMasterId, quantity })),
+      );
     }
 
     return {
@@ -681,26 +809,59 @@ export async function unequipOtherCharactersEquipment(
         }
       }
 
-      for (const [weaponMasterId, delta] of [...grouped.entries()].sort(
-        ([a], [b]) => a.localeCompare(b),
-      )) {
-        await mergeIntoStash(
-          tx,
-          keepCharacter.userId,
+      const sortedDeltas = [...grouped.entries()].sort(([a], [b]) =>
+        a.localeCompare(b),
+      );
+      await mergeManyIntoStash(
+        tx,
+        keepCharacter.userId,
+        sortedDeltas.map(([weaponMasterId, delta]) => ({
           weaponMasterId,
-          delta.quantity,
-        );
+          quantity: delta.quantity,
+        })),
+      );
+      for (const [, delta] of sortedDeltas) {
         recoveredItems.push(delta);
       }
 
-      for (const otherId of [...affectedCharacterIds].sort()) {
-        const weight = await calculateInventoryWeight(tx, otherId);
+      const sortedAffectedIds = [...affectedCharacterIds].sort();
+      const affectedInventory = await tx.query.raidInventoryItems.findMany({
+        where: inArray(raidInventoryItems.characterId, sortedAffectedIds),
+        with: { weaponMaster: true },
+      });
+      const weightByCharacter = new Map<string, number>();
+      for (const item of affectedInventory) {
+        weightByCharacter.set(
+          item.characterId,
+          (weightByCharacter.get(item.characterId) ?? 0) +
+            item.weaponMaster.weight * item.quantity,
+        );
+      }
+
+      const characterWeightUpdates = sortedAffectedIds.map((characterId) => ({
+        characterId,
+        weight: weightByCharacter.get(characterId) ?? 0,
+      }));
+      if (characterWeightUpdates.length === 1) {
+        const only = characterWeightUpdates[0]!;
         await tx
           .update(characters)
-          .set({ weight })
-          .where(eq(characters.id, otherId));
-        unequippedCharacters.push({ characterId: otherId, weight });
+          .set({ weight: only.weight })
+          .where(eq(characters.id, only.characterId));
+      } else if (characterWeightUpdates.length > 1) {
+        const caseChunks = [sql`CASE ${characters.id}`];
+        for (const entry of characterWeightUpdates) {
+          caseChunks.push(
+            sql`WHEN ${entry.characterId} THEN ${entry.weight}::integer`,
+          );
+        }
+        caseChunks.push(sql`END`);
+        await tx
+          .update(characters)
+          .set({ weight: sql.join(caseChunks, sql` `) })
+          .where(inArray(characters.id, sortedAffectedIds));
       }
+      unequippedCharacters.push(...characterWeightUpdates);
     }
 
     return {
@@ -712,36 +873,109 @@ export async function unequipOtherCharactersEquipment(
   });
 }
 
+export async function putManyInBackpack(
+  tx: Tx,
+  characterId: string,
+  entries: readonly BackpackInsertEntry[],
+) {
+  if (entries.length === 0) return;
+
+  const incoming = new Map<string, number>();
+  for (const entry of entries) {
+    const qty = entry.quantity ?? 1;
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > MAX_ITEM_QUANTITY) {
+      throw new InventoryError("Invalid item quantity");
+    }
+    const nextQty = (incoming.get(entry.weaponMasterId) ?? 0) + qty;
+    if (!Number.isSafeInteger(nextQty) || nextQty > MAX_ITEM_QUANTITY) {
+      throw new InventoryError("Invalid item quantity");
+    }
+    incoming.set(entry.weaponMasterId, nextQty);
+  }
+
+  const items = await tx.query.raidInventoryItems.findMany({
+    where: eq(raidInventoryItems.characterId, characterId),
+    orderBy: [asc(raidInventoryItems.slotIndex)],
+  });
+
+  const existingStackByWeapon = new Map<string, (typeof items)[number]>();
+  for (const item of items) {
+    if (!existingStackByWeapon.has(item.weaponMasterId)) {
+      existingStackByWeapon.set(item.weaponMasterId, item);
+    }
+  }
+
+  const occupiedSlots = items.map((item) => item.slotIndex);
+  const updates: { id: string; nextQuantity: number }[] = [];
+  const inserts: {
+    characterId: string;
+    weaponMasterId: string;
+    slotIndex: number;
+    quantity: number;
+  }[] = [];
+
+  for (const [weaponMasterId, delta] of incoming) {
+    const stack = existingStackByWeapon.get(weaponMasterId);
+    if (stack) {
+      const nextQuantity = stack.quantity + delta;
+      if (
+        !Number.isSafeInteger(nextQuantity) ||
+        nextQuantity > MAX_ITEM_QUANTITY
+      ) {
+        throw new InventoryError("Invalid item quantity");
+      }
+      updates.push({ id: stack.id, nextQuantity });
+    } else {
+      const slotIndex = findNextAvailableBackpackSlotIndex(occupiedSlots);
+      occupiedSlots.push(slotIndex);
+      inserts.push({
+        characterId,
+        weaponMasterId,
+        slotIndex,
+        quantity: delta,
+      });
+    }
+  }
+
+  if (updates.length === 1) {
+    const only = updates[0]!;
+    await tx
+      .update(raidInventoryItems)
+      .set({ quantity: only.nextQuantity })
+      .where(eq(raidInventoryItems.id, only.id));
+  } else if (updates.length > 1) {
+    const caseChunks = [sql`CASE ${raidInventoryItems.id}`];
+    for (const entry of updates) {
+      caseChunks.push(
+        sql`WHEN ${entry.id} THEN ${entry.nextQuantity}::integer`,
+      );
+    }
+    caseChunks.push(sql`END`);
+    await tx
+      .update(raidInventoryItems)
+      .set({ quantity: sql.join(caseChunks, sql` `) })
+      .where(
+        inArray(
+          raidInventoryItems.id,
+          updates.map((entry) => entry.id),
+        ),
+      );
+  }
+
+  if (inserts.length === 1) {
+    await tx.insert(raidInventoryItems).values(inserts[0]!);
+  } else if (inserts.length > 1) {
+    await tx.insert(raidInventoryItems).values(inserts);
+  }
+}
+
 export async function putInBackpack(
   tx: Tx,
   characterId: string,
   weaponMasterId: string,
   quantity = 1,
 ) {
-  if (!Number.isInteger(quantity) || quantity <= 0) {
-    throw new InventoryError("Invalid item quantity");
-  }
-  const items = await tx.query.raidInventoryItems.findMany({
-    where: eq(raidInventoryItems.characterId, characterId),
-    orderBy: [asc(raidInventoryItems.slotIndex)],
-  });
-  const stack = items.find((item) => item.weaponMasterId === weaponMasterId);
-  if (stack) {
-    await tx
-      .update(raidInventoryItems)
-      .set({ quantity: sql`${raidInventoryItems.quantity} + ${quantity}` })
-      .where(eq(raidInventoryItems.id, stack.id));
-    return;
-  }
-  const slotIndex = findNextAvailableBackpackSlotIndex(
-    items.map((item) => item.slotIndex),
-  );
-  await tx.insert(raidInventoryItems).values({
-    characterId,
-    weaponMasterId,
-    slotIndex,
-    quantity,
-  });
+  await putManyInBackpack(tx, characterId, [{ weaponMasterId, quantity }]);
 }
 
 export async function equipItem(
