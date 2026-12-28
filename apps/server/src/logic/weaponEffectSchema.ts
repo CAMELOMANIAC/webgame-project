@@ -92,6 +92,9 @@ export const ConsumableEffectSchema = z.object({
           amount: z.number().int().positive(),
         })
         .optional(),
+      startingShieldBonus: z.number().int().positive().optional(),
+      summonDamageBonus: z.number().int().positive().optional(),
+      statusBonusStacks: z.number().int().positive().optional(),
     })
     .optional(),
 });

@@ -423,6 +423,7 @@ export function simulateBattle(
       maxWeight: player.maxWeight,
     });
     const maxHpBonus = buff?.maxHpBonus ?? 0;
+    const startingShieldBonus = buff?.startingShieldBonus ?? 0;
     const maxHp = player.maxHp + maxHpBonus;
     const hp = Math.min(maxHp, player.hp + maxHpBonus);
     const buildSimWeapon = (weapon: WeaponData): SimWeapon => {
@@ -513,7 +514,7 @@ export function simulateBattle(
       ...player,
       hp,
       maxHp,
-      shield: genePassives.startingShield,
+      shield: genePassives.startingShield + startingShieldBonus,
       statuses: {},
       geneCritChanceBonus: genePassives.critChanceBonus,
       geneSummonAliveMeleeBonus: genePassives.summonAliveMeleeBonus,
@@ -649,33 +650,39 @@ export function simulateBattle(
       fromReactive = false,
     ) => {
       if (stacks <= 0 || target.hp <= 0) return;
-      const totalStacks = (target.statuses[status] ?? 0) + stacks;
+      const source =
+        !fromReactive && sourceId
+          ? simPlayers.find(
+              (p) => p.id === sourceId && p.teamId !== target.teamId,
+            )
+          : undefined;
+      const foodStatusBonus =
+        source && (source.fatigue ?? 1) > 0
+          ? (source.activeFoodBuff?.statusBonusStacks ?? 0)
+          : 0;
+      const effectiveStacks = stacks + Math.max(0, foodStatusBonus);
+      const totalStacks = (target.statuses[status] ?? 0) + effectiveStacks;
       target.statuses[status] = totalStacks;
       emit({
         id: generateId(),
         type: "STATUS_APPLY",
         targetId: target.id,
         status,
-        stacks,
+        stacks: effectiveStacks,
         totalStacks,
         ...(sourceId ? { sourceId } : {}),
         ...(weaponIndex !== undefined ? { weaponIndex } : {}),
         timestamp: currentTick,
       });
-      if (!fromReactive && sourceId) {
-        const source = simPlayers.find(
-          (p) => p.id === sourceId && p.teamId !== target.teamId,
-        );
-        if (source) {
-          const sourceWeapon =
-            weaponIndex !== undefined ? source.weapons[weaponIndex] : undefined;
-          dispatchReactive(source, "STATUS_APPLY", {
-            sourceSlotIndex: weaponIndex,
-            sourceTags: sourceWeapon ? getWeaponTags(sourceWeapon) : undefined,
-            status,
-            target,
-          });
-        }
+      if (source) {
+        const sourceWeapon =
+          weaponIndex !== undefined ? source.weapons[weaponIndex] : undefined;
+        dispatchReactive(source, "STATUS_APPLY", {
+          sourceSlotIndex: weaponIndex,
+          sourceTags: sourceWeapon ? getWeaponTags(sourceWeapon) : undefined,
+          status,
+          target,
+        });
       }
     };
 
@@ -1506,6 +1513,15 @@ export function simulateBattle(
           ? Math.min(desiredCount, availableSlots)
           : 0;
 
+        const foodSummonDamageBonus =
+          (actor.fatigue ?? 1) > 0
+            ? (actor.activeFoodBuff?.summonDamageBonus ?? 0)
+            : 0;
+        const summonAttackDamage =
+          summonDef.damage > 0
+            ? summonDef.damage + Math.max(0, foodSummonDamageBonus)
+            : summonDef.damage;
+
         for (let i = 0; i < spawnCount; i++) {
           const summonId = `${actor.id}:summon:${summonDef.id}:${summonCounter++}`;
           const summonShield = Math.floor(
@@ -1515,7 +1531,7 @@ export function simulateBattle(
             {
               id: `${summonDef.id}-attack`,
               name: summonDef.name,
-              damage: summonDef.damage,
+              damage: summonAttackDamage,
               staminaCost: 0,
               cooldownTicks: summonDef.cooldownTicks,
               castTicks: 0,
