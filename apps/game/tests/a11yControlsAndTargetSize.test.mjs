@@ -12,6 +12,7 @@ const gameRoot = resolve(__dirname, "..");
 let viteServer;
 let themeCssMod;
 let combatLogCssMod;
+let combatUnitDetailModalCssMod;
 let fieldNavCssMod;
 
 before(async () => {
@@ -34,6 +35,9 @@ before(async () => {
   themeCssMod = await viteServer.ssrLoadModule("/src/styles/theme.css.ts");
   combatLogCssMod = await viteServer.ssrLoadModule(
     "/src/components/combat/CombatLog.css.ts",
+  );
+  combatUnitDetailModalCssMod = await viteServer.ssrLoadModule(
+    "/src/components/combat/CombatUnitDetailModal.css.ts",
   );
   fieldNavCssMod = await viteServer.ssrLoadModule(
     "/src/components/field/FieldNavTargetSection.css.ts",
@@ -62,9 +66,11 @@ describe("공용 24px 터치 타깃 크기 토큰 및 칩 스타일 회귀 검�
     assert.match(themeSource, /minHeight:\s*vars\.minTargetSize/);
   });
 
-  test("CombatLog의 speedButton과 enemyWeaponChip이 공용 minTargetSize 클래스를 포함한다", () => {
+  test("CombatLog의 speedButton과 CombatUnitDetailModal의 weaponChip이 공용 minTargetSize 클래스를 포함한다", () => {
     const speedClass = combatLogCssMod.speedButton({ active: false });
-    const weaponChipClass = combatLogCssMod.enemyWeaponChip({ state: "idle" });
+    const weaponChipClass = combatUnitDetailModalCssMod.weaponChip({
+      state: "idle",
+    });
 
     assert.ok(
       speedClass.includes(themeCssMod.minTargetSize),
@@ -72,7 +78,7 @@ describe("공용 24px 터치 타깃 크기 토큰 및 칩 스타일 회귀 검�
     );
     assert.ok(
       weaponChipClass.includes(themeCssMod.minTargetSize),
-      "enemyWeaponChip should include shared minTargetSize class",
+      "weaponChip should include shared minTargetSize class",
     );
   });
 

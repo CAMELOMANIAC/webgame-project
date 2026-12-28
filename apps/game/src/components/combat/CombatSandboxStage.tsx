@@ -22,12 +22,14 @@ import {
   combatForegroundSignalAtom,
   selectedCombatantIdAtom,
 } from "@/atoms/battleLayoutAtom";
+import { combatUnitsByIdAtom } from "@/atoms/combatProjectionAtom";
 import {
   battlePlaybackSpeedAtom,
   displayEventsAtom,
   processedEventsAtom,
 } from "@/atoms/globalAtom";
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
+import { CombatUnitDetailModal } from "@/components/combat/CombatUnitDetailModal";
 import { WebGLFallbackCard } from "@/components/common/WebGLFallbackCard";
 import { CombatScene3DController } from "@/utils/combat3d/combatSceneController";
 import {
@@ -180,6 +182,7 @@ export function CombatSandboxStage({
 
   const processedEvents = useAtomValue(processedEventsAtom);
   const displayEvents = useAtomValue(displayEventsAtom);
+  const unitsById = useAtomValue(combatUnitsByIdAtom);
   const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
   const [selectedUnitId, setSelectedUnitId] = useAtom(selectedCombatantIdAtom);
   const setForegroundSignal = useSetAtom(combatForegroundSignalAtom);
@@ -261,14 +264,12 @@ export function CombatSandboxStage({
     const ro = new ResizeObserver(handleResize);
     ro.observe(container);
 
-    const handleClick = (e: PointerEvent) => {
+    const handleClick = (e: MouseEvent) => {
       const rect = host.getBoundingClientRect();
       const picked = controller.pickUnitAt(e.clientX, e.clientY, rect, camera);
-      setSelectedUnitId((prev) =>
-        picked === null ? null : prev === picked ? null : picked,
-      );
+      setSelectedUnitId(picked);
     };
-    host.addEventListener("pointerdown", handleClick);
+    host.addEventListener("click", handleClick);
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -326,7 +327,7 @@ export function CombatSandboxStage({
         cancelAnimationFrame(rafId);
       }
       ro.disconnect();
-      host.removeEventListener("pointerdown", handleClick);
+      host.removeEventListener("click", handleClick);
       controller.dispose();
       controllerRef.current = null;
       cameraRef.current = null;
@@ -343,6 +344,7 @@ export function CombatSandboxStage({
       anchor: SANDBOX_ANCHOR,
       processedEvents,
       displayEvents,
+      unitsById,
       selectedUnitId,
       playbackSpeed,
     });
@@ -351,6 +353,7 @@ export function CombatSandboxStage({
     characterId,
     processedEvents,
     displayEvents,
+    unitsById,
     selectedUnitId,
     playbackSpeed,
     rendererEpoch,
@@ -364,6 +367,10 @@ export function CombatSandboxStage({
         playerHp={playerHp}
         playerMaxHp={playerMaxHp}
         bottomOffsetPx={24}
+      />
+      <CombatUnitDetailModal
+        isCombat={Boolean(battleLog)}
+        characterId={characterId}
       />
       {webglFault && (
         <WebGLFallbackCard

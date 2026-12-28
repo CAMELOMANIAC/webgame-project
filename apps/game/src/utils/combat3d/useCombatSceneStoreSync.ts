@@ -2,6 +2,7 @@ import type { BattleLog } from "@webgame/types";
 import { useStore } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
 
+import { combatUnitsByIdAtom } from "@/atoms/combatProjectionAtom";
 import { displayEventsAtom, processedEventsAtom } from "@/atoms/globalAtom";
 
 import type { CombatSceneSyncParams } from "./combatSceneController";
@@ -74,6 +75,7 @@ export function useCombatSceneStoreSync({
       anchor: latest.getAnchor(),
       processedEvents: store.get(processedEventsAtom),
       displayEvents: store.get(displayEventsAtom),
+      unitsById: store.get(combatUnitsByIdAtom),
       selectedUnitId: latest.selectedUnitId,
       playbackSpeed: latest.playbackSpeed,
     });
@@ -110,12 +112,14 @@ export function useCombatSceneStoreSync({
 
     const unsubProcessed = store.sub(processedEventsAtom, scheduleSync);
     const unsubDisplay = store.sub(displayEventsAtom, scheduleSync);
+    const unsubUnits = store.sub(combatUnitsByIdAtom, scheduleSync);
 
     return () => {
       disposed = true;
       pendingSyncRef.current = false;
       unsubProcessed();
       unsubDisplay();
+      unsubUnits();
     };
   }, [isSceneReady, store, syncFromStore]);
 }
