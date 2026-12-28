@@ -1,4 +1,4 @@
-import { createContainer, keyframes, style } from "@vanilla-extract/css";
+import { createContainer, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
 import { vars } from "@/styles/theme.css";
@@ -98,13 +98,6 @@ export const headerPortraitImage = style({
   objectPosition: "top center",
   display: "block",
   opacity: 0.34,
-});
-
-export const headerTop = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  marginBottom: "4px",
 });
 
 export const subTitle = style({
@@ -236,13 +229,6 @@ export const facilityTitle = style({
   color: vars.text.primary,
 });
 
-export const facilityRole = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  fontWeight: 500,
-  color: vars.text.secondary,
-});
-
 export const missionLink = style({
   display: "flex",
   alignItems: "center",
@@ -289,44 +275,6 @@ export const sectionPanel = style({
   padding: "16px",
 });
 
-export const sectionPanelContent = style({
-  position: "relative",
-  zIndex: 1,
-});
-
-export const sectionPortraitWrap = style({
-  position: "absolute",
-  top: 0,
-  right: 0,
-  bottom: 0,
-  width: "160px",
-  zIndex: 0,
-  pointerEvents: "none",
-  overflow: "hidden",
-  WebkitMaskImage:
-    "linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.78) 45%, rgba(0, 0, 0, 1) 100%)",
-  maskImage:
-    "linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.78) 45%, rgba(0, 0, 0, 1) 100%)",
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      inset: 0,
-      background:
-        "linear-gradient(180deg, rgba(14, 15, 18, 0.15) 0%, rgba(14, 15, 18, 0.55) 100%)",
-    },
-  },
-});
-
-export const sectionPortraitImage = style({
-  width: "100%",
-  height: "100%",
-  objectFit: "cover",
-  objectPosition: "top center",
-  display: "block",
-  opacity: 0.32,
-});
-
 export const sectionHeader = style({
   fontSize: "14px",
   fontWeight: 600,
@@ -351,12 +299,6 @@ export const itemGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 104px), 1fr))",
   gap: "8px",
-});
-
-export const slotActions = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "4px",
 });
 
 export const smallAction = style({
@@ -392,45 +334,11 @@ export const itemName = style({
   WebkitBoxOrient: "vertical",
 });
 
-export const itemDetails = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  color: vars.text.secondary,
-  fontVariantNumeric: "tabular-nums",
-});
-
 export const quantityBadge = style({
   fontFamily: vars.font.mono,
   fontSize: "11px",
   color: vars.color.positive,
   fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const emptySlot = style({
-  border: "1px solid rgba(255, 255, 255, 0.06)",
-  background: vars.surface.low,
-  borderRadius: "6px",
-  minHeight: "78px",
-  width: "100%",
-  padding: "10px",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-start",
-  justifyContent: "space-between",
-});
-
-export const emptySlotCode = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  color: vars.text.muted,
-});
-
-export const emptySlotIndex = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  fontWeight: 500,
-  color: vars.text.muted,
   fontVariantNumeric: "tabular-nums",
 });
 
@@ -440,38 +348,6 @@ export const emptyMessage = style({
   fontSize: "12px",
   color: vars.text.muted,
   padding: "24px 0",
-});
-
-export const loadingContainer = style({
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  width: "100%",
-  height: "60vh",
-});
-
-export const loadingText = style({
-  fontFamily: vars.font.mono,
-  fontSize: "12px",
-  fontWeight: 500,
-  color: vars.text.secondary,
-  marginTop: "16px",
-});
-
-const spinKeyframes = keyframes({
-  to: {
-    transform: "rotate(360deg)",
-  },
-});
-
-export const loadingSpinner = style({
-  width: "28px",
-  height: "28px",
-  border: "2px solid rgba(255, 255, 255, 0.12)",
-  borderTopColor: vars.text.primary,
-  borderRadius: "50%",
-  animation: `${spinKeyframes} 0.9s linear infinite`,
 });
 
 export const scrollPage = style({

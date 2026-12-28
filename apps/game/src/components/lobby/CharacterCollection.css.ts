@@ -436,20 +436,3 @@ export const portraitImage = recipe({
     state: "idle",
   },
 });
-
-export const variantButton = style({
-  padding: "8px 12px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  borderRadius: vars.radius.control,
-  backgroundColor: vars.surface.high,
-  color: vars.text.primary,
-  fontSize: "12px",
-  fontWeight: 500,
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": {
-      opacity: 0.45,
-      cursor: "default",
-    },
-  },
-});
