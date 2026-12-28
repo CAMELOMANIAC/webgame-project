@@ -2441,10 +2441,15 @@ const MapGraphCanvas = ({
         handles.buildings.markDimmed(buildingIds);
         requestRender();
       },
-      onReveal: (buildingId) => {
-        visibleDiscoveredIdsRef.current.add(buildingId);
-        handles.buildings.markDiscovered(buildingId);
-        handles.buildings.triggerRevealPing(buildingId, performance.now());
+      onRevealBatch: (buildingIds) => {
+        for (const id of buildingIds) {
+          visibleDiscoveredIdsRef.current.add(id);
+        }
+        handles.buildings.markDiscoveredBatch(buildingIds);
+        const nowMs = performance.now();
+        for (const id of buildingIds) {
+          handles.buildings.triggerRevealPing(id, nowMs);
+        }
         requestRender();
       },
       onComplete: () => {
