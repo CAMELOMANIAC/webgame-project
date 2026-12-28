@@ -31,8 +31,15 @@ export const MAX_RAMP_STACKS = 20;
 export const MAX_RAMP_BONUS = 200;
 export const LOW_HP_TARGET_RATIO = 0.25;
 export const DEFAULT_MAIN_AGGRO_WEIGHT = 1.0;
-export const DEFAULT_SUMMON_AGGRO_WEIGHT = 0.65;
-const AGGRO_WEIGHT_SCORE_SCALE = 20;
+export const DEFAULT_SUMMON_AGGRO_WEIGHT = 0.85;
+const AGGRO_WEIGHT_SCORE_SCALE = 15;
+export const MAX_JAM_FROZEN_SLOTS = 1;
+export const INTERRUPT_STAMINA_REFUND_RATIO = 0.5;
+export const INTERRUPT_IMMUNITY_TICKS = 6;
+export const HASTE_OVERFLOW_DAMAGE_PER_TICK = 2;
+export const MAX_HASTE_OVERFLOW_DAMAGE_BONUS = 6;
+export const HASTE_OVERFLOW_CRIT_PER_TICK = 0.08;
+export const MAX_HASTE_OVERFLOW_CRIT_BONUS = 0.24;
 
 interface SimulationOptions {
   retreat?: {
@@ -48,6 +55,8 @@ interface SimulationOptions {
 interface SimWeapon extends WeaponData {
   currentCooldown: number;
   castingTicksRemaining: number;
+  castStaminaPaid: number;
+  interruptImmuneUntilTick: number;
   isTriggered: boolean;
   activationCount: number;
   reactiveCounter: number;
@@ -59,6 +68,36 @@ interface SimWeapon extends WeaponData {
   rampStacks: number;
   rampDamageBonus: number;
   rampShieldBonus: number;
+}
+
+function applyHasteToWeapon(targetWeapon: SimWeapon, hasteTicks: number): void {
+  if (hasteTicks <= 0) return;
+  let used = 0;
+  let overflow = 0;
+  if (targetWeapon.castingTicksRemaining > 0) {
+    const reducible = Math.max(0, targetWeapon.castingTicksRemaining - 1);
+    used = Math.min(reducible, hasteTicks);
+    targetWeapon.castingTicksRemaining -= used;
+    overflow = hasteTicks - used;
+  } else {
+    used = Math.min(targetWeapon.currentCooldown, hasteTicks);
+    targetWeapon.currentCooldown -= used;
+    overflow = hasteTicks - used;
+  }
+  if (
+    overflow > 0 &&
+    targetWeapon.damage > 0 &&
+    targetWeapon.activationCount > 0
+  ) {
+    targetWeapon.pendingDamageBonus += Math.min(
+      MAX_HASTE_OVERFLOW_DAMAGE_BONUS,
+      overflow * HASTE_OVERFLOW_DAMAGE_PER_TICK,
+    );
+    targetWeapon.pendingCritBonus = Math.min(
+      targetWeapon.pendingCritBonus + MAX_HASTE_OVERFLOW_CRIT_BONUS,
+      targetWeapon.pendingCritBonus + overflow * HASTE_OVERFLOW_CRIT_PER_TICK,
+    );
+  }
 }
 
 function upsertSlotModifier(
@@ -395,7 +434,7 @@ function findTarget(
     .map((enemy) => {
       const hpRatio = getSafeHpRatio(enemy);
       let score =
-        100 + (hpRatio <= LOW_HP_TARGET_RATIO ? 50 : 0) + (1 - hpRatio) * 30;
+        100 + (hpRatio <= LOW_HP_TARGET_RATIO ? 50 : 0) + (1 - hpRatio) * 10;
       if (weapon.strategy === "WEAKEST") score += (1 - hpRatio) * 50;
       if (weapon.strategy === "STRONGEST") score += hpRatio * 50;
       score += (getAggroWeight(enemy) - 1) * AGGRO_WEIGHT_SCORE_SCALE;
@@ -490,6 +529,8 @@ export function simulateBattle(
           Math.floor(weapon.initialCooldownTicks ?? 0),
         ),
         castingTicksRemaining: 0,
+        castStaminaPaid: 0,
+        interruptImmuneUntilTick: 0,
         isTriggered: false,
         activationCount: 0,
         reactiveCounter: 0,
@@ -585,6 +626,7 @@ export function simulateBattle(
             timestamp: currentTick,
           });
           w.castingTicksRemaining = 0;
+          w.castStaminaPaid = 0;
         }
       });
       for (const dependent of [...simPlayers, ...pendingSummons]) {
@@ -613,6 +655,7 @@ export function simulateBattle(
                 timestamp: currentTick,
               });
               w.castingTicksRemaining = 0;
+              w.castStaminaPaid = 0;
             }
           });
         }
@@ -914,16 +957,7 @@ export function simulateBattle(
               const targetWeapon = owner.weapons[targetIdx];
               if (!targetWeapon) continue;
               if (reactive.hasteTicks && reactive.hasteTicks > 0) {
-                targetWeapon.currentCooldown = Math.max(
-                  0,
-                  targetWeapon.currentCooldown - reactive.hasteTicks,
-                );
-                if (targetWeapon.castingTicksRemaining > 0) {
-                  targetWeapon.castingTicksRemaining = Math.max(
-                    1,
-                    targetWeapon.castingTicksRemaining - reactive.hasteTicks,
-                  );
-                }
+                applyHasteToWeapon(targetWeapon, reactive.hasteTicks);
               }
               if (reactive.grantModifier) {
                 upsertSlotModifier(
@@ -1210,8 +1244,24 @@ export function simulateBattle(
           if (interruptMod) {
             let interrupted = false;
             target.weapons.forEach((w, idx) => {
-              if (w && w.castingTicksRemaining > 0) {
+              if (
+                w &&
+                w.castingTicksRemaining > 0 &&
+                currentTick >= w.interruptImmuneUntilTick
+              ) {
                 w.castingTicksRemaining = 0;
+                const refund = Math.floor(
+                  w.castStaminaPaid * INTERRUPT_STAMINA_REFUND_RATIO,
+                );
+                w.castStaminaPaid = 0;
+                if (refund > 0) {
+                  changeStamina(
+                    target,
+                    Math.min(target.maxStamina, target.stamina + refund),
+                  );
+                }
+                w.interruptImmuneUntilTick =
+                  currentTick + INTERRUPT_IMMUNITY_TICKS;
                 interrupted = true;
                 emit({
                   id: generateId(),
@@ -1408,16 +1458,7 @@ export function simulateBattle(
             const targetWeapon = actor.weapons[targetIdx];
             if (!targetWeapon) continue;
             if (eff.hasteTicks && eff.hasteTicks > 0) {
-              targetWeapon.currentCooldown = Math.max(
-                0,
-                targetWeapon.currentCooldown - eff.hasteTicks,
-              );
-              if (targetWeapon.castingTicksRemaining > 0) {
-                targetWeapon.castingTicksRemaining = Math.max(
-                  1,
-                  targetWeapon.castingTicksRemaining - eff.hasteTicks,
-                );
-              }
+              applyHasteToWeapon(targetWeapon, eff.hasteTicks);
             }
             if (eff.damageBonus && eff.damageBonus > 0) {
               targetWeapon.pendingDamageBonus += eff.damageBonus;
@@ -1525,6 +1566,8 @@ export function simulateBattle(
               tags: summonDef.tags,
               currentCooldown: 0,
               castingTicksRemaining: 0,
+              castStaminaPaid: 0,
+              interruptImmuneUntilTick: 0,
               isTriggered: false,
               activationCount: 0,
               reactiveCounter: 0,
@@ -1700,6 +1743,30 @@ export function simulateBattle(
           remainingHp: actor.hp,
           timestamp: currentTick,
         });
+        const frozenIndices = new Set<number>();
+        const totalSlots = actor.weapons.length;
+        for (
+          let offset = 0;
+          offset < totalSlots && frozenIndices.size < MAX_JAM_FROZEN_SLOTS;
+          offset++
+        ) {
+          const idx = (actor.currentWeaponIndex + offset) % totalSlots;
+          const weapon = actor.weapons[idx];
+          if (
+            weapon &&
+            weapon.castingTicksRemaining === 0 &&
+            weapon.currentCooldown > 0
+          ) {
+            frozenIndices.add(idx);
+          }
+        }
+        for (let idx = 0; idx < totalSlots; idx++) {
+          if (frozenIndices.has(idx)) continue;
+          const weapon = actor.weapons[idx];
+          if (weapon && weapon.castingTicksRemaining === 0) {
+            weapon.currentCooldown = Math.max(0, weapon.currentCooldown - 1);
+          }
+        }
       } else {
         for (const weapon of actor.weapons) {
           if (weapon && weapon.castingTicksRemaining === 0) {
@@ -1725,6 +1792,7 @@ export function simulateBattle(
         if (!weapon || weapon.castingTicksRemaining <= 0) continue;
         weapon.castingTicksRemaining--;
         if (weapon.castingTicksRemaining <= 0) {
+          weapon.castStaminaPaid = 0;
           emit({
             id: generateId(),
             type: "CAST_COMPLETE",
@@ -1774,6 +1842,7 @@ export function simulateBattle(
           useWeapon(actor, weaponIndex, weapon);
         } else if (weapon.castTicks > 0) {
           weapon.castingTicksRemaining = weapon.castTicks;
+          weapon.castStaminaPaid = effectiveStaminaCost;
           actor.currentWeaponIndex = (weaponIndex + 1) % actor.weapons.length;
           emit({
             id: generateId(),

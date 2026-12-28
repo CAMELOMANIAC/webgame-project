@@ -3798,3 +3798,257 @@ test("eq-med-t2a는 보호막 파괴 시 SHIELD_BREAK 반응 자가 가속·보�
   );
   assert.ok(shieldEvents.some((e) => e.type === "SHIELD" && e.amount === 6));
 });
+
+test("본체 체력이 소폭 감소해도 소환수가 어그로 점수 균형에 따라 피해를 흡수한다", () => {
+  const dronePort = getCatalogItemById("eq-inf-t2b")!;
+  let summonAbsorbed = 0;
+
+  for (let seed = 1; seed <= 10; seed++) {
+    let s = seed * 9973;
+    const rng = () => {
+      s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+      return s / 0x100000000;
+    };
+    const log = simulateBattle(
+      [
+        player("summoner", "A", {
+          hp: 135,
+          maxHp: 150,
+          stamina: 100,
+          maxStamina: 100,
+          staminaRegen: 15,
+          weapons: [dronePort, null, null, null, null, null],
+        }),
+        player("attacker", "B", {
+          hp: 200,
+          maxHp: 200,
+          weapons: [
+            weapon({
+              id: "rifle",
+              damage: 12,
+              staminaCost: 0,
+              cooldownTicks: 2,
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: rng, maxTicks: 12 },
+    );
+
+    for (const entry of log.timeline) {
+      for (const ev of entry.events) {
+        if (
+          ev.type === "DAMAGE" &&
+          ev.targetId.startsWith("summoner:summon:")
+        ) {
+          summonAbsorbed += ev.amount;
+        }
+      }
+    }
+  }
+
+  assert.ok(
+    summonAbsorbed > 0,
+    `Expected summons to absorb damage even when summoner is slightly damaged, got ${summonAbsorbed}`,
+  );
+});
+
+test("시전 방해(INTERRUPT) 시 선지불 스태미나의 50%를 환급하고 연속 방해 면역 윈도우를 부여한다", () => {
+  const sniper = getCatalogItemById("wpn_sniper")!;
+  const log = simulateBattle(
+    [
+      player("sniper", "A", {
+        hp: 200,
+        maxHp: 200,
+        stamina: 50,
+        maxStamina: 100,
+        staminaRegen: 0,
+        weapons: [sniper, null, null, null, null, null],
+      }),
+      player("disruptor", "B", {
+        hp: 300,
+        maxHp: 300,
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 20,
+        weapons: [
+          weapon({
+            id: "interrupter-1",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 1,
+            effect: {
+              type: "SYNERGY",
+              target: "NEXT",
+              grantModifier: { kind: "INTERRUPT", bonusDamage: 5 },
+            },
+          }),
+          weapon({
+            id: "interrupter-2",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 1,
+            effect: {
+              type: "SYNERGY",
+              target: "NEXT",
+              grantModifier: { kind: "INTERRUPT", bonusDamage: 5 },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.9, maxTicks: 8 },
+  );
+
+  const events = log.timeline.flatMap((e) => e.events);
+  const interrupts = events.filter((e) => e.type === "CAST_CANCEL");
+  assert.equal(
+    interrupts.length,
+    1,
+    "Consecutive interrupt immunity should block immediate back-to-back interrupts",
+  );
+
+  // Sniper starts with 50 stamina, pays sniper.staminaCost (22) on CAST_START -> 28,
+  // gets 50% refund (+11) on CAST_CANCEL -> 39, then pays 22 again on re-cast -> 17
+  // and completes the shot inside the immunity window!
+  const sniperHits = events.filter(
+    (e) => e.type === "DAMAGE" && e.targetId === "disruptor",
+  );
+  assert.ok(
+    sniperHits.length >= 1,
+    "Sniper should complete a cast after stamina refund and immunity window",
+  );
+});
+
+test("JAM은 다중 쿨다운 슬롯 전체를 동결하지 않고 최대 1개 슬롯만 동결한다", () => {
+  const log = simulateBattle(
+    [
+      player("jammer", "A", {
+        hp: 200,
+        maxHp: 200,
+        weapons: [
+          weapon({
+            id: "jam-baton",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SYNERGY",
+              target: "NEXT",
+              applyStatus: { status: "JAM", stacks: 1 },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("victim", "B", {
+        hp: 200,
+        maxHp: 200,
+        weapons: [
+          weapon({
+            id: "w1",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 2,
+          }),
+          weapon({
+            id: "w2",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 2,
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.9, maxTicks: 4 },
+  );
+
+  // Tick 1: victim fires w1 (slot 0, cd=2), jammer applies JAM(1).
+  // Tick 2: victim fires w2 (slot 1, cd=2); JAM consumes 1 stack freezing slot 1 while slot 0 decrements 2->1.
+  // Tick 3: slot 0 decrements 1->0 and fires again!
+  const w1Attacks = log.timeline
+    .flatMap((entry) => entry.events)
+    .filter(
+      (ev) =>
+        ev.type === "ATTACK" && ev.actorId === "victim" && ev.weaponIndex === 0,
+    );
+
+  assert.ok(
+    w1Attacks.length >= 2,
+    `Expected non-frozen slot w1 to fire at least twice within 4 ticks, got ${w1Attacks.length}`,
+  );
+});
+
+test("이미 발동한 무기에 쿨다운 0을 초과하는 가속(hasteTicks)이 적용되면 잉여 가속이 피해·치명타 보너스로 전환된다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 200,
+        maxHp: 200,
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 20,
+        weapons: [
+          weapon({
+            id: "fast-gun",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 1,
+            tags: ["RANGED", "FIREARM"],
+          }),
+          weapon({
+            id: "haste-buffer",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 5,
+            tags: ["RANGED", "FIREARM"],
+            effect: {
+              type: "SYNERGY",
+              target: "ALL_RANGED",
+              hasteTicks: 2,
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("dummy", "B", {
+        hp: 200,
+        maxHp: 200,
+      }),
+    ],
+    { random: () => 0.9, maxTicks: 3 },
+  );
+
+  // Tick 1: fast-gun fires (dmg=10, activationCount=1, cd=1).
+  // Tick 2: fast-gun cd decrements 1->0; haste-buffer fires with hasteTicks=2 -> 2 overflow ticks -> +4 pendingDamageBonus.
+  // Tick 3: fast-gun fires again with base 10 + 4 overflow bonus = 14 damage!
+  const fastGunDamages = log.timeline
+    .flatMap((entry) => entry.events)
+    .filter(
+      (ev) =>
+        ev.type === "DAMAGE" && ev.targetId === "dummy" && ev.amount !== 5,
+    )
+    .map((ev) => (ev.type === "DAMAGE" ? ev.amount : 0));
+
+  assert.deepEqual(fastGunDamages, [10, 14]);
+});
