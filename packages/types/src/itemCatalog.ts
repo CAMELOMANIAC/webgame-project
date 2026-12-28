@@ -570,14 +570,15 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 440,
     description:
-      "모든 [BLADE] 슬롯을 강화하고 장착된 [BLADE] 수만큼 위력이 증가합니다.",
+      "적에게 부식(+2)을 부여하며 모든 [BLADE] 슬롯을 강화하고 장착된 [BLADE] 수만큼 위력이 증가합니다.",
     iconKey: "DAGGER",
-    tags: ["MELEE", "BLADE"],
+    tags: ["MELEE", "BLADE", "CHEM"],
     effect: {
       type: "SYNERGY",
       target: "TAG",
       targetTag: "BLADE",
       damageBonus: 5,
+      applyStatus: { status: "CORROSION", stacks: 2 },
       perTag: { tag: "BLADE", damageBonus: 2 },
     },
   }),
@@ -680,7 +681,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 430,
     description:
-      "보호막 전개와 스태미나 회수를 하며 양옆 슬롯을 1틱 가속하고 다음 발동의 스태미나 소모를 면제합니다.",
+      "보호막 전개와 스태미나 회수를 하며 양옆 슬롯을 1틱 가속하고 다음 공격에 시전 방해(+7 피해)를 부여합니다.",
     iconKey: "STAFF",
     tags: ["MELEE", "BLUNT", "TECH", "CHEM"],
     effect: {
@@ -689,20 +690,20 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 1,
       staminaRestore: 11,
       shieldGain: 8,
-      grantModifier: { kind: "FREE_STAMINA" },
+      grantModifier: { kind: "INTERRUPT", bonusDamage: 7 },
     },
   }),
   makeEquipment({
     id: "eq-pub-t2b",
     name: "진압용 방전 해머",
-    damage: 19,
+    damage: 16,
     staminaCost: 16,
     cooldownTicks: 5,
     castTicks: 0,
     weight: 4,
     value: 460,
     description:
-      "보호막([ARMOR]당 추가)과 스태미나를 확보하며 모든 [BLUNT] 무기의 치명타를 높입니다.",
+      "보호막([ARMOR]당 추가)과 스태미나를 확보하며 모든 [BLUNT] 무기의 치명타를 높입니다. 내 보호막이 파괴되면 반격 피해(10)와 기력(+8)을 얻습니다.",
     iconKey: "AXE",
     tags: ["MELEE", "BLUNT", "ARMOR"],
     effect: {
@@ -711,7 +712,12 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       targetTag: "BLUNT",
       critChanceBonus: 0.3,
       staminaRestore: 8,
-      shieldGain: 9,
+      shieldGain: 8,
+      reactive: {
+        on: "SHIELD_BREAK",
+        damage: 10,
+        staminaRestore: 8,
+      },
       perTag: { tag: "ARMOR", shieldGain: 2 },
     },
   }),
@@ -762,23 +768,31 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-inf-t2b",
     name: "양극 과부하 증폭기",
-    damage: 12,
+    damage: 9,
     staminaCost: 14,
-    cooldownTicks: 4,
+    cooldownTicks: 5,
     castTicks: 0,
     weight: 3,
     value: 560,
     description:
-      "끝 슬롯(01, 06)의 순환·치명타를 극대화하고 다음 시전을 즉시 발동시키며 [TECH] 수에 비례해 피해를 줍니다.",
+      "경량 전술 드론을 소환(최대 2기)해 원거리 화력을 지원하고 양옆 슬롯을 2틱 가속합니다.",
     iconKey: "STAFF",
     tags: ["RANGED", "TECH"],
     effect: {
-      type: "SYNERGY",
-      target: "EDGES",
-      hasteTicks: 3,
-      critChanceBonus: 0.35,
-      grantModifier: { kind: "INSTANT_CAST" },
-      perTag: { tag: "TECH", damageBonus: 4 },
+      type: "SUMMON",
+      target: "ADJACENT",
+      hasteTicks: 2,
+      summon: {
+        id: "summon-tactical-drone",
+        name: "경량 전술 드론",
+        hp: 16,
+        damage: 4,
+        cooldownTicks: 3,
+        tags: ["RANGED", "TECH"],
+        count: 1,
+        maxActive: 2,
+        aggroWeight: 0.65,
+      },
     },
   }),
 
@@ -906,9 +920,9 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 4,
     value: 500,
     description:
-      "매 공격마다 모든 [BLADE] 무기를 가속·강화하고 보호막 보너스를 부여합니다.",
+      "적중 시 적의 부식·과열 스택을 기폭(스택당 4 피해)하며, 모든 [BLADE] 무기를 가속·강화하고 보호막 보너스를 부여합니다.",
     iconKey: "SWORD",
-    tags: ["MELEE", "BLADE", "ARMOR"],
+    tags: ["MELEE", "BLADE", "CHEM"],
     effect: {
       type: "SYNERGY",
       target: "TAG",
@@ -916,6 +930,10 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       damageBonus: 5,
       hasteTicks: 1,
       shieldBonus: 4,
+      detonate: {
+        statuses: ["CORROSION", "OVERHEAT"],
+        damagePerStack: 4,
+      },
     },
   }),
 ];
@@ -1599,6 +1617,15 @@ export function formatSynergySummary(
   if (effect.staminaRestore) parts.push(`ENG +${effect.staminaRestore}`);
   if (effect.type === "HEAL" && effect.amount)
     parts.push(`HP +${effect.amount}`);
+  if (effect.type === "SUMMON" && effect.summon) {
+    const s = effect.summon;
+    const countPart = (s.count ?? 1) > 1 ? `×${s.count}` : "";
+    const maxPart =
+      s.maxActive && s.maxActive > (s.count ?? 1)
+        ? `(최대 ${s.maxActive})`
+        : "";
+    parts.push(`소환 ${s.name}${countPart}${maxPart} HP${s.hp}/DMG${s.damage}`);
+  }
   if (effect.applyStatus) {
     parts.push(
       `${STATUS_LABELS[effect.applyStatus.status]} +${effect.applyStatus.stacks}`,
