@@ -2647,3 +2647,344 @@ test("동일 스펙 미러전 5개 로드아웃(T0~T5)은 결정론적 전투에
     );
   }
 });
+
+test("eq-com-t2b는 ALL_RANGED 시너지와 ALLY_CRIT 반응 가속을 모든 원거리 슬롯에만 적용한다", () => {
+  const comT2b = getCatalogItemById("eq-com-t2b")!;
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 20,
+        weapons: [
+          comT2b,
+          weapon({
+            id: "ranged-ally-1",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 6,
+            tags: ["RANGED", "FIREARM"],
+          }),
+          weapon({
+            id: "melee-ally",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 6,
+            tags: ["MELEE", "BLADE"],
+          }),
+          weapon({
+            id: "ranged-ally-2",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 6,
+            tags: ["RANGED", "TECH"],
+          }),
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 300, maxHp: 300 }),
+    ],
+    // random()=0 ensures critical hits trigger ALLY_CRIT reactive haste
+    { random: () => 0, maxTicks: 2 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const directSynergy = events.find(
+    (e) =>
+      e.type === "SYNERGY" &&
+      e.sourceSlotIndex === 0 &&
+      e.damageBonus === 4 &&
+      e.hasteTicks === 2,
+  );
+  assert.ok(directSynergy && directSynergy.type === "SYNERGY");
+  assert.deepEqual(directSynergy.targetSlotIndices, [1, 3]);
+
+  const reactiveProc = events.find(
+    (e) => e.type === "REACTIVE_PROC" && e.trigger === "ALLY_CRIT",
+  );
+  assert.ok(reactiveProc);
+  const reactiveSynergy = events.find(
+    (e) =>
+      e.type === "SYNERGY" &&
+      e.sourceSlotIndex === 0 &&
+      e.hasteTicks === 1 &&
+      e.damageBonus === undefined,
+  );
+  assert.ok(reactiveSynergy && reactiveSynergy.type === "SYNERGY");
+  assert.deepEqual(reactiveSynergy.targetSlotIndices, [1, 3]);
+});
+
+test("eq-cul-t2b는 2타 주기로 모든 근접 슬롯(ALL_MELEE)에 피해·가속·보호막 보너스를 부여한다", () => {
+  const culT2b = getCatalogItemById("eq-cul-t2b")!;
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 20,
+        weapons: [
+          culT2b,
+          weapon({
+            id: "melee-ally-1",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 8,
+            tags: ["MELEE", "BLUNT"],
+          }),
+          weapon({
+            id: "ranged-ally",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 8,
+            tags: ["RANGED", "FIREARM"],
+          }),
+          weapon({
+            id: "melee-ally-2",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 8,
+            tags: ["MELEE", "BLADE"],
+          }),
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 300, maxHp: 300 }),
+    ],
+    { random: () => 0.9, maxTicks: 7 },
+  );
+
+  // T1: 1st hit -> no SYNERGY from slot 0
+  const tick1Synergies = (log.timeline[0]?.events ?? []).filter(
+    (e) => e.type === "SYNERGY" && e.sourceSlotIndex === 0,
+  );
+  assert.equal(tick1Synergies.length, 0);
+
+  // T6: 2nd hit -> SYNERGY targets all melee slots [1, 3] and excludes ranged slot [2]
+  const allSynergies = log.timeline
+    .flatMap((entry) => entry.events)
+    .filter(
+      (e): e is Extract<BattleEvent, { type: "SYNERGY" }> =>
+        e.type === "SYNERGY" && e.sourceSlotIndex === 0,
+    );
+  assert.equal(allSynergies.length, 1);
+  assert.deepEqual(allSynergies[0]?.targetSlotIndices, [1, 3]);
+  assert.equal(allSynergies[0]?.damageBonus, 9);
+  assert.equal(allSynergies[0]?.hasteTicks, 2);
+  assert.equal(allSynergies[0]?.shieldBonus, 6);
+});
+
+test("eq-cul-t2a는 2타 주기로 상태이상 기폭(DETONATE)과 인접 슬롯 강화를 발동한다", () => {
+  const culT2a = getCatalogItemById("eq-cul-t2a")!;
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 20,
+        weapons: [
+          weapon({
+            id: "status-applier",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            tags: ["MELEE", "CHEM"],
+            effect: { applyStatus: { status: "OVERHEAT", stacks: 5 } },
+          }),
+          culT2a,
+          weapon({
+            id: "right-ally",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            tags: ["MELEE"],
+          }),
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 300, maxHp: 300 }),
+    ],
+    { random: () => 0.9, maxTicks: 8 },
+  );
+
+  // 1st hit of eq-cul-t2a (T2) must NOT detonate or emit SYNERGY
+  const earlyDetonates = log.timeline
+    .flatMap((entry) => entry.events)
+    .filter((e) => e.type === "DETONATE" && e.timestamp <= 3);
+  assert.equal(earlyDetonates.length, 0);
+
+  // 2nd hit of eq-cul-t2a (T7) detonates remaining OVERHEAT stacks and buffs adjacent [0, 2]
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const detonate = events.find((e) => e.type === "DETONATE");
+  assert.ok(detonate && detonate.type === "DETONATE");
+  assert.ok(detonate.consumedStacks > 0);
+  assert.equal(detonate.damage, detonate.consumedStacks * 6);
+
+  const synergy = events.find(
+    (e) => e.type === "SYNERGY" && e.sourceSlotIndex === 1,
+  );
+  assert.ok(synergy && synergy.type === "SYNERGY");
+  assert.deepEqual(synergy.targetSlotIndices, [0, 2]);
+});
+
+test("eq-pub-t2a와 eq-pub-t2b는 JAM을 계승하고 eq-pub-t2b는 [BLUNT] 슬롯에 INTERRUPT를 부여한다", () => {
+  const pubT2a = getCatalogItemById("eq-pub-t2a")!;
+  const pubT2aLog = simulateBattle(
+    [
+      player("p", "A", {
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 20,
+        weapons: [
+          pubT2a,
+          weapon({
+            id: "adj-ally",
+            damage: 10,
+            staminaCost: 15,
+            cooldownTicks: 6,
+            tags: ["MELEE"],
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.9, maxTicks: 2 },
+  );
+  const pubT2aEvents = pubT2aLog.timeline.flatMap((e) => e.events);
+  assert.ok(
+    pubT2aEvents.some((e) => e.type === "STATUS_APPLY" && e.status === "JAM"),
+  );
+  assert.ok(
+    pubT2aEvents.some(
+      (e) => e.type === "SYNERGY" && e.modifier?.kind === "FREE_STAMINA",
+    ),
+  );
+
+  const pubT2b = getCatalogItemById("eq-pub-t2b")!;
+  const pubT2bLog = simulateBattle(
+    [
+      player("p", "A", {
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 20,
+        weapons: [
+          pubT2b,
+          weapon({
+            id: "blunt-finisher",
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 6,
+            tags: ["MELEE", "BLUNT"],
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", {
+        hp: 200,
+        maxHp: 200,
+        weapons: [
+          weapon({
+            id: "slow-caster",
+            damage: 30,
+            staminaCost: 0,
+            cooldownTicks: 6,
+            castTicks: 3,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.9, maxTicks: 3 },
+  );
+  const pubT2bEvents = pubT2bLog.timeline.flatMap((e) => e.events);
+  assert.ok(
+    pubT2bEvents.some((e) => e.type === "STATUS_APPLY" && e.status === "JAM"),
+  );
+  assert.ok(
+    pubT2bEvents.some(
+      (e) => e.type === "SYNERGY" && e.modifier?.kind === "INTERRUPT",
+    ),
+  );
+  assert.ok(
+    pubT2bEvents.some(
+      (e) => e.type === "CAST_CANCEL" && e.reason === "INTERRUPT",
+    ),
+  );
+});
+
+test("eq-med-t2a는 보호막 파괴 시 SHIELD_BREAK 반응 자가 가속·보호막 복구와 [BIO] 회복 스케일링을 발동한다", () => {
+  const medT2a = getCatalogItemById("eq-med-t2a")!;
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 60,
+        maxHp: 100,
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 20,
+        weapons: [
+          medT2a,
+          weapon({
+            id: "bio-ally",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            tags: ["MELEE", "BIO"],
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", {
+        hp: 200,
+        maxHp: 200,
+        weapons: [
+          weapon({
+            id: "shield-breaker",
+            damage: 12,
+            staminaCost: 0,
+            cooldownTicks: 10,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.9, maxTicks: 2 },
+  );
+
+  const events = log.timeline.flatMap((e) => e.events);
+  // 2 BIO weapons (medT2a + bio-ally) => 30 + 2*4 = 38 heal
+  const healEvent = events.find((e) => e.type === "HEAL");
+  assert.ok(healEvent && healEvent.type === "HEAL");
+  assert.equal(healEvent.amount, 38);
+
+  // Enemy 12 dmg breaks 8 shield -> triggers SHIELD_BREAK reactive (+6 shield & selfHasteTicks 2)
+  const reactiveProc = events.find(
+    (e) => e.type === "REACTIVE_PROC" && e.trigger === "SHIELD_BREAK",
+  );
+  assert.ok(reactiveProc);
+  const shieldEvents = events.filter(
+    (e) => e.type === "SHIELD" && e.targetId === "p",
+  );
+  assert.ok(shieldEvents.some((e) => e.type === "SHIELD" && e.amount === 6));
+});

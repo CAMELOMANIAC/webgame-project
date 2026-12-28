@@ -1030,7 +1030,7 @@ export function simulateBattle(
             );
           }
 
-          if (eff?.detonate && target.hp > 0) {
+          if (eff?.detonate && effectTriggered && target.hp > 0) {
             const detonateStatuses: StatusId[] = eff.detonate.statuses ?? [
               "CORROSION",
               "OVERHEAT",

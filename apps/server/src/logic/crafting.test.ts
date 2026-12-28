@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  CRAFTED_EQUIPMENTS,
   CRAFTING_MATERIALS,
   CRAFTING_RECIPES,
   ENEMY_ARCHETYPES,
@@ -426,5 +427,51 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
       pvpStats.resultWinRate < 0.5,
       `인위적 역전 주입 시 승률이 50% 미만이어야 합니다 (실측: ${(pvpStats.resultWinRate * 100).toFixed(1)}%)`,
     );
+  });
+
+  it("2티어 제작 장비 12종은 ECHO·TAG(BLADE) 중복이 없고 T1 기믹 계보와 ALL_MELEE·ALL_RANGED·고유 피니셔를 충족한다", () => {
+    const t2Items = CRAFTED_EQUIPMENTS.filter((item) =>
+      /-t2[ab]$/.test(item.id),
+    );
+    assert.equal(t2Items.length, 12);
+
+    const echoIds = t2Items
+      .filter((item) => item.effect?.grantModifier?.kind === "ECHO")
+      .map((item) => item.id);
+    assert.deepEqual(echoIds, ["eq-log-t2a"]);
+
+    const bladeTagIds = t2Items
+      .filter(
+        (item) =>
+          item.effect?.target === "TAG" && item.effect?.targetTag === "BLADE",
+      )
+      .map((item) => item.id);
+    assert.deepEqual(bladeTagIds, ["eq-log-t2b"]);
+
+    const pubT2a = getCatalogItemById("eq-pub-t2a");
+    const pubT2b = getCatalogItemById("eq-pub-t2b");
+    assert.equal(pubT2a?.effect?.applyStatus?.status, "JAM");
+    assert.equal(pubT2b?.effect?.applyStatus?.status, "JAM");
+
+    const culT2a = getCatalogItemById("eq-cul-t2a");
+    const culT2b = getCatalogItemById("eq-cul-t2b");
+    assert.equal(culT2a?.effect?.triggerEveryNHits, 2);
+    assert.equal(culT2b?.effect?.triggerEveryNHits, 2);
+
+    const comT2b = getCatalogItemById("eq-com-t2b");
+    assert.equal(comT2b?.effect?.target, "ALL_RANGED");
+    assert.equal(comT2b?.effect?.reactive?.hasteTarget, "ALL_RANGED");
+    assert.equal(culT2b?.effect?.target, "ALL_MELEE");
+
+    const medT2a = getCatalogItemById("eq-med-t2a");
+    const hasFinisher = (effect: CatalogWeaponMaster["effect"] | undefined) =>
+      Boolean(
+        effect?.reactive ||
+        effect?.grantModifier ||
+        effect?.detonate ||
+        effect?.applyStatus,
+      );
+    assert.ok(hasFinisher(medT2a?.effect));
+    assert.ok(hasFinisher(pubT2b?.effect));
   });
 });
