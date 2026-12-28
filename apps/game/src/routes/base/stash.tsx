@@ -1,10 +1,11 @@
 import { useIsMutating } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   type CraftingRecipe,
   type CraftMaterialStock,
   getCatalogItemById,
   getRecipeById,
+  type ItemKind,
 } from "@webgame/types";
 import { useAtom, useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
@@ -32,6 +33,7 @@ import * as styles from "./stash.css";
 export const Route = createFileRoute("/base/stash")({ component: StashScreen });
 
 function StashScreen() {
+  const navigate = useNavigate();
   const userId = useAtomValue(selectedUserIdAtom);
   const [pinnedRecipeId, setPinnedRecipeId] = useAtom(pinnedRecipeIdAtom);
   const [inspectedRecipeItem, setInspectedRecipeItem] =
@@ -112,6 +114,35 @@ function StashScreen() {
     setPinnedRecipeId((prev) => (prev === recipe.id ? null : recipe.id));
   };
 
+  const handleSearchMarket = (itemName: string, category?: ItemKind) => {
+    void navigate({
+      to: "/base/market",
+      search: {
+        q: itemName,
+        ...(category ? { category } : {}),
+        tab: "AUCTIONS",
+      },
+    });
+  };
+
+  const inspectedRecipeItemWithActions: InspectedItem | null =
+    inspectedRecipeItem
+      ? {
+          ...inspectedRecipeItem,
+          actions: [
+            ...(inspectedRecipeItem.actions ?? []),
+            {
+              label: "거래소 검색",
+              onClick: () => {
+                const targetName = inspectedRecipeItem.name;
+                setInspectedRecipeItem(null);
+                handleSearchMarket(targetName);
+              },
+            },
+          ],
+        }
+      : null;
+
   return (
     <BaseScreen title="거점" portraitSrc={choPortrait} compactHeader>
       <CharacterCollection
@@ -127,6 +158,7 @@ function StashScreen() {
         disabled={
           isSelecting || isSavingInventory || stashQuery.data === undefined
         }
+        onSearchMarket={handleSearchMarket}
       />
       <section
         className={baseStyles.sectionPanel}
@@ -148,6 +180,13 @@ function StashScreen() {
             <button
               type="button"
               className={styles.unpinButton}
+              onClick={() => handleSearchMarket(pinnedResultName)}
+            >
+              거래소 검색
+            </button>
+            <button
+              type="button"
+              className={styles.unpinButton}
               onClick={() => setPinnedRecipeId(null)}
             >
               해제
@@ -166,7 +205,7 @@ function StashScreen() {
         </div>
       </section>
       <ItemDetailModal
-        item={inspectedRecipeItem}
+        item={inspectedRecipeItemWithActions}
         onClose={() => setInspectedRecipeItem(null)}
       />
     </BaseScreen>

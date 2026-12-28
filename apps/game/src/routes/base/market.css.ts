@@ -395,8 +395,10 @@ export const itemTagChip = style({
 
 export const actionCell = style({
   display: "flex",
+  flexWrap: "wrap",
   alignItems: "center",
   justifyContent: "flex-end",
+  gap: "6px",
   flexShrink: 0,
 });
 
@@ -521,4 +523,147 @@ export const emptyStateText = style({
   margin: 0,
   fontSize: "12px",
   color: vars.text.muted,
+});
+
+export const sortBar = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  padding: "8px 14px",
+  borderBottom: `1px solid ${vars.border.grid}`,
+  backgroundColor: vars.surface.low,
+});
+
+export const sortGroup = style({
+  display: "inline-flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "6px",
+});
+
+export const sortLabel = style({
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  color: vars.text.muted,
+  marginRight: "2px",
+});
+
+export const buyoutBtn = style({
+  height: "32px",
+  padding: "0 10px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.color.ctaBg}`,
+  backgroundColor: vars.color.ctaBg,
+  color: vars.color.ctaFg,
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  fontWeight: 700,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: "background-color 0.12s ease",
+  ":hover": {
+    backgroundColor: vars.color.ctaHover,
+  },
+  ":focus-visible": {
+    outline: `1px solid ${vars.text.primary}`,
+    outlineOffset: "2px",
+  },
+  ":disabled": {
+    borderColor: vars.border.grid,
+    backgroundColor: vars.surface.low,
+    color: vars.text.disabled,
+    cursor: "not-allowed",
+  },
+});
+
+export const dangerBtn = style({
+  height: "32px",
+  padding: "0 10px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.negative}`,
+  backgroundColor: vars.color.negativeBg,
+  color: vars.color.negative,
+  fontFamily: vars.font.mono,
+  fontSize: "12px",
+  fontWeight: 700,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: "border-color 0.12s ease, background-color 0.12s ease",
+  ":hover": {
+    borderColor: vars.color.negative,
+  },
+  ":focus-visible": {
+    outline: `1px solid ${vars.text.primary}`,
+    outlineOffset: "1px",
+  },
+  ":disabled": {
+    borderColor: vars.border.grid,
+    backgroundColor: vars.surface.low,
+    color: vars.text.disabled,
+    cursor: "not-allowed",
+  },
+});
+
+export const bulkBar = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  padding: "10px 14px",
+  borderBottom: `1px solid ${vars.border.grid}`,
+  backgroundColor: vars.surface.low,
+});
+
+export const bulkSelectLabel = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  fontSize: "12px",
+  color: vars.text.secondary,
+  cursor: "pointer",
+  userSelect: "none",
+  ":hover": {
+    color: vars.text.primary,
+  },
+});
+
+export const bulkCheckbox = style({
+  width: "15px",
+  height: "15px",
+  margin: 0,
+  accentColor: vars.text.primary,
+  cursor: "pointer",
+  flexShrink: 0,
+});
+
+export const bulkActions = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "6px",
+});
+
+export const bulkSummary = style({
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  fontVariantNumeric: "tabular-nums",
+  color: vars.text.secondary,
+});
+
+export const outbidCountPill = style({
+  display: "inline-flex",
+  alignItems: "center",
+  marginLeft: "5px",
+  padding: "0 5px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.negative}`,
+  backgroundColor: vars.color.negativeBg,
+  color: vars.color.negative,
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  fontVariantNumeric: "tabular-nums",
 });

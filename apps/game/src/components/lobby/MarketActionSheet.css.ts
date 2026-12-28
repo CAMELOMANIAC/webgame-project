@@ -384,6 +384,34 @@ export const qtyDisplay = style({
   padding: "0 8px",
 });
 
+export const maxQtyBtn = style({
+  height: "38px",
+  padding: "0 10px",
+  border: "none",
+  borderLeft: `1px solid ${vars.border.subtle}`,
+  backgroundColor: "transparent",
+  color: vars.text.secondary,
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  fontWeight: 600,
+  cursor: "pointer",
+  transition: "background-color 0.12s ease, color 0.12s ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      color: vars.text.primary,
+      backgroundColor: vars.surface.high,
+    },
+    "&:focus-visible": {
+      outline: `1px solid ${vars.text.primary}`,
+      outlineOffset: "-1px",
+    },
+    "&:disabled": {
+      color: vars.text.disabled,
+      cursor: "not-allowed",
+    },
+  },
+});
+
 export const payoutRow = style({
   display: "flex",
   alignItems: "center",

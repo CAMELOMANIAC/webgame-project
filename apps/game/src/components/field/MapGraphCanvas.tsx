@@ -7,12 +7,10 @@ import {
   getBuildingDistrict,
   getRecipeById,
   isBuildingLockedDown,
-  LOCKDOWN_WARNING_MINUTES,
   type MapBuilding,
   type MapPoint,
   type PathSegmentRisk,
   type RaidPathRiskResult,
-  resolveBuildingLockdownMinute,
   resolveBuildingMaxCraftTier,
 } from "@webgame/types";
 import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -87,6 +85,14 @@ import type {
   NavigateRaidResponse,
 } from "@/utils/hooks/useNavigateRaid";
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
+import {
+  createBuildingStaticIndex,
+  createInactiveNormalBuildingsTracker,
+  createRaidLockdownIndex,
+  EMPTY_BUILDING_STATIC_INDEX,
+  isBuildingLockedDownInIndex,
+  queryRaidLockdownState,
+} from "@/utils/map3d/buildingOverlayIndex";
 import {
   applyCameraStateToPerspectiveCamera,
   AUTO_RETURN_DELAY_MS,
@@ -285,6 +291,9 @@ const MAP_BOUNDS: MapBounds = nodes.reduce(
 interface ProcessedBuildingsData {
   buildings: Building3D[];
   buildingsById: Map<number, Building3D>;
+  specialBuildings: readonly Building3D[];
+  centerByBuildingId: ReadonlyMap<number, MapPoint>;
+  maxCraftTierByBuildingId: ReadonlyMap<number, 1 | 2>;
   buildingsRTree: ReturnType<typeof createRTreeIndex<Building3D>>["tree"];
   buildingTreeBuildTimeMs: number;
 }
@@ -299,6 +308,10 @@ const EMPTY_PROCESSED_BUILDINGS: ProcessedBuildingsData = (() => {
   return {
     buildings: [],
     buildingsById: new Map(),
+    specialBuildings: EMPTY_BUILDING_STATIC_INDEX.specialBuildings,
+    centerByBuildingId: EMPTY_BUILDING_STATIC_INDEX.centerByBuildingId,
+    maxCraftTierByBuildingId:
+      EMPTY_BUILDING_STATIC_INDEX.maxCraftTierByBuildingId,
     buildingsRTree: emptyTree.tree,
     buildingTreeBuildTimeMs: 0,
   };
@@ -323,6 +336,7 @@ function getProcessedBuildings(
     isSpecial: Boolean(b.category),
   }));
   const buildingsById = new Map(processed.map((b) => [b.id, b]));
+  const staticIndex = createBuildingStaticIndex(processed);
   const buildingsRTreeResult = createRTreeIndex(processed, (b) => {
     let minX = Infinity;
     let minY = Infinity;
@@ -341,6 +355,9 @@ function getProcessedBuildings(
   lastProcessedBuildings = {
     buildings: processed,
     buildingsById,
+    specialBuildings: staticIndex.specialBuildings,
+    centerByBuildingId: staticIndex.centerByBuildingId,
+    maxCraftTierByBuildingId: staticIndex.maxCraftTierByBuildingId,
     buildingsRTree: buildingsRTreeResult.tree,
     buildingTreeBuildTimeMs: buildingsRTreeResult.buildTimeMs,
   };
@@ -458,8 +475,15 @@ const MapGraphCanvas = ({
     waterLoaded,
   } = useMapGeometry();
   const processedBuildings = getProcessedBuildings(rawBuildings);
-  const { buildings, buildingsById, buildingsRTree, buildingTreeBuildTimeMs } =
-    processedBuildings;
+  const {
+    buildings,
+    buildingsById,
+    specialBuildings,
+    centerByBuildingId,
+    maxCraftTierByBuildingId,
+    buildingsRTree,
+    buildingTreeBuildTimeMs,
+  } = processedBuildings;
   const buildingsRef = useRef(buildings);
   buildingsRef.current = buildings;
   const buildingsByIdRef = useRef(buildingsById);
@@ -554,6 +578,31 @@ const MapGraphCanvas = ({
   const activeRaidTimeRef = useRef(activeRaidTime);
   activeRaidIdRef.current = activeRaidId;
   activeRaidTimeRef.current = activeRaidTime;
+
+  // 레이드당 1회 봉쇄 일정 인덱스 구축 (전체 4,187개 건물 매 틱 선형 스캔 제거)
+  const raidLockdownIndex = useMemo(
+    () =>
+      createRaidLockdownIndex(buildings, specialBuildings, activeRaidId ?? ""),
+    [buildings, specialBuildings, activeRaidId],
+  );
+  const raidLockdownIndexRef = useRef(raidLockdownIndex);
+  raidLockdownIndexRef.current = raidLockdownIndex;
+
+  // 노드별 스캔 반경 일반 건물 증분 추적기 (레이드/건물 전환 시 캐시 즉시 초기화)
+  const inactiveBuildingsTracker = useMemo(
+    () =>
+      createInactiveNormalBuildingsTracker({
+        nodes,
+        buildingsRTree,
+        centerByBuildingId,
+      }),
+    [buildingsRTree, centerByBuildingId],
+  );
+  const lastTrackerRaidIdRef = useRef<string | undefined>(activeRaidId);
+  if (lastTrackerRaidIdRef.current !== activeRaidId) {
+    lastTrackerRaidIdRef.current = activeRaidId;
+    inactiveBuildingsTracker.reset();
+  }
 
   const activeNoiseAreas = useMemo(
     () =>
@@ -2499,35 +2548,21 @@ const MapGraphCanvas = ({
     benchmarkStatsRef.current.rTreeSearchTimes.push(totalMs);
   }, [visibleNodeData, visibleBuildingData]);
 
-  // 스캔된 노드 반경 내 탐색 불가(탐색해도 나오지 않는) 일반 건물 수집
+  // 스캔된 노드 반경 내 탐색 불가(탐색해도 나오지 않는) 일반 건물 증분 수집
   const collectInactiveNormalBuildings = (
     scannedNodeIds: Iterable<number>,
     discoveredSet: ReadonlySet<number>,
+    incremental = true,
   ): Set<number> => {
-    const inactive = new Set<number>();
-    const queryMargin = BUILDING_SCAN_RADIUS + 20;
-    for (const nodeId of scannedNodeIds) {
-      const node = nodes[nodeId];
-      if (!node) continue;
-      const candidates = searchRTreeIndex<Building3D>(buildingsRTree, {
-        minX: node.x - queryMargin,
-        minY: node.y - queryMargin,
-        maxX: node.x + queryMargin,
-        maxY: node.y + queryMargin,
-      }).results;
-      for (const b of candidates) {
-        if (b.category || discoveredSet.has(b.id) || inactive.has(b.id))
-          continue;
-        const center = getBuildingCenter(b);
-        if (
-          Math.hypot(center.x - node.x, center.y - node.y) <=
-          BUILDING_SCAN_RADIUS
-        ) {
-          inactive.add(b.id);
-        }
-      }
-    }
-    return inactive;
+    return incremental
+      ? inactiveBuildingsTracker.collectIncremental(
+          scannedNodeIds,
+          discoveredSet,
+        )
+      : inactiveBuildingsTracker.collectWithCache(
+          scannedNodeIds,
+          discoveredSet,
+        );
   };
 
   // 건물 수색 완료 / 봉쇄 / 스캔 비활성화 틴트 및 봉쇄 임박 경고 펄스 동기화
@@ -2537,8 +2572,6 @@ const MapGraphCanvas = ({
 
     const currentExp = explorationRef.current;
     const lootedSet = new Set(currentExp?.lootedBuildingIds ?? []);
-    const lockedSet = new Set<number>();
-    const warningBuildings: Building3D[] = [];
     const effectiveDiscoveredSet = scanMaskActiveRef.current
       ? visibleDiscoveredIdsRef.current
       : new Set(currentExp?.discoveredBuildingIds ?? []);
@@ -2548,31 +2581,21 @@ const MapGraphCanvas = ({
     const inactiveSet = collectInactiveNormalBuildings(
       effectiveScannedNodeIds,
       effectiveDiscoveredSet,
+      true,
     );
     if (scanMaskActiveRef.current) {
       for (const id of pulseDimmedIdsRef.current) {
         inactiveSet.add(id);
       }
     }
-    const seed = activeRaidIdRef.current ?? "";
     const raidTime = activeRaidTimeRef.current;
     const combatNow = isCombatRef.current;
 
-    for (const b of buildings) {
-      const isLocked = isBuildingLockedDown(b, raidTime, seed);
-      if (isLocked) {
-        lockedSet.add(b.id);
-        continue;
-      }
-      if (
-        !combatNow &&
-        Boolean(b.category) &&
-        resolveBuildingLockdownMinute(b, seed) - raidTime <=
-          LOCKDOWN_WARNING_MINUTES
-      ) {
-        warningBuildings.push(b);
-      }
-    }
+    const { lockedSet, warningBuildings } = queryRaidLockdownState(
+      raidLockdownIndexRef.current,
+      raidTime,
+      combatNow,
+    );
 
     if (handles.buildings) {
       handles.buildings.updateTint(
@@ -2630,6 +2653,7 @@ const MapGraphCanvas = ({
     const alreadyInactiveSet = collectInactiveNormalBuildings(
       preScannedNodeIds,
       preKnownDiscovered,
+      false,
     );
     const queryMargin = BUILDING_SCAN_RADIUS + 20;
     const candidates = searchRTreeIndex<Building3D>(buildingsRTree, {
@@ -2773,34 +2797,33 @@ const MapGraphCanvas = ({
       return;
     }
     const eligibleBuildings = filterEligibleCraftBuildings(
-      buildings,
+      specialBuildings,
       pinnedRecipe,
       exploration?.usedCraftBuildingIds ?? [],
-      (b) => isBuildingLockedDown(b, activeRaidTime, activeRaidId ?? ""),
-      (b) => resolveBuildingMaxCraftTier(b),
+      (b) =>
+        isBuildingLockedDownInIndex(raidLockdownIndex, b.id, activeRaidTime),
+      (b) =>
+        maxCraftTierByBuildingId.get(b.id) ?? resolveBuildingMaxCraftTier(b),
     );
     const categoryKo =
       BUILDING_CATEGORY_KO[pinnedRecipe.buildingCategory] ??
       pinnedRecipe.buildingCategory;
     handles.craftFacilityMarkers.setFacilities(
       eligibleBuildings.flatMap((b) => {
-        const coords = b.coordinates;
         let cx = 0;
         let cz = 0;
-        if (coords.length > 0) {
-          for (const pt of coords) {
-            cx += pt.x;
-            cz += pt.y;
-          }
-          cx /= coords.length;
-          cz /= coords.length;
+        if (b.coordinates.length > 0) {
+          const center = centerByBuildingId.get(b.id) ?? getBuildingCenter(b);
+          cx = center.x;
+          cz = center.y;
         } else {
           const roadNode = nodes[b.roadNodeId];
           if (!roadNode) return [];
           cx = roadNode.x;
           cz = roadNode.y;
         }
-        const maxTier = resolveBuildingMaxCraftTier(b);
+        const maxTier =
+          maxCraftTierByBuildingId.get(b.id) ?? resolveBuildingMaxCraftTier(b);
         return [
           {
             x: cx,
@@ -2817,10 +2840,12 @@ const MapGraphCanvas = ({
     isSceneReady,
     isCombat,
     pinnedRecipeId,
-    buildings,
+    specialBuildings,
+    centerByBuildingId,
+    maxCraftTierByBuildingId,
+    raidLockdownIndex,
     exploration?.usedCraftBuildingIds,
     activeRaidTime,
-    activeRaidId,
     requestRender,
   ]);
 

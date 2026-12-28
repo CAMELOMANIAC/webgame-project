@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  BulkInstantSellInput,
+  BulkInstantSellResponse,
+  BuyoutMarketListingResponse,
   CancelMarketListingResponse,
   CreateMarketListingInput,
   CreateMarketListingResponse,
@@ -139,6 +142,34 @@ export function usePlaceMarketBid() {
   });
 }
 
+export function useBuyoutMarketListing() {
+  const userId = useAtomValue(selectedUserIdAtom);
+  const queryClient = useQueryClient();
+
+  return useMutation<BuyoutMarketListingResponse, Error, string>({
+    mutationFn: async (listingId) => {
+      const response = await apiFetch(
+        `${API_BASE_URL}/market/listings/${encodeURIComponent(listingId)}/buyout`,
+        {
+          method: "POST",
+        },
+      );
+      return readApiResponse<BuyoutMarketListingResponse>(response);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: marketAuctionsQueryKey(userId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: marketStashQueryKey(userId),
+      });
+      void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
+      void queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) });
+      void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
+    },
+  });
+}
+
 export function useCancelMarketListing() {
   const userId = useAtomValue(selectedUserIdAtom);
   const queryClient = useQueryClient();
@@ -178,6 +209,36 @@ export function useInstantSellMarketItem() {
         body: JSON.stringify(input),
       });
       return readApiResponse<InstantSellResponse>(response);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: marketAuctionsQueryKey(userId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: marketStashQueryKey(userId),
+      });
+      void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
+      void queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) });
+      void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
+    },
+  });
+}
+
+export function useBulkInstantSellMarketItems() {
+  const userId = useAtomValue(selectedUserIdAtom);
+  const queryClient = useQueryClient();
+
+  return useMutation<BulkInstantSellResponse, Error, BulkInstantSellInput>({
+    mutationFn: async (input) => {
+      const response = await apiFetch(
+        `${API_BASE_URL}/market/instant-sell-bulk`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+      );
+      return readApiResponse<BulkInstantSellResponse>(response);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({

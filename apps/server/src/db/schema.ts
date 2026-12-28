@@ -834,6 +834,7 @@ export const marketListings = pgTable(
       }),
     quantity: integer("quantity").notNull().default(1),
     startingBid: integer("startingBid").notNull(),
+    buyoutPrice: integer("buyoutPrice"),
     currentBid: integer("currentBid"),
     highestBidderUserId: text("highestBidderUserId").references(
       () => users.id,
@@ -879,20 +880,70 @@ export const marketListings = pgTable(
   ],
 );
 
-export const marketListingsRelations = relations(marketListings, ({ one }) => ({
-  seller: one(users, {
-    fields: [marketListings.sellerUserId],
-    references: [users.id],
-    relationName: "marketListingSeller",
+export const marketListingsRelations = relations(
+  marketListings,
+  ({ one, many }) => ({
+    seller: one(users, {
+      fields: [marketListings.sellerUserId],
+      references: [users.id],
+      relationName: "marketListingSeller",
+    }),
+    highestBidder: one(users, {
+      fields: [marketListings.highestBidderUserId],
+      references: [users.id],
+      relationName: "marketListingBidder",
+    }),
+    weaponMaster: one(weaponMasters, {
+      fields: [marketListings.weaponMasterId],
+      references: [weaponMasters.id],
+    }),
+    bids: many(marketBids),
   }),
-  highestBidder: one(users, {
-    fields: [marketListings.highestBidderUserId],
-    references: [users.id],
-    relationName: "marketListingBidder",
+);
+
+export const marketBids = pgTable(
+  "MarketBid",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    listingId: text("listingId")
+      .notNull()
+      .references(() => marketListings.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+    bidderUserId: text("bidderUserId")
+      .notNull()
+      .references(() => users.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+    amount: integer("amount").notNull(),
+    createdAt: timestamp("createdAt", { precision: 3, mode: "date" })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("MarketBid_bidderUserId_createdAt_idx").on(
+      table.bidderUserId,
+      table.createdAt,
+    ),
+    index("MarketBid_listingId_createdAt_idx").on(
+      table.listingId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const marketBidsRelations = relations(marketBids, ({ one }) => ({
+  listing: one(marketListings, {
+    fields: [marketBids.listingId],
+    references: [marketListings.id],
   }),
-  weaponMaster: one(weaponMasters, {
-    fields: [marketListings.weaponMasterId],
-    references: [weaponMasters.id],
+  bidder: one(users, {
+    fields: [marketBids.bidderUserId],
+    references: [users.id],
   }),
 }));
 
@@ -918,3 +969,4 @@ export type StoryDisclosure = typeof storyDisclosures.$inferSelect;
 export type QuestDelivery = typeof questDeliveries.$inferSelect;
 export type QuestOutcomeDb = (typeof questOutcomeEnum.enumValues)[number];
 export type MarketListing = typeof marketListings.$inferSelect;
+export type MarketBid = typeof marketBids.$inferSelect;

@@ -1159,6 +1159,7 @@ test("GET /market/auctions와 GET /market/stash는 경매 폴링과 창고 조�
       return [];
     },
   );
+  Reflect.set(database.query.marketBids, "findMany", async () => []);
   Reflect.set(database, "select", () => ({
     from: () => ({
       where: () => ({
