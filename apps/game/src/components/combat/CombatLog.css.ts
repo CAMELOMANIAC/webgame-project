@@ -24,89 +24,12 @@ export const topRow = style({
   minWidth: 0,
 });
 
-export const enemyColumn = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "2px",
-  minWidth: 0,
-  flex: 1,
-});
-
-export const enemyNameRow = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "5px",
-  minWidth: 0,
-});
-
-export const enemyName = style({
+export const panelTitle = style({
   fontSize: "13px",
   fontWeight: 600,
   lineHeight: "18px",
   color: vars.text.primary,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-  minWidth: 0,
-});
-
-export const enemyFallback = style({
-  fontSize: "12px",
-  fontWeight: 600,
-  lineHeight: "18px",
-  color: vars.text.secondary,
-  whiteSpace: "nowrap",
-});
-
-export const statusList = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "4px",
-  flexShrink: 0,
-});
-
-export const enemyStatusChip = style({
-  fontFamily: vars.font.mono,
-  fontVariantNumeric: "tabular-nums",
-  fontSize: vars.fontSize.micro,
-  fontWeight: 600,
-  lineHeight: "14px",
-  padding: "1px 4px",
-  borderRadius: vars.radius.badge,
-  border: `1px solid ${vars.border.negative}`,
-  backgroundColor: vars.surface.low,
-  color: vars.color.negative,
-  whiteSpace: "nowrap",
-});
-
-export const enemyVitalsRow = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  minWidth: 0,
-  fontFamily: vars.font.mono,
-  fontVariantNumeric: "tabular-nums",
-  fontSize: vars.fontSize.micro,
-  fontWeight: 600,
-  lineHeight: "14px",
-  whiteSpace: "nowrap",
-});
-
-export const enemyShieldText = style({
-  color: vars.color.positive,
-});
-
-export const enemyHpText = recipe({
-  base: {},
-  variants: {
-    tone: {
-      enemy: { color: vars.color.negative },
-      ally: { color: vars.text.primary },
-    },
-  },
-  defaultVariants: {
-    tone: "enemy",
-  },
 });
 
 export const controlsGroup = style({
@@ -208,53 +131,6 @@ export const tickBadge = recipe({
   },
   defaultVariants: {
     overload: false,
-  },
-});
-
-export const loadoutToggleButton = recipe({
-  base: [
-    minTargetSize,
-    {
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      height: "24px",
-      padding: "0 6px",
-      fontFamily: vars.font.mono,
-      fontVariantNumeric: "tabular-nums",
-      fontSize: vars.fontSize.micro,
-      fontWeight: 600,
-      lineHeight: 1,
-      borderRadius: vars.radius.badge,
-      border: `1px solid ${vars.border.subtle}`,
-      backgroundColor: vars.surface.high,
-      color: vars.text.primary,
-      cursor: "pointer",
-      whiteSpace: "nowrap",
-      transition: "border-color 0.15s ease, background-color 0.15s ease",
-      selectors: {
-        "&:hover": {
-          borderColor: vars.text.primary,
-        },
-        "&:focus-visible": {
-          borderColor: vars.text.primary,
-          outline: `1px solid ${vars.text.primary}`,
-          outlineOffset: "1px",
-        },
-      },
-    },
-  ],
-  variants: {
-    open: {
-      true: {
-        borderColor: vars.text.primary,
-        backgroundColor: vars.surface.selected,
-      },
-      false: {},
-    },
-  },
-  defaultVariants: {
-    open: false,
   },
 });
 
@@ -416,62 +292,6 @@ export const overlayCloseButton = style([
     },
   },
 ]);
-
-export const enemyLoadoutGrid = style({
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  gap: "6px",
-});
-
-export const enemyWeaponChip = recipe({
-  base: [
-    minTargetSize,
-    {
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: "4px",
-      padding: "4px 8px",
-      borderRadius: vars.radius.badge,
-      backgroundColor: vars.surface.low,
-      border: `1px solid ${vars.border.subtle}`,
-      fontSize: vars.fontSize.micro,
-      fontWeight: 600,
-      color: vars.text.secondary,
-      whiteSpace: "nowrap",
-      flexShrink: 0,
-      cursor: "pointer",
-      transition: "border-color 0.15s ease, color 0.15s ease",
-      selectors: {
-        "&:hover": {
-          borderColor: vars.text.primary,
-          color: vars.text.primary,
-        },
-        "&:focus-visible": {
-          borderColor: vars.text.primary,
-          color: vars.text.primary,
-        },
-      },
-    },
-  ],
-  variants: {
-    state: {
-      idle: {},
-      attacking: {
-        borderColor: vars.text.primary,
-        color: vars.text.primary,
-      },
-      casting: {
-        borderColor: vars.color.positive,
-        color: vars.color.positive,
-      },
-    },
-  },
-  defaultVariants: {
-    state: "idle",
-  },
-});
 
 export const actionLogSheetList = style({
   listStyle: "none",
