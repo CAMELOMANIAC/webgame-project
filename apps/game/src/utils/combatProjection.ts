@@ -21,7 +21,8 @@ export type CombatLogDisplayEvent = Extract<
       | "DETONATE"
       | "REACTIVE_PROC"
       | "CAST_CANCEL"
-      | "DAMAGE";
+      | "DAMAGE"
+      | "DEATH";
   }
 >;
 
@@ -215,7 +216,8 @@ function isDirectLogEntry(
     event.type === "SUMMON" ||
     event.type === "STATUS_APPLY" ||
     event.type === "DETONATE" ||
-    event.type === "REACTIVE_PROC"
+    event.type === "REACTIVE_PROC" ||
+    event.type === "DEATH"
   ) {
     return true;
   }

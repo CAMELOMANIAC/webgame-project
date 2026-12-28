@@ -153,7 +153,7 @@ export class CombatScene3DController {
       if ("targetId" in ev) {
         this.lastFocusRankByUnitId.set(ev.targetId, i * 2);
       }
-      if ("actorId" in ev) {
+      if ("actorId" in ev && ev.actorId) {
         this.lastFocusRankByUnitId.set(ev.actorId, i * 2 + 1);
       }
     }
