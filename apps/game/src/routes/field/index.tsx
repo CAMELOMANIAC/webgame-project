@@ -34,6 +34,7 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
+import { WebGLCanvasErrorBoundary } from "@/components/common/WebGLCanvasErrorBoundary";
 import { FieldBackground } from "@/components/field/FieldBackground";
 import { FieldCombatController } from "@/components/field/FieldCombatController";
 import { FieldHeader } from "@/components/field/FieldHeader";
@@ -50,6 +51,10 @@ import ItemDetailModal, {
 } from "@/components/itemSlot/ItemDetailModal";
 import { SlotInteractionProvider } from "@/components/itemSlot/SlotInteractionContext";
 import { inheritMotionDiv, page } from "@/styles/theme.css";
+import {
+  createFieldDiscardKey,
+  isFieldDiscardConfirmationActive,
+} from "@/utils/fieldConfirmations";
 import { useBattleOccluder } from "@/utils/hooks/useBattleOccluder";
 import { useRaidConsumable } from "@/utils/hooks/useConsumable";
 import { useStartFieldCombat } from "@/utils/hooks/useFieldCombat";
@@ -63,6 +68,7 @@ import {
   resolveInspectedSlotDetails,
   type SlotInspectTarget,
 } from "@/utils/hooks/useSlotInteraction";
+import { useToast } from "@/utils/hooks/useToast";
 import { CONSUMABLE_EQUIP_ERROR_MESSAGE } from "@/utils/loadoutDraft";
 import { triggerMapGeometryPreload } from "@/utils/mapGeometryLoader";
 import { calculatePendingLootMetrics, formatWeight } from "@/utils/pendingLoot";
@@ -141,6 +147,10 @@ function RouteComponent() {
   const [activeId, setActiveId] = useAtom(activeDragIdAtom);
   const [inspectedTarget, setInspectedTarget] =
     useState<SlotInspectTarget | null>(null);
+  const [armedDiscard, setArmedDiscard] = useState<{
+    key: string;
+    closeOnCancel: boolean;
+  } | null>(null);
   const [pendingModalAction, setPendingModalAction] =
     useState<FieldModalActionType | null>(null);
   const [modalActionError, setModalActionError] =
@@ -195,6 +205,12 @@ function RouteComponent() {
     }
   }, [isCombat, tab, setIsRecommendOpen]);
 
+  useEffect(() => {
+    if (isCombat || isNavigating || !characterData?.raw.isRaiding) {
+      setArmedDiscard(null);
+    }
+  }, [isCombat, isNavigating, characterData?.raw.isRaiding]);
+
   const hideFieldInfo = isRecommendOpen && !isCombat && tab !== "backpack";
   const showDiscardDropZone =
     showBackpack && Boolean(activeId) && !isCombat && !isNavigating;
@@ -236,16 +252,27 @@ function RouteComponent() {
       characterData
     ) {
       setActiveId(null);
-      if (isLootActionPending) return;
+      if (isLootActionPending || !characterData.raw.isRaiding) return;
       const activeIdStr = event.active.id.toString();
       const invSlot = characterData.raw.inventory.find(
         (i) => i.id === activeIdStr && i.weaponMaster !== null,
       );
       if (invSlot) {
-        lootAction.mutate({
-          characterId: characterData.raw.id,
-          action: "DISCARD_BACKPACK",
-          backpackSlotIndex: invSlot.slotIndex,
+        const uiInvItem = characterData.inventory.find(
+          (item) => item.id === activeIdStr,
+        );
+        if (!uiInvItem) return;
+        setModalActionError(null);
+        setPendingModalAction(null);
+        setInspectedTarget({
+          source: "backpack",
+          item: uiInvItem,
+          index: invSlot.slotIndex,
+          weaponData: invSlot.weaponMaster ?? undefined,
+        });
+        setArmedDiscard({
+          key: createFieldDiscardKey("backpack", invSlot.id, invSlot.slotIndex),
+          closeOnCancel: true,
         });
         return;
       }
@@ -253,10 +280,21 @@ function RouteComponent() {
         (w) => w.id === activeIdStr && w.weaponMaster !== null,
       );
       if (eqSlot) {
-        lootAction.mutate({
-          characterId: characterData.raw.id,
-          action: "DISCARD_EQUIPMENT",
-          equipmentSlotIndex: eqSlot.slotIndex,
+        const uiEqItem = characterData.equipment.find(
+          (item) => item.id === activeIdStr,
+        );
+        if (!uiEqItem) return;
+        setModalActionError(null);
+        setPendingModalAction(null);
+        setInspectedTarget({
+          source: "equipment",
+          item: uiEqItem,
+          index: eqSlot.slotIndex,
+          weaponData: eqSlot.weaponMaster ?? undefined,
+        });
+        setArmedDiscard({
+          key: createFieldDiscardKey("equipment", eqSlot.id, eqSlot.slotIndex),
+          closeOnCancel: true,
         });
         return;
       }
@@ -275,17 +313,12 @@ function RouteComponent() {
     return defaultLabel;
   };
 
+  const toast = useToast();
   const inspectedItem: InspectedItem | null = (() => {
     if (!inspectedTarget) return null;
     const { baseItem, rawSlotIndex, firstEmptyEquipId, firstEmptyBackpackId } =
       resolveInspectedSlotDetails(inspectedTarget, characterData);
     const actions: ItemDetailAction[] = [];
-    const inlineErrorNotice = modalActionError
-      ? {
-          tone: "negative" as const,
-          text: modalActionError.message,
-        }
-      : undefined;
 
     if (inspectedTarget.source === "combatant") {
       return { ...baseItem, actions: [] };
@@ -304,8 +337,6 @@ function RouteComponent() {
       const itemMetric = metrics.items[0];
       const canFitWeight = itemMetric?.canFitWeight ?? false;
       const deficitWeight = itemMetric?.deficitWeight ?? 0;
-      const itemWeight =
-        itemMetric?.itemWeight ?? liveLoot.weight * liveLoot.quantity;
 
       if (canFitWeight) {
         if (!isCombat && !isNavigating) {
@@ -330,27 +361,31 @@ function RouteComponent() {
                     setInspectedTarget(null);
                   },
                   onError: (error) => {
+                    const message = getLocalizedErrorMessage(
+                      error,
+                      MODAL_ACTION_FALLBACK_ERROR,
+                    );
                     setPendingModalAction(null);
                     setModalActionError({
                       action: "CLAIM_ITEM",
-                      message: getLocalizedErrorMessage(
-                        error,
-                        MODAL_ACTION_FALLBACK_ERROR,
-                      ),
+                      message,
                     });
+                    toast.negative(message);
                   },
                 },
               );
             },
           });
         }
-        return { ...baseItem, notice: inlineErrorNotice, actions };
+        return { ...baseItem, actions };
       }
 
-      const notice = inlineErrorNotice ?? {
-        tone: "negative" as const,
-        text: `적재 한도 초과 (+${formatWeight(deficitWeight)}kg 부족 · 잔여 ${formatWeight(metrics.remainingWeight)}kg / 필요 ${formatWeight(itemWeight)}kg)`,
-      };
+      actions.push({
+        label: `적재 한도 초과 (+${formatWeight(deficitWeight)}kg)`,
+        tone: "default",
+        disabled: true,
+        onClick: () => undefined,
+      });
 
       if (!showBackpack) {
         actions.push({
@@ -363,71 +398,126 @@ function RouteComponent() {
             void navigate({ to: "/field", search: { tab: "backpack" } });
           },
         });
-      } else {
-        actions.push({
-          label: "가방에서 정리",
-          tone: "default",
-          disabled: isModalActionPending,
-          onClick: () => {
-            setModalActionError(null);
-            setInspectedTarget(null);
-          },
-        });
       }
 
-      return { ...baseItem, notice, actions };
+      return { ...baseItem, actions };
     }
 
     if (!isCombat && !isNavigating && characterData) {
+      const discardSource =
+        inspectedTarget.source === "equipment" ? "equipment" : "backpack";
+      const currentDiscardKey =
+        characterData.raw.isRaiding && rawSlotIndex !== undefined
+          ? createFieldDiscardKey(
+              discardSource,
+              inspectedTarget.item.id,
+              rawSlotIndex,
+            )
+          : null;
+      const isDiscardArmed = isFieldDiscardConfirmationActive({
+        armedKey: armedDiscard?.key ?? null,
+        currentKey: currentDiscardKey,
+        isCombat,
+        isNavigating,
+        isRaiding: characterData.raw.isRaiding,
+      });
+
+      if (isDiscardArmed && rawSlotIndex !== undefined) {
+        const discardActionType: FieldModalActionType =
+          discardSource === "equipment"
+            ? "DISCARD_EQUIPMENT"
+            : "DISCARD_BACKPACK";
+        actions.push(
+          {
+            label: resolveModalActionLabel(
+              discardActionType,
+              "영구 폐기 확인",
+              "폐기 중…",
+            ),
+            tone: "danger",
+            disabled: isModalActionPending || lootAction.isPending,
+            onClick: () => {
+              if (isModalActionPending || lootAction.isPending) return;
+              setModalActionError(null);
+              setPendingModalAction(discardActionType);
+              modalLootAction.mutate(
+                discardSource === "equipment"
+                  ? {
+                      characterId: characterData.raw.id,
+                      action: "DISCARD_EQUIPMENT",
+                      equipmentSlotIndex: rawSlotIndex,
+                    }
+                  : {
+                      characterId: characterData.raw.id,
+                      action: "DISCARD_BACKPACK",
+                      backpackSlotIndex: rawSlotIndex,
+                    },
+                {
+                  onSuccess: () => {
+                    setPendingModalAction(null);
+                    setModalActionError(null);
+                    setArmedDiscard(null);
+                    setInspectedTarget(null);
+                  },
+                  onError: (error) => {
+                    const message = getLocalizedErrorMessage(
+                      error,
+                      MODAL_ACTION_FALLBACK_ERROR,
+                    );
+                    setPendingModalAction(null);
+                    setModalActionError({
+                      action: discardActionType,
+                      message,
+                    });
+                    toast.negative(message);
+                  },
+                },
+              );
+            },
+          },
+          {
+            label: "취소",
+            tone: "default",
+            disabled: isModalActionPending || lootAction.isPending,
+            onClick: () => {
+              if (isModalActionPending || lootAction.isPending) return;
+              const shouldClose = armedDiscard?.closeOnCancel ?? false;
+              setArmedDiscard(null);
+              setModalActionError(null);
+              if (shouldClose) {
+                setInspectedTarget(null);
+              }
+            },
+          },
+        );
+        return { ...baseItem, actions };
+      }
+
       if (inspectedTarget.source === "equipment") {
         actions.push({
-          label: "가방으로 해제",
+          label: firstEmptyBackpackId ? "가방으로 해제" : "가방 가득 참",
           disabled: isModalActionPending || !firstEmptyBackpackId,
           onClick: () => {
             if (isModalActionPending) return;
             if (firstEmptyBackpackId) {
               moveSlots(inspectedTarget.item.id, firstEmptyBackpackId);
             }
+            setArmedDiscard(null);
             setModalActionError(null);
             setInspectedTarget(null);
           },
         });
-        if (characterData.raw.isRaiding && rawSlotIndex !== undefined) {
+        if (currentDiscardKey) {
           actions.push({
-            label: resolveModalActionLabel(
-              "DISCARD_EQUIPMENT",
-              "버리기",
-              "버리는 중…",
-            ),
+            label: "버리기",
             disabled: isModalActionPending || lootAction.isPending,
             onClick: () => {
               if (isModalActionPending || lootAction.isPending) return;
               setModalActionError(null);
-              setPendingModalAction("DISCARD_EQUIPMENT");
-              modalLootAction.mutate(
-                {
-                  characterId: characterData.raw.id,
-                  action: "DISCARD_EQUIPMENT",
-                  equipmentSlotIndex: rawSlotIndex,
-                },
-                {
-                  onSuccess: () => {
-                    setPendingModalAction(null);
-                    setModalActionError(null);
-                    setInspectedTarget(null);
-                  },
-                  onError: (error) => {
-                    setPendingModalAction(null);
-                    setModalActionError({
-                      action: "DISCARD_EQUIPMENT",
-                      message: getLocalizedErrorMessage(
-                        error,
-                        MODAL_ACTION_FALLBACK_ERROR,
-                      ),
-                    });
-                  },
-                },
-              );
+              setArmedDiscard({
+                key: currentDiscardKey,
+                closeOnCancel: false,
+              });
             },
           });
         }
@@ -462,17 +552,20 @@ function RouteComponent() {
                   onSuccess: () => {
                     setPendingModalAction(null);
                     setModalActionError(null);
+                    setArmedDiscard(null);
                     setInspectedTarget(null);
                   },
                   onError: (error) => {
+                    const message = getLocalizedErrorMessage(
+                      error,
+                      MODAL_ACTION_FALLBACK_ERROR,
+                    );
                     setPendingModalAction(null);
                     setModalActionError({
                       action: "USE_CONSUMABLE",
-                      message: getLocalizedErrorMessage(
-                        error,
-                        MODAL_ACTION_FALLBACK_ERROR,
-                      ),
+                      message,
                     });
+                    toast.negative(message);
                   },
                 },
               );
@@ -480,7 +573,7 @@ function RouteComponent() {
           });
         } else if (!isConsumable) {
           actions.push({
-            label: "장착",
+            label: firstEmptyEquipId ? "장착" : "장비 슬롯 가득 참",
             tone: "primary",
             disabled: isModalActionPending || !firstEmptyEquipId,
             onClick: () => {
@@ -488,57 +581,34 @@ function RouteComponent() {
               if (firstEmptyEquipId) {
                 moveSlots(inspectedTarget.item.id, firstEmptyEquipId);
               }
+              setArmedDiscard(null);
               setModalActionError(null);
               setInspectedTarget(null);
             },
           });
         }
-        if (characterData.raw.isRaiding && rawSlotIndex !== undefined) {
+        if (currentDiscardKey) {
           actions.push({
-            label: resolveModalActionLabel(
-              "DISCARD_BACKPACK",
-              "버리기",
-              "버리는 중…",
-            ),
+            label: "버리기",
             disabled: isModalActionPending || lootAction.isPending,
             onClick: () => {
               if (isModalActionPending || lootAction.isPending) return;
               setModalActionError(null);
-              setPendingModalAction("DISCARD_BACKPACK");
-              modalLootAction.mutate(
-                {
-                  characterId: characterData.raw.id,
-                  action: "DISCARD_BACKPACK",
-                  backpackSlotIndex: rawSlotIndex,
-                },
-                {
-                  onSuccess: () => {
-                    setPendingModalAction(null);
-                    setModalActionError(null);
-                    setInspectedTarget(null);
-                  },
-                  onError: (error) => {
-                    setPendingModalAction(null);
-                    setModalActionError({
-                      action: "DISCARD_BACKPACK",
-                      message: getLocalizedErrorMessage(
-                        error,
-                        MODAL_ACTION_FALLBACK_ERROR,
-                      ),
-                    });
-                  },
-                },
-              );
+              setArmedDiscard({
+                key: currentDiscardKey,
+                closeOnCancel: false,
+              });
             },
           });
         }
       }
     }
 
-    return { ...baseItem, notice: inlineErrorNotice, actions };
+    return { ...baseItem, actions };
   })();
 
   const handleInspectSlot = useCallback((target: SlotInspectTarget) => {
+    setArmedDiscard(null);
     setModalActionError(null);
     setPendingModalAction(null);
     setInspectedTarget(target);
@@ -546,6 +616,7 @@ function RouteComponent() {
 
   const handleCloseInspectModal = useCallback(() => {
     if (isModalActionPending) return;
+    setArmedDiscard(null);
     setInspectedTarget(null);
     setModalActionError(null);
   }, [isModalActionPending]);
@@ -563,7 +634,7 @@ function RouteComponent() {
         showBackpack
           ? { paddingBottom: 0 }
           : isCombat
-            ? { paddingBottom: 12 }
+            ? { paddingBottom: 8 }
             : undefined
       }
     >
@@ -572,11 +643,13 @@ function RouteComponent() {
         navigation={navigateRaid}
         triggerCombat={triggerCombat}
       />
-      <FieldBackground
-        isCombat={isCombat}
-        navigateRaid={navigateRaid}
-        triggerCombat={triggerCombat}
-      />
+      <WebGLCanvasErrorBoundary variant="map">
+        <FieldBackground
+          isCombat={isCombat}
+          navigateRaid={navigateRaid}
+          triggerCombat={triggerCombat}
+        />
+      </WebGLCanvasErrorBoundary>
       <AnimatePresence initial={false}>
         {showBackpack && (
           <motion.div

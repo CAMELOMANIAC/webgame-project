@@ -31,6 +31,7 @@ export function RaidOutroBackdrop({
       <div className={styles.map}>
         <MapGraphCanvas
           isCombat={false}
+          fallbackMode="silent"
           navigateRaid={navigateRaid}
           triggerCombat={noopTriggerCombat}
         />

@@ -26,14 +26,23 @@ export function FieldHeader({ isCombat }: FieldHeaderProps) {
         <motion.div
           ref={combatInfoRef}
           className={inheritMotionDiv}
-          initial={{ x: reduceMotion ? 0 : "100%", opacity: 0 }}
-          animate={{ x: 0, y: 0, opacity: 1 }}
-          exit={exit}
+          initial={{
+            x: reduceMotion ? 0 : "100%",
+            opacity: 0,
+            overflow: "hidden",
+          }}
+          animate={{
+            x: 0,
+            y: 0,
+            opacity: 1,
+            transitionEnd: { overflow: "visible" },
+          }}
+          exit={{ ...exit, overflow: "hidden" }}
           transition={transition}
-          style={{ overflow: "hidden", position: "absolute" }}
+          style={{ position: "absolute" }}
           key="combatInfo"
         >
-          <div className={styles.topLayout}>
+          <div className={styles.topLayout({ combat: true })}>
             <CombatLog />
           </div>
         </motion.div>
@@ -47,7 +56,7 @@ export function FieldHeader({ isCombat }: FieldHeaderProps) {
           style={{ overflow: "hidden", position: "absolute" }}
           key="fieldNavTargetSection"
         >
-          <div className={styles.topLayout}>
+          <div className={styles.topLayout({ combat: false })}>
             <FieldNavTargetSection />
           </div>
         </motion.div>

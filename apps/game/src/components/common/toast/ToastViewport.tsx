@@ -74,13 +74,13 @@ function ToastCard({ toast }: { toast: ToastItem }) {
   );
 
   useEffect(() => {
-    if (paused || toast.exiting) return;
+    if (toast.persistent || paused || toast.exiting) return;
     const timer = window.setTimeout(
       () => startExitRef.current(),
       toast.durationMs,
     );
     return () => window.clearTimeout(timer);
-  }, [paused, toast.durationMs, toast.exiting]);
+  }, [paused, toast.durationMs, toast.exiting, toast.persistent]);
 
   useEffect(() => {
     if (!toast.exiting) return;
@@ -107,7 +107,13 @@ function ToastCard({ toast }: { toast: ToastItem }) {
 
   if (toast.kind === "message") {
     return (
-      <div className={cardClass} role="status" {...pauseHandlers}>
+      <div
+        className={cardClass}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        {...pauseHandlers}
+      >
         <button
           type="button"
           className={styles.messageButton}
@@ -136,20 +142,35 @@ function ToastCard({ toast }: { toast: ToastItem }) {
     );
   }
 
+  const isAssertiveAlert =
+    toast.tone === "negative" && Boolean(toast.persistent);
+  const hasAction = Boolean(toast.action);
+
   return (
     <div
       className={cardClass}
-      role={toast.tone === "negative" ? "alert" : "status"}
+      role={isAssertiveAlert ? "alert" : "status"}
+      aria-live={isAssertiveAlert ? "assertive" : "polite"}
+      aria-atomic="true"
       {...pauseHandlers}
     >
       <span className={styles.dot({ tone: toast.tone })} aria-hidden />
-      <p className={styles.message({ tone: toast.tone })}>{toast.message}</p>
+      <p
+        className={styles.message({
+          tone: toast.tone,
+          singleLine: hasAction,
+        })}
+      >
+        {toast.message}
+      </p>
       {toast.action && (
         <button
           type="button"
           className={styles.actionButton}
           onClick={() => {
-            startExitRef.current();
+            if (!toast.persistent) {
+              startExitRef.current();
+            }
             toast.action?.onClick();
           }}
         >

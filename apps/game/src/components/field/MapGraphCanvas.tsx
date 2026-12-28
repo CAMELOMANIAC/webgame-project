@@ -5,6 +5,7 @@ import {
   BUILDING_SCAN_RADIUS,
   classifyPathSegmentRisk,
   getBuildingDistrict,
+  getRecipeById,
   isBuildingLockedDown,
   LOCKDOWN_WARNING_MINUTES,
   type MapBuilding,
@@ -21,7 +22,7 @@ import {
   HemisphereLight,
   PerspectiveCamera,
   Scene,
-  WebGLRenderer,
+  type WebGLRenderer,
 } from "three";
 
 import compass from "@/assets/compass.svg";
@@ -47,6 +48,7 @@ import {
   navigationProgressAtom,
   navigationStartTimeAtom,
   pendingInitialScanRaidIdAtom,
+  pinnedRecipeIdAtom,
   playerCoordsAtom,
   playerRotationAtom,
   raidNoiseState,
@@ -58,6 +60,7 @@ import {
   targetBuildingIdAtom,
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
+import { WebGLFallbackCard } from "@/components/common/WebGLFallbackCard";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import {
   type SerializedLoadoutSlots,
@@ -149,6 +152,8 @@ import {
   type ScanRevealTarget,
 } from "@/utils/map3d/scanPulse3d";
 import {
+  type CraftFacilityMarkers3D,
+  createCraftFacilityMarkers3D,
   createExitMarkers3D,
   createFogOfWarOverlay3D,
   createPathRibbon3D,
@@ -163,6 +168,7 @@ import {
 import { useMapGeometry } from "@/utils/mapGeometryLoader";
 import { EMPTY_MAP_BUILDINGS } from "@/utils/mapGeometryStore";
 import { findShortestPath } from "@/utils/pathfinding";
+import { filterEligibleCraftBuildings } from "@/utils/pinnedRecipe";
 import {
   OUTRO_ZOOM_SECONDS,
   registerLiveMapCameraReader,
@@ -171,6 +177,12 @@ import {
 import { readApiResponse } from "@/utils/request";
 import { createRTreeIndex, searchRTreeIndex } from "@/utils/rtreeCulling";
 import { formatBuildingTooltipTitle } from "@/utils/uiCopy";
+import {
+  bindWebGLContextEvents,
+  createSafeWebGLRenderer,
+  disposeWebGLRenderer,
+  type WebGLFaultState,
+} from "@/utils/webglRenderer";
 
 import {
   edges as rawEdges,
@@ -397,6 +409,7 @@ interface SceneHandles {
   playerMarker: PlayerMarker3D;
   targetMarker: TargetMarker3D;
   exitMarkers: ExitMarkers3D;
+  craftFacilityMarkers: CraftFacilityMarkers3D;
   fogOverlay: FogOfWarOverlay3D;
   noiseRipple: NoiseRipple3DController;
   combatController: CombatScene3DController;
@@ -404,6 +417,7 @@ interface SceneHandles {
 
 interface MapGraphCanvasProps {
   isCombat?: boolean;
+  fallbackMode?: "inline" | "silent";
   navigateRaid: UseMutationResult<
     NavigateRaidResponse,
     Error,
@@ -414,6 +428,7 @@ interface MapGraphCanvasProps {
 
 const MapGraphCanvas = ({
   isCombat = false,
+  fallbackMode = "inline",
   navigateRaid,
   triggerCombat,
 }: MapGraphCanvasProps) => {
@@ -476,6 +491,12 @@ const MapGraphCanvas = ({
   }, []);
 
   const [isSceneReady, setIsSceneReady] = useState(false);
+  const [webglFault, setWebglFault] = useState<WebGLFaultState | null>(null);
+  const [rendererEpoch, setRendererEpoch] = useState(0);
+  const handleRetryWebGL = useCallback(() => {
+    setWebglFault(null);
+    setRendererEpoch((prev) => prev + 1);
+  }, []);
   const focusPlayerTrigger = useAtomValue(focusPlayerTriggerAtom);
   const battleLog = useAtomValue(battleLogAtom);
   const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
@@ -491,6 +512,7 @@ const MapGraphCanvas = ({
   const outroZoomStartedRef = useRef(false);
   const focusRouteTarget = useAtomValue(focusRouteTargetAtom);
   const highlightedDistrictIds = useAtomValue(highlightedDistrictIdsAtom);
+  const pinnedRecipeId = useAtomValue(pinnedRecipeIdAtom);
   const [startNavigationTrigger, setStartNavigationTrigger] = useAtom(
     startNavigationTriggerAtom,
   );
@@ -627,6 +649,7 @@ const MapGraphCanvas = ({
     const handles = handlesRef.current;
     if (handles) {
       handles.exitMarkers.setVisible(!isCombat);
+      handles.craftFacilityMarkers.setVisible(!isCombat);
       handles.playerMarker.setVisible(
         !isCombat && Boolean(playerCoordsRef.current),
       );
@@ -911,11 +934,19 @@ const MapGraphCanvas = ({
     const initW = Math.max(1, containerRef.current?.clientWidth || 1);
     const initH = Math.max(1, containerRef.current?.clientHeight || 1);
 
-    const renderer = new WebGLRenderer({
+    const rendererResult = createSafeWebGLRenderer({
       antialias: true,
       alpha: false,
       powerPreference: "high-performance",
     });
+    if (!rendererResult.ok) {
+      setIsSceneReady(false);
+      setWebglFault(rendererResult.fault);
+      return;
+    }
+
+    const renderer = rendererResult.renderer;
+    setWebglFault(null);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(initW, initH);
     renderer.setClearColor(0x09090b, 1);
@@ -995,6 +1026,10 @@ const MapGraphCanvas = ({
     exitMarkers.setVisible(!isCombatRef.current);
     scene.add(exitMarkers.group);
 
+    const craftFacilityMarkers = createCraftFacilityMarkers3D();
+    craftFacilityMarkers.setVisible(!isCombatRef.current);
+    scene.add(craftFacilityMarkers.group);
+
     const pathRibbon = createPathRibbon3D();
     scene.add(pathRibbon.group);
 
@@ -1038,6 +1073,7 @@ const MapGraphCanvas = ({
       playerMarker,
       targetMarker,
       exitMarkers,
+      craftFacilityMarkers,
       fogOverlay,
       noiseRipple,
       combatController,
@@ -1047,6 +1083,7 @@ const MapGraphCanvas = ({
 
     let lastTime = performance.now();
     let isContinuous = false;
+    let isContextLost = false;
 
     const noiseScheduler = createNoiseWaveScheduler({
       ripple: noiseRipple,
@@ -1055,6 +1092,10 @@ const MapGraphCanvas = ({
     noiseSchedulerRef.current = noiseScheduler;
 
     const renderFrame = (now: number): boolean => {
+      if (isContextLost) {
+        isContinuous = false;
+        return false;
+      }
       const dt = isContinuous
         ? Math.min(0.1, Math.max(0, (now - lastTime) / 1000))
         : 0;
@@ -1237,16 +1278,33 @@ const MapGraphCanvas = ({
         isContinuous = false;
         noiseScheduler.pause();
         renderScheduler.handleVisibilityChange(true);
-      } else {
+      } else if (!isContextLost) {
         noiseScheduler.resume(performance.now());
         renderScheduler.handleVisibilityChange(false);
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
+    const unbindContextEvents = bindWebGLContextEvents(renderer.domElement, {
+      onContextLost: () => {
+        isContextLost = true;
+        isContinuous = false;
+        noiseScheduler.pause();
+        renderScheduler.handleVisibilityChange(true);
+        setIsSceneReady(false);
+        setWebglFault({ reason: "context-lost" });
+      },
+      onContextRestored: () => {
+        isContextLost = false;
+        setWebglFault(null);
+        setRendererEpoch((prev) => prev + 1);
+      },
+    });
+
     renderScheduler.requestRender();
 
     return () => {
+      unbindContextEvents();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       noiseScheduler.dispose();
       noiseSchedulerRef.current = null;
@@ -1267,15 +1325,13 @@ const MapGraphCanvas = ({
       playerMarker.dispose();
       targetMarker.dispose();
       exitMarkers.dispose();
+      craftFacilityMarkers.dispose();
       fogOverlay.dispose();
       noiseRipple.destroy();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === host) {
-        host.removeChild(renderer.domElement);
-      }
+      disposeWebGLRenderer(renderer, host);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [rendererEpoch]);
 
   // 1.55. 비동기 정적 JSON(water, buildings) 로드 완료 시 3D 메시를 지연 교체
   useEffect(() => {
@@ -2468,10 +2524,15 @@ const MapGraphCanvas = ({
         handles.buildings.markDimmed(buildingIds);
         requestRender();
       },
-      onReveal: (buildingId) => {
-        visibleDiscoveredIdsRef.current.add(buildingId);
-        handles.buildings.markDiscovered(buildingId);
-        handles.buildings.triggerRevealPing(buildingId, performance.now());
+      onRevealBatch: (buildingIds) => {
+        for (const id of buildingIds) {
+          visibleDiscoveredIdsRef.current.add(id);
+        }
+        handles.buildings.markDiscoveredBatch(buildingIds);
+        const nowMs = performance.now();
+        for (const id of buildingIds) {
+          handles.buildings.triggerRevealPing(id, nowMs);
+        }
         requestRender();
       },
       onComplete: () => {
@@ -2545,6 +2606,71 @@ const MapGraphCanvas = ({
     handles.districts.updateHighlight(highlightedDistrictIds, !isCombat);
     requestRender();
   }, [isSceneReady, isCombat, highlightedDistrictIds, requestRender]);
+
+  // 고정 레시피와 일치하는 미사용·미봉쇄 제작 시설 상시 마커 동기화
+  useEffect(() => {
+    const handles = handlesRef.current;
+    if (!isSceneReady || !handles) return;
+    const pinnedRecipe = pinnedRecipeId
+      ? getRecipeById(pinnedRecipeId)
+      : undefined;
+    if (!pinnedRecipe || isCombat) {
+      handles.craftFacilityMarkers.setFacilities([]);
+      handles.craftFacilityMarkers.setVisible(false);
+      requestRender();
+      return;
+    }
+    const eligibleBuildings = filterEligibleCraftBuildings(
+      buildings,
+      pinnedRecipe,
+      exploration?.usedCraftBuildingIds ?? [],
+      (b) => isBuildingLockedDown(b, activeRaidTime, activeRaidId ?? ""),
+      (b) => resolveBuildingMaxCraftTier(b),
+    );
+    const categoryKo =
+      BUILDING_CATEGORY_KO[pinnedRecipe.buildingCategory] ??
+      pinnedRecipe.buildingCategory;
+    handles.craftFacilityMarkers.setFacilities(
+      eligibleBuildings.flatMap((b) => {
+        const coords = b.coordinates;
+        let cx = 0;
+        let cz = 0;
+        if (coords.length > 0) {
+          for (const pt of coords) {
+            cx += pt.x;
+            cz += pt.y;
+          }
+          cx /= coords.length;
+          cz /= coords.length;
+        } else {
+          const roadNode = nodes[b.roadNodeId];
+          if (!roadNode) return [];
+          cx = roadNode.x;
+          cz = roadNode.y;
+        }
+        const maxTier = resolveBuildingMaxCraftTier(b);
+        return [
+          {
+            x: cx,
+            z: cz,
+            height: b.extrudedHeight,
+            label: `${categoryKo} T${maxTier}`,
+          },
+        ];
+      }),
+    );
+    handles.craftFacilityMarkers.setVisible(true);
+    requestRender();
+  }, [
+    isSceneReady,
+    isCombat,
+    pinnedRecipeId,
+    buildings,
+    exploration?.usedCraftBuildingIds,
+    activeRaidTime,
+    activeRaidId,
+    requestRender,
+  ]);
 
   // 최단 경로 계산
   useEffect(() => {
@@ -3479,10 +3605,20 @@ const MapGraphCanvas = ({
           pointerEvents: "auto",
         }}
       />
+      {webglFault && fallbackMode !== "silent" && (
+        <WebGLFallbackCard
+          variant="map"
+          reason={webglFault.reason}
+          onRetry={handleRetryWebGL}
+        />
+      )}
     </div>
   );
 };
 
 export default memo(MapGraphCanvas, (prevProps, nextProps) => {
-  return prevProps.isCombat === nextProps.isCombat;
+  return (
+    prevProps.isCombat === nextProps.isCombat &&
+    prevProps.fallbackMode === nextProps.fallbackMode
+  );
 });

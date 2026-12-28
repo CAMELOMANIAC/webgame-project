@@ -4,6 +4,7 @@ import { recipe } from "@vanilla-extract/recipes";
 import {
   cornerBrackets,
   fieldWidget,
+  minTargetSize,
   negativeMutedColor,
   vars,
 } from "@/styles/theme.css";
@@ -218,6 +219,102 @@ export const primaryActionWithCost = style([
     justifyContent: "space-between",
   },
 ]);
+
+export const extractConfirmStack = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+  width: "100%",
+});
+
+export const extractWarningBanner = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  padding: "8px 10px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.negative}`,
+  backgroundColor: vars.color.negativeBg,
+  color: vars.color.negative,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 500,
+  lineHeight: 1.35,
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const extractWarningIcon = style({
+  flexShrink: 0,
+  color: vars.color.negative,
+});
+
+export const extractConfirmActions = style({
+  display: "grid",
+  gridTemplateColumns: "1fr 1fr",
+  gap: "8px",
+  width: "100%",
+});
+
+export const extractConfirmDangerBtn = style({
+  width: "100%",
+  padding: "10px 8px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.negative}`,
+  backgroundColor: vars.color.negativeBg,
+  color: vars.color.negative,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 700,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  textAlign: "center",
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: "border-color 0.15s ease, opacity 0.15s ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: vars.color.negative,
+    },
+    "&:focus-visible": {
+      outline: `1px solid ${vars.text.primary}`,
+      outlineOffset: "1px",
+    },
+    "&:disabled": {
+      opacity: 0.4,
+      cursor: "default",
+    },
+  },
+});
+
+export const extractConfirmCancelBtn = style({
+  width: "100%",
+  padding: "10px 8px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.strong}`,
+  backgroundColor: vars.surface.high,
+  color: vars.text.primary,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 600,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  textAlign: "center",
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: "border-color 0.15s ease, color 0.15s ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: vars.text.primary,
+    },
+    "&:focus-visible": {
+      outline: `1px solid ${vars.text.primary}`,
+      outlineOffset: "1px",
+    },
+    "&:disabled": {
+      opacity: 0.4,
+      cursor: "default",
+    },
+  },
+});
 
 export const actionCode = style({
   fontFamily: vars.font.mono,
@@ -535,47 +632,6 @@ export const modeSwitchBtnInner = style({
   gap: "6px",
 });
 
-export const recipeCard = recipe({
-  base: {
-    position: "relative",
-    width: "100%",
-    padding: "10px 12px",
-    borderRadius: vars.radius.control,
-    border: `1px solid ${vars.border.subtle}`,
-    backgroundColor: vars.surface.low,
-    color: vars.text.primary,
-    display: "flex",
-    flexDirection: "column",
-    gap: "7px",
-    flexShrink: 0,
-    textAlign: "left",
-    cursor: "pointer",
-    overflow: "visible",
-    transition: "background-color 0.15s ease, border-color 0.15s ease",
-    selectors: {
-      "&:hover": {
-        backgroundColor: vars.surface.high,
-        borderColor: vars.border.strong,
-      },
-    },
-  },
-  variants: {
-    active: {
-      true: [
-        cornerBrackets({ tone: "default" }),
-        {
-          borderColor: vars.text.primary,
-          backgroundColor: vars.surface.high,
-        },
-      ],
-      false: [cornerBrackets({ tone: "none" })],
-    },
-  },
-  defaultVariants: {
-    active: false,
-  },
-});
-
 export const recipeBackdropWrap = style({
   position: "absolute",
   inset: 0,
@@ -603,7 +659,7 @@ export const recipeBackdrop = style({
     "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.55) 40%, black 100%)",
 });
 
-export const recipeCardContent = style({
+const recipeCardContent = style({
   position: "relative",
   zIndex: 1,
   display: "flex",
@@ -676,10 +732,21 @@ export const recipeBaseBadge = recipe({
     borderRadius: vars.radius.badge,
     border: `1px solid ${vars.border.subtle}`,
     backgroundColor: vars.surface.high,
-    cursor: "pointer",
     transition: "border-color 0.15s ease, opacity 0.15s ease",
   },
   variants: {
+    interactive: {
+      true: [
+        minTargetSize,
+        {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "pointer",
+        },
+      ],
+      false: {},
+    },
     owned: {
       true: {
         color: vars.text.secondary,
@@ -711,6 +778,7 @@ export const recipeBaseBadge = recipe({
     },
   },
   defaultVariants: {
+    interactive: false,
     owned: false,
     selected: false,
   },
@@ -723,10 +791,21 @@ export const ingredientChip = recipe({
     lineHeight: 1.2,
     padding: "3px 7px",
     borderRadius: vars.radius.badge,
-    cursor: "pointer",
     transition: "border-color 0.15s ease, opacity 0.15s ease",
   },
   variants: {
+    interactive: {
+      true: [
+        minTargetSize,
+        {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "pointer",
+        },
+      ],
+      false: {},
+    },
     owned: {
       true: {
         border: `1px solid ${vars.border.strong}`,
@@ -760,6 +839,7 @@ export const ingredientChip = recipe({
     },
   },
   defaultVariants: {
+    interactive: false,
     owned: false,
     selected: false,
   },

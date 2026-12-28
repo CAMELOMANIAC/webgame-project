@@ -81,6 +81,25 @@ export const focusRouteTargetAtom = atom<{
 // 이동 애니메이션 진행률 (0 ~ 1)
 export const navigationProgressAtom = atom<number>(0);
 
+export function computeNavigationElapsedMinutes(
+  isMoving: boolean,
+  travelMinutes: number,
+  progress: number,
+): number {
+  if (!isMoving || travelMinutes <= 0) return 0;
+  return Math.min(travelMinutes, Math.floor(travelMinutes * progress));
+}
+
+// 이동 진행률을 정수 경과 분(elapsedMinutes)으로 양자화하는 파생 atom 생성기
+export function createNavigationElapsedMinutesAtom(travelMinutes: number) {
+  return atom<number>((get) => {
+    const isMoving = get(isNavigatingAtom);
+    if (!isMoving || travelMinutes <= 0) return 0;
+    const progress = get(navigationProgressAtom);
+    return computeNavigationElapsedMinutes(isMoving, travelMinutes, progress);
+  });
+}
+
 // 이동 시작 시점의 레이드 경과 시간 (분 단위, 이동 중 서버 응답으로 인한 선반영 방지)
 export const navigationStartTimeAtom = atom<number | null>(null);
 
@@ -104,8 +123,13 @@ export const navListModeAtom = atom<NavListMode>("BUILDING");
 // 지도에 강조 표시할 구역 ID 목록
 export const highlightedDistrictIdsAtom = atom<string[]>([]);
 
-// 필드 네비게이터에서 목표 조합으로 고정(Pin)한 레시피 ID
-export const pinnedRecipeIdAtom = atom<string | null>(null);
+// 거점·필드 공용 목표 조합으로 고정(Pin)한 레시피 ID
+export const pinnedRecipeIdAtom = atomWithStorage<string | null>(
+  "webgame.pinnedRecipeId",
+  null,
+  undefined,
+  { getOnInit: true },
+);
 
 // 건물 이벤트에서 발생한 NPC 전투 로그 (FieldCombat 훅이 감지하여 즉시 재생)
 export const pendingBuildingCombatAtom = atom<BattleLog | null>(null);
@@ -115,3 +139,6 @@ export const dismissedBuildingKeysAtom = atom<Record<string, true>>({});
 
 // 레이드 시작 직후 첫 진입 시 1회성 초기 스캔 펄스를 발동할 레이드 ID
 export const pendingInitialScanRaidIdAtom = atom<string | null>(null);
+
+// 치명적 오류 복구 직후 활성 탐사 중 /base -> /field 무한 리다이렉트를 방지하기 위한 안전 복구 모드
+export const faultRecoveryModeAtom = atom<boolean>(false);

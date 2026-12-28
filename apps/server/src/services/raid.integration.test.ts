@@ -21,6 +21,7 @@ import {
   users,
   weaponMasters,
 } from "../db";
+import { patrolsForRaid } from "../logic/ghostPatrols";
 import type { PendingRetreat } from "../logic/retreat";
 import { gameRules } from "../logic/rules";
 import { integrationFixture } from "../testing/integrationFixture";
@@ -40,6 +41,22 @@ function command(raid: { id: string; version: number }) {
     raidId: raid.id,
     expectedVersion: raid.version,
     requestId: randomUUID(),
+  };
+}
+
+function createEncounterFreeGhostRoster(raidId: string, entryNodeId: number) {
+  const recordedThrough = new Date(0).toISOString();
+  return {
+    tracks: Array.from({ length: gameRules.ghost.trackedCount }, () => ({
+      sourceRaidId: randomUUID(),
+      characterId: randomUUID(),
+      lastTime: 1_000_000,
+      recordedThrough,
+    })),
+    defeatedCharacterIds: [],
+    defeatedPatrolIds: patrolsForRaid(raidId, entryNodeId).map(
+      (patrol) => patrol.id,
+    ),
   };
 }
 
@@ -516,6 +533,11 @@ test("실제 DB: 건물 진입 시 확정된 이벤트는 건물 안에서 장�
     undefined,
     entryNodeId,
   );
+  // 비무장 건물 진입 테스트 중 공유 DB 고스트나 NPC 순찰과 우연히 조우해 사망하지 않도록 격리한다.
+  await db
+    .update(raidSessions)
+    .set({ ghostRoster: createEncounterFreeGhostRoster(raid.id, entryNodeId) })
+    .where(eq(raidSessions.id, raid.id));
   const discoveredIds = new Set(raid.exploration?.discoveredBuildingIds ?? []);
   const discoveredBuilding = (
     mapData.buildings as unknown as MapBuilding[]
@@ -602,6 +624,10 @@ test("실제 DB: 탐색 불가 일반 건물도 진입 가능하며 탐색 불�
     undefined,
     entryNodeId,
   );
+  await db
+    .update(raidSessions)
+    .set({ ghostRoster: createEncounterFreeGhostRoster(raid.id, entryNodeId) })
+    .where(eq(raidSessions.id, raid.id));
   assert.ok((scannedBuildingIds ?? []).length >= 2);
   let latestRaid = raid;
   const discoveredIds = new Set(raid.exploration?.discoveredBuildingIds ?? []);
@@ -632,7 +658,10 @@ test("실제 DB: 탐색 불가 일반 건물도 진입 가능하며 탐색 불�
   }
 
   const targetBuilding = (mapData.buildings as unknown as MapBuilding[]).find(
-    (b) => discoveredIds.has(b.id) && !b.category,
+    (b) =>
+      discoveredIds.has(b.id) &&
+      !b.category &&
+      !isBuildingLockedDown(b, latestRaid.time, latestRaid.id),
   );
   assert.ok(targetBuilding);
   if (targetBuilding.roadNodeId !== latestRaid.currentNodeId) {
@@ -725,7 +754,7 @@ test("실제 DB: expireRaidBattles는 만료된 활성 전투만 병렬 청크�
       const saved = await db.query.raidSessions.findFirst({
         where: eq(raidSessions.id, raid.id),
       });
-      assert.ok(saved?.pendingRetreat);
+      assert.ok(saved?.pendingRetreat && !saved.pendingRetreat.resolution);
       return {
         extraUser,
         char,

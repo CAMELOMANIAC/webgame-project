@@ -9,20 +9,21 @@ import {
   getGeneAmpouleOwnerDefinitionId,
   getGeneById,
 } from "@webgame/types";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import yoonPortrait from "@/assets/yoon-portrait.png";
-import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import { useGeneLab } from "@/utils/hooks/useGeneLab";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useGetCredits } from "@/utils/hooks/useGetCredits";
 import { useGetStash } from "@/utils/hooks/useGetStash";
-import { getLocalizedErrorMessage } from "@/utils/request";
+import { useToast } from "@/utils/hooks/useToast";
 import { STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./lab.css";
+
+const LAB_RECOVERY_TOAST_KEY = "lab-query-recovery";
 
 export const Route = createFileRoute("/base/lab")({ component: GeneLabScreen });
 
@@ -105,19 +106,44 @@ function GeneLabScreen() {
     (hasStashError && stashQuery.isFetching) ||
     (hasCreditsError && creditsQuery.isFetching);
 
-  const handleRetryQueries = () => {
+  const toast = useToast();
+  const handleRetryQueriesRef = useRef(() => {
+    if (hasCharacterError) void characterQuery.refetch();
+    if (hasStashError) void stashQuery.refetch();
+    if (hasCreditsError) void creditsQuery.refetch();
+  });
+  handleRetryQueriesRef.current = () => {
     if (hasCharacterError) void characterQuery.refetch();
     if (hasStashError) void stashQuery.refetch();
     if (hasCreditsError) void creditsQuery.refetch();
   };
 
-  const queryErrorTitle = hasCharacterError
-    ? "생존자 정보를 불러오지 못했습니다."
+  const queryErrorMessage = hasCharacterError
+    ? "생존자 조회 실패"
     : hasStashError && hasCreditsError
-      ? "보관함 및 크레딧 정보를 불러오지 못했습니다."
+      ? "보관함·크레딧 조회 실패"
       : hasStashError
-        ? "보관함 정보를 불러오지 못했습니다."
-        : "크레딧 정보를 불러오지 못했습니다.";
+        ? "보관함 조회 실패"
+        : "크레딧 조회 실패";
+
+  useEffect(() => {
+    if (!hasAnyQueryError) {
+      toast.dismissByKey(LAB_RECOVERY_TOAST_KEY);
+      return;
+    }
+    toast.negative(queryErrorMessage, {
+      dedupeKey: LAB_RECOVERY_TOAST_KEY,
+      persistent: true,
+      actionLabel: isRetryingQueries ? "확인 중" : "다시 시도",
+      onAction: () => handleRetryQueriesRef.current(),
+    });
+  }, [hasAnyQueryError, isRetryingQueries, queryErrorMessage, toast]);
+
+  useEffect(() => {
+    return () => {
+      toast.dismissByKey(LAB_RECOVERY_TOAST_KEY);
+    };
+  }, [toast]);
 
   const canReroll =
     Boolean(character) &&
@@ -181,19 +207,6 @@ function GeneLabScreen() {
           )}
         </div>
       </div>
-
-      {hasAnyQueryError && (
-        <div className={styles.recoveryWrap}>
-          <QueryRecoveryPanel
-            title={queryErrorTitle}
-            description={getLocalizedErrorMessage(
-              characterQuery.error ?? stashQuery.error ?? creditsQuery.error,
-            )}
-            isRetrying={isRetryingQueries}
-            onRetry={handleRetryQueries}
-          />
-        </div>
-      )}
 
       {characterQuery.isLoading ? (
         <p className={styles.npcSubtitle}>생존자 정보를 불러오는 중입니다.</p>
@@ -332,6 +345,7 @@ function GeneLabScreen() {
                           type="button"
                           className={styles.primaryCta}
                           disabled={commitGene.isPending}
+                          aria-label={`${candidate.name} 유전자 적용`}
                           onClick={() =>
                             commitGene.mutate({
                               characterId: character.id,

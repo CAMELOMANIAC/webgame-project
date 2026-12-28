@@ -27,14 +27,9 @@ import * as styles from "./ItemDetailModal.css";
 
 export interface ItemDetailAction {
   label: string;
-  tone?: "primary" | "default";
+  tone?: "primary" | "default" | "danger";
   disabled?: boolean;
   onClick: () => void;
-}
-
-export interface ItemDetailNotice {
-  tone?: "default" | "negative";
-  text: string;
 }
 
 export interface InspectedItem {
@@ -50,7 +45,6 @@ export interface InspectedItem {
     effect?: WeaponData["effect"] | null;
   };
   slotLabel?: string;
-  notice?: ItemDetailNotice;
   actions?: ItemDetailAction[];
 }
 
@@ -79,11 +73,11 @@ export default function ItemDetailModal({
 
   useEffect(() => {
     setDrilldownStack([]);
-  }, [item]);
+  }, [item?.id]);
 
   useEffect(() => {
     contentRef.current?.scrollTo({ top: 0 });
-  }, [activeItem]);
+  }, [activeItem?.id]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -464,17 +458,6 @@ export default function ItemDetailModal({
                   </button>
                 ))}
               </div>
-            </div>
-          )}
-
-          {activeItem.notice && (
-            <div
-              role={activeItem.notice.tone === "negative" ? "alert" : "status"}
-              className={styles.noticeBox({
-                tone: activeItem.notice.tone ?? "default",
-              })}
-            >
-              {activeItem.notice.text}
             </div>
           )}
 

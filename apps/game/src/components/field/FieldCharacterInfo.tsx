@@ -1,6 +1,6 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { motion } from "motion/react";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 
 import { resolveSurvivorPortrait } from "@/assets/survivorPortraits";
 import { playerCombatVitalsAtom } from "@/atoms/combatProjectionAtom";
@@ -14,7 +14,7 @@ import * as styles from "./FieldCharacterInfo.css";
 
 const SEGMENT_COUNT = 10;
 
-const FieldCharacterInfo = () => {
+const FieldCharacterInfo = memo(() => {
   const playerCombatVitals = useAtomValue(playerCombatVitalsAtom);
   const isCombat = useAtomValue(isCombatAtom);
   const setFocusPlayerTrigger = useSetAtom(focusPlayerTriggerAtom);
@@ -65,7 +65,7 @@ const FieldCharacterInfo = () => {
   return (
     <button
       type="button"
-      className={styles.container}
+      className={styles.container({ combat: isCombat })}
       onClick={() => setFocusPlayerTrigger((n) => n + 1)}
     >
       <div className={styles.headerRow({ combat: isCombat })}>
@@ -144,6 +144,8 @@ const FieldCharacterInfo = () => {
       </div>
     </button>
   );
-};
+});
+
+FieldCharacterInfo.displayName = "FieldCharacterInfo";
 
 export default FieldCharacterInfo;

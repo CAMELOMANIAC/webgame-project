@@ -170,7 +170,10 @@ export function findClosestStep<T extends TimedStep>(
   };
 }
 
-export async function loadGhostRoster(tx: DbOrTx, raid: RaidSession) {
+export async function loadGhostRoster(
+  tx: DbOrTx,
+  raid: Pick<RaidSession, "id" | "version" | "ghostRoster">,
+) {
   if (raid.ghostRoster) return raid.ghostRoster;
 
   const defeatedCharacterIds = new Set<string>();

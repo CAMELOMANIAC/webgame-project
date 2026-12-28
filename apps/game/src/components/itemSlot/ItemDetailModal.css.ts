@@ -373,37 +373,6 @@ export const actionRow = style({
   paddingTop: "4px",
 });
 
-export const noticeBox = recipe({
-  base: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "2px",
-    padding: "8px 10px",
-    borderRadius: vars.radius.control,
-    fontFamily: vars.font.mono,
-    fontSize: vars.fontSize.ui,
-    lineHeight: 1.4,
-    fontVariantNumeric: "tabular-nums",
-  },
-  variants: {
-    tone: {
-      default: {
-        border: `1px solid ${vars.border.strong}`,
-        backgroundColor: vars.surface.low,
-        color: vars.text.secondary,
-      },
-      negative: {
-        border: `1px solid ${vars.border.negative}`,
-        backgroundColor: vars.color.negativeBg,
-        color: vars.color.negative,
-      },
-    },
-  },
-  defaultVariants: {
-    tone: "default",
-  },
-});
-
 export const actionButton = recipe({
   base: {
     flex: 1,
@@ -439,6 +408,20 @@ export const actionButton = recipe({
         selectors: {
           "&:hover:not(:disabled)": {
             borderColor: vars.text.primary,
+          },
+        },
+      },
+      danger: {
+        border: `1px solid ${vars.border.negative}`,
+        backgroundColor: vars.color.negativeBg,
+        color: vars.color.negative,
+        selectors: {
+          "&:hover:not(:disabled)": {
+            borderColor: vars.color.negative,
+          },
+          "&:focus-visible": {
+            outline: `1px solid ${vars.text.primary}`,
+            outlineOffset: "1px",
           },
         },
       },
