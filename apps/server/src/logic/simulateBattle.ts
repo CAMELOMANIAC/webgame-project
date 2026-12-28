@@ -20,6 +20,10 @@ export const MAX_SUMMON_COUNT_PER_USE = 10;
 export const MAX_ACTIVE_SUMMONS_PER_SUMMONER = 10;
 export const MAX_TOTAL_SUMMONS_PER_BATTLE = 64;
 export const MAX_TOTAL_COMBATANTS = 64;
+export const LOW_HP_TARGET_RATIO = 0.25;
+export const DEFAULT_MAIN_AGGRO_WEIGHT = 1.0;
+export const DEFAULT_SUMMON_AGGRO_WEIGHT = 0.65;
+const AGGRO_WEIGHT_SCORE_SCALE = 20;
 
 interface SimulationOptions {
   retreat?: {
@@ -88,10 +92,12 @@ interface SimCombatant extends Omit<BattleCombatant, "weapons"> {
   shield: number;
   statuses: Partial<Record<StatusId, number>>;
   weapons: Array<SimWeapon | null>;
+  equippedSlotCount: number;
   geneCritChanceBonus?: number;
   isSummon?: boolean;
   summonerId?: string;
   summonMasterId?: string;
+  aggroWeight?: number;
 }
 
 function capturePlayers(players: SimCombatant[]): PlayerState[] {
@@ -113,7 +119,7 @@ function capturePlayers(players: SimCombatant[]): PlayerState[] {
     time: player.time,
     ...(player.isSummon ? { isSummon: true } : {}),
     ...(player.summonerId ? { summonerId: player.summonerId } : {}),
-    weapons: player.weapons.slice(0, 6).map((weapon) =>
+    weapons: player.weapons.slice(0, player.equippedSlotCount).map((weapon) =>
       weapon
         ? {
             id: weapon.id,
@@ -244,12 +250,23 @@ function resolveSynergyTargets(
   sourceSlotIndex: number,
   rule: SynergyTargetRule,
   targetTag?: WeaponTag,
+  slotCount: number = weapons.length,
 ): number[] {
-  const len = weapons.length;
+  const len = Math.max(0, Math.min(slotCount, weapons.length));
   if (len === 0) return [];
 
   const isTargetable = (idx: number) =>
-    idx !== sourceSlotIndex && Boolean(weapons[idx]);
+    idx >= 0 && idx < len && idx !== sourceSlotIndex && Boolean(weapons[idx]);
+
+  const equippedWeapons = weapons.slice(0, len);
+  const isPositionalRule =
+    rule === "NEXT" ||
+    rule === "PREV" ||
+    rule === "ADJACENT" ||
+    rule === "EDGES";
+  if (isPositionalRule && (sourceSlotIndex < 0 || sourceSlotIndex >= len)) {
+    return [];
+  }
 
   let candidates: number[];
   switch (rule) {
@@ -269,21 +286,21 @@ function resolveSynergyTargets(
       candidates = [0, len - 1];
       break;
     case "ALL_MELEE":
-      candidates = weapons
+      candidates = equippedWeapons
         .map((w, idx) => (w && getWeaponTags(w).includes("MELEE") ? idx : -1))
         .filter((idx) => idx >= 0);
       break;
     case "ALL_RANGED":
-      candidates = weapons
+      candidates = equippedWeapons
         .map((w, idx) => (w && getWeaponTags(w).includes("RANGED") ? idx : -1))
         .filter((idx) => idx >= 0);
       break;
     case "ALL_OTHER":
-      candidates = weapons.map((_, idx) => idx);
+      candidates = equippedWeapons.map((_, idx) => idx);
       break;
     case "TAG":
       candidates = targetTag
-        ? weapons
+        ? equippedWeapons
             .map((w, idx) =>
               w && getWeaponTags(w).includes(targetTag) ? idx : -1,
             )
@@ -295,6 +312,26 @@ function resolveSynergyTargets(
   return Array.from(new Set(candidates.filter(isTargetable)));
 }
 
+function getAggroWeight(combatant: SimCombatant): number {
+  if (
+    combatant.aggroWeight !== undefined &&
+    Number.isFinite(combatant.aggroWeight) &&
+    combatant.aggroWeight > 0
+  ) {
+    return combatant.aggroWeight;
+  }
+  return combatant.isSummon
+    ? DEFAULT_SUMMON_AGGRO_WEIGHT
+    : DEFAULT_MAIN_AGGRO_WEIGHT;
+}
+
+function getSafeHpRatio(combatant: SimCombatant): number {
+  if (!Number.isFinite(combatant.maxHp) || combatant.maxHp <= 0) {
+    return 1;
+  }
+  return Math.max(0, Math.min(1, combatant.hp / combatant.maxHp));
+}
+
 function findTarget(
   actor: SimCombatant,
   weapon: SimWeapon,
@@ -304,17 +341,34 @@ function findTarget(
   const enemies = players.filter(
     (player) => player.teamId !== actor.teamId && player.hp > 0,
   );
+  if (enemies.length === 0) {
+    return undefined;
+  }
   if (weapon.strategy === "RANDOM") {
-    return enemies[Math.floor(random() * enemies.length)];
+    const totalWeight = enemies.reduce(
+      (sum, enemy) => sum + getAggroWeight(enemy),
+      0,
+    );
+    if (totalWeight <= 0) {
+      return enemies[Math.floor(random() * enemies.length)];
+    }
+    let roll = random() * totalWeight;
+    for (const enemy of enemies) {
+      roll -= getAggroWeight(enemy);
+      if (roll < 0) {
+        return enemy;
+      }
+    }
+    return enemies[enemies.length - 1];
   }
   return enemies
     .map((enemy) => {
+      const hpRatio = getSafeHpRatio(enemy);
       let score =
-        100 + (enemy.hp < 20 ? 50 : 0) + (1 - enemy.hp / enemy.maxHp) * 30;
-      if (weapon.strategy === "WEAKEST")
-        score += (1 - enemy.hp / enemy.maxHp) * 50;
-      if (weapon.strategy === "STRONGEST")
-        score += (enemy.hp / enemy.maxHp) * 50;
+        100 + (hpRatio <= LOW_HP_TARGET_RATIO ? 50 : 0) + (1 - hpRatio) * 30;
+      if (weapon.strategy === "WEAKEST") score += (1 - hpRatio) * 50;
+      if (weapon.strategy === "STRONGEST") score += hpRatio * 50;
+      score += (getAggroWeight(enemy) - 1) * AGGRO_WEIGHT_SCORE_SCALE;
       return { enemy, score: score + random() * 15 };
     })
     .sort((a, b) => b.score - a.score)[0]?.enemy;
@@ -422,6 +476,7 @@ export function simulateBattle(
       statuses: {},
       geneCritChanceBonus: genePassives.critChanceBonus,
       weapons: [...equippedWeapons, ...geneActiveWeapons],
+      equippedSlotCount: equippedWeapons.length,
       currentWeaponIndex: player.currentWeaponIndex ?? 0,
     };
   });
@@ -652,9 +707,13 @@ export function simulateBattle(
         if (trigger === "ADJACENT_USE") {
           if (
             context?.sourceSlotIndex === undefined ||
-            !resolveSynergyTargets(owner.weapons, idx, "ADJACENT").includes(
-              context.sourceSlotIndex,
-            )
+            !resolveSynergyTargets(
+              owner.weapons,
+              idx,
+              "ADJACENT",
+              undefined,
+              owner.equippedSlotCount,
+            ).includes(context.sourceSlotIndex)
           ) {
             continue;
           }
@@ -712,6 +771,8 @@ export function simulateBattle(
               owner.weapons,
               idx,
               reactive.hasteTarget,
+              undefined,
+              owner.equippedSlotCount,
             );
             for (const targetIdx of targets) {
               const targetWeapon = owner.weapons[targetIdx];
@@ -782,13 +843,15 @@ export function simulateBattle(
       const effectTriggered = weapon.activationCount % triggerEvery === 0;
       const perTagRule = eff?.perTag;
       const perTagCount = perTagRule
-        ? actor.weapons.reduce(
-            (count, w) =>
-              w && getWeaponTags(w).includes(perTagRule.tag)
-                ? count + 1
-                : count,
-            0,
-          )
+        ? actor.weapons
+            .slice(0, actor.equippedSlotCount)
+            .reduce(
+              (count, w) =>
+                w && getWeaponTags(w).includes(perTagRule.tag)
+                  ? count + 1
+                  : count,
+              0,
+            )
         : 0;
       const perTagDamage = (perTagRule?.damageBonus ?? 0) * perTagCount;
       const perTagShield = (perTagRule?.shieldGain ?? 0) * perTagCount;
@@ -1049,6 +1112,7 @@ export function simulateBattle(
               weaponIndex,
               eff.target,
               eff.targetTag,
+              actor.equippedSlotCount,
             )
           : [];
         if (targetSlotIndices.length > 0) {
@@ -1159,6 +1223,29 @@ export function simulateBattle(
           const summonShield = Math.floor(
             (summonDef.shieldOnSummon ?? 0) * sustainMultiplier,
           );
+          const summonWeapons: Array<SimWeapon | null> = [
+            {
+              id: `${summonDef.id}-attack`,
+              name: summonDef.name,
+              damage: summonDef.damage,
+              staminaCost: 0,
+              cooldownTicks: summonDef.cooldownTicks,
+              castTicks: 0,
+              weight: 0,
+              value: 0,
+              strategy: summonDef.strategy,
+              tags: summonDef.tags,
+              currentCooldown: 0,
+              castingTicksRemaining: 0,
+              isTriggered: false,
+              activationCount: 0,
+              reactiveCounter: 0,
+              pendingDamageBonus: 0,
+              pendingCritBonus: 0,
+              pendingShieldBonus: 0,
+              pendingModifiers: [],
+            },
+          ];
           const summonUnit: SimCombatant = {
             id: summonId,
             displayName: summonDef.name,
@@ -1177,29 +1264,9 @@ export function simulateBattle(
             isSummon: true,
             summonerId: actor.id,
             summonMasterId: summonDef.id,
-            weapons: [
-              {
-                id: `${summonDef.id}-attack`,
-                name: summonDef.name,
-                damage: summonDef.damage,
-                staminaCost: 0,
-                cooldownTicks: summonDef.cooldownTicks,
-                castTicks: 0,
-                weight: 0,
-                value: 0,
-                strategy: summonDef.strategy,
-                tags: summonDef.tags,
-                currentCooldown: 0,
-                castingTicksRemaining: 0,
-                isTriggered: false,
-                activationCount: 0,
-                reactiveCounter: 0,
-                pendingDamageBonus: 0,
-                pendingCritBonus: 0,
-                pendingShieldBonus: 0,
-                pendingModifiers: [],
-              },
-            ],
+            aggroWeight: summonDef.aggroWeight,
+            weapons: summonWeapons,
+            equippedSlotCount: summonWeapons.length,
           };
           pendingSummons.push(summonUnit);
           emit({
@@ -1268,11 +1335,13 @@ export function simulateBattle(
         timestamp: currentTick,
       });
 
-      queuedOffenseActions.push(() => {
-        dispatchReactive(actor, "ADJACENT_USE", {
-          sourceSlotIndex: weaponIndex,
+      if (weaponIndex < actor.equippedSlotCount) {
+        queuedOffenseActions.push(() => {
+          dispatchReactive(actor, "ADJACENT_USE", {
+            sourceSlotIndex: weaponIndex,
+          });
         });
-      });
+      }
     };
 
     // 1단계(준비): 틱 시작 시 생존 액터 스냅샷 확정 후 JAM 소모·쿨다운 감소·스태미나 회복 일괄 수행

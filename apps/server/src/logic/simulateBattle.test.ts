@@ -862,6 +862,7 @@ test("정예 소환수 재사용 시 살아있으면 체력·보호막을 보충
                 maxActive: 1,
                 shieldOnSummon: 10,
                 healOnReactivate: 20,
+                aggroWeight: 1.35,
               },
             },
           }),
@@ -930,6 +931,7 @@ test("정예 소환수 재사용 시 살아있으면 체력·보호막을 보충
                 count: 2,
                 maxActive: 2,
                 respawnOnlyWhenEmpty: true,
+                aggroWeight: 2,
               },
             },
           }),
@@ -1629,6 +1631,7 @@ test("반응형 트리거 SUMMON_DEATH는 소환수 파괴 시 소환 슬롯 쿨
                 cooldownTicks: 5,
                 count: 1,
                 maxActive: 1,
+                aggroWeight: 2,
               },
             },
           }),
@@ -1760,6 +1763,681 @@ test("다수의 전투원이 여러 소환 무기를 장착해도 전역 소환�
   assert.ok(summonEvents.length <= MAX_TOTAL_SUMMONS_PER_BATTLE);
   assert.equal(log.finalState.players.length, MAX_TOTAL_COMBATANTS);
   assert.equal(summonEvents.length, MAX_TOTAL_COMBATANTS - combatants.length);
+});
+
+test("액티브 유전자 장착 시 EDGES/NEXT/PREV/ADJACENT 시너지는 장비 슬롯 0~5에만 적용되고 유전자 스킬은 정상 발동한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 300,
+        maxHp: 300,
+        stamina: 200,
+        maxStamina: 200,
+        geneIds: ["gene-r-static", "gene-e-aegis"],
+        weapons: [
+          weapon({
+            id: "slot-0-prev",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { type: "SYNERGY", target: "PREV", damageBonus: 3 },
+          }),
+          weapon({
+            id: "slot-1-edges",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { type: "SYNERGY", target: "EDGES", damageBonus: 4 },
+          }),
+          weapon({
+            id: "slot-2-adj",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { type: "SYNERGY", target: "ADJACENT", damageBonus: 2 },
+          }),
+          weapon({
+            id: "slot-3-plain",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+          }),
+          weapon({
+            id: "slot-4-adj",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { type: "SYNERGY", target: "ADJACENT", damageBonus: 2 },
+          }),
+          weapon({
+            id: "slot-5-next",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { type: "SYNERGY", target: "NEXT", damageBonus: 6 },
+          }),
+        ],
+      }),
+      player("e", "B", { hp: 500, maxHp: 500 }),
+    ],
+    { random: () => 0.9, maxTicks: 10 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const synergiesBySlot = new Map<number, number[]>();
+  for (const event of events) {
+    if (event.type === "SYNERGY" && event.actorId === "p") {
+      synergiesBySlot.set(event.sourceSlotIndex, event.targetSlotIndices);
+    }
+  }
+
+  assert.deepEqual(synergiesBySlot.get(0), [5]);
+  assert.deepEqual(synergiesBySlot.get(1), [0, 5]);
+  assert.deepEqual(synergiesBySlot.get(2), [1, 3]);
+  assert.deepEqual(synergiesBySlot.get(4), [3, 5]);
+  assert.deepEqual(synergiesBySlot.get(5), [0]);
+
+  // 액티브 유전자 2종(인덱스 6, 7)은 정상적으로 자동 발동한다
+  const attacks = events.filter(
+    (
+      e,
+    ): e is Extract<import("@webgame/types").BattleEvent, { type: "ATTACK" }> =>
+      e.type === "ATTACK" && e.actorId === "p",
+  );
+  assert.ok(attacks.some((e) => e.weaponIndex === 6));
+  assert.ok(attacks.some((e) => e.weaponIndex === 7));
+  assert.equal(log.initialState.players[0]?.weapons.length, 6);
+  assert.equal(log.finalState.players[0]?.weapons.length, 6);
+});
+
+test("액티브 유전자 장착 시 ALL_MELEE/ALL_RANGED/ALL_OTHER/TAG 시너지와 perTag 집계에서 유전자 슬롯을 제외한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 300,
+        maxHp: 300,
+        stamina: 200,
+        maxStamina: 200,
+        // gene-r-static: ["RANGED", "TECH"], gene-u-haerin-r: ["MELEE", "BLUNT", "TECH"]
+        geneIds: ["gene-r-static", "gene-u-haerin-r"],
+        weapons: [
+          weapon({
+            id: "slot-0-all-melee",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            tags: ["RANGED"],
+            effect: {
+              type: "SYNERGY",
+              tags: ["RANGED"],
+              target: "ALL_MELEE",
+              damageBonus: 4,
+            },
+          }),
+          weapon({
+            id: "slot-1-all-ranged",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            tags: ["MELEE"],
+            effect: {
+              type: "SYNERGY",
+              tags: ["MELEE"],
+              target: "ALL_RANGED",
+              damageBonus: 4,
+            },
+          }),
+          weapon({
+            id: "slot-2-all-other",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            tags: ["TECH"],
+            effect: {
+              type: "SYNERGY",
+              tags: ["TECH"],
+              target: "ALL_OTHER",
+              hasteTicks: 1,
+            },
+          }),
+          weapon({
+            id: "slot-3-tag-pertag",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            tags: ["TECH"],
+            effect: {
+              type: "SYNERGY",
+              tags: ["TECH"],
+              target: "TAG",
+              targetTag: "TECH",
+              damageBonus: 3,
+              perTag: { tag: "TECH", damageBonus: 10 },
+            },
+          }),
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 500, maxHp: 500 }),
+    ],
+    { random: () => 0.9, maxTicks: 8 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const synergiesBySlot = new Map<number, number[]>();
+  for (const event of events) {
+    if (event.type === "SYNERGY" && event.actorId === "p") {
+      synergiesBySlot.set(event.sourceSlotIndex, event.targetSlotIndices);
+    }
+  }
+
+  assert.deepEqual(synergiesBySlot.get(0), [1]);
+  assert.deepEqual(synergiesBySlot.get(1), [0]);
+  assert.deepEqual(synergiesBySlot.get(2), [0, 1, 3]);
+  assert.deepEqual(synergiesBySlot.get(3), [2]);
+
+  // 슬롯 3 공격 피해: 기본 5 + perTag(장비 TECH 2개 * 10 = 20) = 25 (유전자 TECH 2개 미포함)
+  const slot3AttackIdx = events.findIndex(
+    (e) => e.type === "ATTACK" && e.actorId === "p" && e.weaponIndex === 3,
+  );
+  assert.ok(slot3AttackIdx >= 0);
+  const slot3Damage = events[slot3AttackIdx + 1];
+  assert.ok(slot3Damage && slot3Damage.type === "DAMAGE");
+  assert.equal(slot3Damage.amount, 25);
+
+  // 액티브 유전자 2종(인덱스 6, 7)은 정상적으로 자동 발동한다
+  const attacks = events.filter(
+    (
+      e,
+    ): e is Extract<import("@webgame/types").BattleEvent, { type: "ATTACK" }> =>
+      e.type === "ATTACK" && e.actorId === "p",
+  );
+  assert.ok(attacks.some((e) => e.weaponIndex === 6));
+  assert.ok(attacks.some((e) => e.weaponIndex === 7));
+});
+
+test("액티브 유전자 발동은 ADJACENT_USE를 트리거하지 않으며 리액티브 가속도 장비 슬롯만 대상으로 삼는다", () => {
+  // 유전자(인덱스 6)만 발동할 때 슬롯 0·5의 ADJACENT_USE가 반응하지 않아야 한다
+  const geneOnlyLog = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 200,
+        maxHp: 200,
+        geneIds: ["gene-r-static"],
+        weapons: [
+          weapon({
+            id: "slot-0-reactive",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: {
+              reactive: { on: "ADJACENT_USE", every: 1, damage: 15 },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          weapon({
+            id: "slot-5-reactive",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: {
+              reactive: { on: "ADJACENT_USE", every: 1, damage: 15 },
+            },
+          }),
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.9, maxTicks: 5 },
+  );
+
+  const geneOnlyEvents = geneOnlyLog.timeline.flatMap((entry) => entry.events);
+  assert.ok(
+    geneOnlyEvents.some(
+      (e) => e.type === "ATTACK" && e.actorId === "p" && e.weaponIndex === 6,
+    ),
+  );
+  assert.ok(
+    !geneOnlyEvents.some(
+      (e) => e.type === "REACTIVE_PROC" && e.trigger === "ADJACENT_USE",
+    ),
+  );
+
+  // 슬롯 0 발동 시 인접한 슬롯 5의 ADJACENT_USE는 정상 반응하고 hasteTarget(EDGES)은 [0]만 가속한다
+  const equipTriggerLog = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 200,
+        maxHp: 200,
+        geneIds: ["gene-r-static"],
+        weapons: [
+          weapon({
+            id: "slot-0-attacker",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+          }),
+          null,
+          null,
+          null,
+          null,
+          weapon({
+            id: "slot-5-reactive",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: {
+              reactive: {
+                on: "ADJACENT_USE",
+                every: 1,
+                hasteTarget: "EDGES",
+                hasteTicks: 2,
+              },
+            },
+          }),
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.9, maxTicks: 3 },
+  );
+
+  const equipEvents = equipTriggerLog.timeline.flatMap((entry) => entry.events);
+  const reactiveSynergy = equipEvents.find(
+    (
+      e,
+    ): e is Extract<
+      import("@webgame/types").BattleEvent,
+      { type: "SYNERGY" }
+    > => e.type === "SYNERGY" && e.sourceSlotIndex === 5,
+  );
+  assert.ok(reactiveSynergy);
+  assert.deepEqual(reactiveSynergy.targetSlotIndices, [0]);
+});
+
+test("장비 슬롯이 모두 비어 있고 액티브 유전자만 존재해도 안전하게 시뮬레이션된다", () => {
+  const emptyCases: BattleCombatant["weapons"][] = [
+    [null, null, null, null, null, null],
+    [] as unknown as BattleCombatant["weapons"],
+  ];
+  for (const emptyWeapons of emptyCases) {
+    const log = simulateBattle(
+      [
+        player("p", "A", {
+          hp: 200,
+          maxHp: 200,
+          geneIds: ["gene-r-static"],
+          weapons: emptyWeapons,
+        }),
+        player("e", "B", { hp: 200, maxHp: 200 }),
+      ],
+      { random: () => 0.9, maxTicks: 3 },
+    );
+
+    const events = log.timeline.flatMap((entry) => entry.events);
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "ATTACK" &&
+          e.actorId === "p" &&
+          e.weaponIndex === emptyWeapons.length,
+      ),
+    );
+    assert.equal(
+      log.initialState.players[0]?.weapons.length,
+      emptyWeapons.length,
+    );
+  }
+});
+
+test("풀 HP 상태의 저체력 소환수(개미떼·드론)는 본체보다 높은 기본 타깃 점수를 받지 않는다", () => {
+  const swarmItem = getCatalogItemById("eq-summon-swarm");
+  const droneItem = getCatalogItemById("eq-summon-drone");
+  assert.ok(swarmItem && droneItem);
+
+  const log = simulateBattle(
+    [
+      player("summoner", "A", {
+        hp: 100,
+        maxHp: 100,
+        stamina: 100,
+        maxStamina: 100,
+        weapons: [
+          { ...swarmItem, cooldownTicks: 20, staminaCost: 0 },
+          { ...droneItem, cooldownTicks: 20, staminaCost: 0 },
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("attacker", "B", {
+        hp: 200,
+        maxHp: 200,
+        weapons: [
+          weapon({
+            damage: 15,
+            staminaCost: 0,
+            cooldownTicks: 2,
+            castTicks: 1,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.5, maxTicks: 4 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const summonEvents = events.filter((e) => e.type === "SUMMON");
+  assert.equal(summonEvents.length, 4);
+
+  const attackerDamages = events.filter(
+    (e): e is Extract<BattleEvent, { type: "DAMAGE" }> =>
+      e.type === "DAMAGE" &&
+      (e.targetId === "summoner" || e.targetId.startsWith("summoner:summon:")),
+  );
+  assert.ok(attackerDamages.length >= 1);
+  // 동일 난수(0.5) 기준 풀 HP 군체(HP 12) 및 드론(HP 18) 대신 본체(HP 100)를 우선 타깃한다
+  assert.equal(attackerDamages[0]?.targetId, "summoner");
+});
+
+test("저체력 마무리 보너스는 절대값 20 미만이 아니라 최대 HP 25% 이하 비율 기준으로 발동한다", () => {
+  const log = simulateBattle(
+    [
+      player("attacker", "A", {
+        weapons: [
+          weapon({
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 10,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      // 절대 HP는 15(< 20)이지만 최대 HP 대비 100%이므로 마무리 보너스 대상이 아님
+      player("small-full", "B", { hp: 15, maxHp: 15 }),
+      // 절대 HP는 25(>= 20)이지만 최대 HP 100 대비 25% 이하이므로 마무리 보너스(+50) 대상
+      player("large-low", "B", { hp: 25, maxHp: 100 }),
+    ],
+    { random: () => 0.5, maxTicks: 1 },
+  );
+
+  const firstDamage = log.timeline
+    .flatMap((entry) => entry.events)
+    .find((e) => e.type === "DAMAGE");
+  assert.ok(firstDamage);
+  assert.equal(firstDamage.targetId, "large-low");
+});
+
+test("방어 포탑(eq-summon-turret)은 일반 소환수 및 풀 HP 본체보다 높은 어그로 우선순위를 유지한다", () => {
+  const turretItem = getCatalogItemById("eq-summon-turret");
+  const swarmItem = getCatalogItemById("eq-summon-swarm");
+  assert.ok(turretItem && swarmItem);
+
+  const log = simulateBattle(
+    [
+      player("defender", "A", {
+        hp: 100,
+        maxHp: 100,
+        stamina: 100,
+        maxStamina: 100,
+        weapons: [
+          { ...turretItem, castTicks: 0, cooldownTicks: 20, staminaCost: 0 },
+          { ...swarmItem, castTicks: 0, cooldownTicks: 20, staminaCost: 0 },
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("attacker", "B", {
+        hp: 200,
+        maxHp: 200,
+        weapons: [
+          weapon({
+            damage: 20,
+            staminaCost: 0,
+            cooldownTicks: 2,
+            castTicks: 1,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.5, maxTicks: 3 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const turretSummon = events.find(
+    (e) =>
+      e.type === "SUMMON" && e.combatant.id.includes("summon-heavy-turret"),
+  );
+  assert.ok(turretSummon && turretSummon.type === "SUMMON");
+
+  const firstAttackerHit = events.find(
+    (e): e is Extract<BattleEvent, { type: "DAMAGE" }> =>
+      e.type === "DAMAGE" &&
+      (e.targetId === "defender" || e.targetId.startsWith("defender:summon:")),
+  );
+  assert.ok(firstAttackerHit);
+  assert.equal(firstAttackerHit.targetId, turretSummon.combatant.id);
+});
+
+test("RANDOM 타깃 전략은 어그로 가중치에 비례해 대상을 선택한다", () => {
+  const turretItem = getCatalogItemById("eq-summon-turret");
+  const droneItem = getCatalogItemById("eq-summon-drone");
+  assert.ok(turretItem && droneItem);
+
+  let state = 42;
+  const rng = () => {
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+
+  let turretHits = 0;
+  let droneHits = 0;
+  for (let i = 0; i < 60; i++) {
+    const log = simulateBattle(
+      [
+        player("defender", "A", {
+          hp: 500,
+          maxHp: 500,
+          stamina: 100,
+          maxStamina: 100,
+          weapons: [
+            { ...turretItem, castTicks: 0, cooldownTicks: 50, staminaCost: 0 },
+            { ...droneItem, castTicks: 0, cooldownTicks: 50, staminaCost: 0 },
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("attacker", "B", {
+          hp: 500,
+          maxHp: 500,
+          weapons: [
+            weapon({
+              damage: 1,
+              staminaCost: 0,
+              cooldownTicks: 1,
+              castTicks: 1,
+              strategy: "RANDOM",
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: rng, maxTicks: 10 },
+    );
+
+    for (const entry of log.timeline) {
+      for (const ev of entry.events) {
+        if (ev.type === "DAMAGE") {
+          if (ev.targetId.includes("summon-heavy-turret")) turretHits++;
+          if (ev.targetId.includes("summon-recon-drone")) droneHits++;
+        }
+      }
+    }
+  }
+
+  assert.ok(
+    turretHits > droneHits,
+    `Expected turret hits (${turretHits}) > drone hits (${droneHits}) under RANDOM strategy`,
+  );
+});
+
+test("maxHp가 0 이하인 비정상 전투원 입력에서도 0 나눗셈 없이 안전하게 타깃팅한다", () => {
+  const log = simulateBattle(
+    [
+      player("attacker", "A", {
+        weapons: [
+          weapon({ damage: 10, staminaCost: 0, cooldownTicks: 2 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("corrupt", "B", { hp: 10, maxHp: 0 }),
+    ],
+    { random: () => 0.5, maxTicks: 5 },
+  );
+
+  assert.equal(log.result.winnerTeamId, "A");
+  assert.equal(log.finalState.players[1]?.hp, 0);
+});
+
+test("폭딜 빌드(eq-com-t2a) 대 소환수 빌드(개미떼+드론) 30회 시뮬레이션에서 소환수 피격 편향과 오버킬 낭비가 크게 감소한다", () => {
+  const loadWeapons = (ids: string[]) => {
+    const slots: BattleCombatant["weapons"] = [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ];
+    ids.forEach((id, idx) => {
+      const item = getCatalogItemById(id);
+      assert.ok(item, `Missing catalog item ${id}`);
+      slots[idx] = { ...item };
+    });
+    return slots;
+  };
+
+  let totalHits = 0;
+  let summonHits = 0;
+  let totalOverkill = 0;
+  const runs = 30;
+
+  for (let i = 0; i < runs; i++) {
+    let seed = (5000 + i) >>> 0;
+    const rng = () => {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const log = simulateBattle(
+      [
+        player("com", "A", {
+          hp: 100,
+          maxHp: 100,
+          staminaRegen: 10,
+          weapons: loadWeapons([
+            "eq-com-t2a",
+            "eq-com-t1",
+            "mat-lens",
+            "mat-battery",
+            "mat-ceramic",
+          ]),
+        }),
+        player("sum", "B", {
+          hp: 100,
+          maxHp: 100,
+          staminaRegen: 10,
+          weapons: loadWeapons([
+            "eq-summon-swarm",
+            "eq-summon-drone",
+            "mat-nanosuture",
+            "mat-wire",
+            "mat-tape",
+          ]),
+        }),
+      ],
+      { random: rng },
+    );
+
+    const hpByUnit = new Map<string, { hp: number; shield: number }>();
+    for (const p of log.initialState.players) {
+      hpByUnit.set(p.id, { hp: p.hp, shield: p.shield ?? 0 });
+    }
+    for (const entry of log.timeline) {
+      for (const ev of entry.events) {
+        if (ev.type === "SUMMON") {
+          hpByUnit.set(ev.combatant.id, {
+            hp: ev.combatant.hp,
+            shield: ev.combatant.shield ?? 0,
+          });
+        } else if (ev.type === "HEAL") {
+          const u = hpByUnit.get(ev.targetId);
+          if (u) u.hp = ev.remainingHp;
+        } else if (ev.type === "SHIELD") {
+          const u = hpByUnit.get(ev.targetId);
+          if (u) u.shield = ev.currentShield;
+        } else if (ev.type === "DAMAGE") {
+          const u = hpByUnit.get(ev.targetId);
+          if (ev.targetId === "sum" || ev.targetId.startsWith("sum:summon:")) {
+            totalHits++;
+            if (ev.targetId.includes(":summon:")) summonHits++;
+            if (u) {
+              const effBefore = u.hp + u.shield;
+              if (ev.amount > effBefore) {
+                totalOverkill += ev.amount - effBefore;
+              }
+            }
+          }
+          if (u) {
+            u.hp = ev.remainingHp;
+            u.shield = ev.remainingShield ?? 0;
+          }
+        }
+      }
+    }
+  }
+
+  const summonHitRatio = summonHits / totalHits;
+  const avgOverkillPerBattle = totalOverkill / runs;
+  assert.ok(totalHits > 0);
+  assert.ok(
+    summonHitRatio < 0.4,
+    `Expected summonHitRatio < 0.40 (was 0.871), got ${summonHitRatio.toFixed(3)}`,
+  );
+  assert.ok(
+    avgOverkillPerBattle < 100,
+    `Expected avgOverkillPerBattle < 100 (was 132.7), got ${avgOverkillPerBattle.toFixed(1)}`,
+  );
 });
 
 test("같은 틱에 양측 HP가 동시에 0이 되면 양쪽 DAMAGE·DEATH를 모두 기록하고 DRAW를 반환한다", () => {
