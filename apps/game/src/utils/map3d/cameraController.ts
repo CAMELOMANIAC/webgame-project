@@ -63,13 +63,19 @@ export const NAV_LOOKAHEAD_DISTANCE = 32;
 /** 목적지 직전에서 급회전을 막기 위한 최소 유효 방향 거리 */
 export const NAV_MIN_HEADING_DIST = 4;
 
-export function distanceForScale(scale: number, viewportHeight: number): number {
+export function distanceForScale(
+  scale: number,
+  viewportHeight: number,
+): number {
   const safeScale = Math.max(MIN_ZOOM_SCALE, Math.min(MAX_ZOOM_SCALE, scale));
   const safeHeight = Math.max(1, viewportHeight);
   return safeHeight / (2 * safeScale * HALF_FOV_TAN);
 }
 
-export function scaleForDistance(distance: number, viewportHeight: number): number {
+export function scaleForDistance(
+  distance: number,
+  viewportHeight: number,
+): number {
   const safeDist = Math.max(1e-3, distance);
   const safeHeight = Math.max(1, viewportHeight);
   return Math.max(
@@ -233,26 +239,6 @@ export function clampTarget(
   return {
     targetX: Math.max(bounds.minX, Math.min(bounds.maxX, x)),
     targetZ: Math.max(bounds.minY, Math.min(bounds.maxY, z)),
-  };
-}
-
-/**
- * 탑다운(pitch = 0, yaw = 0) 교전 전환 시 플레이어가 battleCenter 화면 좌표에
- * 정확히 위치하도록 카메라 타겟 XZ를 계산한다.
- */
-export function projectGroundOffsetForBattleCenter(
-  playerX: number,
-  playerZ: number,
-  focusX: number,
-  focusY: number,
-  viewportW: number,
-  viewportH: number,
-  scale: number,
-): { targetX: number; targetZ: number } {
-  const safeScale = Math.max(MIN_ZOOM_SCALE, scale);
-  return {
-    targetX: playerX - (focusX - viewportW / 2) / safeScale,
-    targetZ: playerZ - (focusY - viewportH / 2) / safeScale,
   };
 }
 

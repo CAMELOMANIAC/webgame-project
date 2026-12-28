@@ -18,16 +18,36 @@ export const container = style([
   },
 ]);
 
-export const headerRow = style({
-  position: "relative",
-  display: "flex",
-  flexDirection: "row",
-  justifyContent: "flex-end",
-  alignItems: "center",
-  width: "100%",
-  paddingLeft: "90px",
-  paddingBottom: "6px",
-  borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+export const headerRow = recipe({
+  base: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    width: "100%",
+    paddingBottom: "6px",
+    borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+    transition: "padding-left 420ms cubic-bezier(0.22, 1, 0.36, 1)",
+    "@media": {
+      "(prefers-reduced-motion: reduce)": {
+        transition: "none",
+      },
+    },
+  },
+  variants: {
+    combat: {
+      false: {
+        paddingLeft: "90px",
+      },
+      true: {
+        paddingLeft: "0px",
+      },
+    },
+  },
+  defaultVariants: {
+    combat: false,
+  },
 });
 
 export const portraitWrap = style({

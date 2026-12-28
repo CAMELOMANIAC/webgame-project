@@ -1,8 +1,9 @@
 import { useAtomValue, useSetAtom } from "jotai";
+import { motion } from "motion/react";
 import { useMemo } from "react";
 
 import { playerCombatVitalsAtom } from "@/atoms/combatProjectionAtom";
-import { focusPlayerTriggerAtom } from "@/atoms/raidAtom";
+import { focusPlayerTriggerAtom, isCombatAtom } from "@/atoms/raidAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { formatFoodBuffLabel, STAT_LABELS } from "@/utils/uiCopy";
@@ -14,6 +15,7 @@ const SEGMENT_COUNT = 10;
 
 const FieldCharacterInfo = () => {
   const playerCombatVitals = useAtomValue(playerCombatVitalsAtom);
+  const isCombat = useAtomValue(isCombatAtom);
   const setFocusPlayerTrigger = useSetAtom(focusPlayerTriggerAtom);
   const { data: characterData } = useGetCharacter();
 
@@ -62,14 +64,20 @@ const FieldCharacterInfo = () => {
       className={styles.container}
       onClick={() => setFocusPlayerTrigger((n) => n + 1)}
     >
-      <div className={styles.headerRow}>
-        <div className={styles.portraitWrap} aria-hidden="true">
-          <img
-            src={defaultSurvivorPortrait}
-            alt=""
-            className={styles.portraitImage({ dead: stats.hp <= 0 })}
-          />
-        </div>
+      <div className={styles.headerRow({ combat: isCombat })}>
+        {!isCombat && (
+          <motion.div
+            layoutId="survivor-combat-billboard"
+            className={styles.portraitWrap}
+            aria-hidden="true"
+          >
+            <img
+              src={defaultSurvivorPortrait}
+              alt=""
+              className={styles.portraitImage({ dead: stats.hp <= 0 })}
+            />
+          </motion.div>
+        )}
         {buffLabel && (
           <span className={styles.buffPill({ active: isBuffActive })}>
             {buffLabel}

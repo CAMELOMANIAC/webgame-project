@@ -168,6 +168,7 @@ export interface BuildingsResources {
   triggerRevealPing: (buildingId: number, nowMs: number) => void;
   updateRevealPings: (nowMs: number) => void;
   clearRevealPings: () => void;
+  setCombatXRayBuildings: (buildingIds: ReadonlySet<number>) => void;
   dispose: () => void;
 }
 
@@ -183,6 +184,7 @@ export function buildBuildingsResources(
   const normalOutlinePositions: number[] = [];
   const specialOutlinePositions: number[] = [];
   const outlineSegmentsById = new Map<number, number[]>();
+  const xrayEdgesById = new Map<number, number[]>();
 
   const vertexRanges = new Map<number, BuildingVertexRange>();
   const isSpecialById = new Map<number, boolean>();
@@ -222,6 +224,7 @@ export function buildBuildingsResources(
       : normalOutlinePositions;
     const outlineY = h + (b.isSpecial ? 0.12 : 0.06);
     const cachedOutline: number[] | null = b.isSpecial ? null : [];
+    const xrayEdges: number[] = [];
     for (let i = 0; i < pts.length; i++) {
       const p1 = pts[i]!;
       const p2 = pts[(i + 1) % pts.length]!;
@@ -318,6 +321,27 @@ export function buildBuildingsResources(
       if (cachedOutline) {
         cachedOutline.push(p1.x, h + 0.1, p1.y, p2.x, h + 0.1, p2.y);
       }
+      // X-Ray wireframe: base edge, roof edge, vertical pillar
+      xrayEdges.push(
+        p1.x,
+        0.15,
+        p1.y,
+        p2.x,
+        0.15,
+        p2.y,
+        p1.x,
+        h,
+        p1.y,
+        p2.x,
+        h,
+        p2.y,
+        p1.x,
+        0.15,
+        p1.y,
+        p1.x,
+        h,
+        p1.y,
+      );
     }
 
     const vertexCount = positions.length / 3 - startVertex;
@@ -326,13 +350,16 @@ export function buildBuildingsResources(
     if (cachedOutline && cachedOutline.length > 0) {
       outlineSegmentsById.set(b.id, cachedOutline);
     }
+    if (xrayEdges.length > 0) {
+      xrayEdgesById.set(b.id, xrayEdges);
+    }
   }
 
+  const positionArray = new Float32Array(positions);
+  const basePositionArray = new Float32Array(positionArray);
+  const positionAttr = new BufferAttribute(positionArray, 3);
   const solidGeo = new BufferGeometry();
-  solidGeo.setAttribute(
-    "position",
-    new BufferAttribute(new Float32Array(positions), 3),
-  );
+  solidGeo.setAttribute("position", positionAttr);
   solidGeo.setAttribute(
     "normal",
     new BufferAttribute(new Float32Array(normals), 3),
@@ -451,6 +478,18 @@ export function buildBuildingsResources(
   );
   specialOutlines.renderOrder = 8;
 
+  const xrayGeo = new BufferGeometry();
+  const xrayMat = new LineBasicMaterial({
+    color: 0xfafafa,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+  });
+  const xrayLines = new LineSegments(xrayGeo, xrayMat);
+  xrayLines.visible = false;
+  xrayLines.frustumCulled = false;
+  xrayLines.renderOrder = 12;
+
   const group = new Group();
   group.add(
     solidMesh,
@@ -458,6 +497,7 @@ export function buildBuildingsResources(
     discoveredOutlines,
     specialOutlines,
     pingLines,
+    xrayLines,
   );
 
   const roofFlags = new Uint8Array(isRoofVertexFlags);
@@ -696,6 +736,73 @@ export function buildBuildingsResources(
     pingLines.visible = false;
   };
 
+  let lastXRayIds = new Set<number>();
+  const setCombatXRayBuildings = (buildingIds: ReadonlySet<number>) => {
+    if (lastXRayIds.size === buildingIds.size) {
+      let identical = true;
+      for (const id of buildingIds) {
+        if (!lastXRayIds.has(id)) {
+          identical = false;
+          break;
+        }
+      }
+      if (identical) return;
+    }
+
+    let posChanged = false;
+    // Restore previously flattened buildings
+    for (const id of lastXRayIds) {
+      if (buildingIds.has(id)) continue;
+      const range = vertexRanges.get(id);
+      if (!range) continue;
+      const end = (range.startVertex + range.vertexCount) * 3;
+      for (let i = range.startVertex * 3; i < end; i++) {
+        positionArray[i] = basePositionArray[i]!;
+      }
+      posChanged = true;
+    }
+
+    // Flatten newly occluded buildings into ground level
+    for (const id of buildingIds) {
+      if (lastXRayIds.has(id)) continue;
+      const range = vertexRanges.get(id);
+      if (!range) continue;
+      const end = (range.startVertex + range.vertexCount) * 3;
+      for (let i = range.startVertex * 3; i < end; i += 3) {
+        positionArray[i + 1] = 0.01;
+      }
+      posChanged = true;
+    }
+
+    lastXRayIds = new Set(buildingIds);
+    if (posChanged) {
+      positionAttr.needsUpdate = true;
+    }
+
+    if (lastXRayIds.size === 0) {
+      xrayLines.visible = false;
+      return;
+    }
+    const segs: number[] = [];
+    for (const id of lastXRayIds) {
+      const edges = xrayEdgesById.get(id);
+      if (!edges) continue;
+      for (let i = 0; i < edges.length; i++) {
+        segs.push(edges[i]!);
+      }
+    }
+    if (segs.length === 0) {
+      xrayLines.visible = false;
+      return;
+    }
+    xrayGeo.setAttribute(
+      "position",
+      new BufferAttribute(new Float32Array(segs), 3),
+    );
+    xrayGeo.computeBoundingSphere();
+    xrayLines.visible = true;
+  };
+
   const dispose = () => {
     clearRevealPings();
     solidGeo.dispose();
@@ -708,6 +815,8 @@ export function buildBuildingsResources(
     pingMat.dispose();
     specialOutlineGeo.dispose();
     specialOutlineMat.dispose();
+    xrayGeo.dispose();
+    xrayMat.dispose();
   };
 
   return {
@@ -722,6 +831,7 @@ export function buildBuildingsResources(
     triggerRevealPing,
     updateRevealPings,
     clearRevealPings,
+    setCombatXRayBuildings,
     dispose,
   };
 }

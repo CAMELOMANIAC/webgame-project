@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   CRAFTING_MATERIALS,
   CRAFTING_RECIPES,
+  ENEMY_ARCHETYPES,
   MAP_DISTRICTS,
   canFillCraftSlot,
   findCraftTagDistricts,
@@ -12,7 +13,12 @@ import {
   isRareCraftTag,
   isValidCraftMaterialSelection,
   pickDefaultCraftMaterials,
+  resolveEnemyArchetypeWeapons,
+  type BattleCombatant,
+  type CatalogWeaponMaster,
+  type CraftingRecipe,
 } from "@webgame/types";
+import { simulateBattle } from "./simulateBattle";
 
 function stockOf(...ids: string[]) {
   const counts = new Map<string, number>();
@@ -61,8 +67,12 @@ describe("태그 기반 조합 규칙", () => {
 
   it("선택한 재료가 슬롯 순서대로 태그를 충족하는지 검사한다", () => {
     const recipe = getRecipeById("rcp-log-2a")!;
-    assert.ok(isValidCraftMaterialSelection(recipe, ["mat-titanium", "mat-wire"]));
-    assert.ok(!isValidCraftMaterialSelection(recipe, ["mat-wire", "mat-titanium"]));
+    assert.ok(
+      isValidCraftMaterialSelection(recipe, ["mat-titanium", "mat-wire"]),
+    );
+    assert.ok(
+      !isValidCraftMaterialSelection(recipe, ["mat-wire", "mat-titanium"]),
+    );
     assert.ok(!isValidCraftMaterialSelection(recipe, ["mat-titanium"]));
   });
 
@@ -79,7 +89,10 @@ describe("태그 기반 조합 규칙", () => {
     const bioDistricts = findCraftTagDistricts("BIO");
     assert.ok(bioDistricts.length > 0);
     assert.ok(bioDistricts.every((district) => district.kind === "MEDICAL"));
-    assert.deepEqual(getRecipeById("rcp-med-1")!.materialSlots, ["BIO", "CONDUCT"]);
+    assert.deepEqual(getRecipeById("rcp-med-1")!.materialSlots, [
+      "BIO",
+      "CONDUCT",
+    ]);
   });
 
   it("같은 재료로 두 칸을 채우려면 2개가 필요하다", () => {
@@ -87,7 +100,10 @@ describe("태그 기반 조합 규칙", () => {
       ...getRecipeById("rcp-med-1")!,
       materialSlots: ["BIO", "BIO"] as const,
     };
-    assert.equal(pickDefaultCraftMaterials(recipe, stockOf("mat-biogel")), null);
+    assert.equal(
+      pickDefaultCraftMaterials(recipe, stockOf("mat-biogel")),
+      null,
+    );
     assert.deepEqual(
       pickDefaultCraftMaterials(recipe, stockOf("mat-biogel", "mat-biogel")),
       ["mat-biogel", "mat-biogel"],
@@ -100,6 +116,313 @@ describe("태그 기반 조합 규칙", () => {
     assert.deepEqual(
       pickDefaultCraftMaterials(recipe, stockOf("mat-relay", "mat-titanium")),
       ["mat-titanium", "mat-relay"],
+    );
+  });
+});
+
+function createDeterministicRng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+}
+
+type ItemResolver = (id: string) => CatalogWeaponMaster | undefined;
+
+function buildCombatant(
+  id: string,
+  teamId: string,
+  weaponIds: readonly string[],
+  resolveItem: ItemResolver = getCatalogItemById,
+): BattleCombatant {
+  const weapons: BattleCombatant["weapons"] = [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+  ];
+  weaponIds.forEach((weaponId, index) => {
+    const item = resolveItem(weaponId);
+    assert.ok(item, `Unknown catalog item: ${weaponId}`);
+    weapons[index] = {
+      id: item.id,
+      name: item.name,
+      damage: item.damage,
+      staminaCost: item.staminaCost,
+      cooldownTicks: item.cooldownTicks,
+      castTicks: item.castTicks,
+      weight: item.weight,
+      value: item.value,
+      iconKey: item.iconKey,
+      strategy: item.strategy,
+      tags: [...item.tags],
+      effect: { ...item.effect },
+    };
+  });
+
+  return {
+    id,
+    displayName: id,
+    teamId,
+    hp: 100,
+    maxHp: 100,
+    stamina: 100,
+    maxStamina: 100,
+    staminaRegen: 10,
+    weight: 10,
+    maxWeight: 50,
+    time: 0,
+    currentWeaponIndex: 0,
+    weapons,
+  };
+}
+
+const TIER2_ENEMIES = ENEMY_ARCHETYPES.filter((enemy) => enemy.tier === 2);
+
+interface SoloBenchmarkResult {
+  winRate: number;
+  avgTicks: number;
+}
+
+function evaluateSoloVsTier2(
+  weaponId: string,
+  runsPerEnemy = 10,
+  resolveItem: ItemResolver = getCatalogItemById,
+): SoloBenchmarkResult {
+  let wins = 0;
+  let totalTicks = 0;
+  let totalBattles = 0;
+
+  for (const enemy of TIER2_ENEMIES) {
+    const enemyTemplate: BattleCombatant = {
+      id: `npc:${enemy.id}`,
+      displayName: enemy.name,
+      teamId: "Enemy",
+      hp: enemy.hp,
+      maxHp: enemy.hp,
+      stamina: enemy.stamina,
+      maxStamina: enemy.stamina,
+      staminaRegen: enemy.staminaRegen,
+      weight: 10,
+      maxWeight: 50,
+      time: 0,
+      currentWeaponIndex: 0,
+      weapons: resolveEnemyArchetypeWeapons(enemy),
+    };
+
+    for (let run = 0; run < runsPerEnemy; run++) {
+      const log = simulateBattle(
+        [
+          buildCombatant("player", "Player", [weaponId], resolveItem),
+          enemyTemplate,
+        ],
+        { random: createDeterministicRng(1000 + run) },
+      );
+      if (log.result.winnerTeamId === "Player") wins++;
+      totalTicks += log.result.durationTicks;
+      totalBattles++;
+    }
+  }
+
+  return {
+    winRate: wins / totalBattles,
+    avgTicks: totalTicks / totalBattles,
+  };
+}
+
+function findSoloInversions(
+  recipes: readonly CraftingRecipe[],
+  resolveItem: ItemResolver = getCatalogItemById,
+  runsPerEnemy = 10,
+): string[] {
+  const cache = new Map<string, SoloBenchmarkResult>();
+  const getSolo = (weaponId: string) => {
+    const cached = cache.get(weaponId);
+    if (cached) return cached;
+    const measured = evaluateSoloVsTier2(weaponId, runsPerEnemy, resolveItem);
+    cache.set(weaponId, measured);
+    return measured;
+  };
+
+  const inversions: string[] = [];
+  for (const recipe of recipes) {
+    const base = getSolo(recipe.baseEquipmentId);
+    const result = getSolo(recipe.resultEquipmentId);
+    const isWinRateDrop = result.winRate < base.winRate;
+    const isTtkRegression =
+      result.winRate === base.winRate &&
+      result.winRate > 0 &&
+      result.avgTicks > base.avgTicks;
+
+    if (isWinRateDrop || isTtkRegression) {
+      inversions.push(
+        `${recipe.id} (${recipe.baseEquipmentId} -> ${recipe.resultEquipmentId}): ` +
+          `WR ${(base.winRate * 100).toFixed(1)}% -> ${(result.winRate * 100).toFixed(1)}%, ` +
+          `TTK ${base.avgTicks.toFixed(2)}t -> ${result.avgTicks.toFixed(2)}t`,
+      );
+    }
+  }
+
+  return inversions;
+}
+
+function evaluateSymmetric3SlotMatchup(
+  baseId: string,
+  resultId: string,
+  buildSlots: (itemId: string) => readonly string[],
+  alternatingPairs = 20,
+  resolveItem: ItemResolver = getCatalogItemById,
+): { resultWinRate: number; baseWinRate: number; drawRate: number } {
+  let resultWins = 0;
+  let baseWins = 0;
+  let draws = 0;
+
+  for (let pair = 0; pair < alternatingPairs; pair++) {
+    const resultFirst = simulateBattle(
+      [
+        buildCombatant("result", "Result", buildSlots(resultId), resolveItem),
+        buildCombatant("base", "Base", buildSlots(baseId), resolveItem),
+      ],
+      { random: createDeterministicRng(2000 + pair) },
+    );
+    if (resultFirst.result.winnerTeamId === "Result") resultWins++;
+    else if (resultFirst.result.winnerTeamId === "Base") baseWins++;
+    else draws++;
+
+    const baseFirst = simulateBattle(
+      [
+        buildCombatant("base", "Base", buildSlots(baseId), resolveItem),
+        buildCombatant("result", "Result", buildSlots(resultId), resolveItem),
+      ],
+      { random: createDeterministicRng(3000 + pair) },
+    );
+    if (baseFirst.result.winnerTeamId === "Result") resultWins++;
+    else if (baseFirst.result.winnerTeamId === "Base") baseWins++;
+    else draws++;
+  }
+
+  const totalMatches = alternatingPairs * 2;
+  return {
+    resultWinRate: resultWins / totalMatches,
+    baseWinRate: baseWins / totalMatches,
+    drawRate: draws / totalMatches,
+  };
+}
+
+describe("조합 업그레이드 단조성 회귀 검증", () => {
+  it("단품 T2 적 5종 기준 18개 전체 레시피에서 조합 효율 역전이 0건이다", () => {
+    assert.equal(TIER2_ENEMIES.length, 5);
+    const inversions = findSoloInversions(
+      CRAFTING_RECIPES,
+      getCatalogItemById,
+      10,
+    );
+    assert.deepEqual(
+      inversions,
+      [],
+      `단품 T2 적 5종 기준 조합 효율 역전 감지:\n${inversions.join("\n")}`,
+    );
+  });
+
+  it("3슬롯 실전 대칭 1:1(선후공 교대 N=40)에서 18개 전체 레시피 결과물 승률이 50% 이상이다", () => {
+    const genericLayouts: ReadonlyArray<{
+      label: string;
+      buildSlots: (itemId: string) => readonly string[];
+    }> = [
+      {
+        label: "슬롯1(중앙)",
+        buildSlots: (id) => ["wpn_primary", id, "mat-tape"],
+      },
+      {
+        label: "슬롯0(선두)",
+        buildSlots: (id) => [id, "wpn_primary", "mat-tape"],
+      },
+    ];
+
+    const failures: string[] = [];
+    for (const layout of genericLayouts) {
+      for (const recipe of CRAFTING_RECIPES) {
+        const stats = evaluateSymmetric3SlotMatchup(
+          recipe.baseEquipmentId,
+          recipe.resultEquipmentId,
+          layout.buildSlots,
+          20,
+        );
+        if (stats.resultWinRate < 0.5) {
+          failures.push(
+            `[${layout.label}] ${recipe.id} (${recipe.baseEquipmentId} -> ${recipe.resultEquipmentId}): ` +
+              `result WR ${(stats.resultWinRate * 100).toFixed(1)}% < 50.0% ` +
+              `(base ${(stats.baseWinRate * 100).toFixed(1)}%, draw ${(stats.drawRate * 100).toFixed(1)}%)`,
+          );
+        }
+      }
+    }
+
+    const bluntStats = evaluateSymmetric3SlotMatchup(
+      "eq-pub-t1",
+      "eq-pub-t2b",
+      (id) => ["hanlim-control-baton", id, "wpn_giant_slayer"],
+      20,
+    );
+    if (bluntStats.resultWinRate < 0.5) {
+      failures.push(
+        `[BLUNT 전용] rcp-pub-2b (eq-pub-t1 -> eq-pub-t2b): ` +
+          `result WR ${(bluntStats.resultWinRate * 100).toFixed(1)}% < 50.0%`,
+      );
+    }
+
+    assert.deepEqual(
+      failures,
+      [],
+      `3슬롯 대칭 1:1 업그레이드 승률 하한(50%) 미달:\n${failures.join("\n")}`,
+    );
+  });
+
+  it("보정된 장비의 기본 화력은 기존 상위 장비(eq-com-t2a) 상한을 초과하지 않는다", () => {
+    const comT2a = getCatalogItemById("eq-com-t2a")!;
+    const comT2aDps = comT2a.damage / comT2a.cooldownTicks;
+
+    for (const id of ["eq-log-t1", "eq-pub-t2b", "eq-inf-t1", "eq-inf-t2b"]) {
+      const item = getCatalogItemById(id)!;
+      const dps =
+        item.damage / Math.max(1, item.cooldownTicks + item.castTicks);
+      assert.ok(
+        dps <= comT2aDps,
+        `${id} DPS(${dps.toFixed(2)})가 eq-com-t2a 상한(${comT2aDps.toFixed(2)})을 초과했습니다.`,
+      );
+    }
+  });
+
+  it("인위적인 역전 수치가 주입되면 회귀 검증이 즉시 역전 레시피를 감지한다", () => {
+    const invertedResolver: ItemResolver = (id) => {
+      const item = getCatalogItemById(id);
+      if (!item || id !== "eq-log-t1") return item;
+      return {
+        ...item,
+        damage: 6,
+        staminaCost: 16,
+        cooldownTicks: 6,
+      };
+    };
+
+    const rcpLog1 = getRecipeById("rcp-log-1")!;
+    const soloInversions = findSoloInversions([rcpLog1], invertedResolver, 10);
+    assert.equal(soloInversions.length, 1);
+    assert.ok(soloInversions[0]?.includes("rcp-log-1"));
+
+    const pvpStats = evaluateSymmetric3SlotMatchup(
+      rcpLog1.baseEquipmentId,
+      rcpLog1.resultEquipmentId,
+      (id) => [id, "wpn_primary", "mat-tape"],
+      20,
+      invertedResolver,
+    );
+    assert.ok(
+      pvpStats.resultWinRate < 0.5,
+      `인위적 역전 주입 시 승률이 50% 미만이어야 합니다 (실측: ${(pvpStats.resultWinRate * 100).toFixed(1)}%)`,
     );
   });
 });

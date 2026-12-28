@@ -17,7 +17,6 @@ import {
 } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { battleLogAtom } from "@/atoms/globalAtom";
 import {
   activeDragIdAtom,
   animatingSlotIdsAtom,
@@ -30,6 +29,7 @@ import {
   targetBuildingIdAtom,
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
+import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
 import { FieldBackground } from "@/components/field/FieldBackground";
 import { FieldCombatController } from "@/components/field/FieldCombatController";
 import { FieldHeader } from "@/components/field/FieldHeader";
@@ -47,7 +47,6 @@ import { SlotInteractionProvider } from "@/components/itemSlot/SlotInteractionCo
 import { inheritMotionDiv, page } from "@/styles/theme.css";
 import { useBattleOccluder } from "@/utils/hooks/useBattleOccluder";
 import { useRaidConsumable } from "@/utils/hooks/useConsumable";
-import { useEnemyPositions } from "@/utils/hooks/useEnemyPositions";
 import { useStartFieldCombat } from "@/utils/hooks/useFieldCombat";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useInventoryDrag } from "@/utils/hooks/useInventoryDrag";
@@ -98,7 +97,6 @@ function RouteComponent() {
   useResultToast(dragError, () => setDragError(null));
 
   const [isCombat, setIsCombat] = useAtom(isCombatAtom);
-  const battleLog = useAtomValue(battleLogAtom);
   const navigateRaid = useNavigateRaid();
   const triggerCombat = useStartFieldCombat();
   const { handleDragStart, handleDragEnd, moveSlots } = useInventoryDrag(
@@ -121,7 +119,6 @@ function RouteComponent() {
   );
   const animatingSlotIds = useAtomValue(animatingSlotIdsAtom);
   const isSlotAnimating = animatingSlotIds.length > 0;
-  const enemyPositions = useEnemyPositions(battleLog, characterData?.raw.id);
   const fieldInfoRef = useBattleOccluder("bottom");
 
   const [isNavigating, setIsNavigating] = useAtom(isNavigatingAtom);
@@ -255,9 +252,13 @@ function RouteComponent() {
       } else {
         const isConsumable = Boolean(
           baseItem.weaponData?.effect?.itemKind === "CONSUMABLE" ||
-            baseItem.weaponData?.effect?.consumable,
+          baseItem.weaponData?.effect?.consumable,
         );
-        if (isConsumable && characterData.raw.isRaiding && rawSlotIndex !== undefined) {
+        if (
+          isConsumable &&
+          characterData.raw.isRaiding &&
+          rawSlotIndex !== undefined
+        ) {
           actions.push({
             label: "사용",
             tone: "primary",
@@ -331,9 +332,6 @@ function RouteComponent() {
       />
       <FieldBackground
         isCombat={isCombat}
-        battleLog={battleLog}
-        enemyPositions={enemyPositions}
-        characterId={characterData?.raw.id}
         navigateRaid={navigateRaid}
         triggerCombat={triggerCombat}
       />
@@ -364,105 +362,114 @@ function RouteComponent() {
           onInspectSlot={handleInspectSlot}
           isClickSuppressed={isClickSuppressed}
         >
-        <LayoutGroup id="inventory-group">
-          <motion.div
-            className={styles.fieldPanels}
-            data-backpack={showBackpack}
-            animate={{ opacity: outro ? 0 : 1 }}
-            transition={{
-              duration: reduceMotion ? 0 : OUTRO_HUD_FADE_SECONDS,
-              ease: "easeOut",
-            }}
-            style={outro ? { pointerEvents: "none" } : undefined}
-          >
-            <AnimatePresence initial={false}>
-              {!showBackpack && (
-                <motion.div
-                  className={`${inheritMotionDiv} ${styles.fieldHeader}`}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: exitOffset }}
-                  transition={{
-                    type: "spring",
-                    duration: reduceMotion ? 0 : 0.45,
-                    bounce: 0,
-                  }}
-                  key="fieldNavHeader"
-                >
-                  <FieldHeader isCombat={isCombat} />
-                </motion.div>
+          <LayoutGroup id="inventory-group">
+            <CombatForegroundOverlay
+              isCombat={isCombat}
+              fallbackHp={characterData?.raw.hp}
+              fallbackMaxHp={characterData?.raw.maxHp}
+            />
+            <motion.div
+              className={styles.fieldPanels}
+              data-backpack={showBackpack}
+              animate={{ opacity: outro ? 0 : 1 }}
+              transition={{
+                duration: reduceMotion ? 0 : OUTRO_HUD_FADE_SECONDS,
+                ease: "easeOut",
+              }}
+              style={outro ? { pointerEvents: "none" } : undefined}
+            >
+              <AnimatePresence initial={false}>
+                {!showBackpack && (
+                  <motion.div
+                    className={`${inheritMotionDiv} ${styles.fieldHeader}`}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: exitOffset }}
+                    transition={{
+                      type: "spring",
+                      duration: reduceMotion ? 0 : 0.45,
+                      bounce: 0,
+                    }}
+                    key="fieldNavHeader"
+                  >
+                    <FieldHeader isCombat={isCombat} />
+                  </motion.div>
+                )}
+                {!hideFieldInfo && (
+                  <motion.div
+                    ref={fieldInfoRef}
+                    className={`${inheritMotionDiv} ${styles.fieldInfo}`}
+                    key="fieldInfo"
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1, y: 0 }}
+                    exit={{ height: 0, opacity: 0, y: exitOffset }}
+                    transition={{
+                      duration: reduceMotion ? 0 : 0.45,
+                      ease: [0.4, 0, 0.2, 1],
+                    }}
+                  >
+                    <FieldCombatController characterData={characterData} />
+                    <FieldStatusSection discardMode={showDiscardDropZone} />
+                    <AnimatePresence initial={false}>
+                      {(isCombat || showBackpack) && (
+                        <motion.div
+                          key="fieldEquipment"
+                          initial={{
+                            height: 0,
+                            opacity: 0,
+                            overflow: "hidden",
+                          }}
+                          animate={{
+                            height: "auto",
+                            opacity: 1,
+                            transitionEnd: { overflow: "visible" },
+                          }}
+                          exit={{ height: 0, opacity: 0, overflow: "hidden" }}
+                          transition={{
+                            duration: reduceMotion ? 0 : 0.35,
+                            ease: [0.4, 0, 0.2, 1],
+                          }}
+                        >
+                          <Equipment
+                            characterData={characterData}
+                            isLoading={isLoading}
+                          />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </motion.div>
+                )}
+                {showBackpack && (
+                  <motion.div
+                    className={`${inheritMotionDiv} ${styles.backpackPanel}`}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      type: "spring",
+                      duration: reduceMotion ? 0 : 0.45,
+                      bounce: 0,
+                    }}
+                    style={{ overflow: isSlotAnimating ? "visible" : "hidden" }}
+                    key="stash"
+                  >
+                    <Backpack
+                      characterData={characterData}
+                      isLoading={isLoading}
+                      isError={isError}
+                      isRetrying={isFetching}
+                      onRetry={() => void refetch()}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+            <DragOverlay dropAnimation={null}>
+              {activeId && (
+                <div className={styles.slotOverlay}>{activeItem?.name}</div>
               )}
-              {!hideFieldInfo && (
-                <motion.div
-                  ref={fieldInfoRef}
-                  className={`${inheritMotionDiv} ${styles.fieldInfo}`}
-                  key="fieldInfo"
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1, y: 0 }}
-                  exit={{ height: 0, opacity: 0, y: exitOffset }}
-                  transition={{
-                    duration: reduceMotion ? 0 : 0.45,
-                    ease: [0.4, 0, 0.2, 1],
-                  }}
-                >
-                  <FieldCombatController characterData={characterData} />
-                  <FieldStatusSection discardMode={showDiscardDropZone} />
-                  <AnimatePresence initial={false}>
-                    {(isCombat || showBackpack) && (
-                      <motion.div
-                        key="fieldEquipment"
-                        initial={{ height: 0, opacity: 0, overflow: "hidden" }}
-                        animate={{
-                          height: "auto",
-                          opacity: 1,
-                          transitionEnd: { overflow: "visible" },
-                        }}
-                        exit={{ height: 0, opacity: 0, overflow: "hidden" }}
-                        transition={{
-                          duration: reduceMotion ? 0 : 0.35,
-                          ease: [0.4, 0, 0.2, 1],
-                        }}
-                      >
-                        <Equipment
-                          characterData={characterData}
-                          isLoading={isLoading}
-                        />
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </motion.div>
-              )}
-              {showBackpack && (
-                <motion.div
-                  className={`${inheritMotionDiv} ${styles.backpackPanel}`}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{
-                    type: "spring",
-                    duration: reduceMotion ? 0 : 0.45,
-                    bounce: 0,
-                  }}
-                  style={{ overflow: isSlotAnimating ? "visible" : "hidden" }}
-                  key="stash"
-                >
-                  <Backpack
-                    characterData={characterData}
-                    isLoading={isLoading}
-                    isError={isError}
-                    isRetrying={isFetching}
-                    onRetry={() => void refetch()}
-                  />
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
-          <DragOverlay dropAnimation={null}>
-            {activeId && (
-              <div className={styles.slotOverlay}>{activeItem?.name}</div>
-            )}
-          </DragOverlay>
-        </LayoutGroup>
+            </DragOverlay>
+          </LayoutGroup>
         </SlotInteractionProvider>
       </DndContext>
       <ItemDetailModal

@@ -25,10 +25,9 @@ import {
   displayEventsAtom,
   processedEventsAtom,
 } from "@/atoms/globalAtom";
-import { BattleCanvas } from "@/components/combat/BattleCanvas";
 import CombatLog from "@/components/combat/CombatLog";
+import { CombatSandboxStage } from "@/components/combat/CombatSandboxStage";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
-import type { EnemyPlacement } from "@/utils/battleLayout";
 import { EMPTY_BATTLE_EVENTS } from "@/utils/battleTimelineIndex";
 import { useBattleData } from "@/utils/hooks/useBattleData";
 import { useBattleOccluder } from "@/utils/hooks/useBattleOccluder";
@@ -96,14 +95,7 @@ const PRESETS: readonly SandboxPreset[] = [
       "eq-mono-katana",
       null,
     ],
-    enemySlots: [
-      "eq-pub-t2b",
-      "wpn_primary",
-      "eq-med-t1",
-      null,
-      null,
-      null,
-    ],
+    enemySlots: ["eq-pub-t2b", "wpn_primary", "eq-med-t1", null, null, null],
   },
   {
     id: "interrupt-jam",
@@ -187,7 +179,9 @@ function BattleSandboxContent() {
   const [activePresetId, setActivePresetId] = useState<string>(PRESETS[0]!.id);
   const [playerHp, setPlayerHp] = useState<number>(PRESETS[0]!.playerHp);
   const [enemyHp, setEnemyHp] = useState<number>(PRESETS[0]!.enemyHp);
-  const [playerSlots, setPlayerSlots] = useState<SlotIds>(PRESETS[0]!.playerSlots);
+  const [playerSlots, setPlayerSlots] = useState<SlotIds>(
+    PRESETS[0]!.playerSlots,
+  );
   const [enemySlots, setEnemySlots] = useState<SlotIds>(PRESETS[0]!.enemySlots);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -209,12 +203,6 @@ function BattleSandboxContent() {
   const [isProcessing, setIsProcessing] = useState(false);
   const pendingEventsRef = useRef<BattleEvent[]>([]);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const enemyPositions = useMemo(() => {
-    const map = new Map<string, EnemyPlacement>();
-    map.set(ENEMY_ID, { angle: -Math.PI / 2, t: 0.55 });
-    return map;
-  }, []);
 
   const stopPlayback = useCallback(() => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -402,7 +390,9 @@ function BattleSandboxContent() {
         shield: projected.shield,
       };
     }
-    const initial = battleLog?.initialState.players.find((p) => p.id === PLAYER_ID);
+    const initial = battleLog?.initialState.players.find(
+      (p) => p.id === PLAYER_ID,
+    );
     return {
       hp: initial?.hp ?? playerHp,
       maxHp: initial?.maxHp ?? playerHp,
@@ -474,11 +464,11 @@ function BattleSandboxContent() {
           </div>
         </header>
 
-        <BattleCanvas
-          isCombat={true}
+        <CombatSandboxStage
           battleLog={battleLog}
-          enemyPositions={enemyPositions}
           characterId={PLAYER_ID}
+          playerHp={playerVitals.hp}
+          playerMaxHp={playerVitals.maxHp}
         />
       </div>
     );
@@ -534,7 +524,9 @@ function BattleSandboxContent() {
                     <select
                       className={styles.select}
                       value={slotId ?? ""}
-                      onChange={(e) => updateSlot("player", idx, e.target.value)}
+                      onChange={(e) =>
+                        updateSlot("player", idx, e.target.value)
+                      }
                     >
                       <option value="">-- 비어 있음 --</option>
                       {EQUIPABLE_ITEMS.map((item) => {
