@@ -442,6 +442,20 @@ export const actionButton = recipe({
           },
         },
       },
+      danger: {
+        border: `1px solid ${vars.border.negative}`,
+        backgroundColor: vars.color.negativeBg,
+        color: vars.color.negative,
+        selectors: {
+          "&:hover:not(:disabled)": {
+            borderColor: vars.color.negative,
+          },
+          "&:focus-visible": {
+            outline: `1px solid ${vars.text.primary}`,
+            outlineOffset: "1px",
+          },
+        },
+      },
     },
   },
   defaultVariants: {
