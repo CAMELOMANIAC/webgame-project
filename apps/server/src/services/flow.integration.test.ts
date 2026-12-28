@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import {
+  BASE_RECOVERY_RULES,
+  CENTRAL_EXTRACTION_NODE_ID,
+} from "@webgame/types";
 import { and, eq } from "drizzle-orm";
 import {
   characters,
@@ -8,6 +12,7 @@ import {
   monsterMasters,
   monsterWeapons,
   raidInventoryItems,
+  raidSessions,
   stashItems,
   weaponMasters,
 } from "../db";
@@ -65,7 +70,7 @@ test("실제 DB: 사망은 탐사를 종료하고 소지품을 소실시킨 뒤 
   });
   assert.equal(saved?.activeRaidId, null);
   assert.equal(saved?.isRaiding, false);
-  assert.equal(saved?.hp, 150);
+  assert.equal(saved?.hp, BASE_RECOVERY_RULES.deathReturnHp);
   assert.equal(saved?.stamina, 120);
   assert.equal(saved?.weight, 0);
   assert.equal(
@@ -97,6 +102,10 @@ test("실제 DB: 탈출 정산 후 다시 조회해도 창고 수량과 상태�
     quantity: 2,
   });
   const { raid } = await startRaid(db, user.id, character.id);
+  await db
+    .update(raidSessions)
+    .set({ currentNodeId: CENTRAL_EXTRACTION_NODE_ID })
+    .where(eq(raidSessions.id, raid.id));
   await extractRaid(db, user.id, character.id, {
     raidId: raid.id,
     expectedVersion: raid.version,

@@ -104,7 +104,7 @@ test("실제 DB: 먼 진입 기록을 추적하고 빈자리는 현재 위치에
     { nodeId: 94, time: 90 },
   ]);
   await putSteps(nearby, nearbyRaid.id, [
-    { nodeId: 1, time: 10 },
+    { nodeId: 26, time: 10 },
     { nodeId: 28, time: 80 },
   ]);
 
@@ -146,7 +146,7 @@ test("실제 DB: 먼 진입 기록을 추적하고 빈자리는 현재 위치에
 
   const second = await move(1, path.slice(1));
   assert.equal(second.stopNodeId, 26);
-  assert.equal(second.raid.time, 40);
+  assert.equal(second.raid.time, pathTravelMinutes(path.slice(0, 3)));
   assert.equal(second.battleLog?.encounter?.kind, "GHOST");
   assert.equal(
     second.battleLog?.encounter?.sourceCharacterId,

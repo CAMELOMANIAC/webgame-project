@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { CENTRAL_EXTRACTION_NODE_ID } from "@webgame/types";
 import { and, eq } from "drizzle-orm";
 import { buildApp } from "../app";
 import {
@@ -9,6 +10,7 @@ import {
   monsterMasters,
   monsterWeapons,
   questProgresses,
+  raidSessions,
   stashItems,
   users,
   weaponMasters,
@@ -65,12 +67,7 @@ test("실제 DB: 임무 수락·회수·탈출·보고는 재시도해도 지원
   await assert.rejects(() => reportFirstMission(db, user.id), /active raid/);
   const path = pathToNode(firstMission.targetNodeId);
   const input = { ...command(raid), path };
-  const result = await navigateRaid(
-    db,
-    user.id,
-    character.id,
-    input,
-  );
+  const result = await navigateRaid(db, user.id, character.id, input);
   assert.equal(result.stopNodeId, firstMission.targetNodeId);
   assert.equal(result.battleLog?.encounter?.kind, "NPC");
   assert.equal(result.battleLog?.encounter?.faction, "탈주 인원");
@@ -81,15 +78,14 @@ test("실제 DB: 임무 수락·회수·탈출·보고는 재시도해도 지원
     await navigateRaid(db, user.id, character.id, input),
     result,
   );
-  const back = await navigateRaid(
-    db,
-    user.id,
-    character.id,
-    {
-      ...command({ id: raid.id, version: result.raid.version }),
-      path: [...path].reverse(),
-    },
-  );
+  const back = await navigateRaid(db, user.id, character.id, {
+    ...command({ id: raid.id, version: result.raid.version }),
+    path: [...path].reverse(),
+  });
+  await db
+    .update(raidSessions)
+    .set({ currentNodeId: CENTRAL_EXTRACTION_NODE_ID })
+    .where(eq(raidSessions.id, raid.id));
   await extractRaid(
     db,
     user.id,
@@ -143,12 +139,10 @@ test("실제 DB: 기록을 확보한 탐사에서 사망하면 다시 회수해�
   });
   await acceptFirstMission(db, user.id);
   const { raid } = await startRaid(db, user.id, character.id);
-  const result = await navigateRaid(
-    db,
-    user.id,
-    character.id,
-    { ...command(raid), path: pathToNode(firstMission.targetNodeId) },
-  );
+  const result = await navigateRaid(db, user.id, character.id, {
+    ...command(raid),
+    path: pathToNode(firstMission.targetNodeId),
+  });
   assert.equal((await journalView(db, user.id)).mission.status, "RECOVERED");
   await db
     .update(characters)
@@ -201,10 +195,7 @@ test("실제 DB: 미공개 인물은 응답에서 숨기고 단일 인물·복�
     first.body,
     /owner-instance|executive-contact|경영 책임자/,
   );
-  await db
-    .update(users)
-    .set({ storyTier: 4 })
-    .where(eq(users.id, user.id));
+  await db.update(users).set({ storyTier: 4 }).where(eq(users.id, user.id));
   const middle = await read();
   assert.equal(
     middle
@@ -215,10 +206,7 @@ test("실제 DB: 미공개 인물은 응답에서 숨기고 단일 인물·복�
     1,
   );
   assert.doesNotMatch(middle.body, /owner-instance/);
-  await db
-    .update(users)
-    .set({ storyTier: 6 })
-    .where(eq(users.id, user.id));
+  await db.update(users).set({ storyTier: 6 }).where(eq(users.id, user.id));
   const late = await read();
   const identities = late
     .json()
