@@ -389,7 +389,11 @@ test("GET /user/:userId/credits·journal·character는 actorContext를 재사용
     userFindFirstCalls += 1;
     return mockedUser;
   });
-  Reflect.set(database.query.questProgresses, "findMany", async () => []);
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      where: async () => [],
+    }),
+  }));
   Reflect.set(database.query.storyFlags, "findMany", async () => []);
   Reflect.set(database.query.storyDisclosures, "findMany", async () => []);
   Reflect.set(database.query.characters, "findFirst", async () => {

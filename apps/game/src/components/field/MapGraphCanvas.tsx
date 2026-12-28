@@ -147,6 +147,10 @@ import {
 } from "@/utils/map3d/geometryBuilders";
 import { createHoverRaycastScheduler } from "@/utils/map3d/hoverScheduler";
 import {
+  createLockdownWarningPulseScheduler,
+  type LockdownWarningPulseScheduler,
+} from "@/utils/map3d/lockdownPulseScheduler";
+import {
   buildBuildingsGeometryBuffersAsync,
   buildWaterGeometryBuffersAsync,
   getCachedBuildingsGeometryBuffers,
@@ -516,8 +520,6 @@ const MapGraphCanvas = ({
   const lastXRayIdsRef = useRef<Set<number>>(new Set());
   const combatOcclusionTrackerRef = useRef(createCombatOcclusionTracker());
   const combatSignalSeqRef = useRef(0);
-  const lockdownPulseActiveRef = useRef(false);
-  const lockdownPulseStartRef = useRef(0);
   const visibleDiscoveredIdsRef = useRef<Set<number>>(new Set());
   const visibleScannedNodeIdsRef = useRef<Set<number>>(new Set());
   const pulseDimmedIdsRef = useRef<Set<number>>(new Set());
@@ -526,6 +528,8 @@ const MapGraphCanvas = ({
 
   const renderSchedulerRef = useRef<OnDemandRenderScheduler | null>(null);
   const noiseSchedulerRef = useRef<NoiseWaveScheduler | null>(null);
+  const lockdownPulseSchedulerRef =
+    useRef<LockdownWarningPulseScheduler | null>(null);
   const requestRender = useCallback(() => {
     renderSchedulerRef.current?.requestRender();
   }, []);
@@ -1184,6 +1188,11 @@ const MapGraphCanvas = ({
     });
     noiseSchedulerRef.current = noiseScheduler;
 
+    const lockdownPulseScheduler = createLockdownWarningPulseScheduler({
+      requestRender,
+    });
+    lockdownPulseSchedulerRef.current = lockdownPulseScheduler;
+
     const renderFrame = (now: number): boolean => {
       if (isContextLost) {
         isContinuous = false;
@@ -1284,11 +1293,9 @@ const MapGraphCanvas = ({
         playerMarker.setRotationDeg(nextDeg);
       }
 
-      // 4. 봉쇄 임박 소등 펄스 (2.2초 코사인 주기)
-      if (lockdownPulseActiveRef.current && !isCombatRef.current) {
-        const elapsedSec = (now - lockdownPulseStartRef.current) / 1000;
-        const pulse = 0.5 * (1 - Math.cos((elapsedSec * Math.PI * 2) / 2.2));
-        lockdownWarning.setPulseAlpha(0.15 + 0.63 * pulse);
+      // 4. 봉쇄 임박 소등 펄스 (저빈도 타이머/모션 축소 대응 알파 적용)
+      if (lockdownPulseScheduler.isActive() && !isCombatRef.current) {
+        lockdownWarning.setPulseAlpha(lockdownPulseScheduler.computeAlpha(now));
       }
 
       // 4.5. 건물 스캔 펄스, 발견 단발 핑, 공용 적 소음 리플 업데이트
@@ -1355,7 +1362,6 @@ const MapGraphCanvas = ({
       const keepRunning =
         cameraTweenRef.current !== null ||
         (isNavigatingBoolRef.current && !isCombatRef.current) ||
-        (lockdownPulseActiveRef.current && !isCombatRef.current) ||
         scanPulseActive ||
         revealPingsActive ||
         noisePulsingActive ||
@@ -1374,9 +1380,11 @@ const MapGraphCanvas = ({
       if (hidden) {
         isContinuous = false;
         noiseScheduler.pause();
+        lockdownPulseScheduler.pause();
         renderScheduler.handleVisibilityChange(true);
       } else if (!isContextLost) {
         noiseScheduler.resume(performance.now());
+        lockdownPulseScheduler.resume();
         renderScheduler.handleVisibilityChange(false);
       }
     };
@@ -1387,6 +1395,7 @@ const MapGraphCanvas = ({
         isContextLost = true;
         isContinuous = false;
         noiseScheduler.pause();
+        lockdownPulseScheduler.pause();
         renderScheduler.handleVisibilityChange(true);
         setIsSceneReady(false);
         setWebglFault({ reason: "context-lost" });
@@ -1403,6 +1412,8 @@ const MapGraphCanvas = ({
     return () => {
       unbindContextEvents();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      lockdownPulseScheduler.dispose();
+      lockdownPulseSchedulerRef.current = null;
       noiseScheduler.dispose();
       noiseSchedulerRef.current = null;
       renderScheduler.dispose();
@@ -1818,22 +1829,22 @@ const MapGraphCanvas = ({
       e.preventDefault();
     };
 
+    const handleCombatClick = (e: MouseEvent) => {
+      if (outroActiveRef.current || !isCombatRef.current) return;
+      const rect = host.getBoundingClientRect();
+      const picked = handles.combatController.pickUnitAt(
+        e.clientX,
+        e.clientY,
+        rect,
+        camera,
+      );
+      setSelectedCombatantId(picked);
+    };
+
     const handlePointerDown = (e: PointerEvent) => {
       hoverScheduler.cancel();
       if (outroActiveRef.current) return;
-      if (isCombatRef.current) {
-        const rect = host.getBoundingClientRect();
-        const picked = handles.combatController.pickUnitAt(
-          e.clientX,
-          e.clientY,
-          rect,
-          camera,
-        );
-        setSelectedCombatantId((prev) =>
-          picked === null ? null : prev === picked ? null : picked,
-        );
-        return;
-      }
+      if (isCombatRef.current) return;
       if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
 
       activePointers.set(e.pointerId, {
@@ -2144,6 +2155,7 @@ const MapGraphCanvas = ({
     };
 
     host.addEventListener("contextmenu", handleContextMenu);
+    host.addEventListener("click", handleCombatClick);
     host.addEventListener("pointerdown", handlePointerDown);
     host.addEventListener("pointermove", handlePointerMove);
     host.addEventListener("pointerup", handlePointerUp);
@@ -2154,6 +2166,7 @@ const MapGraphCanvas = ({
     return () => {
       hoverScheduler.dispose();
       host.removeEventListener("contextmenu", handleContextMenu);
+      host.removeEventListener("click", handleCombatClick);
       host.removeEventListener("pointerdown", handlePointerDown);
       host.removeEventListener("pointermove", handlePointerMove);
       host.removeEventListener("pointerup", handlePointerUp);
@@ -2595,9 +2608,21 @@ const MapGraphCanvas = ({
     const hasWarnings = handles.lockdownWarning.updateBuildings(
       combatNow ? [] : warningBuildings,
     );
-    lockdownPulseActiveRef.current = hasWarnings;
-    if (hasWarnings) {
-      lockdownPulseStartRef.current = performance.now();
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const nowMs = performance.now();
+    lockdownPulseSchedulerRef.current?.sync({
+      active: hasWarnings,
+      isCombat: combatNow,
+      reducedMotion,
+      nowMs,
+    });
+    if (hasWarnings && !combatNow) {
+      handles.lockdownWarning.setPulseAlpha(
+        lockdownPulseSchedulerRef.current?.computeAlpha(nowMs) ?? 0.48,
+      );
     } else {
       handles.lockdownWarning.setPulseAlpha(0);
     }

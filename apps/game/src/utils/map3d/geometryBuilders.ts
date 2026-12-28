@@ -145,7 +145,7 @@ export function assembleBuildingsResources(
 
   const solidMat = new MeshLambertMaterial({
     vertexColors: true,
-    side: DoubleSide,
+    side: FrontSide,
   });
   const solidMesh = new Mesh(solidGeo, solidMat);
   solidMesh.renderOrder = 5;
