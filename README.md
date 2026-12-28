@@ -13,13 +13,12 @@
 
 ## 구조
 
-| 경로 | 역할 |
-| :--- | :--- |
-| `apps/game` | React 19 · Vite · TanStack Router · Jotai · React Query · Vanilla Extract · Three.js · PixiJS |
-| `apps/server` | Fastify · Drizzle ORM · PostgreSQL (Supabase 호환) — 전투·탐사·인벤토리·거래소·임무 정산 |
-| `packages/types` | 클라이언트·서버 공유 타입, 아이템/적/조합 카탈로그, 단일 원본 지도(`map_graph.json`) |
-| `packages/ui` | 공통 UI 컴포넌트 패키지 |
-| `apps/server/src/db/schema.ts` | Drizzle ORM PostgreSQL 스키마·Enum·인덱스·관계 단일 원본 |
+| 경로                           | 역할                                                                                          |
+| :----------------------------- | :-------------------------------------------------------------------------------------------- |
+| `apps/game`                    | React 19 · Vite · TanStack Router · Jotai · React Query · Vanilla Extract · Three.js · PixiJS |
+| `apps/server`                  | Fastify · Drizzle ORM · PostgreSQL (Supabase 호환) — 전투·탐사·인벤토리·거래소·임무 정산      |
+| `packages/types`               | 클라이언트·서버 공유 타입, 아이템/적/조합 카탈로그, 단일 원본 지도(`map_graph.json`)          |
+| `apps/server/src/db/schema.ts` | Drizzle ORM PostgreSQL 스키마·Enum·인덱스·관계 단일 원본                                      |
 
 ## 환경 준비
 

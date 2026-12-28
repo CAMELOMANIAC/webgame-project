@@ -20,7 +20,7 @@
 ## 1. 모노레포 및 명령어 규칙
 
 - 패키지 매니저는 **`pnpm`만 사용**합니다(`npm`, `npx` 금지, 일회성 실행은 `pnpm dlx`).
-- 구성: `apps/game`(React 19 · Vite · TanStack Router · Jotai · React Query · Vanilla Extract · Three.js · PixiJS), `apps/server`(Fastify · Drizzle ORM · PostgreSQL), `packages/types`(`@webgame/types`), `packages/ui`(`@repo/ui`).
+- 구성: `apps/game`(React 19 · Vite · TanStack Router · Jotai · React Query · Vanilla Extract · Three.js · PixiJS), `apps/server`(Fastify · Drizzle ORM · PostgreSQL), `packages/types`(`@webgame/types`).
 - 패키지 추가/실행: `pnpm add <pkg> --filter <workspace>`, `pnpm --filter <workspace> <script>`.
 
 ---

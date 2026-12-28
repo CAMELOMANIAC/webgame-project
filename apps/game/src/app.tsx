@@ -7,6 +7,7 @@ import { type AnyRouter, RouterProvider } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 import { useState } from "react";
 
+import { RootErrorBoundary } from "@/components/common/RootErrorBoundary";
 import { pushStatusToast } from "@/utils/hooks/useToast";
 
 declare module "@tanstack/react-query" {
@@ -40,12 +41,20 @@ const App = ({ router }: { router: AnyRouter }) => {
   const [queryClient] = useState(createQueryClient);
 
   return (
-    <>
+    <RootErrorBoundary
+      onReturnBase={() => {
+        try {
+          void router.navigate({ to: "/base", replace: true });
+        } catch {
+          // Hash fallback is already applied by RootErrorBoundary
+        }
+      }}
+    >
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
         <TanStackRouterDevtools router={router} />
       </QueryClientProvider>
-    </>
+    </RootErrorBoundary>
   );
 };
 

@@ -142,13 +142,20 @@ export default function CharacterCollection({
                     aria-hidden="true"
                   />
                 )}
-                <strong className={styles.cardName}>
-                  {character.displayName ??
-                    character.variant?.definition?.name ??
-                    "생존자"}
-                </strong>
+                <div className={styles.nameRow}>
+                  <strong className={styles.cardName}>
+                    {character.displayName ??
+                      character.variant?.definition?.name ??
+                      "생존자"}
+                  </strong>
+                  {live.hp <= 0 && (
+                    <span className={styles.recoveryBadge}>회복 필요</span>
+                  )}
+                </div>
                 <div className={styles.statBlock({ expanded: isExpanded })}>
-                  <span>
+                  <span
+                    className={live.hp <= 0 ? styles.statHpCritical : undefined}
+                  >
                     {STAT_LABELS.hp} {live.hp}/{character.maxHp}
                   </span>
                   <span
