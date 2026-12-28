@@ -36,16 +36,26 @@ interface TimedStep {
 interface RouteStep extends TimedStep {
   id: string;
 }
-interface CandidateSnapshot extends RouteStep {
+export interface CandidateSnapshot extends RouteStep {
   raidId: string;
   characterId: string;
   createdAt: Date;
 }
-interface CandidateRaid {
+export interface CandidateRaid {
   raidId: string;
   steps: CandidateSnapshot[];
   minTime: number;
   lastTime: number;
+  singleCharacterId: string | null;
+  windowStartIndex: number;
+  cursorMinWindowTime: number;
+}
+export interface BestCandidate {
+  characterId: string;
+  sourceRaidId: string;
+  createdAt: Date;
+  id: string;
+  raid: CandidateRaid;
 }
 interface CandidateCursor {
   createdAt: Date;
@@ -90,6 +100,151 @@ function isStrictlyAheadOfCursor(
     candidate.createdAt.getTime() - cursor.createdAt.getTime();
   if (createdDiff !== 0) return createdDiff > 0;
   return compareTextAsc(candidate.characterId, cursor.characterId) < 0;
+}
+
+function compareCandidates(
+  a: { createdAt: Date; characterId: string },
+  b: { createdAt: Date; characterId: string },
+) {
+  return (
+    b.createdAt.getTime() - a.createdAt.getTime() ||
+    compareTextAsc(a.characterId, b.characterId)
+  );
+}
+
+function selectTopCandidates(
+  entries: Iterable<BestCandidate>,
+  limit: number,
+): BestCandidate[] {
+  if (limit <= 0) return [];
+  const top: BestCandidate[] = [];
+  for (const entry of entries) {
+    if (
+      top.length === limit &&
+      compareCandidates(entry, top[limit - 1]!) >= 0
+    ) {
+      continue;
+    }
+    let insertAt = top.length;
+    while (insertAt > 0 && compareCandidates(entry, top[insertAt - 1]!) < 0) {
+      insertAt--;
+    }
+    if (top.length < limit) {
+      top.push(entry);
+    }
+    for (let i = top.length - 1; i > insertAt; i--) {
+      top[i] = top[i - 1]!;
+    }
+    top[insertAt] = entry;
+  }
+  return top;
+}
+
+export function lowerBoundByTime(
+  steps: readonly TimedStep[],
+  value: number,
+): number {
+  let low = 0;
+  let high = steps.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (steps[mid]!.time < value) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
+export function collectBestCandidatesForWindow(
+  raids: readonly CandidateRaid[],
+  bestByCharacter: Map<string, BestCandidate>,
+  options: {
+    time: number;
+    minWindowTime: number;
+    maxWindowTime: number;
+    initial: boolean;
+    excluded: ReadonlySet<string>;
+    nearbySet: ReadonlySet<string>;
+  },
+) {
+  const { time, minWindowTime, maxWindowTime, initial, excluded, nearbySet } =
+    options;
+
+  for (const candidateRaid of raids) {
+    if (initial) {
+      if (candidateRaid.lastTime <= 0 || candidateRaid.minTime > 0) continue;
+    } else {
+      if (
+        candidateRaid.lastTime < time ||
+        candidateRaid.minTime > maxWindowTime ||
+        candidateRaid.lastTime < minWindowTime
+      ) {
+        continue;
+      }
+    }
+
+    if (
+      candidateRaid.singleCharacterId !== null &&
+      excluded.has(candidateRaid.singleCharacterId)
+    ) {
+      continue;
+    }
+
+    const steps = candidateRaid.steps;
+    let startIndex: number;
+    if (initial) {
+      startIndex = lowerBoundByTime(steps, 0);
+      candidateRaid.windowStartIndex = startIndex;
+      candidateRaid.cursorMinWindowTime = 0;
+    } else if (
+      candidateRaid.cursorMinWindowTime === -Infinity ||
+      minWindowTime < candidateRaid.cursorMinWindowTime
+    ) {
+      startIndex = lowerBoundByTime(steps, minWindowTime);
+      candidateRaid.windowStartIndex = startIndex;
+      candidateRaid.cursorMinWindowTime = minWindowTime;
+    } else {
+      startIndex = candidateRaid.windowStartIndex;
+      while (
+        startIndex < steps.length &&
+        steps[startIndex]!.time < minWindowTime
+      ) {
+        startIndex++;
+      }
+      candidateRaid.windowStartIndex = startIndex;
+      candidateRaid.cursorMinWindowTime = minWindowTime;
+    }
+
+    const checkStepExclusion = candidateRaid.singleCharacterId === null;
+    for (let i = startIndex; i < steps.length; i++) {
+      const step = steps[i]!;
+      if (initial) {
+        if (step.time > 0) break;
+      } else {
+        if (step.time > maxWindowTime) break;
+      }
+      if (checkStepExclusion && excluded.has(step.characterId)) continue;
+      if (nearbySet.has(step.nodeId)) continue;
+
+      const existing = bestByCharacter.get(step.characterId);
+      if (
+        !existing ||
+        step.createdAt.getTime() > existing.createdAt.getTime() ||
+        (step.createdAt.getTime() === existing.createdAt.getTime() &&
+          compareTextAsc(step.id, existing.id) < 0)
+      ) {
+        bestByCharacter.set(step.characterId, {
+          characterId: step.characterId,
+          sourceRaidId: candidateRaid.raidId,
+          createdAt: step.createdAt,
+          id: step.id,
+          raid: candidateRaid,
+        });
+      }
+    }
+  }
 }
 
 function upperBoundByTime(steps: readonly TimedStep[], value: number): number {
@@ -230,6 +385,11 @@ export function createGhostTracker(
   ];
   const routes = new Map<string, RouteStep[]>();
   const patrols = patrolsForRaid(raid.id, raid.entryNodeId);
+  const defeatedSet = new Set<string>(roster.defeatedCharacterIds);
+  const excluded = new Set<string>(defeatedSet);
+  for (const track of roster.tracks) {
+    excluded.add(track.characterId);
+  }
   let candidatesLoaded = false;
   let loadedMinWindowTime = Infinity;
   let loadedMaxEndWindowTime = -Infinity;
@@ -403,11 +563,22 @@ export function createGhostTracker(
       loadedRaidIds.add(raidId);
       const steps = grouped.get(raidId);
       if (!steps || steps.length === 0) continue;
+      const firstCharacterId = steps[0]!.characterId;
+      let singleCharacterId: string | null = firstCharacterId;
+      for (let i = 1; i < steps.length; i++) {
+        if (steps[i]!.characterId !== firstCharacterId) {
+          singleCharacterId = null;
+          break;
+        }
+      }
       const candidateRaid: CandidateRaid = {
         raidId,
         steps,
         minTime: steps[0]!.time,
         lastTime: steps[steps.length - 1]!.time,
+        singleCharacterId,
+        windowStartIndex: 0,
+        cursorMinWindowTime: -Infinity,
       };
       candidateRaids.push(candidateRaid);
       addedRaids.push(candidateRaid);
@@ -467,85 +638,40 @@ export function createGhostTracker(
 
     if (candidateRaids.length === 0 && candidatesExhausted) return;
 
-    const excluded = new Set<string>(roster.defeatedCharacterIds);
-    for (const track of roster.tracks) {
-      excluded.add(track.characterId);
-    }
-
     const minimumDistance = initial
       ? gameRules.ghost.minimumEntryDistance
       : gameRules.ghost.minimumRefillDistance;
     const nearbySet = nearbyNodesFor(playerNode, minimumDistance);
 
     // SELECT DISTINCT ON (characterId) ... ORDER BY characterId ASC, createdAt DESC, id ASC
-    const bestByCharacter = new Map<
-      string,
-      {
-        characterId: string;
-        sourceRaidId: string;
-        createdAt: Date;
-        id: string;
-        raid: CandidateRaid;
-      }
-    >();
-
-    function collectBestCandidates(raids: CandidateRaid[]) {
-      for (const candidateRaid of raids) {
-        if (initial) {
-          if (candidateRaid.lastTime <= 0 || candidateRaid.minTime > 0)
-            continue;
-        } else {
-          if (
-            candidateRaid.lastTime < time ||
-            candidateRaid.minTime > maxWindowTime ||
-            candidateRaid.lastTime < minWindowTime
-          ) {
-            continue;
-          }
-        }
-
-        for (const step of candidateRaid.steps) {
-          if (initial) {
-            if (step.time > 0) break;
-            if (step.time !== 0) continue;
-          } else {
-            if (step.time > maxWindowTime) break;
-            if (step.time < minWindowTime) continue;
-          }
-          if (excluded.has(step.characterId)) continue;
-          if (nearbySet.has(step.nodeId)) continue;
-
-          const existing = bestByCharacter.get(step.characterId);
-          if (
-            !existing ||
-            step.createdAt.getTime() > existing.createdAt.getTime() ||
-            (step.createdAt.getTime() === existing.createdAt.getTime() &&
-              compareTextAsc(step.id, existing.id) < 0)
-          ) {
-            bestByCharacter.set(step.characterId, {
-              characterId: step.characterId,
-              sourceRaidId: candidateRaid.raidId,
-              createdAt: step.createdAt,
-              id: step.id,
-              raid: candidateRaid,
-            });
-          }
-        }
-      }
-    }
+    const bestByCharacter = new Map<string, BestCandidate>();
+    const scanOptions = {
+      time,
+      minWindowTime,
+      maxWindowTime,
+      initial,
+      excluded,
+      nearbySet,
+    };
 
     function hasProvenTopVacancies() {
       if (bestByCharacter.size < vacancies) return false;
       if (!candidateCursor) return true;
-      const sorted = [...bestByCharacter.values()].sort(
-        (a, b) =>
-          b.createdAt.getTime() - a.createdAt.getTime() ||
-          compareTextAsc(a.characterId, b.characterId),
-      );
-      return isStrictlyAheadOfCursor(sorted[vacancies - 1]!, candidateCursor);
+      let aheadCount = 0;
+      for (const entry of bestByCharacter.values()) {
+        if (isStrictlyAheadOfCursor(entry, candidateCursor)) {
+          aheadCount++;
+          if (aheadCount >= vacancies) return true;
+        }
+      }
+      return false;
     }
 
-    collectBestCandidates(candidateRaids);
+    collectBestCandidatesForWindow(
+      candidateRaids,
+      bestByCharacter,
+      scanOptions,
+    );
 
     while (
       !candidatesExhausted &&
@@ -554,19 +680,17 @@ export function createGhostTracker(
     ) {
       const addedRaids = await loadNextCandidatePage();
       if (addedRaids.length > 0) {
-        collectBestCandidates(addedRaids);
+        collectBestCandidatesForWindow(
+          addedRaids,
+          bestByCharacter,
+          scanOptions,
+        );
       }
     }
 
     if (bestByCharacter.size === 0) return;
 
-    const candidates = [...bestByCharacter.values()]
-      .sort(
-        (a, b) =>
-          b.createdAt.getTime() - a.createdAt.getTime() ||
-          compareTextAsc(a.characterId, b.characterId),
-      )
-      .slice(0, vacancies);
+    const candidates = selectTopCandidates(bestByCharacter.values(), vacancies);
 
     for (const candidate of candidates) {
       const steps: RouteStep[] = candidate.raid.steps.map((step) => ({
@@ -586,6 +710,7 @@ export function createGhostTracker(
       }
       routes.set(newTrack.sourceRaidId, steps);
       roster.tracks.push(newTrack);
+      excluded.add(newTrack.characterId);
     }
   }
 
@@ -598,7 +723,27 @@ export function createGhostTracker(
 
   /** 도착 시각 기준으로 기록이 끝난 고스트를 빼고 빈자리를 채운다. */
   async function advance(to: number, time: number) {
-    roster.tracks = roster.tracks.filter((track) => track.lastTime >= time);
+    let hasExpired = false;
+    for (const track of roster.tracks) {
+      if (track.lastTime < time) {
+        hasExpired = true;
+        break;
+      }
+    }
+    if (hasExpired) {
+      const remainingTracks: Track[] = [];
+      for (const track of roster.tracks) {
+        if (track.lastTime >= time) {
+          remainingTracks.push(track);
+        } else if (!defeatedSet.has(track.characterId)) {
+          excluded.delete(track.characterId);
+        }
+      }
+      roster.tracks = remainingTracks;
+      for (const track of remainingTracks) {
+        excluded.add(track.characterId);
+      }
+    }
     await fill(time, to);
   }
 
@@ -683,6 +828,8 @@ export function createGhostTracker(
     },
     defeat(characterId: string) {
       roster.defeatedCharacterIds.push(characterId);
+      defeatedSet.add(characterId);
+      excluded.add(characterId);
       roster.tracks = roster.tracks.filter(
         (track) => track.characterId !== characterId,
       );
