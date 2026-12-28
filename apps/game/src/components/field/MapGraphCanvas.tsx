@@ -5,6 +5,7 @@ import {
   BUILDING_SCAN_RADIUS,
   classifyPathSegmentRisk,
   getBuildingDistrict,
+  getRecipeById,
   isBuildingLockedDown,
   LOCKDOWN_WARNING_MINUTES,
   type MapBuilding,
@@ -47,6 +48,7 @@ import {
   navigationProgressAtom,
   navigationStartTimeAtom,
   pendingInitialScanRaidIdAtom,
+  pinnedRecipeIdAtom,
   playerCoordsAtom,
   playerRotationAtom,
   raidNoiseState,
@@ -149,6 +151,8 @@ import {
   type ScanRevealTarget,
 } from "@/utils/map3d/scanPulse3d";
 import {
+  type CraftFacilityMarkers3D,
+  createCraftFacilityMarkers3D,
   createExitMarkers3D,
   createFogOfWarOverlay3D,
   createPathRibbon3D,
@@ -163,6 +167,7 @@ import {
 import { useMapGeometry } from "@/utils/mapGeometryLoader";
 import { EMPTY_MAP_BUILDINGS } from "@/utils/mapGeometryStore";
 import { findShortestPath } from "@/utils/pathfinding";
+import { filterEligibleCraftBuildings } from "@/utils/pinnedRecipe";
 import {
   OUTRO_ZOOM_SECONDS,
   registerLiveMapCameraReader,
@@ -397,6 +402,7 @@ interface SceneHandles {
   playerMarker: PlayerMarker3D;
   targetMarker: TargetMarker3D;
   exitMarkers: ExitMarkers3D;
+  craftFacilityMarkers: CraftFacilityMarkers3D;
   fogOverlay: FogOfWarOverlay3D;
   noiseRipple: NoiseRipple3DController;
   combatController: CombatScene3DController;
@@ -491,6 +497,7 @@ const MapGraphCanvas = ({
   const outroZoomStartedRef = useRef(false);
   const focusRouteTarget = useAtomValue(focusRouteTargetAtom);
   const highlightedDistrictIds = useAtomValue(highlightedDistrictIdsAtom);
+  const pinnedRecipeId = useAtomValue(pinnedRecipeIdAtom);
   const [startNavigationTrigger, setStartNavigationTrigger] = useAtom(
     startNavigationTriggerAtom,
   );
@@ -627,6 +634,7 @@ const MapGraphCanvas = ({
     const handles = handlesRef.current;
     if (handles) {
       handles.exitMarkers.setVisible(!isCombat);
+      handles.craftFacilityMarkers.setVisible(!isCombat);
       handles.playerMarker.setVisible(
         !isCombat && Boolean(playerCoordsRef.current),
       );
@@ -995,6 +1003,10 @@ const MapGraphCanvas = ({
     exitMarkers.setVisible(!isCombatRef.current);
     scene.add(exitMarkers.group);
 
+    const craftFacilityMarkers = createCraftFacilityMarkers3D();
+    craftFacilityMarkers.setVisible(!isCombatRef.current);
+    scene.add(craftFacilityMarkers.group);
+
     const pathRibbon = createPathRibbon3D();
     scene.add(pathRibbon.group);
 
@@ -1038,6 +1050,7 @@ const MapGraphCanvas = ({
       playerMarker,
       targetMarker,
       exitMarkers,
+      craftFacilityMarkers,
       fogOverlay,
       noiseRipple,
       combatController,
@@ -1267,6 +1280,7 @@ const MapGraphCanvas = ({
       playerMarker.dispose();
       targetMarker.dispose();
       exitMarkers.dispose();
+      craftFacilityMarkers.dispose();
       fogOverlay.dispose();
       noiseRipple.destroy();
       renderer.dispose();
@@ -2550,6 +2564,71 @@ const MapGraphCanvas = ({
     handles.districts.updateHighlight(highlightedDistrictIds, !isCombat);
     requestRender();
   }, [isSceneReady, isCombat, highlightedDistrictIds, requestRender]);
+
+  // 고정 레시피와 일치하는 미사용·미봉쇄 제작 시설 상시 마커 동기화
+  useEffect(() => {
+    const handles = handlesRef.current;
+    if (!isSceneReady || !handles) return;
+    const pinnedRecipe = pinnedRecipeId
+      ? getRecipeById(pinnedRecipeId)
+      : undefined;
+    if (!pinnedRecipe || isCombat) {
+      handles.craftFacilityMarkers.setFacilities([]);
+      handles.craftFacilityMarkers.setVisible(false);
+      requestRender();
+      return;
+    }
+    const eligibleBuildings = filterEligibleCraftBuildings(
+      buildings,
+      pinnedRecipe,
+      exploration?.usedCraftBuildingIds ?? [],
+      (b) => isBuildingLockedDown(b, activeRaidTime, activeRaidId ?? ""),
+      (b) => resolveBuildingMaxCraftTier(b),
+    );
+    const categoryKo =
+      BUILDING_CATEGORY_KO[pinnedRecipe.buildingCategory] ??
+      pinnedRecipe.buildingCategory;
+    handles.craftFacilityMarkers.setFacilities(
+      eligibleBuildings.flatMap((b) => {
+        const coords = b.coordinates;
+        let cx = 0;
+        let cz = 0;
+        if (coords.length > 0) {
+          for (const pt of coords) {
+            cx += pt.x;
+            cz += pt.y;
+          }
+          cx /= coords.length;
+          cz /= coords.length;
+        } else {
+          const roadNode = nodes[b.roadNodeId];
+          if (!roadNode) return [];
+          cx = roadNode.x;
+          cz = roadNode.y;
+        }
+        const maxTier = resolveBuildingMaxCraftTier(b);
+        return [
+          {
+            x: cx,
+            z: cz,
+            height: b.extrudedHeight,
+            label: `${categoryKo} T${maxTier}`,
+          },
+        ];
+      }),
+    );
+    handles.craftFacilityMarkers.setVisible(true);
+    requestRender();
+  }, [
+    isSceneReady,
+    isCombat,
+    pinnedRecipeId,
+    buildings,
+    exploration?.usedCraftBuildingIds,
+    activeRaidTime,
+    activeRaidId,
+    requestRender,
+  ]);
 
   // 최단 경로 계산
   useEffect(() => {

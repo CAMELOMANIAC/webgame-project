@@ -243,7 +243,6 @@ describe("/field/result 배너 제거, 점진적 공개 목록 및 하단 고정
         isSummaryLoading: false,
         isSummaryError: false,
         isSummaryFetching: false,
-        onRetrySummary: () => {},
         onReturn: () => {},
       }),
     );
@@ -264,7 +263,6 @@ describe("/field/result 배너 제거, 점진적 공개 목록 및 하단 고정
         isSummaryLoading: false,
         isSummaryError: false,
         isSummaryFetching: false,
-        onRetrySummary: () => {},
         onReturn: () => {},
       }),
     );
@@ -286,7 +284,6 @@ describe("/field/result 배너 제거, 점진적 공개 목록 및 하단 고정
         isSummaryFetching: false,
         defaultAllItemsVisible: true,
         defaultCombatExpanded: true,
-        onRetrySummary: () => {},
         onReturn: () => {},
       }),
     );
@@ -309,7 +306,6 @@ describe("/field/result 배너 제거, 점진적 공개 목록 및 하단 고정
         isSummaryLoading: false,
         isSummaryError: false,
         isSummaryFetching: false,
-        onRetrySummary: () => {},
         onReturn: () => {},
       }),
     );
@@ -319,7 +315,7 @@ describe("/field/result 배너 제거, 점진적 공개 목록 및 하단 고정
     assert.match(html, /폐허 정찰병/);
   });
 
-  test("로딩 및 오류 상태에서는 전리품 섹션이 강제로 펼쳐져 로딩 안내와 QueryRecoveryPanel이 노출된다", () => {
+  test("로딩 및 오류 상태에서는 전리품 섹션이 강제로 펼쳐져 로딩 안내와 오류 안내가 노출된다", () => {
     const loadingHtml = renderToStaticMarkup(
       React.createElement(resultRouteMod.RaidResultPanel, {
         result: "EXTRACTED",
@@ -329,7 +325,6 @@ describe("/field/result 배너 제거, 점진적 공개 목록 및 하단 고정
         isSummaryError: false,
         isSummaryFetching: true,
         defaultItemsExpanded: false,
-        onRetrySummary: () => {},
         onReturn: () => {},
       }),
     );
@@ -345,15 +340,12 @@ describe("/field/result 배너 제거, 점진적 공개 목록 및 하단 고정
         isSummaryLoading: false,
         isSummaryError: true,
         isSummaryFetching: false,
-        summaryErrorMessage: "서버 응답 오류",
         defaultItemsExpanded: false,
-        onRetrySummary: () => {},
         onReturn: () => {},
       }),
     );
 
     assert.match(errorHtml, /조회 실패/);
-    assert.match(errorHtml, /정산 기록을 불러오지 못했습니다/);
-    assert.match(errorHtml, /서버 응답 오류/);
+    assert.match(errorHtml, /정산 기록을 불러오지 못했습니다\./);
   });
 });

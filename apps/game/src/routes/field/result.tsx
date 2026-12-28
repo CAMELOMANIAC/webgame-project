@@ -7,7 +7,7 @@ import {
 } from "@webgame/types";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { motion, useReducedMotion } from "motion/react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { resolveItemImageSrc } from "@/assets/items";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
@@ -18,15 +18,17 @@ import {
   raidOutroAtom,
   unacknowledgedRaidResultsAtom,
 } from "@/atoms/raidAtom";
-import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import { page } from "@/styles/theme.css";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import { lastRaidSummaryKey } from "@/utils/hooks/raidSessionUtils";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
-import { getLocalizedErrorMessage, readApiResponse } from "@/utils/request";
+import { useToast } from "@/utils/hooks/useToast";
+import { readApiResponse } from "@/utils/request";
 import { useRaidOutroSequence } from "@/utils/useRaidOutroSequence";
 
 import * as styles from "./result.css";
+
+const FIELD_RESULT_RECOVERY_TOAST_KEY = "field-result-summary-recovery";
 
 export const Route = createFileRoute("/field/result")({
   component: RaidResultRoute,
@@ -73,8 +75,6 @@ export interface RaidResultPanelProps {
   isSummaryLoading: boolean;
   isSummaryError: boolean;
   isSummaryFetching: boolean;
-  summaryErrorMessage?: string;
-  onRetrySummary: () => void;
   onReturn: () => void;
   defaultAllItemsVisible?: boolean;
   defaultItemsExpanded?: boolean;
@@ -88,8 +88,6 @@ export function RaidResultPanel({
   isSummaryLoading,
   isSummaryError,
   isSummaryFetching,
-  summaryErrorMessage,
-  onRetrySummary,
   onReturn,
   defaultAllItemsVisible = false,
   defaultItemsExpanded = true,
@@ -137,7 +135,7 @@ export function RaidResultPanel({
           </h1>
           {matchedSummary?.missionRecovered && !isDead && (
             <span
-              className={styles.missionBadge}
+              className={styles.missionStatusTag}
               data-testid="mission-recovered-badge"
             >
               임무 회수
@@ -221,13 +219,8 @@ export function RaidResultPanel({
                 정산 기록을 불러오는 중입니다.
               </div>
             ) : isSummaryError ? (
-              <div className={styles.recoveryContainer}>
-                <QueryRecoveryPanel
-                  title="정산 기록을 불러오지 못했습니다"
-                  description={summaryErrorMessage ?? ""}
-                  isRetrying={isSummaryFetching}
-                  onRetry={onRetrySummary}
-                />
+              <div className={styles.emptyRow}>
+                정산 기록을 불러오지 못했습니다.
               </div>
             ) : items.length > 0 ? (
               <>
@@ -363,12 +356,12 @@ function RaidResultRoute() {
   const { stage, skip } = useRaidOutroSequence(playOutro);
   const showPanel = stage === "panel";
 
+  const toast = useToast();
   const {
     data: summary,
     isPending: isSummaryPending,
     isError: isSummaryQueryError,
     isFetching: isSummaryQueryFetching,
-    error: summaryError,
     refetch: refetchSummary,
   } = useQuery<RaidSettlementSummary | null>({
     queryKey: lastRaidSummaryKey(userId, characterId),
@@ -386,16 +379,19 @@ function RaidResultRoute() {
     },
   });
 
-  if (!result || !userId) {
-    return null;
-  }
-
-  const isSummaryLoading =
-    characterQuery.isLoading || (Boolean(characterId) && isSummaryPending);
-  const isSummaryError = characterQuery.isError || isSummaryQueryError;
+  const isSummaryError =
+    Boolean(result && userId) &&
+    (characterQuery.isError || isSummaryQueryError);
   const isSummaryFetching = characterQuery.isFetching || isSummaryQueryFetching;
 
-  const handleRetrySummary = () => {
+  const handleRetrySummaryRef = useRef(() => {
+    if (characterQuery.isError || !characterId) {
+      void characterQuery.refetch();
+      return;
+    }
+    void refetchSummary();
+  });
+  handleRetrySummaryRef.current = () => {
     if (characterQuery.isError || !characterId) {
       void characterQuery.refetch();
       return;
@@ -403,6 +399,31 @@ function RaidResultRoute() {
     void refetchSummary();
   };
 
+  useEffect(() => {
+    if (!isSummaryError) {
+      toast.dismissByKey(FIELD_RESULT_RECOVERY_TOAST_KEY);
+      return;
+    }
+    toast.negative("정산 기록 조회 실패", {
+      dedupeKey: FIELD_RESULT_RECOVERY_TOAST_KEY,
+      persistent: true,
+      actionLabel: isSummaryFetching ? "조회 중" : "다시 시도",
+      onAction: () => handleRetrySummaryRef.current(),
+    });
+  }, [isSummaryError, isSummaryFetching, toast]);
+
+  useEffect(() => {
+    return () => {
+      toast.dismissByKey(FIELD_RESULT_RECOVERY_TOAST_KEY);
+    };
+  }, [toast]);
+
+  if (!result || !userId) {
+    return null;
+  }
+
+  const isSummaryLoading =
+    characterQuery.isLoading || (Boolean(characterId) && isSummaryPending);
   const handleReturn = () => {
     setRaidResults((prev) => {
       const remaining = { ...prev };
@@ -450,12 +471,6 @@ function RaidResultRoute() {
             isSummaryLoading={isSummaryLoading}
             isSummaryError={isSummaryError}
             isSummaryFetching={isSummaryFetching}
-            summaryErrorMessage={
-              isSummaryError
-                ? getLocalizedErrorMessage(characterQuery.error ?? summaryError)
-                : undefined
-            }
-            onRetrySummary={handleRetrySummary}
             onReturn={handleReturn}
           />
         </motion.div>

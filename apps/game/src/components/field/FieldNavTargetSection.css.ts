@@ -632,47 +632,6 @@ export const modeSwitchBtnInner = style({
   gap: "6px",
 });
 
-export const recipeCard = recipe({
-  base: {
-    position: "relative",
-    width: "100%",
-    padding: "10px 12px",
-    borderRadius: vars.radius.control,
-    border: `1px solid ${vars.border.subtle}`,
-    backgroundColor: vars.surface.low,
-    color: vars.text.primary,
-    display: "flex",
-    flexDirection: "column",
-    gap: "7px",
-    flexShrink: 0,
-    textAlign: "left",
-    cursor: "pointer",
-    overflow: "visible",
-    transition: "background-color 0.15s ease, border-color 0.15s ease",
-    selectors: {
-      "&:hover": {
-        backgroundColor: vars.surface.high,
-        borderColor: vars.border.strong,
-      },
-    },
-  },
-  variants: {
-    active: {
-      true: [
-        cornerBrackets({ tone: "default" }),
-        {
-          borderColor: vars.text.primary,
-          backgroundColor: vars.surface.high,
-        },
-      ],
-      false: [cornerBrackets({ tone: "none" })],
-    },
-  },
-  defaultVariants: {
-    active: false,
-  },
-});
-
 export const recipeBackdropWrap = style({
   position: "absolute",
   inset: 0,
@@ -700,7 +659,7 @@ export const recipeBackdrop = style({
     "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.55) 40%, black 100%)",
 });
 
-export const recipeCardContent = style({
+const recipeCardContent = style({
   position: "relative",
   zIndex: 1,
   display: "flex",

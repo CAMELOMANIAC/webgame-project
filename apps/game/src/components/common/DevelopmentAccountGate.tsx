@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { getDefaultStore, useAtom, useAtomValue } from "jotai";
+import { getDefaultStore, useAtom } from "jotai";
 import type { ReactNode } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
@@ -33,8 +33,6 @@ export default function DevelopmentAccountGate({
   children: ReactNode;
 }) {
   const [userId, setUserId] = useAtom(selectedUserIdAtom);
-  const isCombat = useAtomValue(isCombatAtom);
-  const isNavigating = useAtomValue(isNavigatingAtom);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const users = useQuery<DevelopmentUser[]>({
@@ -71,28 +69,7 @@ export default function DevelopmentAccountGate({
     await navigate({ to: nextUserId ? "/base" : "/" });
   };
 
-  if (userId)
-    return (
-      <>
-        <header className={styles.accountBar}>
-          <div className={styles.accountIdentity}>
-            <span className={styles.monoCode}>
-              {users.data?.find((user) => user.id === userId)?.nickname ??
-                userId.slice(0, 8)}
-            </span>
-          </div>
-          <button
-            type="button"
-            className={styles.accountSwitchButton}
-            disabled={isCombat || isNavigating}
-            onClick={() => void selectUser(null)}
-          >
-            계정 변경
-          </button>
-        </header>
-        {children}
-      </>
-    );
+  if (userId) return <>{children}</>;
 
   return (
     <main
@@ -106,11 +83,6 @@ export default function DevelopmentAccountGate({
         </div>
         {users.isPending && (
           <p className={styles.panelText}>계정을 불러오는 중입니다.</p>
-        )}
-        {users.isError && (
-          <p className={styles.errorText} role="alert">
-            {users.error.message}
-          </p>
         )}
         {users.data?.length === 0 && (
           <p className={styles.panelText}>
@@ -130,13 +102,16 @@ export default function DevelopmentAccountGate({
           ))}
         </div>
         {users.isError && (
-          <button
-            type="button"
-            className={styles.retryButton}
-            onClick={() => void users.refetch()}
-          >
-            다시 불러오기
-          </button>
+          <div className={styles.retryWrap}>
+            <button
+              type="button"
+              className={styles.retryButton}
+              disabled={users.isFetching}
+              onClick={() => void users.refetch()}
+            >
+              {users.isFetching ? "불러오는 중..." : "다시 불러오기"}
+            </button>
+          </div>
         )}
       </section>
     </main>

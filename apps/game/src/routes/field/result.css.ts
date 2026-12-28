@@ -52,7 +52,7 @@ export const title = recipe({
   },
 });
 
-export const missionBadge = style({
+export const missionStatusTag = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -61,6 +61,7 @@ export const missionBadge = style({
   border: `1px solid ${vars.border.positive}`,
   backgroundColor: vars.color.positiveBg,
   color: vars.color.positive,
+  fontFamily: vars.font.mono,
   fontSize: vars.fontSize.ui,
   fontWeight: 600,
   lineHeight: 1.2,
@@ -199,11 +200,6 @@ export const loadingRow = style({
   fontSize: vars.fontSize.ui,
   color: vars.text.muted,
   textAlign: "center",
-});
-
-export const recoveryContainer = style({
-  backgroundColor: vars.surface.low,
-  padding: "12px",
 });
 
 export const itemRow = style({

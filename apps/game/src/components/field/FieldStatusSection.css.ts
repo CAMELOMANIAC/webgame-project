@@ -25,6 +25,7 @@ export const statusSection = recipe({
       true: {
         gridTemplateColumns: "minmax(0, 1fr) minmax(0, 0fr)",
         gap: "0px",
+        padding: "6px 12px 0",
       },
     },
   },

@@ -65,7 +65,7 @@ const FieldCharacterInfo = memo(() => {
   return (
     <button
       type="button"
-      className={styles.container}
+      className={styles.container({ combat: isCombat })}
       onClick={() => setFocusPlayerTrigger((n) => n + 1)}
     >
       <div className={styles.headerRow({ combat: isCombat })}>

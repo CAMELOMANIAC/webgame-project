@@ -4,7 +4,6 @@ import { memo } from "react";
 import { CgSpinner } from "react-icons/cg";
 
 import { animatingSlotIdsAtom } from "@/atoms/raidAtom";
-import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import BackpackSlot from "@/components/itemSlot/BackpackSlot";
 import SlotManager from "@/components/itemSlot/SlotManager";
 import { inheritMotionDiv } from "@/styles/theme.css";
@@ -32,11 +31,25 @@ const Backpack = memo(
     const statusExit = { opacity: 0, y: reduceMotion ? 0 : 12 };
     const animatingSlotIds = useAtomValue(animatingSlotIdsAtom);
     const isSlotAnimating = animatingSlotIds.length > 0;
+    const inventory = characterData?.inventory;
+    const totalSlots = inventory?.length ?? 0;
+    const usedSlots = inventory
+      ? inventory.filter((item) => !String(item.id).includes("empty")).length
+      : 0;
+    const showSlotUsage = Boolean(characterData && !isLoading && !isError);
 
     return (
       <div className={styles.container}>
         <div className={styles.header}>
           <h3 className={styles.title}>배치 가방</h3>
+          {showSlotUsage && (
+            <span
+              className={styles.slotUsage}
+              aria-label={`가방 슬롯 ${usedSlots}/${totalSlots} 사용 중`}
+            >
+              {usedSlots}/{totalSlots}
+            </span>
+          )}
         </div>
         <AnimatePresence>
           {isLoading && (
@@ -66,13 +79,15 @@ const Backpack = memo(
               style={{ overflow: "hidden" }}
               key="backpackLoaderror"
             >
-              <div className={styles.recoveryWrap}>
-                <QueryRecoveryPanel
-                  title="가방 정보를 불러오지 못했습니다."
-                  description="네트워크 상태를 확인한 뒤 다시 불러오세요."
-                  isRetrying={isRetrying}
-                  onRetry={() => onRetry?.()}
-                />
+              <div className={styles.retryWrap}>
+                <button
+                  type="button"
+                  className={styles.retryButton}
+                  disabled={isRetrying}
+                  onClick={() => onRetry?.()}
+                >
+                  {isRetrying ? "불러오는 중..." : "다시 불러오기"}
+                </button>
               </div>
             </motion.div>
           )}

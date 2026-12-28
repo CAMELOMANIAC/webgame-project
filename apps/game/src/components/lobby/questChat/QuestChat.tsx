@@ -2,13 +2,11 @@ import type { DialogueEntry, DialoguePace } from "@webgame/types";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import {
   useAdvanceQuestDialogue,
   useMarkQuestDialogueRead,
   useQuestDialogue,
 } from "@/utils/hooks/useQuestDialogue";
-import { getLocalizedErrorMessage } from "@/utils/request";
 
 import * as styles from "./QuestChat.css";
 
@@ -86,13 +84,15 @@ export function QuestChat({ questId }: { questId: string }) {
     return <p className={styles.statusLine}>임무 통신을 불러오는 중입니다.</p>;
   if (dialogue.isError || !data) {
     return (
-      <div className={styles.recoveryWrap}>
-        <QueryRecoveryPanel
-          title="임무 통신을 불러오지 못했습니다."
-          description={getLocalizedErrorMessage(dialogue.error)}
-          isRetrying={dialogue.isFetching}
-          onRetry={() => void dialogue.refetch()}
-        />
+      <div className={styles.retryWrap}>
+        <button
+          type="button"
+          className={styles.retryButton}
+          disabled={dialogue.isFetching}
+          onClick={() => void dialogue.refetch()}
+        >
+          {dialogue.isFetching ? "불러오는 중..." : "다시 불러오기"}
+        </button>
       </div>
     );
   }
