@@ -271,7 +271,7 @@ export const ampouleSelect = style({
   width: "100%",
   padding: "8px 10px",
   borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.subtle}`,
+  border: `1px solid ${vars.border.control}`,
   backgroundColor: vars.surface.base,
   color: vars.text.primary,
   fontFamily: vars.font.sans,

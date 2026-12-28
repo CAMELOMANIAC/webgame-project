@@ -236,7 +236,7 @@ export const searchInput = style({
   maxWidth: "180px",
   padding: "5px 9px",
   borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.grid}`,
+  border: `1px solid ${vars.border.control}`,
   backgroundColor: vars.surface.low,
   color: vars.text.primary,
   fontSize: "12px",

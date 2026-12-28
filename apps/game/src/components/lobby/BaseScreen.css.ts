@@ -423,14 +423,14 @@ export const emptySlot = style({
 export const emptySlotCode = style({
   fontFamily: vars.font.mono,
   fontSize: "11px",
-  color: vars.text.disabled,
+  color: vars.text.muted,
 });
 
 export const emptySlotIndex = style({
   fontFamily: vars.font.mono,
   fontSize: "11px",
   fontWeight: 500,
-  color: vars.text.disabled,
+  color: vars.text.muted,
   fontVariantNumeric: "tabular-nums",
 });
 

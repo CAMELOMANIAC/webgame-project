@@ -1120,7 +1120,7 @@ export const craftRadioIndicator = recipe({
     width: "14px",
     height: "14px",
     borderRadius: "50%",
-    border: `1px solid ${vars.border.strong}`,
+    border: `1px solid ${vars.border.control}`,
     backgroundColor: "transparent",
     display: "inline-flex",
     alignItems: "center",

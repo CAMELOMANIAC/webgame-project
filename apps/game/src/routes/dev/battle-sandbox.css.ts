@@ -158,7 +158,7 @@ export const numberInput = style({
   fontFamily: vars.font.mono,
   fontVariantNumeric: "tabular-nums",
   borderRadius: vars.radius.badge,
-  border: `1px solid ${vars.border.subtle}`,
+  border: `1px solid ${vars.border.control}`,
   backgroundColor: vars.surface.low,
   color: vars.text.primary,
   selectors: {
@@ -194,7 +194,7 @@ export const select = style({
   padding: "5px 6px",
   fontSize: "11px",
   borderRadius: vars.radius.badge,
-  border: `1px solid ${vars.border.subtle}`,
+  border: `1px solid ${vars.border.control}`,
   backgroundColor: vars.surface.low,
   color: vars.text.primary,
   selectors: {
