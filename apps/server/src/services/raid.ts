@@ -68,6 +68,7 @@ import {
   type RaidStatus,
   type TransactionClient,
   users,
+  weaponMasters,
 } from "../db";
 import { ensureCatalogWeaponMastersByIds } from "../db/catalogWeapons";
 import {
@@ -103,10 +104,12 @@ import { recordGhosts } from "./ghosts";
 import {
   calculateInventoryLoadout,
   calculateInventoryWeight,
+  computeInventoryWeight,
   InventoryError,
   mergeManyIntoStash,
   putInBackpack,
   putManyInBackpack,
+  readInventorySnapshot,
   type SlotsInput,
   SlotsSchema,
   syncLoadoutWithStashInTransaction,
@@ -2080,28 +2083,123 @@ export async function getLastRaidSummary(
   });
 }
 
-async function consumeBackpackItemsInTransaction(
+export interface ConsumableBackpackRow {
+  id: string;
+  weaponMasterId: string;
+  slotIndex: number;
+  quantity: number;
+}
+
+export interface ConsumableEquippedRow {
+  id: string;
+  weaponMasterId: string;
+  slotIndex: number;
+}
+
+export interface ConsumeInventorySnapshot {
+  backpackRows: readonly ConsumableBackpackRow[];
+  equippedRows: readonly ConsumableEquippedRow[];
+}
+
+export interface ConsumeItemsMutationSummary {
+  deletedBackpackIds: Set<string>;
+  updatedBackpackQuantities: Map<string, number>;
+  deletedEquippedIds: Set<string>;
+}
+
+async function applyBackpackConsumeMutations(
+  tx: TransactionClient,
+  deletedBackpackIds: readonly string[],
+  updatedBackpackEntries: readonly { id: string; quantity: number }[],
+  deletedEquippedIds: readonly string[] = [],
+) {
+  if (deletedBackpackIds.length === 1) {
+    await tx
+      .delete(raidInventoryItems)
+      .where(eq(raidInventoryItems.id, deletedBackpackIds[0]!));
+  } else if (deletedBackpackIds.length > 1) {
+    await tx
+      .delete(raidInventoryItems)
+      .where(inArray(raidInventoryItems.id, [...deletedBackpackIds]));
+  }
+
+  if (updatedBackpackEntries.length === 1) {
+    const only = updatedBackpackEntries[0]!;
+    await tx
+      .update(raidInventoryItems)
+      .set({ quantity: only.quantity })
+      .where(eq(raidInventoryItems.id, only.id));
+  } else if (updatedBackpackEntries.length > 1) {
+    const caseChunks = [sql`CASE ${raidInventoryItems.id}`];
+    for (const entry of updatedBackpackEntries) {
+      caseChunks.push(sql`WHEN ${entry.id} THEN ${entry.quantity}::integer`);
+    }
+    caseChunks.push(sql`END`);
+    await tx
+      .update(raidInventoryItems)
+      .set({ quantity: sql.join(caseChunks, sql` `) })
+      .where(
+        inArray(
+          raidInventoryItems.id,
+          updatedBackpackEntries.map((entry) => entry.id),
+        ),
+      );
+  }
+
+  if (deletedEquippedIds.length === 1) {
+    await tx
+      .delete(characterWeapons)
+      .where(eq(characterWeapons.id, deletedEquippedIds[0]!));
+  } else if (deletedEquippedIds.length > 1) {
+    await tx
+      .delete(characterWeapons)
+      .where(inArray(characterWeapons.id, [...deletedEquippedIds]));
+  }
+}
+
+export async function consumeBackpackItemsInTransaction(
   tx: TransactionClient,
   characterId: string,
   requirements: { itemId: string; quantity: number }[],
   excludeEquippedId?: string,
-) {
-  const [rows, equippedRows] = await Promise.all([
-    tx.query.raidInventoryItems.findMany({
-      where: eq(raidInventoryItems.characterId, characterId),
-      orderBy: [asc(raidInventoryItems.slotIndex)],
-    }),
-    tx.query.characterWeapons.findMany({
-      where: eq(characterWeapons.characterId, characterId),
-      orderBy: [asc(characterWeapons.slotIndex)],
-    }),
-  ]);
-  const usableEquippedRows = excludeEquippedId
-    ? equippedRows.filter((row) => row.id !== excludeEquippedId)
-    : equippedRows;
+  preloaded?: ConsumeInventorySnapshot,
+): Promise<ConsumeItemsMutationSummary> {
+  if (requirements.length === 0) {
+    return {
+      deletedBackpackIds: new Set<string>(),
+      updatedBackpackQuantities: new Map<string, number>(),
+      deletedEquippedIds: new Set<string>(),
+    };
+  }
+
+  const [rawRows, rawEquippedRows] = preloaded
+    ? [preloaded.backpackRows, preloaded.equippedRows]
+    : await Promise.all([
+        tx.query.raidInventoryItems.findMany({
+          where: eq(raidInventoryItems.characterId, characterId),
+          orderBy: [asc(raidInventoryItems.slotIndex)],
+        }),
+        tx.query.characterWeapons.findMany({
+          where: eq(characterWeapons.characterId, characterId),
+          orderBy: [asc(characterWeapons.slotIndex)],
+        }),
+      ]);
+
+  const workingRows = [...rawRows]
+    .sort((a, b) => a.slotIndex - b.slotIndex)
+    .map((row) => ({
+      id: row.id,
+      weaponMasterId: row.weaponMasterId,
+      slotIndex: row.slotIndex,
+      quantity: row.quantity,
+      originalQuantity: row.quantity,
+    }));
+  const usableEquippedRows = [...rawEquippedRows]
+    .filter((row) => !excludeEquippedId || row.id !== excludeEquippedId)
+    .sort((a, b) => a.slotIndex - b.slotIndex);
 
   const remainingById = new Map<string, number>();
-  for (const row of rows) {
+  for (const row of workingRows) {
     remainingById.set(
       row.weaponMasterId,
       (remainingById.get(row.weaponMasterId) ?? 0) + row.quantity,
@@ -2126,22 +2224,12 @@ async function consumeBackpackItemsInTransaction(
   const consumedEquippedIds = new Set<string>();
   for (const req of requirements) {
     let needed = req.quantity;
-    for (const row of rows) {
-      if (row.weaponMasterId !== req.itemId || needed <= 0) continue;
-      if (row.quantity <= needed) {
-        await tx
-          .delete(raidInventoryItems)
-          .where(eq(raidInventoryItems.id, row.id));
-        needed -= row.quantity;
-        row.quantity = 0;
-      } else {
-        await tx
-          .update(raidInventoryItems)
-          .set({ quantity: row.quantity - needed })
-          .where(eq(raidInventoryItems.id, row.id));
-        row.quantity -= needed;
-        needed = 0;
-      }
+    for (const row of workingRows) {
+      if (row.weaponMasterId !== req.itemId || row.quantity <= 0 || needed <= 0)
+        continue;
+      const take = Math.min(row.quantity, needed);
+      row.quantity -= take;
+      needed -= take;
     }
     for (const row of usableEquippedRows) {
       if (
@@ -2151,43 +2239,90 @@ async function consumeBackpackItemsInTransaction(
       ) {
         continue;
       }
-      await tx.delete(characterWeapons).where(eq(characterWeapons.id, row.id));
       consumedEquippedIds.add(row.id);
       needed -= 1;
     }
   }
+
+  const deletedBackpackIds: string[] = [];
+  const updatedBackpackEntries: { id: string; quantity: number }[] = [];
+  for (const row of workingRows) {
+    if (row.quantity === 0 && row.originalQuantity > 0) {
+      deletedBackpackIds.push(row.id);
+    } else if (row.quantity > 0 && row.quantity < row.originalQuantity) {
+      updatedBackpackEntries.push({ id: row.id, quantity: row.quantity });
+    }
+  }
+  const deletedEquippedIds = [...consumedEquippedIds];
+
+  await applyBackpackConsumeMutations(
+    tx,
+    deletedBackpackIds,
+    updatedBackpackEntries,
+    deletedEquippedIds,
+  );
+
+  return {
+    deletedBackpackIds: new Set(deletedBackpackIds),
+    updatedBackpackQuantities: new Map(
+      updatedBackpackEntries.map((entry) => [entry.id, entry.quantity]),
+    ),
+    deletedEquippedIds: consumedEquippedIds,
+  };
+}
+
+export interface ConsumableValuedBackpackRow {
+  id: string;
+  slotIndex: number;
+  quantity: number;
+  weaponMaster: { value: number };
 }
 
 /** 가방 아이템을 종류와 무관하게 가치가 낮은 것부터 지정 개수만큼 소모합니다. */
-async function consumeAnyBackpackItemsInTransaction(
+export async function consumeAnyBackpackItemsInTransaction(
   tx: TransactionClient,
   characterId: string,
   count: number,
+  preloadedBackpackRows?: readonly ConsumableValuedBackpackRow[],
 ) {
-  const rows = await tx.query.raidInventoryItems.findMany({
-    where: eq(raidInventoryItems.characterId, characterId),
-    with: { weaponMaster: { columns: { value: true } } },
-    orderBy: [asc(raidInventoryItems.slotIndex)],
-  });
-  rows.sort((a, b) => a.weaponMaster.value - b.weaponMaster.value);
+  if (count <= 0) return;
+
+  const rawRows =
+    preloadedBackpackRows !== undefined
+      ? preloadedBackpackRows
+      : await tx.query.raidInventoryItems.findMany({
+          where: eq(raidInventoryItems.characterId, characterId),
+          with: { weaponMaster: { columns: { value: true } } },
+          orderBy: [asc(raidInventoryItems.slotIndex)],
+        });
+  const sortedRows = [...rawRows].sort(
+    (a, b) =>
+      a.weaponMaster.value - b.weaponMaster.value || a.slotIndex - b.slotIndex,
+  );
   let needed = count;
-  for (const row of rows) {
+  const deletedBackpackIds: string[] = [];
+  const updatedBackpackEntries: { id: string; quantity: number }[] = [];
+  for (const row of sortedRows) {
     if (needed <= 0) break;
     if (row.quantity <= needed) {
-      await tx
-        .delete(raidInventoryItems)
-        .where(eq(raidInventoryItems.id, row.id));
+      deletedBackpackIds.push(row.id);
       needed -= row.quantity;
     } else {
-      await tx
-        .update(raidInventoryItems)
-        .set({ quantity: row.quantity - needed })
-        .where(eq(raidInventoryItems.id, row.id));
+      updatedBackpackEntries.push({
+        id: row.id,
+        quantity: row.quantity - needed,
+      });
       needed = 0;
     }
   }
   if (needed > 0)
     throw new InventoryError("가방에 넣을 물품이 부족합니다.", 409);
+
+  await applyBackpackConsumeMutations(
+    tx,
+    deletedBackpackIds,
+    updatedBackpackEntries,
+  );
 }
 
 async function stageCatalogItemsAsPendingLoot(
@@ -2542,16 +2677,41 @@ export async function executeRaidBuildingAction(
           );
         }
 
-        const [equippedRows, backpackRows] = await Promise.all([
-          tx.query.characterWeapons.findMany({
-            where: eq(characterWeapons.characterId, characterId),
-            columns: { weaponMasterId: true },
-          }),
-          tx.query.raidInventoryItems.findMany({
-            where: eq(raidInventoryItems.characterId, characterId),
-            columns: { weaponMasterId: true, quantity: true },
-          }),
-        ]);
+        const needsConsumeAny = Boolean(choice.condition?.consumeAnyItemCount);
+        const [equippedRows, valuedBackpackRows, plainBackpackRows] =
+          await Promise.all([
+            tx.query.characterWeapons.findMany({
+              where: eq(characterWeapons.characterId, characterId),
+              columns: { id: true, weaponMasterId: true, slotIndex: true },
+              orderBy: [asc(characterWeapons.slotIndex)],
+            }),
+            needsConsumeAny
+              ? tx.query.raidInventoryItems.findMany({
+                  where: eq(raidInventoryItems.characterId, characterId),
+                  columns: {
+                    id: true,
+                    weaponMasterId: true,
+                    slotIndex: true,
+                    quantity: true,
+                  },
+                  with: { weaponMaster: { columns: { value: true } } },
+                  orderBy: [asc(raidInventoryItems.slotIndex)],
+                })
+              : Promise.resolve(undefined),
+            needsConsumeAny
+              ? Promise.resolve(undefined)
+              : tx.query.raidInventoryItems.findMany({
+                  where: eq(raidInventoryItems.characterId, characterId),
+                  columns: {
+                    id: true,
+                    weaponMasterId: true,
+                    slotIndex: true,
+                    quantity: true,
+                  },
+                  orderBy: [asc(raidInventoryItems.slotIndex)],
+                }),
+          ]);
+        const backpackRows = valuedBackpackRows ?? plainBackpackRows ?? [];
         const backpackItemCount = backpackRows.reduce(
           (sum, row) => sum + row.quantity,
           0,
@@ -2572,16 +2732,34 @@ export async function executeRaidBuildingAction(
         const fatigueCost = choice.fatigueCost ?? 0;
         const isLowFatigue = fatigueCost > 0 && character.fatigue < fatigueCost;
 
+        let consumedSummary: ConsumeItemsMutationSummary | undefined;
         if (choice.condition?.consumeItemId) {
-          await consumeBackpackItemsInTransaction(tx, characterId, [
-            { itemId: choice.condition.consumeItemId, quantity: 1 },
-          ]);
+          consumedSummary = await consumeBackpackItemsInTransaction(
+            tx,
+            characterId,
+            [{ itemId: choice.condition.consumeItemId, quantity: 1 }],
+            undefined,
+            { backpackRows, equippedRows },
+          );
         }
-        if (choice.condition?.consumeAnyItemCount) {
+        if (choice.condition?.consumeAnyItemCount && valuedBackpackRows) {
+          const remainingValuedBackpack = consumedSummary
+            ? valuedBackpackRows
+                .filter(
+                  (row) => !consumedSummary.deletedBackpackIds.has(row.id),
+                )
+                .map((row) => ({
+                  ...row,
+                  quantity:
+                    consumedSummary.updatedBackpackQuantities.get(row.id) ??
+                    row.quantity,
+                }))
+            : valuedBackpackRows;
           await consumeAnyBackpackItemsInTransaction(
             tx,
             characterId,
             choice.condition.consumeAnyItemCount,
+            remainingValuedBackpack,
           );
         }
 
@@ -2809,11 +2987,25 @@ export async function executeRaidBuildingAction(
       if (baseBackpack) {
         materialReqs.push({ itemId: baseBackpack.weaponMasterId, quantity: 1 });
       }
-      await consumeBackpackItemsInTransaction(
+      const consumed = await consumeBackpackItemsInTransaction(
         tx,
         characterId,
         materialReqs,
         baseEquipped?.id,
+        { backpackRows: backpackList, equippedRows: equippedList },
+      );
+
+      const remainingBackpack = backpackList
+        .filter((row) => !consumed.deletedBackpackIds.has(row.id))
+        .map((row) => ({
+          ...row,
+          quantity:
+            consumed.updatedBackpackQuantities.get(row.id) ?? row.quantity,
+        }));
+      const remainingEquipped = equippedList.filter(
+        (row) =>
+          !consumed.deletedEquippedIds.has(row.id) &&
+          row.id !== baseEquipped?.id,
       );
 
       let equippedSlotIndex: number | undefined;
@@ -2829,10 +3021,27 @@ export async function executeRaidBuildingAction(
         });
         equippedSlotIndex = baseEquipped.slotIndex;
       } else {
-        await putInBackpack(tx, characterId, recipe.resultEquipmentId, 1);
+        await putInBackpack(
+          tx,
+          characterId,
+          recipe.resultEquipmentId,
+          1,
+          remainingBackpack,
+        );
       }
 
-      const nextWeight = await calculateInventoryWeight(tx, characterId);
+      const resultCatalog = getCatalogItemById(recipe.resultEquipmentId);
+      const resultWeight = resultCatalog
+        ? resultCatalog.weight
+        : ((
+            await tx.query.weaponMasters.findFirst({
+              where: eq(weaponMasters.id, recipe.resultEquipmentId),
+              columns: { weight: true },
+            })
+          )?.weight ?? 0);
+      const nextWeight =
+        computeInventoryWeight(remainingEquipped, remainingBackpack) +
+        resultWeight;
       if (nextWeight > character.maxWeight) {
         throw new InventoryError(
           "조합 완성품 중량이 허용 한계를 초과합니다.",
@@ -2844,7 +3053,6 @@ export async function executeRaidBuildingAction(
         .set({ weight: nextWeight })
         .where(eq(characters.id, characterId));
 
-      const resultCatalog = getCatalogItemById(recipe.resultEquipmentId);
       const resultName = resultCatalog?.name ?? recipe.resultEquipmentId;
       exp.usedCraftBuildingIds.push(building.id);
       exp.buildingEvents[buildingKey] = {
@@ -2895,20 +3103,33 @@ export async function executeRaidLootAction(
       inventory: parsed.inventory ?? null,
     },
     async (tx, raid, character) => {
+      let syncedWeight: number | undefined;
       if (parsed.equipment && parsed.inventory) {
-        await syncSlotsInTransaction(tx, characterId, {
+        const synced = await syncSlotsInTransaction(tx, characterId, {
           equipment: parsed.equipment,
           inventory: parsed.inventory,
         });
+        syncedWeight = synced.weight;
       }
 
       const exp = readExplorationState(raid);
-      const backpackItems = await tx.query.raidInventoryItems.findMany({
-        where: eq(raidInventoryItems.characterId, characterId),
-        with: { weaponMaster: true },
-        orderBy: [asc(raidInventoryItems.slotIndex)],
-      });
-      let currentWeight = await calculateInventoryWeight(tx, characterId);
+
+      if (parsed.action === "ABANDON_ALL") {
+        const count = exp.pendingLoot.length;
+        exp.pendingLoot = [];
+        const payload: Omit<RaidLootActionResult, "raid"> = {
+          action: "ABANDON_ALL",
+          weight: syncedWeight ?? character.weight,
+          message:
+            count > 0
+              ? `남은 전리품 ${count}건을 두고 이동합니다.`
+              : "정리할 전리품이 없습니다.",
+        };
+        return {
+          payload,
+          encounterTravel: writeExplorationState(raid, exp),
+        };
+      }
 
       if (parsed.action === "CLAIM_ITEM") {
         if (!parsed.lootId) {
@@ -2921,8 +3142,9 @@ export async function executeRaidLootAction(
           throw new InventoryError("회수할 전리품을 찾을 수 없습니다.", 404);
         }
         const target = exp.pendingLoot[targetIndex]!;
+        const snapshot = await readInventorySnapshot(tx, characterId);
         const addWeight = target.weight * target.quantity;
-        if (currentWeight + addWeight > character.maxWeight) {
+        if (snapshot.weight + addWeight > character.maxWeight) {
           throw new InventoryError(
             "중량 한도를 초과하여 회수할 수 없습니다.",
             409,
@@ -2935,8 +3157,9 @@ export async function executeRaidLootAction(
           characterId,
           target.weaponMasterId,
           target.quantity,
+          snapshot.inventory,
         );
-        const finalWeight = await calculateInventoryWeight(tx, characterId);
+        const finalWeight = snapshot.weight + addWeight;
         await tx
           .update(characters)
           .set({ weight: finalWeight })
@@ -2966,6 +3189,8 @@ export async function executeRaidLootAction(
           throw new InventoryError("회수할 전리품이 없습니다.", 404);
         }
 
+        const snapshot = await readInventorySnapshot(tx, characterId);
+        let currentWeight = snapshot.weight;
         const toClaim: PendingLootItem[] = [];
         const remainingLoot: PendingLootItem[] = [];
 
@@ -2999,6 +3224,7 @@ export async function executeRaidLootAction(
             weaponMasterId: item.weaponMasterId,
             quantity: item.quantity,
           })),
+          snapshot.inventory,
         );
         const claimedMap = new Map<
           string,
@@ -3016,7 +3242,7 @@ export async function executeRaidLootAction(
           }
         }
 
-        const finalWeight = await calculateInventoryWeight(tx, characterId);
+        const finalWeight = currentWeight;
         await tx
           .update(characters)
           .set({ weight: finalWeight })
@@ -3039,33 +3265,12 @@ export async function executeRaidLootAction(
         };
       }
 
-      if (parsed.action === "ABANDON_ALL") {
-        const count = exp.pendingLoot.length;
-        exp.pendingLoot = [];
-        const payload: Omit<RaidLootActionResult, "raid"> = {
-          action: "ABANDON_ALL",
-          weight: currentWeight,
-          message:
-            count > 0
-              ? `남은 전리품 ${count}건을 두고 이동합니다.`
-              : "정리할 전리품이 없습니다.",
-        };
-        return {
-          payload,
-          encounterTravel: writeExplorationState(raid, exp),
-        };
-      }
-
       if (parsed.action === "DISCARD_EQUIPMENT") {
         if (parsed.equipmentSlotIndex === undefined) {
           throw new InventoryError("버릴 장비 슬롯 번호가 필요합니다.", 400);
         }
-        const equipItems = await tx.query.characterWeapons.findMany({
-          where: eq(characterWeapons.characterId, characterId),
-          with: { weaponMaster: true },
-          orderBy: [asc(characterWeapons.slotIndex)],
-        });
-        const equipItem = equipItems.find(
+        const snapshot = await readInventorySnapshot(tx, characterId);
+        const equipItem = snapshot.equipment.find(
           (item) => item.slotIndex === parsed.equipmentSlotIndex,
         );
         if (!equipItem) {
@@ -3076,7 +3281,10 @@ export async function executeRaidLootAction(
           .delete(characterWeapons)
           .where(eq(characterWeapons.id, equipItem.id));
 
-        const finalWeight = await calculateInventoryWeight(tx, characterId);
+        const finalWeight = Math.max(
+          0,
+          snapshot.weight - equipItem.weaponMaster.weight,
+        );
         await tx
           .update(characters)
           .set({ weight: finalWeight })
@@ -3098,7 +3306,8 @@ export async function executeRaidLootAction(
       if (parsed.backpackSlotIndex === undefined) {
         throw new InventoryError("버릴 배낭 슬롯 번호가 필요합니다.", 400);
       }
-      const slotItem = backpackItems.find(
+      const snapshot = await readInventorySnapshot(tx, characterId);
+      const slotItem = snapshot.inventory.find(
         (item) => item.slotIndex === parsed.backpackSlotIndex,
       );
       if (!slotItem) {
@@ -3116,7 +3325,10 @@ export async function executeRaidLootAction(
           .where(eq(raidInventoryItems.id, slotItem.id));
       }
 
-      const finalWeight = await calculateInventoryWeight(tx, characterId);
+      const finalWeight = Math.max(
+        0,
+        snapshot.weight - slotItem.weaponMaster.weight,
+      );
       await tx
         .update(characters)
         .set({ weight: finalWeight })

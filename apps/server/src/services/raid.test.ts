@@ -1,17 +1,40 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type {
-  RaidBattleResult,
-  RaidNavigationResult,
-  RaidSettlementSummary,
+import {
+  ALL_CATALOG_ITEMS,
+  CRAFTING_RECIPES,
+  CRAFTING_MATERIALS,
+  getBuildingDistrict,
+  getCatalogItemById,
+  type MapBuilding,
+  matchesRecipeBase,
+  type RaidBattleResult,
+  type RaidNavigationResult,
+  type RaidSettlementSummary,
+  resolveBuildingIntroEvent,
+  resolveBuildingMaxCraftTier,
 } from "@webgame/types";
-import { createDatabase, raidSessions } from "../db";
+import mapData from "../../../../packages/types/src/assets/map_graph.json";
+import {
+  characters,
+  characterWeapons,
+  createDatabase,
+  raidInventoryItems,
+  raidSessions,
+  type TransactionClient,
+  weaponMasters,
+} from "../db";
 import type {
   ResolvedPendingRetreat,
   UnsettledPendingRetreat,
 } from "../logic/retreat";
+import { InventoryError } from "./inventory";
 import {
+  consumeAnyBackpackItemsInTransaction,
+  consumeBackpackItemsInTransaction,
   decideRaidBattle,
+  executeRaidBuildingAction,
+  executeRaidLootAction,
   extractionNodeIds,
   extractRaid,
   getLastRaidSummary,
@@ -917,4 +940,669 @@ test("decideRaidBattle 정산 후 pendingRetreat는 id·resolution만 남기고 
   });
   assert.equal(lookup.status, "APPLIED");
   assert.deepEqual(lookup.result, navResult);
+});
+
+test("consumeBackpackItemsInTransaction은 스냅샷 재사용·배낭 우선·슬롯 오름차순·excludeEquippedId·O(1) 배치 쓰기를 보장한다", async () => {
+  const counts = {
+    backpackFindMany: 0,
+    equippedFindMany: 0,
+    backpackDelete: 0,
+    backpackUpdate: 0,
+    equippedDelete: 0,
+  };
+  const tx = {
+    query: {
+      raidInventoryItems: {
+        findMany: async () => {
+          counts.backpackFindMany++;
+          return [];
+        },
+      },
+      characterWeapons: {
+        findMany: async () => {
+          counts.equippedFindMany++;
+          return [];
+        },
+      },
+    },
+    delete: (table: unknown) => ({
+      where: async () => {
+        if (table === raidInventoryItems) counts.backpackDelete++;
+        if (table === characterWeapons) counts.equippedDelete++;
+      },
+    }),
+    update: (table: unknown) => ({
+      set: () => ({
+        where: async () => {
+          if (table === raidInventoryItems) counts.backpackUpdate++;
+        },
+      }),
+    }),
+  } as unknown as TransactionClient;
+
+  // 비정렬 스냅샷(다중 배낭 슬롯 + 다중 장비 슬롯)에서 배낭 우선·슬롯 오름차순·excludeEquippedId 제외 소모
+  const summary = await consumeBackpackItemsInTransaction(
+    tx,
+    "char-1",
+    [
+      { itemId: "mat-a", quantity: 5 },
+      { itemId: "mat-b", quantity: 3 },
+      { itemId: "mat-c", quantity: 2 },
+    ],
+    "eq-keep",
+    {
+      backpackRows: [
+        { id: "bp-a2", weaponMasterId: "mat-a", slotIndex: 4, quantity: 3 },
+        { id: "bp-a1", weaponMasterId: "mat-a", slotIndex: 1, quantity: 2 },
+        { id: "bp-b2", weaponMasterId: "mat-b", slotIndex: 3, quantity: 5 },
+        { id: "bp-b1", weaponMasterId: "mat-b", slotIndex: 0, quantity: 1 },
+        { id: "bp-c1", weaponMasterId: "mat-c", slotIndex: 5, quantity: 4 },
+      ],
+      equippedRows: [
+        { id: "eq-keep", weaponMasterId: "mat-a", slotIndex: 0 },
+        { id: "eq-a2", weaponMasterId: "mat-a", slotIndex: 2 },
+      ],
+    },
+  );
+
+  // 사전 로드 스냅샷 전달 시 조회 0회
+  assert.equal(counts.backpackFindMany, 0);
+  assert.equal(counts.equippedFindMany, 0);
+  // 다중 행 삭제(3건)·다중 행 갱신(2건)이 각각 단일 배치 쿼리로 실행된다
+  assert.equal(counts.backpackDelete, 1);
+  assert.equal(counts.backpackUpdate, 1);
+  assert.equal(counts.equippedDelete, 0);
+  assert.deepEqual([...summary.deletedBackpackIds].sort(), [
+    "bp-a1",
+    "bp-a2",
+    "bp-b1",
+  ]);
+  assert.equal(summary.updatedBackpackQuantities.get("bp-b2"), 3);
+  assert.equal(summary.updatedBackpackQuantities.get("bp-c1"), 2);
+
+  // 배낭 부족분은 excludeEquippedId를 제외하고 슬롯 오름차순으로 장비에서 배치 삭제한다
+  counts.backpackDelete = 0;
+  counts.backpackUpdate = 0;
+  counts.equippedDelete = 0;
+  const eqSummary = await consumeBackpackItemsInTransaction(
+    tx,
+    "char-1",
+    [{ itemId: "mat-a", quantity: 3 }],
+    "eq-0",
+    {
+      backpackRows: [
+        { id: "bp-a", weaponMasterId: "mat-a", slotIndex: 0, quantity: 1 },
+      ],
+      equippedRows: [
+        { id: "eq-0", weaponMasterId: "mat-a", slotIndex: 0 },
+        { id: "eq-2", weaponMasterId: "mat-a", slotIndex: 2 },
+        { id: "eq-1", weaponMasterId: "mat-a", slotIndex: 1 },
+        { id: "eq-3", weaponMasterId: "mat-a", slotIndex: 3 },
+      ],
+    },
+  );
+  assert.equal(counts.backpackDelete, 1);
+  assert.equal(counts.equippedDelete, 1);
+  assert.deepEqual([...eqSummary.deletedEquippedIds].sort(), ["eq-1", "eq-2"]);
+
+  // 재료 부족 시 쓰기 없이 409 오류
+  counts.backpackDelete = 0;
+  counts.backpackUpdate = 0;
+  counts.equippedDelete = 0;
+  await assert.rejects(
+    () =>
+      consumeBackpackItemsInTransaction(
+        tx,
+        "char-1",
+        [{ itemId: "mat-a", quantity: 2 }],
+        "eq-0",
+        {
+          backpackRows: [],
+          equippedRows: [{ id: "eq-0", weaponMasterId: "mat-a", slotIndex: 0 }],
+        },
+      ),
+    (error: unknown) =>
+      error instanceof InventoryError && error.statusCode === 409,
+  );
+  assert.equal(counts.backpackDelete, 0);
+  assert.equal(counts.backpackUpdate, 0);
+  assert.equal(counts.equippedDelete, 0);
+});
+
+test("consumeAnyBackpackItemsInTransaction은 가치 오름차순 소모와 O(1) 배치 삭제·갱신을 수행한다", async () => {
+  const counts = { findMany: 0, del: 0, upd: 0 };
+  const updatedValues: unknown[] = [];
+  const tx = {
+    query: {
+      raidInventoryItems: {
+        findMany: async () => {
+          counts.findMany++;
+          return [];
+        },
+      },
+    },
+    delete: (table: unknown) => ({
+      where: async () => {
+        if (table === raidInventoryItems) counts.del++;
+      },
+    }),
+    update: (table: unknown) => ({
+      set: (values: unknown) => ({
+        where: async () => {
+          if (table === raidInventoryItems) {
+            counts.upd++;
+            updatedValues.push(values);
+          }
+        },
+      }),
+    }),
+  } as unknown as TransactionClient;
+
+  // 가치 5(1개) + 가치 10(2개) 완전 소모(단일 DELETE) + 가치 20(4개 중 2개) 부분 소모(단일 UPDATE)
+  await consumeAnyBackpackItemsInTransaction(tx, "char-1", 5, [
+    { id: "bp-high", slotIndex: 0, quantity: 4, weaponMaster: { value: 20 } },
+    { id: "bp-low", slotIndex: 2, quantity: 1, weaponMaster: { value: 5 } },
+    { id: "bp-mid", slotIndex: 1, quantity: 2, weaponMaster: { value: 10 } },
+  ]);
+
+  assert.equal(counts.findMany, 0);
+  assert.equal(counts.del, 1);
+  assert.equal(counts.upd, 1);
+  assert.deepEqual(updatedValues, [{ quantity: 2 }]);
+
+  // 수량 부족 시 쓰기 0회로 409 오류
+  counts.del = 0;
+  counts.upd = 0;
+  await assert.rejects(
+    () =>
+      consumeAnyBackpackItemsInTransaction(tx, "char-1", 10, [
+        { id: "bp-1", slotIndex: 0, quantity: 2, weaponMaster: { value: 5 } },
+      ]),
+    (error: unknown) =>
+      error instanceof InventoryError && error.statusCode === 409,
+  );
+  assert.equal(counts.del, 0);
+  assert.equal(counts.upd, 0);
+});
+
+test("executeRaidLootAction의 5개 분기는 중복 인벤토리 조회 없이 정확한 weight를 계산·저장한다", async (t) => {
+  const catalogLoot =
+    ALL_CATALOG_ITEMS.find((item) => item.weight === 2) ??
+    ALL_CATALOG_ITEMS[0]!;
+  const heavyLoot =
+    ALL_CATALOG_ITEMS.find((item) => item.weight >= 8) ?? ALL_CATALOG_ITEMS[0]!;
+
+  async function runLootScenario(
+    actionInput: Parameters<typeof executeRaidLootAction>[3],
+    options: {
+      characterWeight?: number;
+      maxWeight?: number;
+      equipment?: {
+        id: string;
+        weaponMasterId: string;
+        slotIndex: number;
+        weaponMaster: {
+          id: string;
+          name: string;
+          weight: number;
+          value: number;
+        };
+      }[];
+      inventory?: {
+        id: string;
+        weaponMasterId: string;
+        slotIndex: number;
+        quantity: number;
+        weaponMaster: {
+          id: string;
+          name: string;
+          weight: number;
+          value: number;
+        };
+      }[];
+      pendingLoot?: {
+        id: string;
+        weaponMasterId: string;
+        name: string;
+        weight: number;
+        value: number;
+        iconKey: string;
+        quantity: number;
+        source: "BUILDING";
+      }[];
+    } = {},
+  ) {
+    const database = createTestDb();
+    t.after(() => database.$disconnect());
+
+    const activeRaid = createBaseRaid({
+      encounterTravel: {
+        visitedEdges: [],
+        remainingDistance: 0,
+        lootedBuildingIds: [],
+        districtLootCounts: {},
+        usedCraftBuildingIds: [],
+        buildingEvents: {},
+        completedEventIds: [],
+        pendingLoot: options.pendingLoot ?? [],
+        searchableBuildingIds: [],
+        discoveredBuildingIds: [],
+        scannedNodeIds: [0],
+        combatRecords: [],
+        missionRecovered: false,
+      },
+    });
+    const baseChar = {
+      ...createBaseCharacter(activeRaid),
+      weight: options.characterWeight ?? 10,
+      maxWeight: options.maxWeight ?? 50,
+    };
+
+    const counts = {
+      characterWeaponsFindMany: 0,
+      raidInventoryItemsFindMany: 0,
+    };
+    let persistedWeight: number | undefined;
+
+    const mockTx = {
+      execute: async () => [],
+      query: {
+        characters: {
+          findFirst: async () => baseChar,
+        },
+        raidCommands: {
+          findFirst: async () => null,
+        },
+        characterWeapons: {
+          findMany: async () => {
+            counts.characterWeaponsFindMany++;
+            return options.equipment ?? [];
+          },
+        },
+        raidInventoryItems: {
+          findMany: async () => {
+            counts.raidInventoryItemsFindMany++;
+            return options.inventory ?? [];
+          },
+        },
+        weaponMasters: {
+          findMany: async () => [],
+        },
+      },
+      insert: (table: unknown) => ({
+        values: () => {
+          if (table === weaponMasters) {
+            return { onConflictDoNothing: async () => [] };
+          }
+          return Promise.resolve([]);
+        },
+      }),
+      update: (table: unknown) => ({
+        set: (values: Record<string, unknown>) => ({
+          where: () => {
+            if (table === raidSessions) {
+              return {
+                returning: async () => [
+                  { ...activeRaid, version: activeRaid.version + 1 },
+                ],
+              };
+            }
+            if (table === characters && typeof values.weight === "number") {
+              persistedWeight = values.weight;
+            }
+            return Promise.resolve([]);
+          },
+        }),
+      }),
+      delete: () => ({
+        where: async () => [],
+      }),
+    };
+
+    Reflect.set(
+      database,
+      "transaction",
+      async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+    );
+
+    const result = await executeRaidLootAction(
+      database,
+      "user-1",
+      "char-1",
+      actionInput,
+    );
+    return { result, counts, persistedWeight };
+  }
+
+  const baseReq = {
+    raidId: "11111111-1111-4111-8111-111111111111",
+    expectedVersion: 3,
+    requestId: "99999999-9999-4999-8999-999999999999",
+  };
+  const sampleEquip = [
+    {
+      id: "eq-0",
+      weaponMasterId: "wpn-1",
+      slotIndex: 0,
+      weaponMaster: { id: "wpn-1", name: "권총", weight: 4, value: 50 },
+    },
+  ];
+  const sampleInv = [
+    {
+      id: "inv-0",
+      weaponMasterId: "bp-1",
+      slotIndex: 0,
+      quantity: 2,
+      weaponMaster: { id: "bp-1", name: "붕대", weight: 3, value: 10 },
+    },
+  ];
+
+  // 1) ABANDON_ALL: 배낭·장비 조회 0회, 캐릭터 중량 유지
+  const abandon = await runLootScenario(
+    { ...baseReq, action: "ABANDON_ALL" },
+    {
+      characterWeight: 10,
+      pendingLoot: [
+        {
+          id: "loot-1",
+          weaponMasterId: catalogLoot.id,
+          name: catalogLoot.name,
+          weight: catalogLoot.weight,
+          value: catalogLoot.value,
+          iconKey: catalogLoot.iconKey,
+          quantity: 1,
+          source: "BUILDING",
+        },
+      ],
+    },
+  );
+  assert.equal(abandon.counts.characterWeaponsFindMany, 0);
+  assert.equal(abandon.counts.raidInventoryItemsFindMany, 0);
+  assert.equal(abandon.result.weight, 10);
+
+  // 2) CLAIM_ITEM: 스냅샷 1회(장비 1 + 배낭 1), putInBackpack·말미 재조회 없음
+  const claimOne = await runLootScenario(
+    { ...baseReq, action: "CLAIM_ITEM", lootId: "loot-1" },
+    {
+      equipment: sampleEquip,
+      inventory: sampleInv,
+      pendingLoot: [
+        {
+          id: "loot-1",
+          weaponMasterId: catalogLoot.id,
+          name: catalogLoot.name,
+          weight: catalogLoot.weight,
+          value: catalogLoot.value,
+          iconKey: catalogLoot.iconKey,
+          quantity: 2,
+          source: "BUILDING",
+        },
+      ],
+    },
+  );
+  assert.equal(claimOne.counts.characterWeaponsFindMany, 1);
+  assert.equal(claimOne.counts.raidInventoryItemsFindMany, 1);
+  assert.equal(claimOne.result.weight, 10 + catalogLoot.weight * 2);
+  assert.equal(claimOne.persistedWeight, 10 + catalogLoot.weight * 2);
+
+  // 3) CLAIM_ALL: 스냅샷 1회, 부분 회수 시에도 인메모리 누적 중량 일치
+  const claimAll = await runLootScenario(
+    { ...baseReq, action: "CLAIM_ALL" },
+    {
+      equipment: sampleEquip,
+      inventory: sampleInv,
+      maxWeight: 10 + catalogLoot.weight,
+      pendingLoot: [
+        {
+          id: "loot-1",
+          weaponMasterId: catalogLoot.id,
+          name: catalogLoot.name,
+          weight: catalogLoot.weight,
+          value: catalogLoot.value,
+          iconKey: catalogLoot.iconKey,
+          quantity: 1,
+          source: "BUILDING",
+        },
+        {
+          id: "loot-2",
+          weaponMasterId: heavyLoot.id,
+          name: heavyLoot.name,
+          weight: heavyLoot.weight,
+          value: heavyLoot.value,
+          iconKey: heavyLoot.iconKey,
+          quantity: 1,
+          source: "BUILDING",
+        },
+      ],
+    },
+  );
+  assert.equal(claimAll.counts.characterWeaponsFindMany, 1);
+  assert.equal(claimAll.counts.raidInventoryItemsFindMany, 1);
+  assert.equal(claimAll.result.weight, 10 + catalogLoot.weight);
+  assert.equal(claimAll.persistedWeight, 10 + catalogLoot.weight);
+
+  // 4) DISCARD_EQUIPMENT: 스냅샷 1회, 장비 무게 차감
+  const discardEquip = await runLootScenario(
+    { ...baseReq, action: "DISCARD_EQUIPMENT", equipmentSlotIndex: 0 },
+    { equipment: sampleEquip, inventory: sampleInv },
+  );
+  assert.equal(discardEquip.counts.characterWeaponsFindMany, 1);
+  assert.equal(discardEquip.counts.raidInventoryItemsFindMany, 1);
+  assert.equal(discardEquip.result.weight, 6);
+  assert.equal(discardEquip.persistedWeight, 6);
+
+  // 5) DISCARD_BACKPACK: 스냅샷 1회, 배낭 1개 무게 차감
+  const discardBp = await runLootScenario(
+    { ...baseReq, action: "DISCARD_BACKPACK", backpackSlotIndex: 0 },
+    { equipment: sampleEquip, inventory: sampleInv },
+  );
+  assert.equal(discardBp.counts.characterWeaponsFindMany, 1);
+  assert.equal(discardBp.counts.raidInventoryItemsFindMany, 1);
+  assert.equal(discardBp.result.weight, 7);
+  assert.equal(discardBp.persistedWeight, 7);
+});
+
+test("건물 CRAFT 경로는 장비·배낭을 1회만 조회하고 재료 소모 배치 쓰기와 인메모리 중량 계산을 수행한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const recipe = CRAFTING_RECIPES[0]!;
+  const resultItem = getCatalogItemById(recipe.resultEquipmentId)!;
+  const baseItem = ALL_CATALOG_ITEMS.find((item) =>
+    matchesRecipeBase(recipe, item),
+  )!;
+  const craftBuilding = mapData.buildings.find(
+    (b) =>
+      b.category === recipe.buildingCategory &&
+      resolveBuildingMaxCraftTier({
+        coordinates: b.coordinates,
+        category: recipe.buildingCategory,
+      }) >= recipe.tier,
+  )!;
+
+  // 레시피 재료 태그 조건을 충족하는 재료 ID 목록 선택
+  const chosenMaterialIds: string[] = [];
+  for (const tag of recipe.materialSlots) {
+    const mat = CRAFTING_MATERIALS.find((m) =>
+      (m.craftTags ?? []).includes(tag),
+    )!;
+    chosenMaterialIds.push(mat.id);
+  }
+  const chosenMaterials = chosenMaterialIds.map(
+    (id) => getCatalogItemById(id)!,
+  );
+
+  const typedBuilding = craftBuilding as unknown as MapBuilding;
+  const pinnedEvent = resolveBuildingIntroEvent(
+    typedBuilding,
+    getBuildingDistrict(typedBuilding),
+    [],
+    { isUnarmed: false, isSearchable: true },
+  );
+  const activeRaid = createBaseRaid({
+    currentNodeId: craftBuilding.roadNodeId,
+    currentBuildingId: craftBuilding.id,
+    encounterTravel: {
+      visitedEdges: [],
+      remainingDistance: 0,
+      lootedBuildingIds: [],
+      districtLootCounts: {},
+      usedCraftBuildingIds: [],
+      buildingEvents: {
+        [String(craftBuilding.id)]: {
+          eventId: pinnedEvent.id,
+          stage: "INTRO",
+          text: pinnedEvent.introText,
+        },
+      },
+      completedEventIds: [],
+      pendingLoot: [],
+      searchableBuildingIds: [],
+      discoveredBuildingIds: [],
+      scannedNodeIds: [0],
+      combatRecords: [],
+      missionRecovered: false,
+    },
+  });
+  const baseChar = {
+    ...createBaseCharacter(activeRaid),
+    fatigue: 100,
+    maxWeight: 100,
+  };
+
+  const counts = {
+    characterWeaponsFindMany: 0,
+    raidInventoryItemsFindMany: 0,
+    backpackDelete: 0,
+    backpackUpdate: 0,
+    backpackInsert: 0,
+  };
+  let persistedWeight: number | undefined;
+
+  // 기반 장비와 재료를 모두 배낭의 여러 슬롯에 배치해 putInBackpack 스냅샷 재사용 + 배치 소모를 함께 검증
+  const backpackRows = [
+    {
+      id: "bp-base",
+      characterId: "char-1",
+      weaponMasterId: baseItem.id,
+      slotIndex: 0,
+      quantity: 1,
+      weaponMaster: baseItem,
+    },
+    ...chosenMaterials.map((mat, idx) => ({
+      id: `bp-mat-${idx}`,
+      characterId: "char-1",
+      weaponMasterId: mat.id,
+      slotIndex: idx + 1,
+      quantity: 1,
+      weaponMaster: mat,
+    })),
+    {
+      id: "bp-extra",
+      characterId: "char-1",
+      weaponMasterId: "keep-item",
+      slotIndex: 10,
+      quantity: 2,
+      weaponMaster: {
+        id: "keep-item",
+        name: "보존 물품",
+        weight: 3,
+        value: 10,
+      },
+    },
+  ];
+
+  const mockTx = {
+    execute: async () => [],
+    query: {
+      characters: {
+        findFirst: async () => baseChar,
+      },
+      raidCommands: {
+        findFirst: async () => null,
+      },
+      characterWeapons: {
+        findMany: async () => {
+          counts.characterWeaponsFindMany++;
+          return [];
+        },
+      },
+      raidInventoryItems: {
+        findMany: async () => {
+          counts.raidInventoryItemsFindMany++;
+          return backpackRows;
+        },
+      },
+    },
+    insert: (table: unknown) => ({
+      values: () => {
+        if (table === weaponMasters) {
+          return { onConflictDoNothing: async () => [] };
+        }
+        if (table === raidInventoryItems) {
+          counts.backpackInsert++;
+        }
+        return Promise.resolve([]);
+      },
+    }),
+    update: (table: unknown) => ({
+      set: (values: Record<string, unknown>) => ({
+        where: () => {
+          if (table === raidSessions) {
+            return {
+              returning: async () => [
+                { ...activeRaid, version: activeRaid.version + 1 },
+              ],
+            };
+          }
+          if (table === raidInventoryItems) {
+            counts.backpackUpdate++;
+          }
+          if (table === characters && typeof values.weight === "number") {
+            persistedWeight = values.weight;
+          }
+          return Promise.resolve([]);
+        },
+      }),
+    }),
+    delete: (table: unknown) => ({
+      where: async () => {
+        if (table === raidInventoryItems) {
+          counts.backpackDelete++;
+        }
+      },
+    }),
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+  );
+
+  const craftResult = await executeRaidBuildingAction(
+    database,
+    "user-1",
+    "char-1",
+    {
+      raidId: activeRaid.id,
+      expectedVersion: activeRaid.version,
+      requestId: "77777777-7777-4777-8777-777777777777",
+      action: "CRAFT",
+      recipeId: recipe.id,
+      materialItemIds: chosenMaterialIds,
+    },
+  );
+
+  assert.equal(craftResult.action, "CRAFT");
+  assert.equal(craftResult.craftedItem?.weaponMasterId, resultItem.id);
+  // 장비·배낭 각 1회만 조회(소모 헬퍼·putInBackpack·중량 재계산 재조회 0회)
+  assert.equal(counts.characterWeaponsFindMany, 1);
+  assert.equal(counts.raidInventoryItemsFindMany, 1);
+  // 다중 슬롯(기반 장비 + 재료들) 삭제가 단일 배치 DELETE 1회로 실행된다
+  assert.equal(counts.backpackDelete, 1);
+  assert.equal(counts.backpackUpdate, 0);
+  assert.equal(counts.backpackInsert, 1);
+  // 최종 중량 = 보존 물품(3*2=6) + 완성품 중량
+  assert.equal(persistedWeight, 6 + resultItem.weight);
 });
