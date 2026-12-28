@@ -249,7 +249,7 @@ export const radioIndicator = recipe({
         },
       },
       idle: {
-        border: "1.5px solid rgba(255, 255, 255, 0.24)",
+        border: `1.5px solid ${vars.border.control}`,
         backgroundColor: "transparent",
       },
       raiding: {
