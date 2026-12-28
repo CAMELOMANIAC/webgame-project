@@ -123,6 +123,7 @@ export interface ReactiveTriggerEffect {
   shieldGain?: number;
   healAmount?: number;
   applyStatus?: StatusApplication;
+  detonate?: DetonateEffect;
   grantModifier?: SlotModifier;
 }
 

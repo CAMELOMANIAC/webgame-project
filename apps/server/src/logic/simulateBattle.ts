@@ -108,6 +108,7 @@ interface SimCombatant extends Omit<BattleCombatant, "weapons"> {
   equippedSlotCount: number;
   geneCritChanceBonus?: number;
   geneSummonAliveMeleeBonus?: number;
+  geneSummonAliveRangedBonus?: number;
   isSummon?: boolean;
   summonerId?: string;
   summonMasterId?: string;
@@ -517,6 +518,7 @@ export function simulateBattle(
       statuses: {},
       geneCritChanceBonus: genePassives.critChanceBonus,
       geneSummonAliveMeleeBonus: genePassives.summonAliveMeleeBonus,
+      geneSummonAliveRangedBonus: genePassives.summonAliveRangedBonus,
       weapons: [...equippedWeapons, ...geneActiveWeapons],
       equippedSlotCount: equippedWeapons.length,
       currentWeaponIndex: player.currentWeaponIndex ?? 0,
@@ -749,6 +751,58 @@ export function simulateBattle(
         ) {
           dispatchReactive(target, "ON_HIT_TAKEN", {
             attacker: options.attacker,
+          });
+        }
+      }
+    };
+
+    const runDetonate = (
+      source: SimCombatant,
+      sourceWeaponIndex: number,
+      target: SimCombatant,
+      detonateEffect: DetonateEffect,
+      deferDeath = inActionPhase,
+    ) => {
+      if (target.hp <= 0) return;
+      const detonateStatuses: StatusId[] = detonateEffect.statuses ?? [
+        "CORROSION",
+        "OVERHEAT",
+      ];
+      let consumedStacks = 0;
+      const cleared: StatusId[] = [];
+      for (const statusId of detonateStatuses) {
+        const s = target.statuses[statusId] ?? 0;
+        if (s > 0) {
+          consumedStacks += s;
+          delete target.statuses[statusId];
+          cleared.push(statusId);
+        }
+      }
+      if (consumedStacks > 0) {
+        const detonateDamage = consumedStacks * detonateEffect.damagePerStack;
+        emit({
+          id: generateId(),
+          type: "DETONATE",
+          actorId: source.id,
+          targetId: target.id,
+          weaponIndex: sourceWeaponIndex,
+          consumedStacks,
+          damage: detonateDamage,
+          timestamp: currentTick,
+        });
+        applyDirectDamage(target, detonateDamage, {
+          attacker: source,
+          deferDeath,
+        });
+        for (const statusId of cleared) {
+          emit({
+            id: generateId(),
+            type: "STATUS_TICK",
+            targetId: target.id,
+            status: statusId,
+            remainingStacks: 0,
+            remainingHp: target.hp,
+            timestamp: currentTick,
           });
         }
       }
@@ -993,6 +1047,27 @@ export function simulateBattle(
               );
             }
           }
+          if (reactive.detonate) {
+            const detonateTarget =
+              context?.target &&
+              context.target.hp > 0 &&
+              context.target.teamId !== owner.teamId
+                ? context.target
+                : context?.attacker &&
+                    context.attacker.hp > 0 &&
+                    context.attacker.teamId !== owner.teamId
+                  ? context.attacker
+                  : findTarget(owner, w, simPlayers, random);
+            if (detonateTarget) {
+              runDetonate(
+                owner,
+                idx,
+                detonateTarget,
+                reactive.detonate,
+                inActionPhase,
+              );
+            }
+          }
         } finally {
           reactiveDepth -= 1;
         }
@@ -1125,60 +1200,13 @@ export function simulateBattle(
         if (isCritical) {
           dispatchReactive(actor, "ON_SELF_CRIT", {
             sourceSlotIndex: weaponIndex,
+            target,
           });
           dispatchReactive(actor, "ALLY_CRIT", {
             sourceSlotIndex: weaponIndex,
             sourceTags: getWeaponTags(weapon),
+            target,
           });
-        }
-      };
-
-      const runDetonate = (
-        target: SimCombatant,
-        detonateEffect: DetonateEffect,
-      ) => {
-        if (target.hp <= 0) return;
-        const detonateStatuses: StatusId[] = detonateEffect.statuses ?? [
-          "CORROSION",
-          "OVERHEAT",
-        ];
-        let consumedStacks = 0;
-        const cleared: StatusId[] = [];
-        for (const statusId of detonateStatuses) {
-          const s = target.statuses[statusId] ?? 0;
-          if (s > 0) {
-            consumedStacks += s;
-            delete target.statuses[statusId];
-            cleared.push(statusId);
-          }
-        }
-        if (consumedStacks > 0) {
-          const detonateDamage = consumedStacks * detonateEffect.damagePerStack;
-          emit({
-            id: generateId(),
-            type: "DETONATE",
-            actorId: actor.id,
-            targetId: target.id,
-            weaponIndex,
-            consumedStacks,
-            damage: detonateDamage,
-            timestamp: currentTick,
-          });
-          applyDirectDamage(target, detonateDamage, {
-            attacker: actor,
-            deferDeath: true,
-          });
-          for (const statusId of cleared) {
-            emit({
-              id: generateId(),
-              type: "STATUS_TICK",
-              targetId: target.id,
-              status: statusId,
-              remainingStacks: 0,
-              remainingHp: target.hp,
-              timestamp: currentTick,
-            });
-          }
         }
       };
 
@@ -1228,17 +1256,25 @@ export function simulateBattle(
             }
           }
 
+          const hasActiveSummon =
+            ((actor.geneSummonAliveMeleeBonus ?? 0) > 0 ||
+              (actor.geneSummonAliveRangedBonus ?? 0) > 0) &&
+            getActiveSummonsBySummoner(simPlayers, actor.id).length > 0;
+          const weaponTags = getWeaponTags(weapon);
           const summonAliveMeleeBonus =
-            (actor.geneSummonAliveMeleeBonus ?? 0) > 0 &&
-            getWeaponTags(weapon).includes("MELEE") &&
-            getActiveSummonsBySummoner(simPlayers, actor.id).length > 0
+            hasActiveSummon && weaponTags.includes("MELEE")
               ? (actor.geneSummonAliveMeleeBonus ?? 0)
+              : 0;
+          const summonAliveRangedBonus =
+            hasActiveSummon && weaponTags.includes("RANGED")
+              ? (actor.geneSummonAliveRangedBonus ?? 0)
               : 0;
           let attackDamage =
             baseDamage +
             pendingDamageBonus +
             interruptBonusDamage +
-            summonAliveMeleeBonus;
+            summonAliveMeleeBonus +
+            summonAliveRangedBonus;
           if (activeNthHitBonus) {
             if (activeNthHitBonus.damageMultiplier !== undefined) {
               const clampedMult = Math.min(
@@ -1357,11 +1393,17 @@ export function simulateBattle(
           }
 
           if (eff?.detonate && effectTriggered && target.hp > 0) {
-            runDetonate(target, eff.detonate);
+            runDetonate(actor, weaponIndex, target, eff.detonate, true);
           }
 
           if (activeNthHitBonus?.detonate && target.hp > 0) {
-            runDetonate(target, activeNthHitBonus.detonate);
+            runDetonate(
+              actor,
+              weaponIndex,
+              target,
+              activeNthHitBonus.detonate,
+              true,
+            );
           }
 
           if (echoMod && totalDamage > 0) {
