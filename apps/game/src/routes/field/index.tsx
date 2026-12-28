@@ -50,6 +50,11 @@ import ItemDetailModal, {
 } from "@/components/itemSlot/ItemDetailModal";
 import { SlotInteractionProvider } from "@/components/itemSlot/SlotInteractionContext";
 import { inheritMotionDiv, page } from "@/styles/theme.css";
+import {
+  createFieldDiscardKey,
+  formatFieldDiscardNotice,
+  isFieldDiscardConfirmationActive,
+} from "@/utils/fieldConfirmations";
 import { useBattleOccluder } from "@/utils/hooks/useBattleOccluder";
 import { useRaidConsumable } from "@/utils/hooks/useConsumable";
 import { useStartFieldCombat } from "@/utils/hooks/useFieldCombat";
@@ -122,6 +127,10 @@ function RouteComponent() {
   const [activeId, setActiveId] = useAtom(activeDragIdAtom);
   const [inspectedTarget, setInspectedTarget] =
     useState<SlotInspectTarget | null>(null);
+  const [armedDiscard, setArmedDiscard] = useState<{
+    key: string;
+    closeOnCancel: boolean;
+  } | null>(null);
   const suppressClickRef = useRef(false);
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -167,6 +176,12 @@ function RouteComponent() {
     }
   }, [isCombat, tab, setIsRecommendOpen]);
 
+  useEffect(() => {
+    if (isCombat || isNavigating || !characterData?.raw.isRaiding) {
+      setArmedDiscard(null);
+    }
+  }, [isCombat, isNavigating, characterData?.raw.isRaiding]);
+
   const hideFieldInfo = isRecommendOpen && !isCombat && tab !== "backpack";
   const showDiscardDropZone =
     showBackpack && Boolean(activeId) && !isCombat && !isNavigating;
@@ -208,16 +223,25 @@ function RouteComponent() {
       characterData
     ) {
       setActiveId(null);
-      if (lootAction.isPending) return;
+      if (lootAction.isPending || !characterData.raw.isRaiding) return;
       const activeIdStr = event.active.id.toString();
       const invSlot = characterData.raw.inventory.find(
         (i) => i.id === activeIdStr && i.weaponMaster !== null,
       );
       if (invSlot) {
-        lootAction.mutate({
-          characterId: characterData.raw.id,
-          action: "DISCARD_BACKPACK",
-          backpackSlotIndex: invSlot.slotIndex,
+        const uiInvItem = characterData.inventory.find(
+          (item) => item.id === activeIdStr,
+        );
+        if (!uiInvItem) return;
+        setInspectedTarget({
+          source: "backpack",
+          item: uiInvItem,
+          index: invSlot.slotIndex,
+          weaponData: invSlot.weaponMaster ?? undefined,
+        });
+        setArmedDiscard({
+          key: createFieldDiscardKey("backpack", invSlot.id, invSlot.slotIndex),
+          closeOnCancel: true,
         });
         return;
       }
@@ -225,10 +249,19 @@ function RouteComponent() {
         (w) => w.id === activeIdStr && w.weaponMaster !== null,
       );
       if (eqSlot) {
-        lootAction.mutate({
-          characterId: characterData.raw.id,
-          action: "DISCARD_EQUIPMENT",
-          equipmentSlotIndex: eqSlot.slotIndex,
+        const uiEqItem = characterData.equipment.find(
+          (item) => item.id === activeIdStr,
+        );
+        if (!uiEqItem) return;
+        setInspectedTarget({
+          source: "equipment",
+          item: uiEqItem,
+          index: eqSlot.slotIndex,
+          weaponData: eqSlot.weaponMaster ?? undefined,
+        });
+        setArmedDiscard({
+          key: createFieldDiscardKey("equipment", eqSlot.id, eqSlot.slotIndex),
+          closeOnCancel: true,
         });
         return;
       }
@@ -308,6 +341,72 @@ function RouteComponent() {
     }
 
     if (!isCombat && !isNavigating && characterData) {
+      const discardSource =
+        inspectedTarget.source === "equipment" ? "equipment" : "backpack";
+      const currentDiscardKey =
+        characterData.raw.isRaiding && rawSlotIndex !== undefined
+          ? createFieldDiscardKey(
+              discardSource,
+              inspectedTarget.item.id,
+              rawSlotIndex,
+            )
+          : null;
+      const isDiscardArmed = isFieldDiscardConfirmationActive({
+        armedKey: armedDiscard?.key ?? null,
+        currentKey: currentDiscardKey,
+        isCombat,
+        isNavigating,
+        isRaiding: characterData.raw.isRaiding,
+      });
+
+      if (isDiscardArmed && rawSlotIndex !== undefined) {
+        const notice = {
+          tone: "negative" as const,
+          text: formatFieldDiscardNotice({
+            name: baseItem.name,
+            quantity: baseItem.quantity,
+            weight: baseItem.weight,
+          }),
+        };
+        actions.push(
+          {
+            label: "폐기 확인",
+            tone: "danger",
+            disabled: lootAction.isPending,
+            onClick: () => {
+              if (discardSource === "equipment") {
+                lootAction.mutate({
+                  characterId: characterData.raw.id,
+                  action: "DISCARD_EQUIPMENT",
+                  equipmentSlotIndex: rawSlotIndex,
+                });
+              } else {
+                lootAction.mutate({
+                  characterId: characterData.raw.id,
+                  action: "DISCARD_BACKPACK",
+                  backpackSlotIndex: rawSlotIndex,
+                });
+              }
+              setArmedDiscard(null);
+              setInspectedTarget(null);
+            },
+          },
+          {
+            label: "취소",
+            tone: "default",
+            disabled: lootAction.isPending,
+            onClick: () => {
+              const shouldClose = armedDiscard?.closeOnCancel ?? false;
+              setArmedDiscard(null);
+              if (shouldClose) {
+                setInspectedTarget(null);
+              }
+            },
+          },
+        );
+        return { ...baseItem, notice, actions };
+      }
+
       if (inspectedTarget.source === "equipment") {
         actions.push({
           label: "가방으로 해제",
@@ -316,20 +415,19 @@ function RouteComponent() {
             if (firstEmptyBackpackId) {
               moveSlots(inspectedTarget.item.id, firstEmptyBackpackId);
             }
+            setArmedDiscard(null);
             setInspectedTarget(null);
           },
         });
-        if (characterData.raw.isRaiding && rawSlotIndex !== undefined) {
+        if (currentDiscardKey) {
           actions.push({
             label: "버리기",
             disabled: lootAction.isPending,
             onClick: () => {
-              lootAction.mutate({
-                characterId: characterData.raw.id,
-                action: "DISCARD_EQUIPMENT",
-                equipmentSlotIndex: rawSlotIndex,
+              setArmedDiscard({
+                key: currentDiscardKey,
+                closeOnCancel: false,
               });
-              setInspectedTarget(null);
             },
           });
         }
@@ -352,6 +450,7 @@ function RouteComponent() {
                 characterId: characterData.raw.id,
                 slotIndex: rawSlotIndex,
               });
+              setArmedDiscard(null);
               setInspectedTarget(null);
             },
           });
@@ -364,21 +463,20 @@ function RouteComponent() {
               if (firstEmptyEquipId) {
                 moveSlots(inspectedTarget.item.id, firstEmptyEquipId);
               }
+              setArmedDiscard(null);
               setInspectedTarget(null);
             },
           });
         }
-        if (characterData.raw.isRaiding && rawSlotIndex !== undefined) {
+        if (currentDiscardKey) {
           actions.push({
             label: "버리기",
             disabled: lootAction.isPending,
             onClick: () => {
-              lootAction.mutate({
-                characterId: characterData.raw.id,
-                action: "DISCARD_BACKPACK",
-                backpackSlotIndex: rawSlotIndex,
+              setArmedDiscard({
+                key: currentDiscardKey,
+                closeOnCancel: false,
               });
-              setInspectedTarget(null);
             },
           });
         }
@@ -389,6 +487,7 @@ function RouteComponent() {
   })();
 
   const handleInspectSlot = useCallback((target: SlotInspectTarget) => {
+    setArmedDiscard(null);
     setInspectedTarget(target);
   }, []);
 
@@ -581,7 +680,10 @@ function RouteComponent() {
       </DndContext>
       <ItemDetailModal
         item={inspectedItem}
-        onClose={() => setInspectedTarget(null)}
+        onClose={() => {
+          setArmedDiscard(null);
+          setInspectedTarget(null);
+        }}
       />
     </div>
   );

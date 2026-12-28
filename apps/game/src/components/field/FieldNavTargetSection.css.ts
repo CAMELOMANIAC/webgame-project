@@ -219,6 +219,102 @@ export const primaryActionWithCost = style([
   },
 ]);
 
+export const extractConfirmStack = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+  width: "100%",
+});
+
+export const extractWarningBanner = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  padding: "8px 10px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.negative}`,
+  backgroundColor: vars.color.negativeBg,
+  color: vars.color.negative,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 500,
+  lineHeight: 1.35,
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const extractWarningIcon = style({
+  flexShrink: 0,
+  color: vars.color.negative,
+});
+
+export const extractConfirmActions = style({
+  display: "grid",
+  gridTemplateColumns: "1fr 1fr",
+  gap: "8px",
+  width: "100%",
+});
+
+export const extractConfirmDangerBtn = style({
+  width: "100%",
+  padding: "10px 8px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.negative}`,
+  backgroundColor: vars.color.negativeBg,
+  color: vars.color.negative,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 700,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  textAlign: "center",
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: "border-color 0.15s ease, opacity 0.15s ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: vars.color.negative,
+    },
+    "&:focus-visible": {
+      outline: `1px solid ${vars.text.primary}`,
+      outlineOffset: "1px",
+    },
+    "&:disabled": {
+      opacity: 0.4,
+      cursor: "default",
+    },
+  },
+});
+
+export const extractConfirmCancelBtn = style({
+  width: "100%",
+  padding: "10px 8px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.strong}`,
+  backgroundColor: vars.surface.high,
+  color: vars.text.primary,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 600,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  textAlign: "center",
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: "border-color 0.15s ease, color 0.15s ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: vars.text.primary,
+    },
+    "&:focus-visible": {
+      outline: `1px solid ${vars.text.primary}`,
+      outlineOffset: "1px",
+    },
+    "&:disabled": {
+      opacity: 0.4,
+      cursor: "default",
+    },
+  },
+});
+
 export const actionCode = style({
   fontFamily: vars.font.mono,
   fontSize: "11px",
