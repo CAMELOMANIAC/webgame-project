@@ -1,18 +1,32 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { resolveNpcAutoBuyMaxUnitPrice } from "@webgame/types";
+import {
+  ALL_CATALOG_ITEMS,
+  CHARACTER_VARIANT_CATALOG,
+  resolveNpcAutoBuyMaxUnitPrice,
+} from "@webgame/types";
 import { eq, inArray, sql } from "drizzle-orm";
 import {
+  characterVariants,
   characterWeapons,
   marketListings,
   raidInventoryItems,
   stashItems,
   users,
+  weaponMasters,
 } from "../db";
+import {
+  ensureCatalogWeaponMastersByIds,
+  upsertCatalogWeaponMasters,
+} from "../db/catalogWeapons";
 import { firstMission } from "../logic/story";
 import { integrationFixture } from "../testing/integrationFixture";
 import { pathToNode } from "../testing/mapRoute";
+import {
+  ensureCharacterVariantCatalog,
+  syncCharacterVariantCatalog,
+} from "./characters";
 import {
   equipItem,
   InventoryError,
@@ -624,5 +638,106 @@ test("실제 DB: 병렬 settleExpiredAuctions가 동일 판매자·입찰자가 
     await db
       .delete(stashItems)
       .where(eq(stashItems.weaponMasterId, sellerA.weapon.id));
+  }
+});
+
+test("실제 DB: ensureCatalogWeaponMastersByIds와 ensureCharacterVariantCatalog는 기존 행에 FOR UPDATE 락이 걸려 있어도 블로킹 없이 완료된다", async (t) => {
+  const { db } = await integrationFixture(t);
+  const sampleItem = ALL_CATALOG_ITEMS[0];
+  const sampleVariant = CHARACTER_VARIANT_CATALOG[0];
+  assert.ok(sampleItem);
+  assert.ok(sampleVariant);
+
+  // 기존 카탈로그 행을 먼저 보장해 런타임 정상 상태를 만든다.
+  await ensureCatalogWeaponMastersByIds(db, [sampleItem.id]);
+  await ensureCharacterVariantCatalog(db);
+
+  let releaseLock!: () => void;
+  let lockAcquired!: () => void;
+  const locked = new Promise<void>((resolve) => {
+    lockAcquired = resolve;
+  });
+  const holdGate = new Promise<void>((resolve) => {
+    releaseLock = resolve;
+  });
+
+  const lockHolder = db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT "id" FROM "WeaponMaster" WHERE "id" = ${sampleItem.id} FOR UPDATE`,
+    );
+    await tx.execute(
+      sql`SELECT "id" FROM "CharacterVariant" WHERE "id" = ${sampleVariant.id} FOR UPDATE`,
+    );
+    lockAcquired();
+    await holdGate;
+  });
+
+  try {
+    await locked;
+
+    // onConflictDoNothing이면 기존 행에 배타적 락을 요청하지 않아 즉시 완료된다.
+    const [weaponCount] = await withTimeout(
+      Promise.all([
+        ensureCatalogWeaponMastersByIds(db, [sampleItem.id]),
+        ensureCharacterVariantCatalog(db),
+      ]),
+      2500,
+      "Non-blocking runtime catalog ensures",
+    );
+    assert.equal(weaponCount, 1);
+  } finally {
+    releaseLock();
+    await lockHolder;
+  }
+});
+
+test("실제 DB: 런타임 카탈로그 보장은 기존 행을 덮어쓰지 않고 동기화 함수만 변경 컬럼을 갱신한다", async (t) => {
+  const { db } = await integrationFixture(t);
+  const sampleItem = ALL_CATALOG_ITEMS[0];
+  const sampleVariant = CHARACTER_VARIANT_CATALOG[0];
+  assert.ok(sampleItem);
+  assert.ok(sampleVariant);
+
+  await ensureCatalogWeaponMastersByIds(db, [sampleItem.id]);
+  await ensureCharacterVariantCatalog(db);
+
+  try {
+    await db
+      .update(weaponMasters)
+      .set({ damage: sampleItem.damage + 77 })
+      .where(eq(weaponMasters.id, sampleItem.id));
+    await db
+      .update(characterVariants)
+      .set({ maxHp: sampleVariant.stats.maxHp + 55 })
+      .where(eq(characterVariants.id, sampleVariant.id));
+
+    // 런타임 보장 함수는 기존 행의 값을 덮어쓰지 않아야 한다.
+    await ensureCatalogWeaponMastersByIds(db, [sampleItem.id]);
+    await ensureCharacterVariantCatalog(db);
+
+    const weaponAfterEnsure = await db.query.weaponMasters.findFirst({
+      where: eq(weaponMasters.id, sampleItem.id),
+    });
+    const variantAfterEnsure = await db.query.characterVariants.findFirst({
+      where: eq(characterVariants.id, sampleVariant.id),
+    });
+    assert.equal(weaponAfterEnsure?.damage, sampleItem.damage + 77);
+    assert.equal(variantAfterEnsure?.maxHp, sampleVariant.stats.maxHp + 55);
+
+    // 배포 동기화 함수는 카탈로그 최신 수치로 덮어써야 한다.
+    await upsertCatalogWeaponMasters(db, [sampleItem]);
+    await syncCharacterVariantCatalog(db);
+
+    const weaponAfterSync = await db.query.weaponMasters.findFirst({
+      where: eq(weaponMasters.id, sampleItem.id),
+    });
+    const variantAfterSync = await db.query.characterVariants.findFirst({
+      where: eq(characterVariants.id, sampleVariant.id),
+    });
+    assert.equal(weaponAfterSync?.damage, sampleItem.damage);
+    assert.equal(variantAfterSync?.maxHp, sampleVariant.stats.maxHp);
+  } finally {
+    await upsertCatalogWeaponMasters(db, [sampleItem]);
+    await syncCharacterVariantCatalog(db);
   }
 });
