@@ -6,15 +6,15 @@ import yoonPortrait from "@/assets/yoon-portrait.png";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as styles from "@/components/lobby/BaseScreen.css";
 import { CharacterCard } from "@/components/lobby/CharacterCard";
+import { useStartRaid } from "@/utils/hooks/raidSessionUtils";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
-import { useRaidSession } from "@/utils/hooks/useRaidSession";
 
 export const Route = createFileRoute("/base/")({ component: BaseHome });
 
 function BaseHome() {
   const navigate = useNavigate();
   const { data } = useGetCharacter();
-  const { startRaid } = useRaidSession();
+  const startRaid = useStartRaid();
   const character = data?.raw;
 
   const handleRaidAction = () => {

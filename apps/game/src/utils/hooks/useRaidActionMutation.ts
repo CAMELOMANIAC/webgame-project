@@ -15,9 +15,9 @@ import {
   requestJsonWithTimeout,
   SESSION_REQUIRED_MESSAGE,
 } from "../request";
+import { raidActionInput } from "./raidSessionUtils";
 import { characterKey } from "./useCharacterCollection";
 import type { CharacterData, CharacterResponse } from "./useGetCharacter";
-import { raidActionInput } from "./useRaidSession";
 
 export interface RaidActionParamsBase extends Partial<RaidActionInput> {
   characterId: string;

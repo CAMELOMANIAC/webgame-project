@@ -64,6 +64,7 @@ import {
   type SlotInspectTarget,
 } from "@/utils/hooks/useSlotInteraction";
 import { CONSUMABLE_EQUIP_ERROR_MESSAGE } from "@/utils/loadoutDraft";
+import { triggerMapGeometryPreload } from "@/utils/mapGeometryLoader";
 import { calculatePendingLootMetrics, formatWeight } from "@/utils/pendingLoot";
 import { OUTRO_HUD_FADE_SECONDS } from "@/utils/raidOutroConstants";
 
@@ -74,6 +75,9 @@ type FieldSearch = {
 };
 
 export const Route = createFileRoute("/field/")({
+  beforeLoad: () => {
+    triggerMapGeometryPreload();
+  },
   validateSearch: (search: Record<string, unknown>): FieldSearch => {
     return {
       tab: search.tab as string | undefined,

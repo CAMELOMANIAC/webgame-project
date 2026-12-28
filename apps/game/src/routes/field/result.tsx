@@ -21,8 +21,8 @@ import {
 import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import { page } from "@/styles/theme.css";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
+import { lastRaidSummaryKey } from "@/utils/hooks/raidSessionUtils";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
-import { lastRaidSummaryKey } from "@/utils/hooks/useRaidSession";
 import { getLocalizedErrorMessage, readApiResponse } from "@/utils/request";
 import { useRaidOutroSequence } from "@/utils/useRaidOutroSequence";
 
@@ -126,8 +126,7 @@ function RaidResultRoute() {
   };
 
   const isDead = result === "DEAD";
-  const { title, itemSectionTitle, emptyItemsLabel } =
-    results[result];
+  const { title, itemSectionTitle, emptyItemsLabel } = results[result];
   const matchedSummary = summary?.status === result ? summary : null;
   const items = isDead
     ? (matchedSummary?.lostItems ?? [])
@@ -156,199 +155,201 @@ function RaidResultRoute() {
           <RaidOutroBackdrop result={result} stage={stage} onSkip={skip} />
         </Suspense>
       )}
-    <div
-      className={page}
-      style={{
-        paddingBottom: 0,
-        overflowY: "auto",
-        position: "relative",
-        zIndex: 1,
-        ...(playOutro
-          ? {
-              backgroundColor: "transparent",
-              pointerEvents: showPanel ? "auto" : "none",
-            }
-          : {}),
-      }}
-    >
-      <motion.div
-        className={styles.wrapper}
-        initial={false}
-        animate={
-          showPanel ? { y: 0, opacity: 1 } : { y: 160, opacity: 0 }
-        }
-        transition={{ duration: 0.55, ease: [0.2, 0.9, 0.3, 1] }}
+      <div
+        className={page}
+        style={{
+          paddingBottom: 0,
+          overflowY: "auto",
+          position: "relative",
+          zIndex: 1,
+          ...(playOutro
+            ? {
+                backgroundColor: "transparent",
+                pointerEvents: showPanel ? "auto" : "none",
+              }
+            : {}),
+        }}
       >
-        <section className={styles.panel}>
-          <div className={styles.headerBlock}>
-            <h1
-              className={styles.title({
-                tone: isDead ? "negative" : "positive",
-              })}
-            >
-              {title}
-            </h1>
-          </div>
-
-          <div className={styles.summaryGrid}>
-            <div className={styles.summaryCell}>
-              <span className={styles.cellLabel}>생존자</span>
-              <span className={styles.cellValue()}>
-                {characterData?.raw.displayName ?? "—"}
-              </span>
-            </div>
-            <div className={styles.summaryCell}>
-              <span className={styles.cellLabel}>경과 시간</span>
-              <span className={styles.cellValue()}>
-                {matchedSummary
-                  ? formatRaidTime(matchedSummary.elapsedMinutes)
-                  : "—"}
-              </span>
-            </div>
-            <div className={styles.summaryCell}>
-              <span className={styles.cellLabel}>교전 / 처치</span>
-              <span className={styles.cellValue()}>
-                {matchedSummary
-                  ? `${matchedSummary.encountersCount}회 / ${matchedSummary.defeatedCount}처치`
-                  : "—"}
-              </span>
-            </div>
-            <div className={styles.summaryCell}>
-              <span className={styles.cellLabel}>
-                {isDead ? "소실 가치" : "회수 가치"}
-              </span>
-              <span
-                className={styles.cellValue({
+        <motion.div
+          className={styles.wrapper}
+          initial={false}
+          animate={showPanel ? { y: 0, opacity: 1 } : { y: 160, opacity: 0 }}
+          transition={{ duration: 0.55, ease: [0.2, 0.9, 0.3, 1] }}
+        >
+          <section className={styles.panel}>
+            <div className={styles.headerBlock}>
+              <h1
+                className={styles.title({
                   tone: isDead ? "negative" : "positive",
                 })}
               >
-                {matchedSummary
-                  ? `${isDead ? "-" : "+"}${totalValue.toLocaleString()} CR`
-                  : "—"}
-              </span>
+                {title}
+              </h1>
             </div>
-          </div>
 
-          {matchedSummary?.missionRecovered && !isDead && (
-            <div className={styles.missionBanner}>
-              <span>임무 기록 회수 완료</span>
-              <span>거점 보고 가능</span>
-            </div>
-          )}
-
-          <div className={styles.sectionBox}>
-            <div className={styles.sectionHeader}>
-              <span className={styles.sectionTitle}>{itemSectionTitle}</span>
-              <span
-                className={
-                  isSummaryError && !isSummaryFetching
-                    ? `${styles.sectionMeta} ${styles.sectionMetaNegative}`
-                    : styles.sectionMeta
-                }
-              >
-                {isSummaryLoading || (isSummaryError && isSummaryFetching)
-                  ? "조회 중"
-                  : isSummaryError
-                    ? "조회 실패"
-                    : `${items.length}종`}
-              </span>
-            </div>
-            {isSummaryLoading ? (
-              <div className={styles.loadingRow} role="status" aria-live="polite">
-                정산 기록을 불러오는 중입니다.
-              </div>
-            ) : isSummaryError ? (
-              <div className={styles.recoveryContainer}>
-                <QueryRecoveryPanel
-                  title="정산 기록을 불러오지 못했습니다"
-                  description={getLocalizedErrorMessage(
-                    characterQuery.error ?? summaryError,
-                  )}
-                  isRetrying={isSummaryFetching}
-                  onRetry={handleRetrySummary}
-                />
-              </div>
-            ) : items.length > 0 ? (
-              items.map((item) => {
-                const imgSrc = resolveItemImageSrc(
-                  item.weaponMasterId,
-                  item.iconKey,
-                );
-                return (
-                  <div key={item.weaponMasterId} className={styles.itemRow}>
-                    <div className={styles.itemMain}>
-                      {imgSrc && (
-                        <img
-                          src={imgSrc}
-                          alt={item.name}
-                          className={styles.itemThumb}
-                        />
-                      )}
-                      <span className={styles.itemName}>{item.name}</span>
-                      <span className={styles.itemQty}>×{item.quantity}</span>
-                    </div>
-                    <span
-                      className={styles.itemValue({
-                        tone: isDead ? "negative" : "positive",
-                      })}
-                    >
-                      {isDead ? "-" : "+"}
-                      {item.totalValue.toLocaleString()} CR
-                    </span>
-                  </div>
-                );
-              })
-            ) : (
-              <div className={styles.emptyRow}>{emptyItemsLabel}</div>
-            )}
-          </div>
-
-          {combatRecords.length > 0 && (
-            <div className={styles.sectionBox}>
-              <div className={styles.sectionHeader}>
-                <span className={styles.sectionTitle}>교전 기록</span>
-                <span className={styles.sectionMeta}>
-                  {combatRecords.length}건
+            <div className={styles.summaryGrid}>
+              <div className={styles.summaryCell}>
+                <span className={styles.cellLabel}>생존자</span>
+                <span className={styles.cellValue()}>
+                  {characterData?.raw.displayName ?? "—"}
                 </span>
               </div>
-              {combatRecords.map((record, index) => (
-                <div
-                  key={`${record.timeMinutes}-${record.enemyName}-${index}`}
-                  className={styles.combatRow}
+              <div className={styles.summaryCell}>
+                <span className={styles.cellLabel}>경과 시간</span>
+                <span className={styles.cellValue()}>
+                  {matchedSummary
+                    ? formatRaidTime(matchedSummary.elapsedMinutes)
+                    : "—"}
+                </span>
+              </div>
+              <div className={styles.summaryCell}>
+                <span className={styles.cellLabel}>교전 / 처치</span>
+                <span className={styles.cellValue()}>
+                  {matchedSummary
+                    ? `${matchedSummary.encountersCount}회 / ${matchedSummary.defeatedCount}처치`
+                    : "—"}
+                </span>
+              </div>
+              <div className={styles.summaryCell}>
+                <span className={styles.cellLabel}>
+                  {isDead ? "소실 가치" : "회수 가치"}
+                </span>
+                <span
+                  className={styles.cellValue({
+                    tone: isDead ? "negative" : "positive",
+                  })}
                 >
-                  <div className={styles.combatMain}>
-                    <span className={styles.combatTime}>
-                      {formatRaidTime(record.timeMinutes)}
-                    </span>
-                    <span className={styles.combatName}>
-                      {record.enemyName}
-                    </span>
-                    <span className={styles.combatSub}>
-                      {record.enemyKind === "GHOST"
-                        ? "고스트"
-                        : (record.faction ?? "NPC")}
-                    </span>
-                  </div>
-                  <span
-                    className={styles.outcomeTag({ outcome: record.outcome })}
-                  >
-                    {OUTCOME_LABELS[record.outcome]}
+                  {matchedSummary
+                    ? `${isDead ? "-" : "+"}${totalValue.toLocaleString()} CR`
+                    : "—"}
+                </span>
+              </div>
+            </div>
+
+            {matchedSummary?.missionRecovered && !isDead && (
+              <div className={styles.missionBanner}>
+                <span>임무 기록 회수 완료</span>
+                <span>거점 보고 가능</span>
+              </div>
+            )}
+
+            <div className={styles.sectionBox}>
+              <div className={styles.sectionHeader}>
+                <span className={styles.sectionTitle}>{itemSectionTitle}</span>
+                <span
+                  className={
+                    isSummaryError && !isSummaryFetching
+                      ? `${styles.sectionMeta} ${styles.sectionMetaNegative}`
+                      : styles.sectionMeta
+                  }
+                >
+                  {isSummaryLoading || (isSummaryError && isSummaryFetching)
+                    ? "조회 중"
+                    : isSummaryError
+                      ? "조회 실패"
+                      : `${items.length}종`}
+                </span>
+              </div>
+              {isSummaryLoading ? (
+                <div
+                  className={styles.loadingRow}
+                  role="status"
+                  aria-live="polite"
+                >
+                  정산 기록을 불러오는 중입니다.
+                </div>
+              ) : isSummaryError ? (
+                <div className={styles.recoveryContainer}>
+                  <QueryRecoveryPanel
+                    title="정산 기록을 불러오지 못했습니다"
+                    description={getLocalizedErrorMessage(
+                      characterQuery.error ?? summaryError,
+                    )}
+                    isRetrying={isSummaryFetching}
+                    onRetry={handleRetrySummary}
+                  />
+                </div>
+              ) : items.length > 0 ? (
+                items.map((item) => {
+                  const imgSrc = resolveItemImageSrc(
+                    item.weaponMasterId,
+                    item.iconKey,
+                  );
+                  return (
+                    <div key={item.weaponMasterId} className={styles.itemRow}>
+                      <div className={styles.itemMain}>
+                        {imgSrc && (
+                          <img
+                            src={imgSrc}
+                            alt={item.name}
+                            className={styles.itemThumb}
+                          />
+                        )}
+                        <span className={styles.itemName}>{item.name}</span>
+                        <span className={styles.itemQty}>×{item.quantity}</span>
+                      </div>
+                      <span
+                        className={styles.itemValue({
+                          tone: isDead ? "negative" : "positive",
+                        })}
+                      >
+                        {isDead ? "-" : "+"}
+                        {item.totalValue.toLocaleString()} CR
+                      </span>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className={styles.emptyRow}>{emptyItemsLabel}</div>
+              )}
+            </div>
+
+            {combatRecords.length > 0 && (
+              <div className={styles.sectionBox}>
+                <div className={styles.sectionHeader}>
+                  <span className={styles.sectionTitle}>교전 기록</span>
+                  <span className={styles.sectionMeta}>
+                    {combatRecords.length}건
                   </span>
                 </div>
-              ))}
-            </div>
-          )}
+                {combatRecords.map((record, index) => (
+                  <div
+                    key={`${record.timeMinutes}-${record.enemyName}-${index}`}
+                    className={styles.combatRow}
+                  >
+                    <div className={styles.combatMain}>
+                      <span className={styles.combatTime}>
+                        {formatRaidTime(record.timeMinutes)}
+                      </span>
+                      <span className={styles.combatName}>
+                        {record.enemyName}
+                      </span>
+                      <span className={styles.combatSub}>
+                        {record.enemyKind === "GHOST"
+                          ? "고스트"
+                          : (record.faction ?? "NPC")}
+                      </span>
+                    </div>
+                    <span
+                      className={styles.outcomeTag({ outcome: record.outcome })}
+                    >
+                      {OUTCOME_LABELS[record.outcome]}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
-          <button
-            type="button"
-            className={styles.returnButton}
-            onClick={handleReturn}
-          >
-            거점으로 돌아가기
-          </button>
-        </section>
-      </motion.div>
-    </div>
+            <button
+              type="button"
+              className={styles.returnButton}
+              onClick={handleReturn}
+            >
+              거점으로 돌아가기
+            </button>
+          </section>
+        </motion.div>
+      </div>
     </div>
   );
 }

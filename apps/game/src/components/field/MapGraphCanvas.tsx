@@ -159,16 +159,22 @@ import {
   type PlayerMarker3D,
   type TargetMarker3D,
 } from "@/utils/map3d/tacticalOverlays";
+import { useMapGeometry } from "@/utils/mapGeometryLoader";
+import { EMPTY_MAP_BUILDINGS } from "@/utils/mapGeometryStore";
 import { findShortestPath } from "@/utils/pathfinding";
 import {
   OUTRO_ZOOM_SECONDS,
   registerLiveMapCameraReader,
+  registerLiveMapNodeCoordsReader,
 } from "@/utils/raidOutro";
 import { readApiResponse } from "@/utils/request";
 import { createRTreeIndex, searchRTreeIndex } from "@/utils/rtreeCulling";
 import { formatBuildingTooltipTitle } from "@/utils/uiCopy";
 
-import mapData from "../../../../../packages/types/src/assets/map_graph.json";
+import {
+  edges as rawEdges,
+  nodes as rawNodes,
+} from "../../../../../packages/types/src/assets/map_graph.json";
 import * as styles from "./MapGraphCanvas.css";
 
 interface IndexedNode {
@@ -194,9 +200,8 @@ const BUILDING_CATEGORY_KO: Record<string, string> = {
   CULTURAL: "문화",
 };
 
-const nodes = mapData.nodes as RoadNode2D[];
-const edges = mapData.edges as unknown as RoadEdge2D[];
-const water = (mapData.water || []) as unknown as { x: number; y: number }[];
+const nodes = rawNodes as RoadNode2D[];
+const edges = rawEdges as unknown as RoadEdge2D[];
 
 // 탐사 종료 연출 최종 카메라: 높은 시점(1.35배율, 18°, 정북 yaw = 0°)으로 줌아웃
 const OUTRO_END_SCALE = 1.35;
@@ -247,15 +252,71 @@ const MAP_BOUNDS: MapBounds = nodes.reduce(
   { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity },
 );
 
-const buildings: Building3D[] = (
-  (mapData.buildings || []) as unknown as MapBuilding[]
-).map((b) => ({
-  ...b,
-  flatPoints: b.coordinates.flatMap((p) => [p.x, p.y]),
-  extrudedHeight: getBuildingExtrudedHeight(b),
-  isSpecial: Boolean(b.category),
-}));
-const BUILDINGS_BY_ID = new Map(buildings.map((b) => [b.id, b]));
+interface ProcessedBuildingsData {
+  buildings: Building3D[];
+  buildingsById: Map<number, Building3D>;
+  buildingsRTree: ReturnType<typeof createRTreeIndex<Building3D>>["tree"];
+  buildingTreeBuildTimeMs: number;
+}
+
+const EMPTY_PROCESSED_BUILDINGS: ProcessedBuildingsData = (() => {
+  const emptyTree = createRTreeIndex<Building3D>([], () => ({
+    minX: 0,
+    minY: 0,
+    maxX: 0,
+    maxY: 0,
+  }));
+  return {
+    buildings: [],
+    buildingsById: new Map(),
+    buildingsRTree: emptyTree.tree,
+    buildingTreeBuildTimeMs: 0,
+  };
+})();
+
+let lastRawBuildingsRef: readonly MapBuilding[] = EMPTY_MAP_BUILDINGS;
+let lastProcessedBuildings: ProcessedBuildingsData = EMPTY_PROCESSED_BUILDINGS;
+
+function getProcessedBuildings(
+  rawBuildings: readonly MapBuilding[],
+): ProcessedBuildingsData {
+  if (rawBuildings.length === 0) {
+    return EMPTY_PROCESSED_BUILDINGS;
+  }
+  if (rawBuildings === lastRawBuildingsRef) {
+    return lastProcessedBuildings;
+  }
+
+  const processed: Building3D[] = rawBuildings.map((b) => ({
+    ...b,
+    flatPoints: b.coordinates.flatMap((p) => [p.x, p.y]),
+    extrudedHeight: getBuildingExtrudedHeight(b),
+    isSpecial: Boolean(b.category),
+  }));
+  const buildingsById = new Map(processed.map((b) => [b.id, b]));
+  const buildingsRTreeResult = createRTreeIndex(processed, (b) => {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const p of b.coordinates) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return { minX, minY, maxX, maxY };
+  });
+
+  lastRawBuildingsRef = rawBuildings;
+  lastProcessedBuildings = {
+    buildings: processed,
+    buildingsById,
+    buildingsRTree: buildingsRTreeResult.tree,
+    buildingTreeBuildTimeMs: buildingsRTreeResult.buildTimeMs,
+  };
+  return lastProcessedBuildings;
+}
 
 // 2D R-tree (rbush) 인덱스 구축 (STR Bulk-loading 1회 사전 생성)
 const indexedNodes: IndexedNode[] = nodes.map((n, idx) => ({
@@ -271,24 +332,8 @@ const nodesRTreeResult = createRTreeIndex(indexedNodes, (item) => ({
   maxY: item.y,
 }));
 
-const buildingsRTreeResult = createRTreeIndex(buildings, (b) => {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const p of b.coordinates) {
-    if (p.x < minX) minX = p.x;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.y > maxY) maxY = p.y;
-  }
-  return { minX, minY, maxX, maxY };
-});
-
 const nodeTreeBuildTimeMs = nodesRTreeResult.buildTimeMs;
-const buildingTreeBuildTimeMs = buildingsRTreeResult.buildTimeMs;
 const nodesRTree = nodesRTreeResult.tree;
-const buildingsRTree = buildingsRTreeResult.tree;
 
 const buildCoordPath = (
   path: number[],
@@ -374,6 +419,25 @@ const MapGraphCanvas = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
+  const {
+    buildings: rawBuildings,
+    water,
+    buildingsLoaded,
+    waterLoaded,
+  } = useMapGeometry();
+  const processedBuildings = getProcessedBuildings(rawBuildings);
+  const { buildings, buildingsById, buildingsRTree, buildingTreeBuildTimeMs } =
+    processedBuildings;
+  const buildingsRef = useRef(buildings);
+  buildingsRef.current = buildings;
+  const buildingsRTreeRef = useRef(buildingsRTree);
+  buildingsRTreeRef.current = buildingsRTree;
+  const buildingTreeBuildTimeMsRef = useRef(buildingTreeBuildTimeMs);
+  buildingTreeBuildTimeMsRef.current = buildingTreeBuildTimeMs;
+  const waterRef = useRef(water);
+  waterRef.current = water;
+  const mountedBuildingsRef = useRef<readonly Building3D[]>(buildings);
+  const mountedWaterRef = useRef(water);
 
   // 3D 카메라 상태 (렌더 루프에서 직접 갱신 — 드래그/회전/줌 시 React 리렌더 0회)
   const cameraStateRef = useRef<CameraState3D>({
@@ -600,9 +664,9 @@ const MapGraphCanvas = ({
   const targetBuilding = useMemo(
     () =>
       targetBuildingId !== null
-        ? (BUILDINGS_BY_ID.get(targetBuildingId) ?? null)
+        ? (buildingsById.get(targetBuildingId) ?? null)
         : null,
-    [targetBuildingId],
+    [targetBuildingId, buildingsById],
   );
   const navigationPathCoordsRef = useRef<{ x: number; y: number }[]>([]);
 
@@ -803,7 +867,7 @@ const MapGraphCanvas = ({
     if (requestedNodeId === null || isNavigating || isCombat) return;
     const requestedBuilding =
       requestedBuildingId !== null
-        ? (buildings.find((b) => b.id === requestedBuildingId) ?? undefined)
+        ? (buildingsById.get(requestedBuildingId) ?? undefined)
         : undefined;
     setRequestedNodeId(null);
     setRequestedBuildingId(null);
@@ -811,6 +875,7 @@ const MapGraphCanvas = ({
   }, [
     requestedNodeId,
     requestedBuildingId,
+    buildingsById,
     isNavigating,
     isCombat,
     setRequestedNodeId,
@@ -914,7 +979,9 @@ const MapGraphCanvas = ({
     dirLight.position.set(350, 600, 280);
     scene.add(hemiLight, dirLight);
 
-    const waterGroup = buildWaterMesh(water);
+    const initialWater = waterRef.current;
+    mountedWaterRef.current = initialWater;
+    const waterGroup = buildWaterMesh(initialWater);
     scene.add(waterGroup.group);
 
     const districts = buildDistrictsGroup();
@@ -924,7 +991,9 @@ const MapGraphCanvas = ({
     roadsGroup.group.visible = showEdges;
     scene.add(roadsGroup.group);
 
-    const buildingsRes = buildBuildingsResources(buildings);
+    const initialBuildings = buildingsRef.current;
+    mountedBuildingsRef.current = initialBuildings;
+    const buildingsRes = buildBuildingsResources(initialBuildings);
     buildingsRes.group.visible = showBuildingsRef.current;
     scene.add(buildingsRes.group);
 
@@ -1113,7 +1182,7 @@ const MapGraphCanvas = ({
       let noisePulsingActive = false;
       if (!isCombatRef.current) {
         scanPulseActive = scanPulse.update(now);
-        revealPingsActive = buildingsRes.updateRevealPings(now);
+        revealPingsActive = handles.buildings.updateRevealPings(now);
         noisePulsingActive = noiseScheduler.update(
           now,
           navigatingStateRef.current,
@@ -1135,17 +1204,17 @@ const MapGraphCanvas = ({
         const occludedIds = findOccludingBuildingIds(
           { x: camera.position.x, z: camera.position.z },
           combatController.getFocusWorldPoints(),
-          buildingsRTree,
+          buildingsRTreeRef.current,
           currentBuildingId,
         );
         if (!areSetsEqual(lastXRayIdsRef.current, occludedIds)) {
           lastXRayIdsRef.current = occludedIds;
-          buildingsRes.setCombatXRayBuildings(occludedIds);
+          handles.buildings.setCombatXRayBuildings(occludedIds);
         }
       } else {
         if (lastXRayIdsRef.current.size > 0) {
           lastXRayIdsRef.current = new Set();
-          buildingsRes.setCombatXRayBuildings(lastXRayIdsRef.current);
+          handles.buildings.setCombatXRayBuildings(lastXRayIdsRef.current);
         }
         applyCameraStateToPerspectiveCamera(camera, state);
       }
@@ -1203,9 +1272,9 @@ const MapGraphCanvas = ({
       setIsSceneReady(false);
       handlesRef.current = null;
       combatController.dispose();
-      buildingsRes.dispose();
+      handles.buildings.dispose();
       roadsGroup.dispose();
-      waterGroup.dispose();
+      handles.waterGroup.dispose();
       districts.dispose();
       nodesMesh.dispose();
       lockdownWarning.dispose();
@@ -1224,6 +1293,35 @@ const MapGraphCanvas = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 1.55. 비동기 정적 JSON(water, buildings) 로드 완료 시 3D 메시를 지연 교체
+  useEffect(() => {
+    const handles = handlesRef.current;
+    if (!isSceneReady || !handles || !waterLoaded) return;
+    if (mountedWaterRef.current === water) return;
+    handles.scene.remove(handles.waterGroup.group);
+    handles.waterGroup.dispose();
+    const nextWaterGroup = buildWaterMesh(water);
+    handles.scene.add(nextWaterGroup.group);
+    handles.waterGroup = nextWaterGroup;
+    mountedWaterRef.current = water;
+    requestRender();
+  }, [isSceneReady, waterLoaded, water, requestRender]);
+
+  useEffect(() => {
+    const handles = handlesRef.current;
+    if (!isSceneReady || !handles || !buildingsLoaded) return;
+    if (mountedBuildingsRef.current === buildings) return;
+    handles.scene.remove(handles.buildings.group);
+    handles.buildings.dispose();
+    const nextBuildingsRes = buildBuildingsResources(buildings);
+    nextBuildingsRes.group.visible = showBuildingsRef.current;
+    handles.scene.add(nextBuildingsRes.group);
+    handles.buildings = nextBuildingsRes;
+    mountedBuildingsRef.current = buildings;
+    syncBuildingOverlaysRef.current();
+    requestRender();
+  }, [isSceneReady, buildingsLoaded, buildings, requestRender]);
 
   // 1.6. 렌더러 리사이즈 동기화
   useEffect(() => {
@@ -1387,12 +1485,15 @@ const MapGraphCanvas = ({
       if (showBuildingsRef.current && eqScale >= FOG_VISIBLE_MIN_SCALE) {
         const ray = buildScreenRay(clientX, clientY, rect, camera);
         if (ray) {
-          const hitBuilding = raycastBuildingPrism(ray, buildingsRTree, (b) =>
-            isBuildingLockedDown(
-              b,
-              activeRaidTimeRef.current,
-              activeRaidIdRef.current ?? "",
-            ),
+          const hitBuilding = raycastBuildingPrism(
+            ray,
+            buildingsRTreeRef.current,
+            (b) =>
+              isBuildingLockedDown(
+                b,
+                activeRaidTimeRef.current,
+                activeRaidIdRef.current ?? "",
+              ),
           );
           if (hitBuilding) {
             return { type: "building" as const, building: hitBuilding };
@@ -1744,7 +1845,7 @@ const MapGraphCanvas = ({
                   rTreeSearchTimes.length
                 : 0;
             const totalBuildTimeMs =
-              nodeTreeBuildTimeMs + buildingTreeBuildTimeMs;
+              nodeTreeBuildTimeMs + buildingTreeBuildTimeMsRef.current;
 
             console.log(
               `[Three.js 3D + R-Tree Benchmark] Build: ${totalBuildTimeMs.toFixed(3)}ms | Cull: ${avgSearchMs.toFixed(3)}ms | Avg: ${avgFps.toFixed(1)} FPS | Min: ${minFps.toFixed(1)} FPS`,
@@ -1972,16 +2073,24 @@ const MapGraphCanvas = ({
     requestRender,
   ]);
 
-  // 탐사 종료 직전 라이브 카메라 상태를 캡처할 수 있도록 리더 등록
+  // 탐사 종료 직전 라이브 카메라 상태 및 노드 좌표를 캡처할 수 있도록 리더 등록
   useEffect(() => {
     if (outroActive) return;
-    return registerLiveMapCameraReader(() => {
+    const unregisterCamera = registerLiveMapCameraReader(() => {
       const vh = Math.max(
         1,
         dimensionsRef.current.height || containerRef.current?.clientHeight || 1,
       );
       return cameraStateToSnapshot(cameraStateRef.current, vh);
     });
+    const unregisterNodeCoords = registerLiveMapNodeCoordsReader((nodeId) => {
+      const node = nodes[nodeId];
+      return node ? { x: node.x, y: node.y } : null;
+    });
+    return () => {
+      unregisterCamera();
+      unregisterNodeCoords();
+    };
   }, [outroActive]);
 
   // 2.1.5. 탐사 종료 연출: 현재 카메라 상태에서 높은 정북 시점(1.35배율, 18°, yaw = 0°)으로 부드럽게 줌아웃
@@ -2193,7 +2302,7 @@ const MapGraphCanvas = ({
       buildings: res.results,
       searchTimeMs: res.searchTimeMs,
     };
-  }, [visibleBounds]);
+  }, [buildingsRTree, visibleBounds]);
 
   const visibleNodeIndices = visibleNodeData.indices;
   const visibleBuildings = visibleBuildingData.buildings;
@@ -2633,6 +2742,26 @@ const MapGraphCanvas = ({
           setPlayerCoords(initPos);
           playerCoordsRef.current = initPos;
           isInitializedRef.current = true;
+        } else if (buildingsLoaded) {
+          const buildingId = characterData.raw.activeRaid?.currentBuildingId;
+          if (buildingId != null) {
+            const matchedBuilding = buildingsById.get(buildingId);
+            if (
+              matchedBuilding &&
+              matchedBuilding.roadNodeId === serverNodeId
+            ) {
+              const center = getBuildingCenter(matchedBuilding);
+              if (
+                Math.hypot(
+                  playerCoordsRef.current.x - center.x,
+                  playerCoordsRef.current.y - center.y,
+                ) > 0.1
+              ) {
+                setPlayerCoords(center);
+                playerCoordsRef.current = center;
+              }
+            }
+          }
         }
       }
     }
@@ -2642,6 +2771,9 @@ const MapGraphCanvas = ({
     isCombat,
     outroActive,
     currentNodeId,
+    buildings,
+    buildingsById,
+    buildingsLoaded,
     setCurrentNodeId,
     setPlayerCoords,
   ]);
@@ -3171,7 +3303,7 @@ const MapGraphCanvas = ({
               </span>
               <span className={styles.metricValue}>
                 {showBuildings ? visibleBuildings.length : 0} (
-                {showBuildings
+                {showBuildings && buildings.length > 0
                   ? Math.round(
                       (visibleBuildings.length / buildings.length) * 100,
                     )

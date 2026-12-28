@@ -31,6 +31,7 @@ import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import CharacterCollection from "@/components/lobby/CharacterCollection";
 import { LoadoutEditor } from "@/components/lobby/LoadoutEditor";
 import { page } from "@/styles/theme.css";
+import { useStartRaid } from "@/utils/hooks/raidSessionUtils";
 import { useBaseRecovery } from "@/utils/hooks/useBaseRecovery";
 import {
   characterKey,
@@ -45,7 +46,6 @@ import {
 import { type StashItemResponse, useGetStash } from "@/utils/hooks/useGetStash";
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
-import { useRaidSession } from "@/utils/hooks/useRaidSession";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 import { inventoryMutationKey } from "@/utils/inventoryCache";
 import { mergeRecoveredIntoStash } from "@/utils/loadoutDraft";
@@ -113,7 +113,7 @@ function ExpeditionStagingScreen() {
   });
   const stashQuery = useGetStash();
   const rulesQuery = useRaidRules();
-  const { startRaid } = useRaidSession();
+  const startRaid = useStartRaid();
 
   const setNode = useSetAtom(currentNodeIdAtom);
   const setIsCombat = useSetAtom(isCombatAtom);

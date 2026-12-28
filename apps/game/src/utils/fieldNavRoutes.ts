@@ -12,9 +12,8 @@ import {
   getShortestPathTree,
 } from "@/utils/pathfinding";
 import {
-  ALL_BUILDINGS_BY_ID,
   type RecommendedDestination,
-  STATIC_RECOMMENDED_DESTINATIONS,
+  useBuildingDestinationIndex,
 } from "@/utils/recommendedDestinations";
 
 export interface RecommendedDestinationItem extends RecommendedDestination {
@@ -51,6 +50,9 @@ export function useFieldNavDestinations({
   raidId,
   getTree = getShortestPathTree,
 }: UseFieldNavDestinationsParams): FieldNavDestinationsResult {
+  const { allBuildingsById, staticRecommendedDestinations } =
+    useBuildingDestinationIndex();
+
   // 1단계: 현재 노드 기준 단일 출발지 최단 경로 트리만 nodeId에 의존
   const shortestPathTree = useMemo(() => getTree(nodeId), [getTree, nodeId]);
 
@@ -76,7 +78,7 @@ export function useFieldNavDestinations({
         category: "EXTRACTION",
       });
     }
-    for (const staticDest of STATIC_RECOMMENDED_DESTINATIONS) {
+    for (const staticDest of staticRecommendedDestinations) {
       candidates.push(staticDest);
     }
 
@@ -91,14 +93,20 @@ export function useFieldNavDestinations({
         ),
       };
     });
-  }, [shortestPathTree, activeObjectives, extractionNodeIds, startNodeId]);
+  }, [
+    shortestPathTree,
+    activeObjectives,
+    extractionNodeIds,
+    startNodeId,
+    staticRecommendedDestinations,
+  ]);
 
   // 3단계: 봉쇄 필터링, 현재 위치 판정, 피로도 반영 이동 시간 계산 및 정렬
   const recommendedDestinations = useMemo(() => {
     const items: RecommendedDestinationItem[] = [];
     for (const { dest, path, fatigueCost } of candidateRoutes) {
       if (dest.buildingId !== undefined) {
-        const building = ALL_BUILDINGS_BY_ID.get(dest.buildingId);
+        const building = allBuildingsById.get(dest.buildingId);
         if (building && isBuildingLockedDown(building, raidTime, raidId)) {
           continue;
         }
@@ -121,7 +129,15 @@ export function useFieldNavDestinations({
       });
     }
     return items.sort((a, b) => a.travelMinutes - b.travelMinutes);
-  }, [candidateRoutes, nodeId, currentLandmarkId, fatigue, raidTime, raidId]);
+  }, [
+    candidateRoutes,
+    allBuildingsById,
+    nodeId,
+    currentLandmarkId,
+    fatigue,
+    raidTime,
+    raidId,
+  ]);
 
   return { shortestPathTree, recommendedDestinations };
 }
