@@ -3,20 +3,34 @@ import { recipe } from "@vanilla-extract/recipes";
 
 import { fieldWidget, vars } from "@/styles/theme.css";
 
-export const container = style([
-  fieldWidget({ tone: "default" }),
-  {
-    flex: 1,
-    flexDirection: "column",
-    justifyContent: "space-between",
-    gap: "8px",
-    padding: "12px",
-    cursor: "pointer",
-    textAlign: "left",
-    font: "inherit",
-    color: "inherit",
+export const container = recipe({
+  base: [
+    fieldWidget({ tone: "default" }),
+    {
+      flex: 1,
+      flexDirection: "column",
+      justifyContent: "space-between",
+      gap: "8px",
+      padding: "12px",
+      cursor: "pointer",
+      textAlign: "left",
+      font: "inherit",
+      color: "inherit",
+    },
+  ],
+  variants: {
+    combat: {
+      false: {},
+      true: {
+        gap: "6px",
+        padding: "8px 10px",
+      },
+    },
   },
-]);
+  defaultVariants: {
+    combat: false,
+  },
+});
 
 export const headerRow = recipe({
   base: {

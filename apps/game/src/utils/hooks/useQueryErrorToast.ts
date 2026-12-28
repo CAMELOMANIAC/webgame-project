@@ -9,8 +9,11 @@ export function useQueryErrorToast(
   error: unknown,
   options?: {
     key?: string;
+    dedupeKey?: string;
     fallbackMessage?: string;
     onRetry?: () => void;
+    actionLabel?: string;
+    persistent?: boolean;
     enabled?: boolean;
   },
 ) {
@@ -26,18 +29,30 @@ export function useQueryErrorToast(
         : (options?.fallbackMessage ?? "요청을 처리하지 못했습니다.")
       : null;
   const hasRetry = Boolean(options?.onRetry);
-  const key = options?.key;
+  const effectiveKey = options?.dedupeKey ?? options?.key;
+  const actionLabel = options?.actionLabel ?? "다시 시도";
+  const persistent = options?.persistent ?? false;
 
   useEffect(() => {
-    if (!message) return;
+    if (!message) {
+      if (effectiveKey && persistent) {
+        toast.dismissByKey(effectiveKey);
+      }
+      return;
+    }
+    const toastKey = effectiveKey ?? `query-error:${message}`;
     toast.negative(message, {
-      key: key ?? `query-error:${message}`,
-      action: hasRetry
-        ? {
-            label: "다시 불러오기",
-            onClick: () => onRetryRef.current?.(),
-          }
-        : undefined,
+      dedupeKey: toastKey,
+      persistent,
+      actionLabel: hasRetry ? actionLabel : undefined,
+      onAction: hasRetry ? () => onRetryRef.current?.() : undefined,
     });
-  }, [message, key, hasRetry, toast]);
+  }, [message, effectiveKey, hasRetry, actionLabel, persistent, toast]);
+
+  useEffect(() => {
+    if (!effectiveKey || !persistent) return;
+    return () => {
+      toast.dismissByKey(effectiveKey);
+    };
+  }, [effectiveKey, persistent, toast]);
 }

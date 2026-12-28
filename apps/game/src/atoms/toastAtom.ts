@@ -6,6 +6,10 @@ interface ToastBase {
   id: string;
   /** 같은 key가 지정된 토스트는 새로 쌓지 않고 내용을 갱신합니다. */
   key?: string;
+  /** key와 동일하게 중복 누적 방지 및 자동 해제 식별자로 사용됩니다. */
+  dedupeKey?: string;
+  /** true이면 자동 해제 타이머를 건너뛰고 복구 완료·닫기 시까지 유지합니다. */
+  persistent?: boolean;
   durationMs: number;
   createdAt: number;
   exiting?: boolean;

@@ -8,6 +8,7 @@ import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as styles from "@/components/lobby/BaseScreen.css";
 import { CharacterCard } from "@/components/lobby/CharacterCard";
 import { useStartRaid } from "@/utils/hooks/raidSessionUtils";
+import { useBaseRecovery } from "@/utils/hooks/useBaseRecovery";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 
 export const Route = createFileRoute("/base/")({ component: BaseHome });
@@ -17,17 +18,25 @@ function BaseHome() {
   const { data } = useGetCharacter();
   const startRaid = useStartRaid();
   const character = data?.raw;
+  const recovery = useBaseRecovery(character);
+  const isZeroHp = Boolean(
+    character && !character.isRaiding && recovery.hp <= 0,
+  );
   const resolvedPortrait = character
     ? resolveSurvivorPortrait(character)
     : null;
 
   const handleRaidAction = () => {
-    if (!character) return;
+    if (!character || isZeroHp) return;
     if (character.isRaiding) {
       void navigate({ to: "/field", replace: true });
       return;
     }
     void navigate({ to: "/base/staging" });
+  };
+
+  const handleHealAction = () => {
+    void navigate({ to: "/base/stash" });
   };
 
   return (
@@ -36,7 +45,8 @@ function BaseHome() {
         <CharacterCard
           character={character}
           onRaidAction={handleRaidAction}
-          disabled={startRaid.isPending}
+          onHealAction={handleHealAction}
+          disabled={startRaid.isPending || isZeroHp}
           portraitSrc={
             resolvedPortrait?.kind === "image"
               ? resolvedPortrait.src

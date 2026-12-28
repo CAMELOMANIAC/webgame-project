@@ -34,6 +34,7 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
+import { WebGLCanvasErrorBoundary } from "@/components/common/WebGLCanvasErrorBoundary";
 import { FieldBackground } from "@/components/field/FieldBackground";
 import { FieldCombatController } from "@/components/field/FieldCombatController";
 import { FieldHeader } from "@/components/field/FieldHeader";
@@ -52,7 +53,6 @@ import { SlotInteractionProvider } from "@/components/itemSlot/SlotInteractionCo
 import { inheritMotionDiv, page } from "@/styles/theme.css";
 import {
   createFieldDiscardKey,
-  formatFieldDiscardNotice,
   isFieldDiscardConfirmationActive,
 } from "@/utils/fieldConfirmations";
 import { useBattleOccluder } from "@/utils/hooks/useBattleOccluder";
@@ -68,6 +68,7 @@ import {
   resolveInspectedSlotDetails,
   type SlotInspectTarget,
 } from "@/utils/hooks/useSlotInteraction";
+import { useToast } from "@/utils/hooks/useToast";
 import { CONSUMABLE_EQUIP_ERROR_MESSAGE } from "@/utils/loadoutDraft";
 import { triggerMapGeometryPreload } from "@/utils/mapGeometryLoader";
 import { calculatePendingLootMetrics, formatWeight } from "@/utils/pendingLoot";
@@ -312,17 +313,12 @@ function RouteComponent() {
     return defaultLabel;
   };
 
+  const toast = useToast();
   const inspectedItem: InspectedItem | null = (() => {
     if (!inspectedTarget) return null;
     const { baseItem, rawSlotIndex, firstEmptyEquipId, firstEmptyBackpackId } =
       resolveInspectedSlotDetails(inspectedTarget, characterData);
     const actions: ItemDetailAction[] = [];
-    const inlineErrorNotice = modalActionError
-      ? {
-          tone: "negative" as const,
-          text: modalActionError.message,
-        }
-      : undefined;
 
     if (inspectedTarget.source === "combatant") {
       return { ...baseItem, actions: [] };
@@ -341,8 +337,6 @@ function RouteComponent() {
       const itemMetric = metrics.items[0];
       const canFitWeight = itemMetric?.canFitWeight ?? false;
       const deficitWeight = itemMetric?.deficitWeight ?? 0;
-      const itemWeight =
-        itemMetric?.itemWeight ?? liveLoot.weight * liveLoot.quantity;
 
       if (canFitWeight) {
         if (!isCombat && !isNavigating) {
@@ -367,27 +361,31 @@ function RouteComponent() {
                     setInspectedTarget(null);
                   },
                   onError: (error) => {
+                    const message = getLocalizedErrorMessage(
+                      error,
+                      MODAL_ACTION_FALLBACK_ERROR,
+                    );
                     setPendingModalAction(null);
                     setModalActionError({
                       action: "CLAIM_ITEM",
-                      message: getLocalizedErrorMessage(
-                        error,
-                        MODAL_ACTION_FALLBACK_ERROR,
-                      ),
+                      message,
                     });
+                    toast.negative(message);
                   },
                 },
               );
             },
           });
         }
-        return { ...baseItem, notice: inlineErrorNotice, actions };
+        return { ...baseItem, actions };
       }
 
-      const notice = inlineErrorNotice ?? {
-        tone: "negative" as const,
-        text: `적재 한도 초과 (+${formatWeight(deficitWeight)}kg 부족 · 잔여 ${formatWeight(metrics.remainingWeight)}kg / 필요 ${formatWeight(itemWeight)}kg)`,
-      };
+      actions.push({
+        label: `적재 한도 초과 (+${formatWeight(deficitWeight)}kg)`,
+        tone: "default",
+        disabled: true,
+        onClick: () => undefined,
+      });
 
       if (!showBackpack) {
         actions.push({
@@ -400,19 +398,9 @@ function RouteComponent() {
             void navigate({ to: "/field", search: { tab: "backpack" } });
           },
         });
-      } else {
-        actions.push({
-          label: "가방에서 정리",
-          tone: "default",
-          disabled: isModalActionPending,
-          onClick: () => {
-            setModalActionError(null);
-            setInspectedTarget(null);
-          },
-        });
       }
 
-      return { ...baseItem, notice, actions };
+      return { ...baseItem, actions };
     }
 
     if (!isCombat && !isNavigating && characterData) {
@@ -439,19 +427,11 @@ function RouteComponent() {
           discardSource === "equipment"
             ? "DISCARD_EQUIPMENT"
             : "DISCARD_BACKPACK";
-        const notice = inlineErrorNotice ?? {
-          tone: "negative" as const,
-          text: formatFieldDiscardNotice({
-            name: baseItem.name,
-            quantity: baseItem.quantity,
-            weight: baseItem.weight,
-          }),
-        };
         actions.push(
           {
             label: resolveModalActionLabel(
               discardActionType,
-              "폐기 확인",
+              "영구 폐기 확인",
               "폐기 중…",
             ),
             tone: "danger",
@@ -480,14 +460,16 @@ function RouteComponent() {
                     setInspectedTarget(null);
                   },
                   onError: (error) => {
+                    const message = getLocalizedErrorMessage(
+                      error,
+                      MODAL_ACTION_FALLBACK_ERROR,
+                    );
                     setPendingModalAction(null);
                     setModalActionError({
                       action: discardActionType,
-                      message: getLocalizedErrorMessage(
-                        error,
-                        MODAL_ACTION_FALLBACK_ERROR,
-                      ),
+                      message,
                     });
+                    toast.negative(message);
                   },
                 },
               );
@@ -508,12 +490,12 @@ function RouteComponent() {
             },
           },
         );
-        return { ...baseItem, notice, actions };
+        return { ...baseItem, actions };
       }
 
       if (inspectedTarget.source === "equipment") {
         actions.push({
-          label: "가방으로 해제",
+          label: firstEmptyBackpackId ? "가방으로 해제" : "가방 가득 참",
           disabled: isModalActionPending || !firstEmptyBackpackId,
           onClick: () => {
             if (isModalActionPending) return;
@@ -574,14 +556,16 @@ function RouteComponent() {
                     setInspectedTarget(null);
                   },
                   onError: (error) => {
+                    const message = getLocalizedErrorMessage(
+                      error,
+                      MODAL_ACTION_FALLBACK_ERROR,
+                    );
                     setPendingModalAction(null);
                     setModalActionError({
                       action: "USE_CONSUMABLE",
-                      message: getLocalizedErrorMessage(
-                        error,
-                        MODAL_ACTION_FALLBACK_ERROR,
-                      ),
+                      message,
                     });
+                    toast.negative(message);
                   },
                 },
               );
@@ -589,7 +573,7 @@ function RouteComponent() {
           });
         } else if (!isConsumable) {
           actions.push({
-            label: "장착",
+            label: firstEmptyEquipId ? "장착" : "장비 슬롯 가득 참",
             tone: "primary",
             disabled: isModalActionPending || !firstEmptyEquipId,
             onClick: () => {
@@ -620,7 +604,7 @@ function RouteComponent() {
       }
     }
 
-    return { ...baseItem, notice: inlineErrorNotice, actions };
+    return { ...baseItem, actions };
   })();
 
   const handleInspectSlot = useCallback((target: SlotInspectTarget) => {
@@ -650,7 +634,7 @@ function RouteComponent() {
         showBackpack
           ? { paddingBottom: 0 }
           : isCombat
-            ? { paddingBottom: 12 }
+            ? { paddingBottom: 8 }
             : undefined
       }
     >
@@ -659,11 +643,13 @@ function RouteComponent() {
         navigation={navigateRaid}
         triggerCombat={triggerCombat}
       />
-      <FieldBackground
-        isCombat={isCombat}
-        navigateRaid={navigateRaid}
-        triggerCombat={triggerCombat}
-      />
+      <WebGLCanvasErrorBoundary variant="map">
+        <FieldBackground
+          isCombat={isCombat}
+          navigateRaid={navigateRaid}
+          triggerCombat={triggerCombat}
+        />
+      </WebGLCanvasErrorBoundary>
       <AnimatePresence initial={false}>
         {showBackpack && (
           <motion.div

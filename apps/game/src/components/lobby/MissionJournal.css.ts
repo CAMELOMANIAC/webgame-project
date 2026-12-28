@@ -56,31 +56,32 @@ export const unreadCountBadge = style({
   marginBottom: "6px",
 });
 
-export const pendingBanner = style({
-  display: "flex",
+export const pendingBadge = style({
+  display: "inline-flex",
   alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  marginBottom: "16px",
-  padding: "10px 14px",
-  borderRadius: vars.radius.control,
+  minHeight: vars.minTargetSize,
+  marginLeft: "auto",
+  marginBottom: "6px",
+  padding: "2px 8px",
+  borderRadius: vars.radius.badge,
   background: vars.color.negativeBg,
   border: `1px solid ${vars.border.negative}`,
   color: vars.color.negative,
-  fontSize: "12px",
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
   fontWeight: 600,
   textDecoration: "none",
+  whiteSpace: "nowrap",
   transition: "border-color 0.12s ease",
   selectors: {
     "&:hover": {
       borderColor: vars.text.primary,
     },
+    "&:focus-visible": {
+      outline: `2px solid ${vars.text.primary}`,
+      outlineOffset: "2px",
+    },
   },
-});
-
-export const pendingBannerAction = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
 });
 
 export const toolbar = style({

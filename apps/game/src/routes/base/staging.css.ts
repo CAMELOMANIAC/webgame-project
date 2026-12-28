@@ -374,3 +374,333 @@ export const entryMinimapMarker = recipe({
     selected: false,
   },
 });
+
+export const entryMinimapQuestNode = style({
+  fill: vars.color.positive,
+  stroke: vars.surface.base,
+  strokeWidth: 2,
+});
+
+export const entryMinimapQuestChip = style([
+  entryMinimapChip,
+  {
+    color: vars.color.positive,
+    backgroundColor: vars.surface.mid,
+    border: `1px solid ${vars.border.positive}`,
+    pointerEvents: "none",
+    zIndex: 2,
+  },
+]);
+
+export const entryBadges = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  flexShrink: 0,
+});
+
+export const entryQuestBadge = style({
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 700,
+  padding: "2px 6px",
+  borderRadius: vars.radius.badge,
+  color: vars.color.positive,
+  backgroundColor: vars.color.positiveBg,
+  border: `1px solid ${vars.border.positive}`,
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const entryQuestList = style({
+  width: "100%",
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+  paddingTop: "6px",
+  marginTop: "2px",
+  borderTop: `1px solid ${vars.border.subtle}`,
+});
+
+export const entryQuestItem = style({
+  display: "flex",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: "8px",
+  fontSize: vars.fontSize.ui,
+  lineHeight: 1.4,
+  color: vars.color.positive,
+});
+
+export const entryQuestTitle = style({
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  fontWeight: 600,
+});
+
+export const entryQuestTime = style({
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+  color: vars.color.positive,
+  flexShrink: 0,
+});
+
+export const vitalsPanel = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "1px",
+  backgroundColor: vars.border.grid,
+  border: `1px solid ${vars.border.subtle}`,
+  borderRadius: vars.radius.control,
+  overflow: "hidden",
+});
+
+export const vitalsGrid = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: "1px",
+  backgroundColor: vars.border.grid,
+});
+
+export const vitalCell = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "3px",
+  padding: "10px 12px",
+  backgroundColor: vars.surface.mid,
+  minWidth: 0,
+});
+
+export const vitalLabel = style({
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 600,
+  color: vars.text.muted,
+  letterSpacing: "0.04em",
+});
+
+export const vitalValue = recipe({
+  base: {
+    fontFamily: vars.font.mono,
+    fontSize: vars.fontSize.subhead,
+    fontWeight: 700,
+    fontVariantNumeric: "tabular-nums",
+    letterSpacing: "-0.01em",
+  },
+  variants: {
+    tone: {
+      default: { color: vars.text.primary },
+      positive: { color: vars.color.positive },
+      negative: { color: vars.color.negative },
+    },
+  },
+  defaultVariants: {
+    tone: "default",
+  },
+});
+
+export const vitalBuffRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  padding: "8px 12px",
+  backgroundColor: vars.surface.low,
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  color: vars.color.positive,
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const readinessDialog = style({
+  margin: "auto",
+  padding: 0,
+  width: "min(380px, calc(100vw - 32px))",
+  maxHeight: "calc(100dvh - 32px)",
+  border: `1px solid ${vars.border.negative}`,
+  borderRadius: vars.radius.panel,
+  backgroundColor: vars.surface.mid,
+  color: vars.text.primary,
+  boxShadow: "0 20px 48px rgba(0, 0, 0, 0.72)",
+  selectors: {
+    "&[open]": {
+      display: "flex",
+      flexDirection: "column",
+    },
+    "&:modal": {
+      overscrollBehavior: "contain",
+    },
+    "&::backdrop": {
+      backgroundColor: "rgba(9, 9, 11, 0.82)",
+      overflow: "hidden",
+      overscrollBehavior: "contain",
+    },
+  },
+});
+
+export const readinessContent = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "14px",
+  padding: "16px",
+  overflowY: "auto",
+});
+
+export const readinessHeader = style({
+  display: "flex",
+  alignItems: "flex-start",
+  justifyContent: "space-between",
+  gap: "10px",
+});
+
+export const readinessTitleGroup = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+  minWidth: 0,
+});
+
+export const readinessBadge = style({
+  alignSelf: "flex-start",
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 700,
+  letterSpacing: "0.04em",
+  padding: "2px 6px",
+  borderRadius: vars.radius.badge,
+  color: vars.color.negative,
+  backgroundColor: vars.color.negativeBg,
+  border: `1px solid ${vars.border.negative}`,
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const readinessTitle = style({
+  margin: 0,
+  fontSize: vars.fontSize.title,
+  fontWeight: 700,
+  letterSpacing: "-0.02em",
+  color: vars.text.primary,
+});
+
+export const readinessCloseBtn = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "28px",
+  height: "28px",
+  padding: 0,
+  border: `1px solid ${vars.border.strong}`,
+  borderRadius: vars.radius.control,
+  backgroundColor: vars.surface.low,
+  color: vars.text.secondary,
+  fontSize: "14px",
+  cursor: "pointer",
+  flexShrink: 0,
+  selectors: {
+    "&:hover": {
+      borderColor: vars.text.primary,
+      color: vars.text.primary,
+    },
+  },
+});
+
+export const readinessList = style({
+  listStyle: "none",
+  margin: 0,
+  padding: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "1px",
+  backgroundColor: vars.border.grid,
+  border: `1px solid ${vars.border.negative}`,
+  borderRadius: vars.radius.control,
+  overflow: "hidden",
+});
+
+export const readinessItem = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "10px",
+  padding: "10px 12px",
+  backgroundColor: vars.surface.low,
+});
+
+export const readinessItemBody = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "2px",
+  minWidth: 0,
+});
+
+export const readinessItemLabel = style({
+  fontSize: vars.fontSize.body,
+  fontWeight: 600,
+  color: vars.color.negative,
+});
+
+export const readinessItemDetail = style({
+  fontSize: vars.fontSize.ui,
+  color: vars.text.secondary,
+  lineHeight: 1.4,
+});
+
+export const readinessTelemetry = style({
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 700,
+  fontVariantNumeric: "tabular-nums",
+  color: vars.color.negative,
+  whiteSpace: "nowrap",
+  flexShrink: 0,
+});
+
+export const readinessActions = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+});
+
+export const readinessBackBtn = style({
+  width: "100%",
+  minHeight: "42px",
+  padding: "0 14px",
+  border: 0,
+  borderRadius: vars.radius.control,
+  backgroundColor: vars.color.ctaBg,
+  color: vars.color.ctaFg,
+  fontSize: vars.fontSize.body,
+  fontWeight: 700,
+  cursor: "pointer",
+  selectors: {
+    "&:hover": {
+      backgroundColor: vars.color.ctaHover,
+    },
+  },
+});
+
+export const readinessOverrideBtn = style({
+  width: "100%",
+  minHeight: "40px",
+  padding: "0 14px",
+  border: `1px solid ${vars.border.negative}`,
+  borderRadius: vars.radius.control,
+  backgroundColor: vars.color.negativeBg,
+  color: vars.color.negative,
+  fontSize: vars.fontSize.body,
+  fontWeight: 700,
+  cursor: "pointer",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: vars.color.negative,
+      backgroundColor: vars.surface.high,
+    },
+    "&:disabled": {
+      opacity: 0.5,
+      cursor: "not-allowed",
+    },
+  },
+});

@@ -103,6 +103,17 @@ export const message = recipe({
       negative: { color: vars.color.negative },
       neutral: { color: vars.text.secondary },
     },
+    singleLine: {
+      true: {
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+      },
+      false: {},
+    },
+  },
+  defaultVariants: {
+    singleLine: false,
   },
 });
 
@@ -169,12 +180,15 @@ export const speaker = style({
 
 export const actionButton = style({
   flexShrink: 0,
+  minHeight: vars.minTargetSize,
   padding: "4px 8px",
   borderRadius: vars.radius.badge,
   border: `1px solid ${vars.border.strong}`,
-  backgroundColor: "transparent",
+  backgroundColor: vars.surface.low,
   color: vars.text.primary,
   fontSize: "12px",
+  fontWeight: 500,
+  whiteSpace: "nowrap",
   cursor: "pointer",
   selectors: {
     "&:hover": { borderColor: vars.text.primary },
