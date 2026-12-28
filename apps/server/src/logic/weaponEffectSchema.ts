@@ -129,14 +129,33 @@ export const SimulationWeaponEffectSchema = BaseWeaponEffectSchema.extend({
     .optional(),
   reactive: z
     .object({
-      on: z.enum(["ADJACENT_USE", "ALLY_CRIT", "SHIELD_BREAK", "SUMMON_DEATH"]),
+      on: z.enum([
+        "ADJACENT_USE",
+        "EQUIPPED_USE",
+        "ALLY_CRIT",
+        "SHIELD_BREAK",
+        "SUMMON_DEATH",
+        "STATUS_APPLY",
+      ]),
       every: z.number().int().positive().optional(),
+      triggerTag: WeaponTagSchema.optional(),
+      triggerTags: z.array(WeaponTagSchema).optional(),
+      triggerStatuses: z.array(StatusIdSchema).optional(),
       damage: z.number().int().nonnegative().optional(),
       hasteTarget: SynergyTargetRuleSchema.optional(),
+      targetTag: WeaponTagSchema.optional(),
       hasteTicks: z.number().int().nonnegative().optional(),
       selfHasteTicks: z.number().int().nonnegative().optional(),
       staminaRestore: z.number().int().nonnegative().optional(),
       shieldGain: z.number().int().nonnegative().optional(),
+      healAmount: z.number().int().nonnegative().optional(),
+      applyStatus: z
+        .object({
+          status: StatusIdSchema,
+          stacks: z.number().int().positive(),
+        })
+        .optional(),
+      grantModifier: SlotModifierSchema.optional(),
     })
     .optional(),
   perTag: z

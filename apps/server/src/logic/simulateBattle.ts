@@ -42,6 +42,7 @@ interface SimWeapon extends WeaponData {
   isTriggered: boolean;
   activationCount: number;
   reactiveCounter: number;
+  reactiveProcsThisTick: number;
   pendingDamageBonus: number;
   pendingCritBonus: number;
   pendingShieldBonus: number;
@@ -94,6 +95,7 @@ interface SimCombatant extends Omit<BattleCombatant, "weapons"> {
   weapons: Array<SimWeapon | null>;
   equippedSlotCount: number;
   geneCritChanceBonus?: number;
+  geneSummonAliveMeleeBonus?: number;
   isSummon?: boolean;
   summonerId?: string;
   summonMasterId?: string;
@@ -238,9 +240,13 @@ function canUseEffect(
     !effect.target &&
     !effect.staminaRestore &&
     !effect.perTag;
-  if (isPureHeal) {
-    const threshold = effect.hpThreshold ?? 1;
-    return actor.hp > 0 && actor.hp < actor.maxHp * threshold;
+  if (weapon.damage <= 0 && (effect?.hpThreshold !== undefined || isPureHeal)) {
+    const threshold = effect?.hpThreshold ?? 1;
+    const meetsThreshold =
+      threshold < 1
+        ? actor.hp <= actor.maxHp * threshold
+        : actor.hp < actor.maxHp;
+    return actor.hp > 0 && meetsThreshold;
   }
   return true;
 }
@@ -387,7 +393,11 @@ export function simulateBattle(
 
   const simPlayers: SimCombatant[] = players.map((player) => {
     const buff = (player.fatigue ?? 1) > 0 ? player.activeFoodBuff : null;
-    const genePassives = aggregateGenePassives(player.geneIds);
+    const genePassives = aggregateGenePassives(player.geneIds, {
+      equippedWeapons: player.weapons,
+      weight: player.weight,
+      maxWeight: player.maxWeight,
+    });
     const maxHpBonus = buff?.maxHpBonus ?? 0;
     const maxHp = player.maxHp + maxHpBonus;
     const hp = Math.min(maxHp, player.hp + maxHpBonus);
@@ -451,11 +461,15 @@ export function simulateBattle(
         cooldownTicks,
         tags,
         effect,
-        currentCooldown: 0,
+        currentCooldown: Math.max(
+          0,
+          Math.floor(weapon.initialCooldownTicks ?? 0),
+        ),
         castingTicksRemaining: 0,
         isTriggered: false,
         activationCount: 0,
         reactiveCounter: 0,
+        reactiveProcsThisTick: 0,
         pendingDamageBonus: 0,
         pendingCritBonus: 0,
         pendingShieldBonus: 0,
@@ -475,6 +489,7 @@ export function simulateBattle(
       shield: genePassives.startingShield,
       statuses: {},
       geneCritChanceBonus: genePassives.critChanceBonus,
+      geneSummonAliveMeleeBonus: genePassives.summonAliveMeleeBonus,
       weapons: [...equippedWeapons, ...geneActiveWeapons],
       equippedSlotCount: equippedWeapons.length,
       currentWeaponIndex: player.currentWeaponIndex ?? 0,
@@ -502,6 +517,12 @@ export function simulateBattle(
     let inActionPhase = false;
     let reactiveDepth = 0;
     const MAX_REACTIVE_DEPTH = 3;
+    const MAX_REACTIVE_PROCS_PER_TICK = 2;
+    for (const unit of simPlayers) {
+      for (const w of unit.weapons) {
+        if (w) w.reactiveProcsThisTick = 0;
+      }
+    }
     const sustainMultiplier =
       currentTick < 30 ? 1 : Math.max(0, 1 - (currentTick - 30) * 0.04);
     const emit = (event: BattleEvent) => events.push(event);
@@ -598,6 +619,7 @@ export function simulateBattle(
       stacks: number,
       sourceId?: string,
       weaponIndex?: number,
+      fromReactive = false,
     ) => {
       if (stacks <= 0 || target.hp <= 0) return;
       const totalStacks = (target.statuses[status] ?? 0) + stacks;
@@ -613,6 +635,21 @@ export function simulateBattle(
         ...(weaponIndex !== undefined ? { weaponIndex } : {}),
         timestamp: currentTick,
       });
+      if (!fromReactive && sourceId) {
+        const source = simPlayers.find(
+          (p) => p.id === sourceId && p.teamId !== target.teamId,
+        );
+        if (source) {
+          const sourceWeapon =
+            weaponIndex !== undefined ? source.weapons[weaponIndex] : undefined;
+          dispatchReactive(source, "STATUS_APPLY", {
+            sourceSlotIndex: weaponIndex,
+            sourceTags: sourceWeapon ? getWeaponTags(sourceWeapon) : undefined,
+            status,
+            target,
+          });
+        }
+      }
     };
 
     const applyDirectDamage = (
@@ -682,11 +719,20 @@ export function simulateBattle(
     const dispatchReactive = (
       owner: SimCombatant,
       trigger: ReactiveTriggerEvent,
-      context?: { sourceSlotIndex?: number; attacker?: SimCombatant },
+      context?: {
+        sourceSlotIndex?: number;
+        sourceTags?: WeaponTag[];
+        status?: StatusId;
+        target?: SimCombatant;
+        attacker?: SimCombatant;
+      },
     ) => {
       const allowZeroHp =
         inActionPhase &&
-        (trigger === "ADJACENT_USE" || trigger === "ALLY_CRIT");
+        (trigger === "ADJACENT_USE" ||
+          trigger === "EQUIPPED_USE" ||
+          trigger === "ALLY_CRIT" ||
+          trigger === "STATUS_APPLY");
       if (
         (!allowZeroHp && owner.hp <= 0) ||
         (!inActionPhase && aliveTeams(simPlayers).size <= 1) ||
@@ -704,6 +750,7 @@ export function simulateBattle(
         const w = owner.weapons[idx];
         const reactive = w?.effect?.reactive;
         if (!w || !reactive || reactive.on !== trigger) continue;
+        if (w.reactiveProcsThisTick >= MAX_REACTIVE_PROCS_PER_TICK) continue;
         if (trigger === "ADJACENT_USE") {
           if (
             context?.sourceSlotIndex === undefined ||
@@ -718,10 +765,30 @@ export function simulateBattle(
             continue;
           }
         }
+        if (reactive.triggerTag) {
+          if (!(context?.sourceTags ?? []).includes(reactive.triggerTag)) {
+            continue;
+          }
+        }
+        if (reactive.triggerTags && reactive.triggerTags.length > 0) {
+          const tags = context?.sourceTags ?? [];
+          if (!reactive.triggerTags.some((t) => tags.includes(t))) {
+            continue;
+          }
+        }
+        if (reactive.triggerStatuses && reactive.triggerStatuses.length > 0) {
+          if (
+            !context?.status ||
+            !reactive.triggerStatuses.includes(context.status)
+          ) {
+            continue;
+          }
+        }
         w.reactiveCounter += 1;
         const every = reactive.every ?? 1;
         if (w.reactiveCounter % every !== 0) continue;
 
+        w.reactiveProcsThisTick += 1;
         reactiveDepth += 1;
         try {
           emit({
@@ -763,28 +830,58 @@ export function simulateBattle(
             }
           }
           if (
+            reactive.healAmount &&
+            reactive.healAmount > 0 &&
+            owner.hp > 0 &&
+            owner.hp < owner.maxHp
+          ) {
+            const healGain = Math.floor(
+              reactive.healAmount * sustainMultiplier,
+            );
+            if (healGain > 0) {
+              const beforeHp = owner.hp;
+              owner.hp = Math.min(owner.maxHp, owner.hp + healGain);
+              emit({
+                id: generateId(),
+                type: "HEAL",
+                targetId: owner.id,
+                amount: owner.hp - beforeHp,
+                remainingHp: owner.hp,
+                timestamp: currentTick,
+              });
+            }
+          }
+          if (
             reactive.hasteTarget &&
-            reactive.hasteTicks &&
-            reactive.hasteTicks > 0
+            ((reactive.hasteTicks && reactive.hasteTicks > 0) ||
+              reactive.grantModifier)
           ) {
             const targets = resolveSynergyTargets(
               owner.weapons,
               idx,
               reactive.hasteTarget,
-              undefined,
+              reactive.targetTag,
               owner.equippedSlotCount,
             );
             for (const targetIdx of targets) {
               const targetWeapon = owner.weapons[targetIdx];
               if (!targetWeapon) continue;
-              targetWeapon.currentCooldown = Math.max(
-                0,
-                targetWeapon.currentCooldown - reactive.hasteTicks,
-              );
-              if (targetWeapon.castingTicksRemaining > 0) {
-                targetWeapon.castingTicksRemaining = Math.max(
-                  1,
-                  targetWeapon.castingTicksRemaining - reactive.hasteTicks,
+              if (reactive.hasteTicks && reactive.hasteTicks > 0) {
+                targetWeapon.currentCooldown = Math.max(
+                  0,
+                  targetWeapon.currentCooldown - reactive.hasteTicks,
+                );
+                if (targetWeapon.castingTicksRemaining > 0) {
+                  targetWeapon.castingTicksRemaining = Math.max(
+                    1,
+                    targetWeapon.castingTicksRemaining - reactive.hasteTicks,
+                  );
+                }
+              }
+              if (reactive.grantModifier) {
+                upsertSlotModifier(
+                  targetWeapon.pendingModifiers,
+                  reactive.grantModifier,
                 );
               }
             }
@@ -795,7 +892,12 @@ export function simulateBattle(
                 actorId: owner.id,
                 sourceSlotIndex: idx,
                 targetSlotIndices: targets,
-                hasteTicks: reactive.hasteTicks,
+                ...(reactive.hasteTicks
+                  ? { hasteTicks: reactive.hasteTicks }
+                  : {}),
+                ...(reactive.grantModifier
+                  ? { modifier: reactive.grantModifier }
+                  : {}),
                 timestamp: currentTick,
               });
             }
@@ -820,6 +922,28 @@ export function simulateBattle(
                 attacker: owner,
                 deferDeath: inActionPhase,
               });
+            }
+          }
+          if (reactive.applyStatus) {
+            const statusTarget =
+              context?.target &&
+              context.target.hp > 0 &&
+              context.target.teamId !== owner.teamId
+                ? context.target
+                : context?.attacker &&
+                    context.attacker.hp > 0 &&
+                    context.attacker.teamId !== owner.teamId
+                  ? context.attacker
+                  : findTarget(owner, w, simPlayers, random);
+            if (statusTarget) {
+              applyStatus(
+                statusTarget,
+                reactive.applyStatus.status,
+                reactive.applyStatus.stacks,
+                owner.id,
+                idx,
+                true,
+              );
             }
           }
         } finally {
@@ -878,11 +1002,16 @@ export function simulateBattle(
         });
       }
 
+      const healThreshold = eff?.hpThreshold ?? 1;
+      const meetsHealThreshold =
+        healThreshold < 1
+          ? actor.hp <= actor.maxHp * healThreshold
+          : actor.hp < actor.maxHp;
       const canHeal =
         eff?.type === "HEAL" &&
         eff.amount !== undefined &&
         eff.amount > 0 &&
-        actor.hp < actor.maxHp * (eff.hpThreshold ?? 1);
+        meetsHealThreshold;
       const healPower = Math.floor(
         ((canHeal ? (eff.amount ?? 0) : 0) + perTagHeal) * sustainMultiplier,
       );
@@ -945,6 +1074,7 @@ export function simulateBattle(
         if (isCritical) {
           dispatchReactive(actor, "ALLY_CRIT", {
             sourceSlotIndex: weaponIndex,
+            sourceTags: getWeaponTags(weapon),
           });
         }
       };
@@ -991,8 +1121,17 @@ export function simulateBattle(
             }
           }
 
+          const summonAliveMeleeBonus =
+            (actor.geneSummonAliveMeleeBonus ?? 0) > 0 &&
+            getWeaponTags(weapon).includes("MELEE") &&
+            getActiveSummonsBySummoner(simPlayers, actor.id).length > 0
+              ? (actor.geneSummonAliveMeleeBonus ?? 0)
+              : 0;
           const totalDamage =
-            baseDamage + pendingDamageBonus + interruptBonusDamage;
+            baseDamage +
+            pendingDamageBonus +
+            interruptBonusDamage +
+            summonAliveMeleeBonus;
           const foodCritBonus =
             (actor.fatigue ?? 1) > 0
               ? (actor.activeFoodBuff?.critChanceBonus ?? 0)
@@ -1240,6 +1379,7 @@ export function simulateBattle(
               isTriggered: false,
               activationCount: 0,
               reactiveCounter: 0,
+              reactiveProcsThisTick: 0,
               pendingDamageBonus: 0,
               pendingCritBonus: 0,
               pendingShieldBonus: 0,
@@ -1336,9 +1476,15 @@ export function simulateBattle(
       });
 
       if (weaponIndex < actor.equippedSlotCount) {
+        const sourceTags = getWeaponTags(weapon);
         queuedOffenseActions.push(() => {
           dispatchReactive(actor, "ADJACENT_USE", {
             sourceSlotIndex: weaponIndex,
+            sourceTags,
+          });
+          dispatchReactive(actor, "EQUIPPED_USE", {
+            sourceSlotIndex: weaponIndex,
+            sourceTags,
           });
         });
       }
