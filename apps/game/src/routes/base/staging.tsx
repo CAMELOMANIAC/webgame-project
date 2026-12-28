@@ -17,7 +17,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import { battleLogAtom } from "@/atoms/globalAtom";
+import { clearCombatPlaybackStateAtom } from "@/atoms/combatProjectionAtom";
 import {
   currentNodeIdAtom,
   isCombatAtom,
@@ -120,7 +120,7 @@ function ExpeditionStagingScreen() {
   const setTarget = useSetAtom(targetNodeIdAtom);
   const setPath = useSetAtom(shortestPathAtom);
   const setCoords = useSetAtom(playerCoordsAtom);
-  const setBattleLog = useSetAtom(battleLogAtom);
+  const clearCombatPlaybackState = useSetAtom(clearCombatPlaybackStateAtom);
 
   const serverCharacterData = characterQuery.data;
   const draftKey = [
@@ -205,7 +205,7 @@ function ExpeditionStagingScreen() {
           setTarget(null);
           setPath([]);
           setCoords(null);
-          setBattleLog(null);
+          clearCombatPlaybackState();
           void navigate({ to: "/field", replace: true });
         },
       },

@@ -4,13 +4,7 @@ import { getDefaultStore, useAtom, useAtomValue } from "jotai";
 import type { ReactNode } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import {
-  battleLogAtom,
-  currentTimeAtom,
-  displayEventsAtom,
-  flattenedTimelineAtom,
-  processedEventsAtom,
-} from "@/atoms/globalAtom";
+import { clearCombatPlaybackStateAtom } from "@/atoms/combatProjectionAtom";
 import {
   activeDragIdAtom,
   currentNodeIdAtom,
@@ -72,11 +66,7 @@ export default function DevelopmentAccountGate({
     store.set(playerCoordsAtom, null);
     store.set(isInventoryDirtyAtom, false);
     store.set(activeDragIdAtom, null);
-    store.set(battleLogAtom, null);
-    store.set(currentTimeAtom, 0);
-    store.set(flattenedTimelineAtom, []);
-    store.set(displayEventsAtom, []);
-    store.set(processedEventsAtom, []);
+    store.set(clearCombatPlaybackStateAtom);
     setUserId(nextUserId);
     await navigate({ to: nextUserId ? "/base" : "/" });
   };
