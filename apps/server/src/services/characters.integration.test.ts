@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { CENTRAL_EXTRACTION_NODE_ID } from "@webgame/types";
 import { and, eq } from "drizzle-orm";
 import { buildApp } from "../app";
-import {
-  characters,
-  characterWeapons,
-  raidSessions,
-  users,
-} from "../db";
+import { characters, characterWeapons, raidSessions, users } from "../db";
 import { integrationFixture } from "../testing/integrationFixture";
 import { recruitDevelopmentCharacter, selectCharacter } from "./characters";
 import { moveStashItem } from "./inventory";
@@ -72,6 +68,10 @@ test("실제 DB: 같은 변주의 두 개체는 체력과 장비·탐사 상태�
       }),
     /during a raid/,
   );
+  await db
+    .update(raidSessions)
+    .set({ currentNodeId: CENTRAL_EXTRACTION_NODE_ID })
+    .where(eq(raidSessions.id, raid.id));
   await extractRaid(db, user.id, twin.id, {
     raidId: raid.id,
     expectedVersion: raid.version,
@@ -87,15 +87,7 @@ test("실제 DB: 같은 변주의 두 개체는 체력과 장비·탐사 상태�
 
 test("실제 DB: 캐릭터 선택·추가와 다른 사용자 조회를 API에서 검증한다", async (t) => {
   const { db, user, character } = await integrationFixture(t);
-  const [other] = await db
-    .insert(users)
-    .values({
-      email: `${randomUUID()}@example.test`,
-      nickname: "Other",
-    })
-    .returning();
-  if (!other) throw new Error("Failed to create other user");
-  t.after(() => db.delete(users).where(eq(users.id, other.id)));
+  const { user: other } = await integrationFixture(t);
   const app = buildApp({ database: db, logger: false });
   t.after(() => app.close());
   const headers = { "x-dev-user-id": user.id };
@@ -137,11 +129,7 @@ test("실제 DB: 캐릭터 선택·추가와 다른 사용자 조회를 API에�
 
 test("실제 DB: 개체 선택과 다른 개체 배치가 경쟁해도 선택·활성 탐사가 일치한다", async (t) => {
   const { db, user, character } = await integrationFixture(t);
-  const twin = await recruitDevelopmentCharacter(
-    db,
-    user.id,
-    "dev-survivor-beta",
-  );
+  const twin = await recruitDevelopmentCharacter(db, user.id, "haerin-origin");
   await selectCharacter(db, user.id, character.id);
   const results = await Promise.allSettled([
     startRaid(db, user.id, character.id),

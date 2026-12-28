@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { CENTRAL_EXTRACTION_NODE_ID } from "@webgame/types";
 
 import { and, eq } from "drizzle-orm";
 
@@ -8,6 +9,7 @@ import {
   characters,
   characterWeapons,
   questProgresses,
+  raidSessions,
   stashItems,
   weaponMasters,
 } from "../db";
@@ -26,7 +28,11 @@ import { finishMissionRaid, recoverMissionRecord } from "./questDialogue";
 import { extractRaid, navigateRaid, startRaid } from "./raid";
 
 function command(raid: { id: string; version: number }) {
-  return { raidId: raid.id, expectedVersion: raid.version, requestId: randomUUID() };
+  return {
+    raidId: raid.id,
+    expectedVersion: raid.version,
+    requestId: randomUUID(),
+  };
 }
 
 async function stashQuantity(
@@ -35,7 +41,10 @@ async function stashQuantity(
   itemId: string,
 ) {
   const rows = await db.query.stashItems.findMany({
-    where: and(eq(stashItems.userId, userId), eq(stashItems.weaponMasterId, itemId)),
+    where: and(
+      eq(stashItems.userId, userId),
+      eq(stashItems.weaponMasterId, itemId),
+    ),
   });
   return rows.reduce((sum, row) => sum + row.quantity, 0);
 }
@@ -50,7 +59,8 @@ async function acceptThroughDialogue(
   for (let step = 0; step < 10 && view.status === "OFFERED"; step++) {
     if (view.pending.kind !== "CHOICE") break;
     const choices = view.pending.choices.filter((choice) => choice.enabled);
-    const choice = choices.find((item) => item.label.includes("수락")) ?? choices.at(-1)!;
+    const choice =
+      choices.find((item) => item.label.includes("수락")) ?? choices.at(-1)!;
     const result = await advanceQuestDialogue(db, userId, questId, {
       requestId: randomUUID(),
       expectedSeq: view.seq,
@@ -62,10 +72,18 @@ async function acceptThroughDialogue(
   return view;
 }
 
-async function strongCharacter(fixture: Awaited<ReturnType<typeof integrationFixture>>) {
+async function strongCharacter(
+  fixture: Awaited<ReturnType<typeof integrationFixture>>,
+) {
   const { db, character, weapon } = fixture;
-  await db.update(characters).set({ hp: 1000, maxHp: 1000 }).where(eq(characters.id, character.id));
-  await db.update(weaponMasters).set({ damage: 10000 }).where(eq(weaponMasters.id, weapon.id));
+  await db
+    .update(characters)
+    .set({ hp: 1000, maxHp: 1000 })
+    .where(eq(characters.id, character.id));
+  await db
+    .update(weaponMasters)
+    .set({ damage: 10000 })
+    .where(eq(weaponMasters.id, weapon.id));
   await db.insert(characterWeapons).values({
     characterId: character.id,
     weaponMasterId: weapon.id,
@@ -84,18 +102,29 @@ test("실제 DB: 대화 진행은 같은 요청 재시도·중복 클릭·오래
   const asked = await advanceQuestDialogue(db, user.id, firstMission.id, {
     requestId: randomUUID(),
     expectedSeq: opened.seq,
-    choiceId: opened.pending.kind === "CHOICE" ? opened.pending.choices[0]!.id : "",
+    choiceId:
+      opened.pending.kind === "CHOICE" ? opened.pending.choices[0]!.id : "",
   });
   assert.ok(asked.ok);
   assert.equal(asked.dialogue.status, "OFFERED");
-  assert.equal(asked.dialogue.transcript.filter((entry) => entry.speaker.kind === "PLAYER").length, 1);
+  assert.equal(
+    asked.dialogue.transcript.filter((entry) => entry.speaker.kind === "PLAYER")
+      .length,
+    1,
+  );
   const acceptChoice =
     asked.dialogue.pending.kind === "CHOICE"
-      ? asked.dialogue.pending.choices.find((choice) => choice.label.includes("수락"))
+      ? asked.dialogue.pending.choices.find((choice) =>
+          choice.label.includes("수락"),
+        )
       : undefined;
   assert.ok(acceptChoice);
 
-  const request = { requestId: randomUUID(), expectedSeq: asked.dialogue.seq, choiceId: acceptChoice.id };
+  const request = {
+    requestId: randomUUID(),
+    expectedSeq: asked.dialogue.seq,
+    choiceId: acceptChoice.id,
+  };
   const [first, again] = await Promise.all([
     advanceQuestDialogue(db, user.id, firstMission.id, request),
     advanceQuestDialogue(db, user.id, firstMission.id, request),
@@ -119,10 +148,16 @@ test("실제 DB: 대화 진행은 같은 요청 재시도·중복 클릭·오래
       }),
     /different action/,
   );
-  assert.equal(await stashQuantity(db, user.id, firstMission.supplyWeaponId), 0);
+  assert.equal(
+    await stashQuantity(db, user.id, firstMission.supplyWeaponId),
+    0,
+  );
   const view = await getQuestDialogue(db, user.id, firstMission.id);
   assert.ok(view.transcript.some((entry) => entry.speaker.kind === "PLAYER"));
-  assert.equal((await journalView(db, user.id)).activeObjectives[0]?.targetNodeId, firstMission.targetNodeId);
+  assert.equal(
+    (await journalView(db, user.id)).activeObjectives[0]?.targetNodeId,
+    firstMission.targetNodeId,
+  );
 });
 
 test("실제 DB: 탐사 중 회수한 임무는 탈출 후 보고 시 보상이 지급되며, 실패 후 재회수 시 유실 및 간략 로그만 남긴다", async (t) => {
@@ -133,10 +168,16 @@ test("실제 DB: 탐사 중 회수한 임무는 탈출 후 보고 시 보상이 
 
   const accepted = await acceptThroughDialogue(db, user.id, firstMission.id);
   assert.equal(accepted.status, "ACTIVE");
-  assert.equal(await stashQuantity(db, user.id, firstMission.supplyWeaponId), 0);
+  assert.equal(
+    await stashQuantity(db, user.id, firstMission.supplyWeaponId),
+    0,
+  );
 
   const path = pathToNode(firstMission.targetNodeId);
-  const result = await navigateRaid(db, user.id, character.id, { ...command(raid), path });
+  const result = await navigateRaid(db, user.id, character.id, {
+    ...command(raid),
+    path,
+  });
   assert.equal(result.stopNodeId, firstMission.targetNodeId);
   const recovered = await journalView(db, user.id);
   assert.equal(recovered.mission.status, "RECOVERED");
@@ -146,23 +187,43 @@ test("실제 DB: 탐사 중 회수한 임무는 탈출 후 보고 시 보상이 
   await db.transaction((tx) => finishMissionRaid(tx, user.id, raid.id, "DEAD"));
   const afterDeath = await getQuestDialogue(db, user.id, firstMission.id);
   assert.equal(afterDeath.status, "ACTIVE");
-  assert.ok(afterDeath.transcript.some((entry) => entry.text.startsWith("[임무 중단]")));
+  assert.ok(
+    afterDeath.transcript.some((entry) => entry.text.startsWith("[임무 중단]")),
+  );
   const recoveryLineCountBefore = afterDeath.transcript.filter((entry) =>
     entry.text.includes("신호가 잡혔습니다"),
   ).length;
   assert.equal(recoveryLineCountBefore, 1);
 
   // 재회수 시 동일한 NPC 대사 대신 간략 시스템 로그만 남긴다.
-  await db.transaction((tx) => recoverMissionRecord(tx, user.id, raid.id, firstMission.id));
+  await db.transaction((tx) =>
+    recoverMissionRecord(tx, user.id, raid.id, firstMission.id),
+  );
   const reRecovered = await getQuestDialogue(db, user.id, firstMission.id);
   assert.equal(reRecovered.status, "RECOVERED");
-  assert.ok(reRecovered.transcript.some((entry) => entry.text.startsWith("[재회수 완료]")));
+  assert.ok(
+    reRecovered.transcript.some((entry) =>
+      entry.text.startsWith("[재회수 완료]"),
+    ),
+  );
   assert.equal(
-    reRecovered.transcript.filter((entry) => entry.text.includes("신호가 잡혔습니다")).length,
+    reRecovered.transcript.filter((entry) =>
+      entry.text.includes("신호가 잡혔습니다"),
+    ).length,
     1,
   );
 
-  await db.transaction((tx) => finishMissionRaid(tx, user.id, raid.id, "EXTRACTED"));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(raidSessions)
+      .set({ status: "EXTRACTED", endedAt: new Date() })
+      .where(eq(raidSessions.id, raid.id));
+    await tx
+      .update(characters)
+      .set({ isRaiding: false, activeRaidId: null })
+      .where(eq(characters.id, character.id));
+    await finishMissionRaid(tx, user.id, raid.id, "EXTRACTED");
+  });
   const ready = await getQuestDialogue(db, user.id, firstMission.id);
   assert.equal(ready.status, "READY");
   assert.equal(ready.pending.kind, "CHOICE");
@@ -173,8 +234,14 @@ test("실제 DB: 탐사 중 회수한 임무는 탈출 후 보고 시 보상이 
   const done = await journalView(db, user.id);
   assert.equal(done.missions[0]?.status, "COMPLETE");
   assert.equal(done.mission.id, MISSION_CHAIN[1]!.id);
-  assert.equal(await stashQuantity(db, user.id, firstMission.supplyWeaponId), 1);
-  assert.equal(await stashQuantity(db, user.id, firstMission.rewardWeaponId), 1);
+  assert.equal(
+    await stashQuantity(db, user.id, firstMission.supplyWeaponId),
+    1,
+  );
+  assert.equal(
+    await stashQuantity(db, user.id, firstMission.rewardWeaponId),
+    1,
+  );
 });
 
 test("실제 DB: 거점 전용 보고 선택지는 탐사 중에 진행되지 않는다", async (t) => {
@@ -184,12 +251,24 @@ test("실제 DB: 거점 전용 보고 선택지는 탐사 중에 진행되지 �
   await acceptFirstMission(db, user.id);
   const { raid } = await startRaid(db, user.id, character.id);
   const path = pathToNode(firstMission.targetNodeId);
-  const result = await navigateRaid(db, user.id, character.id, { ...command(raid), path });
+  const result = await navigateRaid(db, user.id, character.id, {
+    ...command(raid),
+    path,
+  });
   const back = await navigateRaid(db, user.id, character.id, {
     ...command({ id: raid.id, version: result.raid.version }),
     path: [...path].reverse(),
   });
-  await extractRaid(db, user.id, character.id, command({ id: raid.id, version: back.raid.version }));
+  await db
+    .update(raidSessions)
+    .set({ currentNodeId: CENTRAL_EXTRACTION_NODE_ID })
+    .where(eq(raidSessions.id, raid.id));
+  await extractRaid(
+    db,
+    user.id,
+    character.id,
+    command({ id: raid.id, version: back.raid.version }),
+  );
   const second = await startRaid(db, user.id, character.id);
   assert.ok(second.raid);
   const view = await getQuestDialogue(db, user.id, firstMission.id);
@@ -197,7 +276,8 @@ test("실제 DB: 거점 전용 보고 선택지는 탐사 중에 진행되지 �
   const attempt = await advanceQuestDialogue(db, user.id, firstMission.id, {
     requestId: randomUUID(),
     expectedSeq: view.seq,
-    choiceId: view.pending.kind === "BASE_ONLY" ? view.pending.choices[0]!.id : "",
+    choiceId:
+      view.pending.kind === "BASE_ONLY" ? view.pending.choices[0]!.id : "",
   });
   assert.equal(attempt.ok, false);
   assert.equal(attempt.dialogue.status, "READY");
@@ -215,14 +295,21 @@ test("실제 DB: 대화 위치가 없는 기존 진행 기록은 상태값 기�
   assert.equal(view.pending.kind, "AWAIT_OBJECTIVE");
   assert.equal(view.seq, view.readSeq);
   assert.ok(view.transcript.some((entry) => entry.speaker.kind === "PLAYER"));
-  assert.equal(await stashQuantity(db, user.id, firstMission.supplyWeaponId), 0);
+  assert.equal(
+    await stashQuantity(db, user.id, firstMission.supplyWeaponId),
+    0,
+  );
   assert.equal((await journalView(db, user.id)).missions[0]?.unread, 0);
 });
 
 test("실제 DB: 4차 최 사장 의뢰를 거절하면 조 과장 공식 감사가 열리고, 목표 시설을 골라 수락한다", async (t) => {
   const { db, user } = await integrationFixture(t);
   // 1~3차를 완료한 상태를 만든다.
-  for (const questId of ["hanlim-first-recovery", "hanlim-tier2-ration-audit", "hanlim-tier3-ward-manifest"])
+  for (const questId of [
+    "hanlim-first-recovery",
+    "hanlim-tier2-ration-audit",
+    "hanlim-tier3-ward-manifest",
+  ])
     await db.insert(questProgresses).values({
       userId: user.id,
       questId,
@@ -233,29 +320,56 @@ test("실제 DB: 4차 최 사장 의뢰를 거절하면 조 과장 공식 감사
   let view = await getQuestDialogue(db, user.id, "hanlim-second-contraband");
   assert.equal(view.pending.kind, "CHOICE");
   const decline =
-    view.pending.kind === "CHOICE" ? view.pending.choices.find((choice) => choice.label.includes("거절")) : undefined;
+    view.pending.kind === "CHOICE"
+      ? view.pending.choices.find((choice) => choice.label.includes("거절"))
+      : undefined;
   assert.ok(decline);
-  const declined = await advanceQuestDialogue(db, user.id, "hanlim-second-contraband", {
-    requestId: randomUUID(),
-    expectedSeq: view.seq,
-    choiceId: decline.id,
-  });
+  const declined = await advanceQuestDialogue(
+    db,
+    user.id,
+    "hanlim-second-contraband",
+    {
+      requestId: randomUUID(),
+      expectedSeq: view.seq,
+      choiceId: decline.id,
+    },
+  );
   assert.ok(declined.ok);
   assert.equal(declined.dialogue.status, "LOCKED");
-  assert.deepEqual(declined.dialogue.pending, { kind: "END", outcome: "DECLINED" });
+  assert.deepEqual(declined.dialogue.pending, {
+    kind: "END",
+    outcome: "DECLINED",
+  });
   const journal = await journalView(db, user.id);
-  assert.ok(journal.missions.some((mission) => mission.id === "hanlim-tier4-official-audit"));
+  assert.ok(
+    journal.missions.some(
+      (mission) => mission.id === "hanlim-tier4-official-audit",
+    ),
+  );
 
   view = await getQuestDialogue(db, user.id, "hanlim-tier4-official-audit");
   const depot =
-    view.pending.kind === "CHOICE" ? view.pending.choices.find((choice) => choice.label.includes("#842")) : undefined;
+    view.pending.kind === "CHOICE"
+      ? view.pending.choices.find((choice) => choice.label.includes("#842"))
+      : undefined;
   assert.ok(depot);
-  const accepted = await advanceQuestDialogue(db, user.id, "hanlim-tier4-official-audit", {
-    requestId: randomUUID(),
-    expectedSeq: view.seq,
-    choiceId: depot.id,
-  });
+  const accepted = await advanceQuestDialogue(
+    db,
+    user.id,
+    "hanlim-tier4-official-audit",
+    {
+      requestId: randomUUID(),
+      expectedSeq: view.seq,
+      choiceId: depot.id,
+    },
+  );
   assert.ok(accepted.ok);
-  assert.deepEqual(accepted.dialogue.objective, { targetNodeId: 842, targetLabel: "서포 물류 중계창" });
-  assert.equal((await journalView(db, user.id)).activeObjectives[0]?.targetNodeId, 842);
+  assert.deepEqual(accepted.dialogue.objective, {
+    targetNodeId: 842,
+    targetLabel: "서포 물류 중계창",
+  });
+  assert.equal(
+    (await journalView(db, user.id)).activeObjectives[0]?.targetNodeId,
+    842,
+  );
 });

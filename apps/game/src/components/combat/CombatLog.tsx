@@ -5,7 +5,6 @@ import {
   getCatalogItemByName,
   REACTIVE_TRIGGER_LABELS,
   STATUS_LABELS,
-  type StatusId,
 } from "@webgame/types";
 import { useAtom, useAtomValue } from "jotai";
 import { AnimatePresence, motion } from "motion/react";
@@ -13,13 +12,18 @@ import { useMemo } from "react";
 
 import { selectedCombatantIdAtom } from "@/atoms/battleLayoutAtom";
 import {
-  battleLogAtom,
+  combatRecentCombatantIdsAtom,
+  combatRecentLogEntriesAtom,
+  combatUnitOrderAtom,
+  combatUnitsByIdAtom,
+} from "@/atoms/combatProjectionAtom";
+import {
   type BattlePlaybackSpeed,
   battlePlaybackSpeedAtom,
   currentTimeAtom,
   displayEventsAtom,
-  processedEventsAtom,
 } from "@/atoms/globalAtom";
+import { resolveAutoFocusedUnitId } from "@/utils/combatProjection";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
 
@@ -43,221 +47,75 @@ interface CombatLogProps {
 }
 
 const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
-  const processedEvents = useAtomValue(processedEventsAtom);
+  const unitOrder = useAtomValue(combatUnitOrderAtom);
+  const unitsById = useAtomValue(combatUnitsByIdAtom);
+  const logEntries = useAtomValue(combatRecentLogEntriesAtom);
+  const recentCombatantIds = useAtomValue(combatRecentCombatantIdsAtom);
   const displayEvents = useAtomValue(displayEventsAtom);
   const currentTime = useAtomValue(currentTimeAtom);
   const [playbackSpeed, setPlaybackSpeed] = useAtom(battlePlaybackSpeedAtom);
-  const battle = useAtomValue(battleLogAtom);
   const selectedCombatantId = useAtomValue(selectedCombatantIdAtom);
   const { onInspectSlot } = useSlotInteraction();
   const { data: characterData } = useGetCharacter();
   const characterId = characterIdProp ?? characterData?.raw.id;
-  const selfPlayer = battle?.initialState.players.find(
-    (player) => player.id === characterId,
-  );
+  const selfPlayer = characterId
+    ? unitsById.get(characterId)?.combatant
+    : undefined;
 
-  const summonedPlayers = useMemo(
+  const autoFocusedUnitId = useMemo(
     () =>
-      processedEvents
-        .filter(
-          (e): e is (typeof processedEvents)[number] & { type: "SUMMON" } =>
-            e.type === "SUMMON",
-        )
-        .map((e) => e.combatant),
-    [processedEvents],
+      resolveAutoFocusedUnitId(
+        { unitOrder, unitsById, recentCombatantIds },
+        characterId,
+        { fallbackToDead: true },
+      ),
+    [unitOrder, unitsById, recentCombatantIds, characterId],
   );
-
-  const unitTelemetryList = useMemo(() => {
-    if (!battle) return [];
-    const allUnits = [...battle.initialState.players, ...summonedPlayers].filter(
-      (player) => player.id !== characterId,
-    );
-    const seen = new Set<string>();
-    const uniqueUnits = allUnits.filter((combatant) => {
-      if (seen.has(combatant.id)) return false;
-      seen.add(combatant.id);
-      return true;
-    });
-
-    return uniqueUnits.map((combatant) => {
-      let hp = combatant.hp;
-      let shield = combatant.shield ?? 0;
-      let isDead = combatant.hp <= 0;
-      const castingSlots = new Set<number>();
-
-      const statuses: Partial<Record<StatusId, number>> = {};
-
-      for (const event of processedEvents) {
-        if (event.type === "SHIELD" && event.targetId === combatant.id) {
-          shield = event.currentShield;
-        }
-        if (event.type === "DAMAGE" && event.targetId === combatant.id) {
-          hp = event.remainingHp;
-          shield = event.remainingShield ?? 0;
-        }
-        if (event.type === "HEAL" && event.targetId === combatant.id) {
-          hp = event.remainingHp;
-        }
-        if (event.type === "STATUS_APPLY" && event.targetId === combatant.id) {
-          statuses[event.status] = event.totalStacks;
-        }
-        if (event.type === "STATUS_TICK" && event.targetId === combatant.id) {
-          if (event.remainingStacks > 0) {
-            statuses[event.status] = event.remainingStacks;
-          } else {
-            delete statuses[event.status];
-          }
-        }
-        if (event.type === "DEATH" && event.playerId === combatant.id) {
-          hp = 0;
-          isDead = true;
-        }
-        if (event.type === "CAST_START" && event.actorId === combatant.id) {
-          castingSlots.add(event.weaponIndex);
-        }
-        if (
-          (event.type === "CAST_COMPLETE" || event.type === "CAST_CANCEL") &&
-          event.actorId === combatant.id
-        ) {
-          castingSlots.delete(event.weaponIndex);
-        }
-      }
-
-      const activeStatuses = (Object.entries(statuses) as [StatusId, number][]).filter(
-        ([, count]) => count > 0,
-      );
-
-      const activeAttackSlot = displayEvents.find(
-        (e): e is BattleEvent & { type: "ATTACK" } =>
-          e.type === "ATTACK" && e.actorId === combatant.id,
-      )?.weaponIndex;
-
-      const equippedWeapons = combatant.weapons
-        .map((weapon, slotIndex) => (weapon ? { slotIndex, weapon } : null))
-        .filter(
-          (
-            entry,
-          ): entry is {
-            slotIndex: number;
-            weapon: NonNullable<(typeof combatant.weapons)[number]>;
-          } => entry !== null,
-        );
-
-      const isAlly = Boolean(selfPlayer && combatant.teamId === selfPlayer.teamId);
-
-      return {
-        id: combatant.id,
-        name: combatant.name,
-        hp,
-        maxHp: combatant.maxHp,
-        shield,
-        activeStatuses,
-        isDead,
-        isAlly,
-        equippedWeapons,
-        activeAttackSlot,
-        castingSlots,
-      };
-    });
-  }, [
-    battle,
-    characterId,
-    selfPlayer,
-    summonedPlayers,
-    processedEvents,
-    displayEvents,
-  ]);
-
-  const autoFocusedUnitId = useMemo(() => {
-    if (unitTelemetryList.length === 0) return null;
-    const aliveIds = new Set(
-      unitTelemetryList.filter((u) => !u.isDead).map((u) => u.id),
-    );
-    const recentEvents = [...displayEvents, ...processedEvents].reverse();
-    for (const event of recentEvents) {
-      if ("actorId" in event && aliveIds.has(event.actorId)) {
-        return event.actorId;
-      }
-      if ("targetId" in event && aliveIds.has(event.targetId)) {
-        return event.targetId;
-      }
-    }
-    return (
-      unitTelemetryList.find((u) => !u.isDead && !u.isAlly)?.id ??
-      unitTelemetryList.find((u) => !u.isDead)?.id ??
-      unitTelemetryList[0]?.id ??
-      null
-    );
-  }, [unitTelemetryList, displayEvents, processedEvents]);
 
   const activeUnit = useMemo(() => {
-    if (unitTelemetryList.length === 0) return null;
-    if (selectedCombatantId) {
-      const pinned = unitTelemetryList.find(
-        (u) => u.id === selectedCombatantId && !u.isDead,
-      );
-      if (pinned) return pinned;
-    }
-    return (
-      unitTelemetryList.find((u) => u.id === autoFocusedUnitId) ??
-      unitTelemetryList[0] ??
-      null
-    );
-  }, [unitTelemetryList, selectedCombatantId, autoFocusedUnitId]);
+    const pinnedUnit =
+      selectedCombatantId && selectedCombatantId !== characterId
+        ? unitsById.get(selectedCombatantId)
+        : undefined;
+    const targetUnit =
+      pinnedUnit && !pinnedUnit.isDead
+        ? pinnedUnit
+        : autoFocusedUnitId
+          ? unitsById.get(autoFocusedUnitId)
+          : undefined;
+
+    if (!targetUnit) return null;
+
+    const activeAttackSlot = displayEvents.find(
+      (e): e is BattleEvent & { type: "ATTACK" } =>
+        e.type === "ATTACK" && e.actorId === targetUnit.id,
+    )?.weaponIndex;
+
+    const isAlly = Boolean(selfPlayer && targetUnit.teamId === selfPlayer.teamId);
+
+    return {
+      id: targetUnit.id,
+      name: targetUnit.name,
+      hp: targetUnit.hp,
+      maxHp: targetUnit.maxHp,
+      shield: targetUnit.shield,
+      activeStatuses: targetUnit.activeStatuses,
+      isDead: targetUnit.isDead,
+      isAlly,
+      equippedWeapons: targetUnit.equippedWeapons,
+      activeAttackSlot,
+      castingSlots: targetUnit.castingSlots,
+    };
+  }, [
+    selectedCombatantId,
+    characterId,
+    unitsById,
+    autoFocusedUnitId,
+    displayEvents,
+    selfPlayer,
+  ]);
 
   const isOverload = currentTime >= OVERLOAD_START_TICK;
-
-  const logEntries = processedEvents
-    .flatMap((event, index) => {
-      if (
-        event.type !== "ATTACK" &&
-        event.type !== "SHIELD" &&
-        event.type !== "HEAL" &&
-        event.type !== "SUMMON" &&
-        event.type !== "SYNERGY" &&
-        event.type !== "STATUS_APPLY" &&
-        event.type !== "DETONATE" &&
-        event.type !== "REACTIVE_PROC" &&
-        !(event.type === "STATUS_TICK" && event.amount && event.amount > 0) &&
-        !(event.type === "CAST_CANCEL" && event.reason === "INTERRUPT") &&
-        !(event.type === "DAMAGE" && event.isOverload)
-      ) {
-        return [];
-      }
-
-      if (event.type === "SYNERGY") {
-        const hasEffect = Boolean(
-          event.hasteTicks ||
-            event.damageBonus ||
-            event.critChanceBonus ||
-            event.shieldBonus ||
-            event.staminaRestore ||
-            event.modifier,
-        );
-        if (!hasEffect) {
-          return [];
-        }
-      }
-
-      let damageAmount: number | null = null;
-      if (event.type === "ATTACK") {
-        for (let i = index + 1; i < processedEvents.length; i++) {
-          const next = processedEvents[i]!;
-          if (next.timestamp !== event.timestamp) break;
-          if (next.type === "ATTACK") break;
-          if (next.type === "DAMAGE" && next.targetId === event.targetId) {
-            damageAmount = next.amount;
-            break;
-          }
-        }
-        if (damageAmount === null) {
-          return [];
-        }
-      }
-
-      return [{ event, damageAmount }];
-    })
-    .slice(-10);
 
   return (
     <div className={styles.combatWidget}>
@@ -380,10 +238,7 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
                     ? event.targetId
                     : null;
             const actorPlayer = participantId
-              ? (battle?.initialState.players.find(
-                  (player) => player.id === participantId,
-                ) ??
-                summonedPlayers.find((player) => player.id === participantId))
+              ? unitsById.get(participantId)?.combatant
               : undefined;
             const actorName =
               event.type === "DAMAGE" && event.isOverload

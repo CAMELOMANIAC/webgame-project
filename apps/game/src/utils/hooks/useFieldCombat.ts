@@ -6,11 +6,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import {
+  appendCombatEventAtom,
+  clearCombatPlaybackStateAtom,
+  resetCombatProjectionAtom,
+  retreatGaugeAtom,
+} from "@/atoms/combatProjectionAtom";
+import {
   battleLogAtom,
   battlePlaybackSpeedAtom,
+  battleTimelineIndexAtom,
+  combatSessionIdAtom,
   currentTimeAtom,
   displayEventsAtom,
-  flattenedTimelineAtom,
   processedEventsAtom,
 } from "@/atoms/globalAtom";
 import {
@@ -30,6 +37,7 @@ import {
   unacknowledgedRaidResultsAtom,
 } from "@/atoms/raidAtom";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
+import { EMPTY_BATTLE_EVENTS } from "@/utils/battleTimelineIndex";
 import { getBuildingCenter } from "@/utils/getBuildingCenter";
 import { useBattleData } from "@/utils/hooks/useBattleData";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
@@ -42,17 +50,58 @@ import { openBattleTimeline } from "@/utils/retreatBattle";
 import mapData from "../../../../../packages/types/src/assets/map_graph.json";
 import { characterKey } from "./useCharacterCollection";
 
+export function useStartFieldCombat() {
+  const { setBattleLog } = useBattleData();
+  const setTime = useSetAtom(currentTimeAtom);
+  const setPlaybackSpeed = useSetAtom(battlePlaybackSpeedAtom);
+  const setDisplayEvents = useSetAtom(displayEventsAtom);
+  const setProcessedEvents = useSetAtom(processedEventsAtom);
+  const resetCombatProjection = useSetAtom(resetCombatProjectionAtom);
+  const setNoiseSignals = useSetAtom(enemyNoiseSignalsAtom);
+  const setIsCombat = useSetAtom(isCombatAtom);
+  const setCombatSessionId = useSetAtom(combatSessionIdAtom);
+
+  return useCallback(
+    (log: BattleLog) => {
+      setBattleLog(log);
+      setTime(0);
+      setPlaybackSpeed((prev) => (prev === 0 ? 1 : prev));
+      setDisplayEvents([]);
+      setProcessedEvents([]);
+      resetCombatProjection(log);
+      setNoiseSignals(null);
+      setCombatSessionId((prev) => prev + 1);
+      setIsCombat(true);
+    },
+    [
+      setBattleLog,
+      setTime,
+      setPlaybackSpeed,
+      setDisplayEvents,
+      setProcessedEvents,
+      resetCombatProjection,
+      setNoiseSignals,
+      setCombatSessionId,
+      setIsCombat,
+    ],
+  );
+}
+
 export function useFieldCombat(characterData: CharacterData | undefined) {
   const navigate = useNavigate();
   const [isCombat, setIsCombat] = useAtom(isCombatAtom);
   const { setBattleLog } = useBattleData();
+  const startFieldCombat = useStartFieldCombat();
 
   const [time, setTime] = useAtom(currentTimeAtom);
-  const [playbackSpeed, setPlaybackSpeed] = useAtom(battlePlaybackSpeedAtom);
-  const [battleLog] = useAtom(battleLogAtom);
-  const timeline = useAtomValue(flattenedTimelineAtom);
+  const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
+  const battleLog = useAtomValue(battleLogAtom);
+  const timelineIndex = useAtomValue(battleTimelineIndexAtom);
   const setDisplayEvents = useSetAtom(displayEventsAtom);
-  const [processedEvents, setProcessedEvents] = useAtom(processedEventsAtom);
+  const appendCombatEvent = useSetAtom(appendCombatEventAtom);
+  const clearCombatPlaybackState = useSetAtom(clearCombatPlaybackStateAtom);
+  const retreatGauge = useAtomValue(retreatGaugeAtom);
+  const combatSessionId = useAtomValue(combatSessionIdAtom);
 
   const setCurrentNodeId = useSetAtom(currentNodeIdAtom);
   const setIsNavigating = useSetAtom(isNavigatingAtom);
@@ -61,7 +110,6 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
   const setShortestPath = useSetAtom(shortestPathAtom);
   const setPlayerCoords = useSetAtom(playerCoordsAtom);
   const setRaidResults = useSetAtom(unacknowledgedRaidResultsAtom);
-  const setNoiseSignals = useSetAtom(enemyNoiseSignalsAtom);
   const [pendingNavigation, setPendingNavigation] = useAtom(pendingNavigationAtom);
   const isMoving = useAtomValue(isNavigatingAtom);
   const [retreatClosedState, setRetreatClosedState] = useState<
@@ -81,16 +129,32 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
   const [isProcessing, setIsProcessing] = useState(false);
   const pendingEventsRef = useRef<BattleEvent[]>([]);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSessionIdRef = useRef(combatSessionId);
   const queryClient = useQueryClient();
   const userId = characterData?.raw.userId;
   const characterId = characterData?.raw.id;
   const retreat = battleLog?.retreat;
-  const retreatGauge = processedEvents.reduce((value, event) =>
-    event.type === "DAMAGE" ? event.retreatGauge ?? value : value, 0);
-  const lastTimestamp = timeline[timeline.length - 1]?.timestamp ?? 0;
+  const lastTimestamp = timelineIndex.maxTimestamp;
   const waitingForRetreat = isCombat && !!retreat && time > lastTimestamp && !isProcessing;
   const atRetreatCheckpoint = isCombat && !!retreat && (retreatGauge >= 100 || waitingForRetreat);
   const battleEndpoint = `${API_BASE_URL}/character/${characterId}/raid/battle`;
+
+  useEffect(() => {
+    if (lastSessionIdRef.current === combatSessionId) return;
+    lastSessionIdRef.current = combatSessionId;
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    pendingEventsRef.current = [];
+    queuedDecisionRef.current = null;
+    setRetreatWindow(undefined);
+    setRetreatOpened(false);
+    setRetreatPending(false);
+    setRetreatOutcome(undefined);
+    setRetreatClosedState(null);
+    setIsProcessing(false);
+  }, [combatSessionId]);
 
   const decision = useMutation({
     meta: { errorToastKey: "combat-retreat-decision-error" },
@@ -241,10 +305,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     )
       return;
 
-    const maxTimestamp =
-      timeline.length > 0
-        ? Math.max(...timeline.map((e: BattleEvent) => e.timestamp))
-        : 0;
+    const maxTimestamp = timelineIndex.maxTimestamp;
     if (time > maxTimestamp) {
       const initialPlayer = battleLog.initialState.players[0];
       const finalPlayer = battleLog.finalState.players.find(
@@ -287,10 +348,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
       }
 
       // 전투 관련 전역 상태 초기화 (선택한 재생 배속은 유지)
-      setBattleLog(null);
-      setTime(0);
-      setDisplayEvents([]);
-      setProcessedEvents([]);
+      clearCombatPlaybackState();
 
       // 캐릭터 정보 및 창고 정보 갱신
       void queryClient.invalidateQueries({ queryKey: ["character", userId] }).then(() => {
@@ -339,9 +397,8 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
       return;
     }
 
-    const currentTickEvents = timeline.filter(
-      (e: BattleEvent) => e.timestamp === time,
-    );
+    const currentTickEvents =
+      timelineIndex.eventsByTick.get(time) ?? EMPTY_BATTLE_EVENTS;
     const tickDelayMs =
       (currentTickEvents.length > 0 ? 1000 : 280) / playbackSpeed;
 
@@ -361,8 +418,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     setTime,
     time,
     playbackSpeed,
-    setPlaybackSpeed,
-    timeline,
+    timelineIndex,
     isProcessing,
     waitingForRetreat,
     characterData,
@@ -373,9 +429,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     navigate,
     setIsCombat,
     queryClient,
-    setBattleLog,
-    setDisplayEvents,
-    setProcessedEvents,
+    clearCombatPlaybackState,
     setCurrentNodeId,
     setIsNavigating,
     setTargetNodeId,
@@ -394,8 +448,8 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
         if (nextEvent) {
           setDisplayEvents([nextEvent]);
 
-          // 시각적으로 처리된 이벤트 리스트에 추가 (체력바 등 동기화용)
-          setProcessedEvents((prev) => [...prev, nextEvent]);
+          // 시각적으로 처리된 이벤트 리스트 및 증분 프로젝션 갱신
+          appendCombatEvent(nextEvent);
 
           // 사망(DEATH) 이벤트는 연출 딜레이 없이 즉시 다음으로 진행
           const nextPeek = pendingEventsRef.current[0];
@@ -417,26 +471,13 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     return () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
-  }, [isProcessing, playbackSpeed, setTime, setDisplayEvents, time, setProcessedEvents]);
+  }, [isProcessing, playbackSpeed, setTime, setDisplayEvents, time, appendCombatEvent]);
 
   const triggerCombat = useCallback(
     (log: BattleLog) => {
-      setRetreatWindow(undefined);
-      setRetreatOpened(false);
-      setRetreatPending(false);
-      queuedDecisionRef.current = null;
-      setRetreatOutcome(undefined);
-      setRetreatClosedState(null);
-      setBattleLog(log);
-      setTime(0);
-      setPlaybackSpeed((prev) => (prev === 0 ? 1 : prev));
-      setDisplayEvents([]);
-      setProcessedEvents([]);
-      setIsProcessing(false);
-      setNoiseSignals(null);
-      setIsCombat(true);
+      startFieldCombat(log);
     },
-    [setBattleLog, setTime, setPlaybackSpeed, setDisplayEvents, setProcessedEvents, setNoiseSignals, setIsCombat],
+    [startFieldCombat],
   );
 
   useEffect(() => {
@@ -472,6 +513,38 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     }
   }, [isCombat, navigate]);
 
+  const chooseRetreat = useCallback(() => {
+    if (!atRetreatCheckpoint || retreatPending || retreatOutcome) return;
+    setRetreatPending(true);
+    if (!retreatOpened) {
+      queuedDecisionRef.current = "RETREAT";
+      return;
+    }
+    sendDecision({ action: "RETREAT" });
+  }, [
+    atRetreatCheckpoint,
+    retreatOpened,
+    retreatOutcome,
+    retreatPending,
+    sendDecision,
+  ]);
+
+  const continueCombat = useCallback(() => {
+    if (!atRetreatCheckpoint || retreatPending || retreatOutcome) return;
+    setRetreatPending(true);
+    if (!retreatOpened) {
+      queuedDecisionRef.current = "CONTINUE";
+      return;
+    }
+    sendDecision({ action: "CONTINUE", reason: "CONTINUED" });
+  }, [
+    atRetreatCheckpoint,
+    retreatOpened,
+    retreatOutcome,
+    retreatPending,
+    sendDecision,
+  ]);
+
   return {
     isCombat,
     setIsCombat,
@@ -484,23 +557,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     retreatPending,
     retreatReady: atRetreatCheckpoint && !!retreatWindow &&
       retreatWindow.endsAt > performance.now() && !retreatPending && !retreatOutcome,
-    chooseRetreat: () => {
-      if (!atRetreatCheckpoint || retreatPending || retreatOutcome) return;
-      setRetreatPending(true);
-      if (!retreatOpened) {
-        queuedDecisionRef.current = "RETREAT";
-        return;
-      }
-      sendDecision({ action: "RETREAT" });
-    },
-    continueCombat: () => {
-      if (!atRetreatCheckpoint || retreatPending || retreatOutcome) return;
-      setRetreatPending(true);
-      if (!retreatOpened) {
-        queuedDecisionRef.current = "CONTINUE";
-        return;
-      }
-      sendDecision({ action: "CONTINUE", reason: "CONTINUED" });
-    },
+    chooseRetreat,
+    continueCombat,
   };
 }

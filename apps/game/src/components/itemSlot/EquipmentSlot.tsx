@@ -1,7 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  type BattleEvent,
   formatSlotModifierLabel,
   getCatalogItemById,
   isConsumableWeaponEffect,
@@ -9,6 +8,7 @@ import {
   resolveCatalogWeaponData,
 } from "@webgame/types";
 import { useAtomValue } from "jotai";
+import { selectAtom } from "jotai/utils";
 import {
   animate,
   AnimatePresence,
@@ -16,54 +16,23 @@ import {
   useMotionTemplate,
   useMotionValue,
 } from "motion/react";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
+import { combatProjectionAtom } from "@/atoms/combatProjectionAtom";
 import {
   battlePlaybackSpeedAtom,
+  battleTimelineIndexAtom,
   currentTimeAtom,
-  displayEventsAtom,
-  flattenedTimelineAtom,
-  processedEventsAtom,
 } from "@/atoms/globalAtom";
 import { activeDragIdAtom, isCombatAtom } from "@/atoms/raidAtom";
+import { getIndexedTickTransitionDuration } from "@/utils/battleTimelineIndex";
+import { getSlotProjection } from "@/utils/combatProjection";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
 
 import * as styles from "./EquipmentSlot.css";
 import * as slotStyles from "./ItemSlot.css";
 import ItemSlotContent from "./ItemSlotContent";
-
-/**
- * 현재 틱의 남은 이벤트 재생 시간을 기준으로 쿨다운 애니메이션 duration(초)을 계산한다.
- */
-function getTickTransitionDuration(
-  timeline: BattleEvent[],
-  currentTime: number,
-  cooldownEventId: string | undefined,
-  isFirstCooldownTick: boolean,
-): number {
-  const tickEvents = timeline.filter((e) => e.timestamp === currentTime);
-  const startIndex =
-    isFirstCooldownTick && cooldownEventId
-      ? Math.max(
-          0,
-          tickEvents.findIndex((e) => e.id === cooldownEventId),
-        )
-      : 0;
-
-  let eventDelaySec = 0;
-  for (let i = startIndex; i < tickEvents.length; i++) {
-    const current = tickEvents[i];
-    const next = tickEvents[i + 1];
-    const isImmediate =
-      current?.type === "DEATH" || next?.type === "DEATH";
-    if (!isImmediate) {
-      eventDelaySec += 0.25;
-    }
-  }
-
-  return (isFirstCooldownTick ? 0 : 1) + eventDelaySec;
-}
 
 interface CooldownOverlayProps {
   targetProgress: number;
@@ -114,9 +83,16 @@ const EquipmentSlot = ({
   const activeDragId = useAtomValue(activeDragIdAtom);
   const currentTime = useAtomValue(currentTimeAtom);
   const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
-  const timeline = useAtomValue(flattenedTimelineAtom);
-  const processedEvents = useAtomValue(processedEventsAtom);
-  const displayEvents = useAtomValue(displayEventsAtom);
+  const timelineIndex = useAtomValue(battleTimelineIndexAtom);
+  const actorId = characterData?.raw.id;
+  const slotProjectionAtom = useMemo(
+    () =>
+      selectAtom(combatProjectionAtom, (state) =>
+        getSlotProjection(state, actorId, index),
+      ),
+    [actorId, index],
+  );
+  const slotProjection = useAtomValue(slotProjectionAtom);
   const { onInspectSlot, isClickSuppressed } = useSlotInteraction();
 
   const isEmpty = item.id.toString().includes("empty");
@@ -184,24 +160,15 @@ const EquipmentSlot = ({
   let synergyKey: string | null = null;
   let synergySummary: string | null = null;
 
-  if (isCombat && resolvedWeapon && characterData?.raw.id) {
-    const actorId = characterData.raw.id;
-
-    // 현재 틱의 SYNERGY 이벤트(발동 슬롯 / 대상 슬롯) 감지
-    const activeSynergies = [
-      ...displayEvents,
-      ...processedEvents.filter((e) => e.timestamp === currentTime),
-    ].filter(
-      (e): e is BattleEvent & { type: "SYNERGY" } =>
-        e.type === "SYNERGY" && e.actorId === actorId,
-    );
-
-    const targetSynergy = [...activeSynergies]
-      .reverse()
-      .find((e) => e.targetSlotIndices.includes(index));
-    const sourceSynergy = [...activeSynergies]
-      .reverse()
-      .find((e) => e.sourceSlotIndex === index);
+  if (isCombat && resolvedWeapon && actorId && slotProjection) {
+    const targetSynergy =
+      slotProjection.lastTargetSynergy?.timestamp === currentTime
+        ? slotProjection.lastTargetSynergy
+        : null;
+    const sourceSynergy =
+      slotProjection.lastSourceSynergy?.timestamp === currentTime
+        ? slotProjection.lastSourceSynergy
+        : null;
 
     if (targetSynergy) {
       synergyRole = "target";
@@ -225,25 +192,13 @@ const EquipmentSlot = ({
       }
     }
 
-    const lastCastStart = [...processedEvents]
-      .reverse()
-      .find(
-        (e) =>
-          e.type === "CAST_START" &&
-          e.actorId === actorId &&
-          e.weaponIndex === index,
-      );
-    const lastCastEnd = [...processedEvents]
-      .reverse()
-      .find(
-        (e) =>
-          (e.type === "CAST_COMPLETE" || e.type === "CAST_CANCEL") &&
-          e.actorId === actorId &&
-          e.weaponIndex === index,
-      );
+    const { lastCastStart, lastCastEndTimestamp, lastCooldown } = slotProjection;
 
-    if (lastCastStart && lastCastStart.type === "CAST_START") {
-      if (!lastCastEnd || lastCastEnd.timestamp < lastCastStart.timestamp) {
+    if (lastCastStart) {
+      if (
+        lastCastEndTimestamp === null ||
+        lastCastEndTimestamp < lastCastStart.timestamp
+      ) {
         const castDuration = lastCastStart.duration;
         const elapsed = currentTime - lastCastStart.timestamp;
         if (elapsed < castDuration) {
@@ -254,30 +209,8 @@ const EquipmentSlot = ({
       }
     }
 
-    const lastCooldown = [...processedEvents]
-      .reverse()
-      .find(
-        (e) =>
-          e.type === "COOLDOWN" &&
-          e.actorId === actorId &&
-          e.weaponIndex === index,
-      );
-
-    if (lastCooldown && lastCooldown.type === "COOLDOWN") {
-      const hasteReduction = processedEvents.reduce((total, e) => {
-        if (
-          e.type === "SYNERGY" &&
-          e.actorId === actorId &&
-          e.timestamp > lastCooldown.timestamp &&
-          e.hasteTicks &&
-          e.hasteTicks > 0 &&
-          e.targetSlotIndices.includes(index)
-        ) {
-          return total + e.hasteTicks;
-        }
-        return total;
-      }, 0);
-
+    if (lastCooldown) {
+      const hasteReduction = slotProjection.hasteReductionSinceLastCooldown;
       const elapsed = currentTime - lastCooldown.timestamp + hasteReduction;
       const cooldownDuration = lastCooldown.duration;
       if (cooldownDuration > 0 && elapsed < cooldownDuration) {
@@ -291,8 +224,8 @@ const EquipmentSlot = ({
         let remainingTimeAfterTick = 0;
 
         for (let tick = lastCooldown.timestamp; tick < endTick; tick++) {
-          const stepDuration = getTickTransitionDuration(
-            timeline,
+          const stepDuration = getIndexedTickTransitionDuration(
+            timelineIndex,
             tick,
             lastCooldown.id,
             tick === lastCooldown.timestamp,

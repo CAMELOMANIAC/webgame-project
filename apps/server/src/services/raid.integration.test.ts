@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { randomUUID, webcrypto } from "node:crypto";
 import { test } from "node:test";
 import { eq, inArray, sql } from "drizzle-orm";
-import { isBuildingLockedDown, type MapBuilding } from "@webgame/types";
+import {
+  CENTRAL_EXTRACTION_NODE_ID,
+  isBuildingLockedDown,
+  type MapBuilding,
+} from "@webgame/types";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import { buildApp } from "../app";
 import {
@@ -20,8 +24,16 @@ import {
 import type { PendingRetreat } from "../logic/retreat";
 import { gameRules } from "../logic/rules";
 import { integrationFixture } from "../testing/integrationFixture";
-import { pathToNode } from "../testing/mapRoute";
-import { decideRaidBattle, executeRaidBuildingAction, expireRaidBattles, extractRaid, fightRaidMonster, getRaidNavigationResult, navigateRaid, startRaid } from "./raid";
+import {
+  decideRaidBattle,
+  executeRaidBuildingAction,
+  expireRaidBattles,
+  extractRaid,
+  fightRaidMonster,
+  getRaidNavigationResult,
+  navigateRaid,
+  startRaid,
+} from "./raid";
 
 function command(raid: { id: string; version: number }) {
   return {
@@ -137,12 +149,7 @@ test("실제 DB: 같은 이동 요청은 위치·버전을 한 번만 변경한�
     await getRaidNavigationResult(db, user.id, character.id, input),
     { status: "NOT_PROCESSED", result: null },
   );
-  const first = await navigateRaid(
-    db,
-    user.id,
-    character.id,
-    input,
-  );
+  const first = await navigateRaid(db, user.id, character.id, input);
   const again = await navigateRaid(db, user.id, character.id, input);
   assert.deepEqual(again, first);
   assert.deepEqual(
@@ -190,8 +197,7 @@ test("실제 DB: 같은 이동 요청은 위치·버전을 한 번만 변경한�
   );
   // 처리되지 않은 요청의 상태가 바뀌었다면 그대로 거부한다.
   await assert.rejects(
-    () =>
-      getRaidNavigationResult(db, user.id, character.id, command(raid)),
+    () => getRaidNavigationResult(db, user.id, character.id, command(raid)),
     /탐사 상태가 변경되었습니다/,
   );
 });
@@ -224,6 +230,10 @@ test("실제 DB: 중복 탈출 요청은 보상을 한 번만 이관한다", asy
     quantity: 3,
   });
   const { raid } = await startRaid(db, user.id, character.id);
+  await db
+    .update(raidSessions)
+    .set({ currentNodeId: CENTRAL_EXTRACTION_NODE_ID })
+    .where(eq(raidSessions.id, raid.id));
   const input = command(raid);
   const first = await extractRaid(db, user.id, character.id, input);
   assert.deepEqual(await extractRaid(db, user.id, character.id, input), first);
@@ -393,7 +403,9 @@ test("실제 DB: 선택한 진입 지점에서 배치하고 중복 배치는 원
   assert.equal(before.stash[0]?.quantity, 1);
   const result = await deploy(37, true);
   assert.equal(result.statusCode, 200);
-  const { raid } = result.json<{ raid: { id: string; currentNodeId: number; time: number } }>();
+  const { raid } = result.json<{
+    raid: { id: string; currentNodeId: number; time: number };
+  }>();
   assert.equal(raid.currentNodeId, 37);
   assert.equal(raid.time, 0);
   assert.deepEqual((await deploy(93)).json().raid, raid);
@@ -406,23 +418,51 @@ test("실제 DB: 선택한 진입 지점에서 배치하고 중복 배치는 원
     with: { snapshots: true },
   });
   assert.equal(saved?.entryNodeId, 37);
-  assert.deepEqual(saved?.snapshots.map(({ nodeId, time }) => [nodeId, time]), [["37", 0]]);
+  assert.deepEqual(
+    saved?.snapshots.map(({ nodeId, time }) => [nodeId, time]),
+    [["37", 0]],
+  );
 });
 
 for (const retreat of [true, false]) {
   test(`실제 DB: 퇴각 선택 ${retreat ? "수락" : "만료"} 시 결과를 한 번만 정산한다`, async (t) => {
-    const { db, user, character, weapon, monsterIds, snapshot } = await integrationFixture(t);
-    await db.update(characters).set({ hp: 100, maxHp: 100 }).where(eq(characters.id, character.id));
-    await db.update(weaponMasters).set({ damage: 20 }).where(eq(weaponMasters.id, weapon.id));
-    const [monster] = await db.insert(monsterMasters).values({
-      name: `Retreat-${randomUUID()}`, level: 999, hp: 200, maxHp: 200,
-      stamina: 100, maxStamina: 100, staminaRegen: 0,
-    }).returning();
+    const { db, user, character, weapon, monsterIds, snapshot } =
+      await integrationFixture(t);
+    await db
+      .update(characters)
+      .set({ hp: 100, maxHp: 100 })
+      .where(eq(characters.id, character.id));
+    await db
+      .update(weaponMasters)
+      .set({ damage: 20 })
+      .where(eq(weaponMasters.id, weapon.id));
+    const [monster] = await db
+      .insert(monsterMasters)
+      .values({
+        name: `Retreat-${randomUUID()}`,
+        level: 999,
+        hp: 200,
+        maxHp: 200,
+        stamina: 100,
+        maxStamina: 100,
+        staminaRegen: 0,
+      })
+      .returning();
     assert.ok(monster);
     monsterIds.push(monster.id);
-    await db.insert(monsterWeapons).values({ monsterId: monster.id, weaponMasterId: weapon.id, slotIndex: 0 });
+    await db.insert(monsterWeapons).values({
+      monsterId: monster.id,
+      weaponMasterId: weapon.id,
+      slotIndex: 0,
+    });
     const { raid } = await startRaid(db, user.id, character.id);
-    const opening = await fightRaidMonster(db, user.id, character.id, command(raid), monster.level);
+    const opening = await fightRaidMonster(
+      db,
+      user.id,
+      character.id,
+      command(raid),
+      monster.level,
+    );
     assert.ok(opening.retreat);
     const { battleId, iv, ciphertext } = opening.retreat;
     const decide = (action: "OPEN" | "RETREAT" | "CONTINUE" | "EXPIRE") =>
@@ -437,14 +477,25 @@ for (const retreat of [true, false]) {
     assert.deepEqual(await decide(retreat ? "CONTINUE" : "RETREAT"), first);
     if (retreat) {
       assert.equal(resolution.decision, "RETREAT");
-      assert.equal((await snapshot()).character.hp, opening.finalState.players[0]?.hp);
+      assert.equal(
+        (await snapshot()).character.hp,
+        opening.finalState.players[0]?.hp,
+      );
       assert.equal(resolution.raid.time, opening.raid.time);
     } else {
       assert.equal(resolution.decision, "CONTINUE");
-      const key = await webcrypto.subtle.importKey("raw", Buffer.from(resolution.key, "base64"),
-        "AES-GCM", false, ["decrypt"]);
+      const key = await webcrypto.subtle.importKey(
+        "raw",
+        Buffer.from(resolution.key, "base64"),
+        "AES-GCM",
+        false,
+        ["decrypt"],
+      );
       const decrypted = await webcrypto.subtle.decrypt(
-        { name: "AES-GCM", iv: Buffer.from(iv, "base64") }, key, Buffer.from(ciphertext, "base64"));
+        { name: "AES-GCM", iv: Buffer.from(iv, "base64") },
+        key,
+        Buffer.from(ciphertext, "base64"),
+      );
       assert.match(new TextDecoder().decode(decrypted), /BATTLE_END/);
       assert.equal(resolution.raid.status, "DEAD");
     }
@@ -458,9 +509,17 @@ test("실제 DB: 건물 진입 시 확정된 이벤트는 건물 안에서 장�
     .set({ hp: 1000, maxHp: 1000 })
     .where(eq(characters.id, character.id));
   const entryNodeId = 37;
-  const { raid } = await startRaid(db, user.id, character.id, undefined, entryNodeId);
+  const { raid } = await startRaid(
+    db,
+    user.id,
+    character.id,
+    undefined,
+    entryNodeId,
+  );
   const discoveredIds = new Set(raid.exploration?.discoveredBuildingIds ?? []);
-  const discoveredBuilding = (mapData.buildings as unknown as MapBuilding[]).find(
+  const discoveredBuilding = (
+    mapData.buildings as unknown as MapBuilding[]
+  ).find(
     (b) =>
       discoveredIds.has(b.id) &&
       !b.category &&
@@ -469,19 +528,21 @@ test("실제 DB: 건물 진입 시 확정된 이벤트는 건물 안에서 장�
   if (!discoveredBuilding)
     throw new Error("Test map needs a discovered normal building near node 37");
   const buildingNodeId = discoveredBuilding.roadNodeId;
-  const pathToBuilding = pathToNode(buildingNodeId, entryNodeId);
-  const atBuildingNode =
-    pathToBuilding.length > 1
-      ? await navigateRaid(db, user.id, character.id, {
-          ...command(raid),
-          path: pathToBuilding,
-        })
-      : { raid };
+  if (buildingNodeId !== entryNodeId) {
+    await db
+      .update(raidSessions)
+      .set({ currentNodeId: buildingNodeId })
+      .where(eq(raidSessions.id, raid.id));
+    await db
+      .update(characters)
+      .set({ currentNodeId: buildingNodeId })
+      .where(eq(characters.id, character.id));
+  }
   const building = discoveredBuilding;
 
   // 비무장 상태로 진입하면 교환 이벤트가 확정된다.
   const entered = await navigateRaid(db, user.id, character.id, {
-    ...command(atBuildingNode.raid),
+    ...command(raid),
     path: [buildingNodeId],
     destinationBuildingId: building.id,
   });
@@ -545,7 +606,8 @@ test("실제 DB: 탐색 불가 일반 건물도 진입 가능하며 탐색 불�
   let latestRaid = raid;
   const discoveredIds = new Set(raid.exploration?.discoveredBuildingIds ?? []);
   const undiscovered = (mapData.buildings as unknown as MapBuilding[]).find(
-    (b) => b.roadNodeId === entryNodeId && !b.category && !discoveredIds.has(b.id),
+    (b) =>
+      b.roadNodeId === entryNodeId && !b.category && !discoveredIds.has(b.id),
   );
   if (undiscovered) {
     const enteredUndiscovered = await navigateRaid(db, user.id, character.id, {
@@ -573,16 +635,18 @@ test("실제 DB: 탐색 불가 일반 건물도 진입 가능하며 탐색 불�
     (b) => discoveredIds.has(b.id) && !b.category,
   );
   assert.ok(targetBuilding);
-  const pathToTarget = pathToNode(targetBuilding.roadNodeId, entryNodeId);
-  const atNode =
-    pathToTarget.length > 1
-      ? await navigateRaid(db, user.id, character.id, {
-          ...command(latestRaid),
-          path: pathToTarget,
-        })
-      : { raid: latestRaid };
+  if (targetBuilding.roadNodeId !== latestRaid.currentNodeId) {
+    await db
+      .update(raidSessions)
+      .set({ currentNodeId: targetBuilding.roadNodeId })
+      .where(eq(raidSessions.id, latestRaid.id));
+    await db
+      .update(characters)
+      .set({ currentNodeId: targetBuilding.roadNodeId })
+      .where(eq(characters.id, character.id));
+  }
   const entered = await navigateRaid(db, user.id, character.id, {
-    ...command(atNode.raid),
+    ...command(latestRaid),
     path: [targetBuilding.roadNodeId],
     destinationBuildingId: targetBuilding.id,
   });
@@ -601,8 +665,12 @@ test("실제 DB: 탐색 불가 일반 건물도 진입 가능하며 탐색 불�
 });
 
 test("실제 DB: expireRaidBattles는 만료된 활성 전투만 병렬 청크로 정산하고 실패를 격리한다", async (t) => {
-  const { db, user, character, weapon, monsterIds } = await integrationFixture(t);
-  await db.update(weaponMasters).set({ damage: 20 }).where(eq(weaponMasters.id, weapon.id));
+  const { db, user, character, weapon, monsterIds } =
+    await integrationFixture(t);
+  await db
+    .update(weaponMasters)
+    .set({ damage: 20 })
+    .where(eq(weaponMasters.id, weapon.id));
   const [monster] = await db
     .insert(monsterMasters)
     .values({
@@ -627,7 +695,10 @@ test("실제 DB: expireRaidBattles는 만료된 활성 전투만 병렬 청크�
   const createIsolatedUserCharacter = async () => {
     const [extraUser] = await db
       .insert(users)
-      .values({ email: `expire-${randomUUID()}@example.test`, nickname: "ExpireTest" })
+      .values({
+        email: `expire-${randomUUID()}@example.test`,
+        nickname: "ExpireTest",
+      })
       .returning();
     assert.ok(extraUser);
     extraUserIds.push(extraUser.id);
@@ -643,13 +714,24 @@ test("실제 DB: expireRaidBattles는 만료된 활성 전투만 병렬 청크�
     const createPendingCharacter = async () => {
       const { extraUser, char } = await createIsolatedUserCharacter();
       const { raid } = await startRaid(db, extraUser.id, char.id);
-      const opening = await fightRaidMonster(db, extraUser.id, char.id, command(raid), monster.level);
+      const opening = await fightRaidMonster(
+        db,
+        extraUser.id,
+        char.id,
+        command(raid),
+        monster.level,
+      );
       assert.ok(opening.retreat);
       const saved = await db.query.raidSessions.findFirst({
         where: eq(raidSessions.id, raid.id),
       });
       assert.ok(saved?.pendingRetreat);
-      return { extraUser, char, raidId: raid.id, pendingRetreat: saved.pendingRetreat };
+      return {
+        extraUser,
+        char,
+        raidId: raid.id,
+        pendingRetreat: saved.pendingRetreat,
+      };
     };
 
     const now = Date.now();
@@ -773,13 +855,24 @@ test("실제 DB: expireRaidBattles는 만료된 활성 전투만 병렬 청크�
       assert.equal(row.pendingRetreat?.resolution?.decision, "CONTINUE");
     }
 
-    const [futureRow, resolvedRow, idleRow, extractedRow, deadRow] = await Promise.all([
-      db.query.raidSessions.findFirst({ where: eq(raidSessions.id, futurePending.raidId) }),
-      db.query.raidSessions.findFirst({ where: eq(raidSessions.id, alreadyResolved.raidId) }),
-      db.query.raidSessions.findFirst({ where: eq(raidSessions.id, idleActiveRaid.id) }),
-      db.query.raidSessions.findFirst({ where: eq(raidSessions.id, completedExtracted.id) }),
-      db.query.raidSessions.findFirst({ where: eq(raidSessions.id, completedDead.id) }),
-    ]);
+    const [futureRow, resolvedRow, idleRow, extractedRow, deadRow] =
+      await Promise.all([
+        db.query.raidSessions.findFirst({
+          where: eq(raidSessions.id, futurePending.raidId),
+        }),
+        db.query.raidSessions.findFirst({
+          where: eq(raidSessions.id, alreadyResolved.raidId),
+        }),
+        db.query.raidSessions.findFirst({
+          where: eq(raidSessions.id, idleActiveRaid.id),
+        }),
+        db.query.raidSessions.findFirst({
+          where: eq(raidSessions.id, completedExtracted.id),
+        }),
+        db.query.raidSessions.findFirst({
+          where: eq(raidSessions.id, completedDead.id),
+        }),
+      ]);
 
     assert.equal(futureRow?.status, "ACTIVE");
     assert.equal(futureRow?.pendingRetreat?.resolution, undefined);
@@ -805,8 +898,12 @@ test("실제 DB: expireRaidBattles는 만료된 활성 전투만 병렬 청크�
           .delete(characterWeapons)
           .where(inArray(characterWeapons.characterId, extraCharIds));
       }
-      await db.delete(stashItems).where(inArray(stashItems.userId, extraUserIds));
-      await db.delete(characters).where(inArray(characters.userId, extraUserIds));
+      await db
+        .delete(stashItems)
+        .where(inArray(stashItems.userId, extraUserIds));
+      await db
+        .delete(characters)
+        .where(inArray(characters.userId, extraUserIds));
       await db.delete(users).where(inArray(users.id, extraUserIds));
     }
   }
@@ -871,6 +968,9 @@ test("실제 DB: 만료 레이드 조회 쿼리는 RaidSession_active_pendingRet
     .map((row) => String(Object.values(row)[0] ?? ""))
     .join("\n");
 
-  assert.match(planText, /Index Scan using "RaidSession_active_pendingRetreat_deadline_idx"/);
+  assert.match(
+    planText,
+    /Index Scan using "RaidSession_active_pendingRetreat_deadline_idx"/,
+  );
   assert.doesNotMatch(planText, /Seq Scan on "RaidSession"/);
 });

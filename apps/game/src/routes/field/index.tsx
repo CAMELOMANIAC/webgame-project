@@ -15,11 +15,13 @@ import {
   motion,
   useReducedMotion,
 } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { battleLogAtom } from "@/atoms/globalAtom";
 import {
   activeDragIdAtom,
   animatingSlotIdsAtom,
+  isCombatAtom,
   isNavigatingAtom,
   isRecommendDestinationsOpenAtom,
   raidOutroAtom,
@@ -28,8 +30,8 @@ import {
   targetBuildingIdAtom,
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
-import { RetreatButton } from "@/components/combat/RetreatButton";
 import { FieldBackground } from "@/components/field/FieldBackground";
+import { FieldCombatController } from "@/components/field/FieldCombatController";
 import { FieldHeader } from "@/components/field/FieldHeader";
 import FieldStatusSection, {
   FIELD_DISCARD_DROP_ID,
@@ -46,10 +48,11 @@ import { inheritMotionDiv, page } from "@/styles/theme.css";
 import { useBattleOccluder } from "@/utils/hooks/useBattleOccluder";
 import { useRaidConsumable } from "@/utils/hooks/useConsumable";
 import { useEnemyPositions } from "@/utils/hooks/useEnemyPositions";
-import { useFieldCombat } from "@/utils/hooks/useFieldCombat";
+import { useStartFieldCombat } from "@/utils/hooks/useFieldCombat";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useInventoryDrag } from "@/utils/hooks/useInventoryDrag";
 import { useLootAction } from "@/utils/hooks/useLootAction";
+import { useNavigateRaid } from "@/utils/hooks/useNavigateRaid";
 import { useRaidNoise } from "@/utils/hooks/useRaidNoise";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 import {
@@ -94,9 +97,10 @@ function RouteComponent() {
   const [dragError, setDragError] = useState<string | null>(null);
   useResultToast(dragError, () => setDragError(null));
 
-  const { isCombat, setIsCombat, battleLog, navigateRaid, triggerCombat, retreatGauge,
-    retreatReady, retreatClosedState, retreatWindow, retreatPending, chooseRetreat, continueCombat } =
-    useFieldCombat(characterData);
+  const [isCombat, setIsCombat] = useAtom(isCombatAtom);
+  const battleLog = useAtomValue(battleLogAtom);
+  const navigateRaid = useNavigateRaid();
+  const triggerCombat = useStartFieldCombat();
   const { handleDragStart, handleDragEnd, moveSlots } = useInventoryDrag(
     characterData,
     {
@@ -299,6 +303,12 @@ function RouteComponent() {
     return { ...baseItem, actions };
   })();
 
+  const handleInspectSlot = useCallback((target: SlotInspectTarget) => {
+    setInspectedTarget(target);
+  }, []);
+
+  const isClickSuppressed = useCallback(() => suppressClickRef.current, []);
+
   const activeItem =
     characterData?.equipment.find((item) => item.id === activeId) ||
     characterData?.inventory.find((item) => item.id === activeId);
@@ -351,8 +361,8 @@ function RouteComponent() {
         onDragCancel={handleFieldDragCancel}
       >
         <SlotInteractionProvider
-          onInspectSlot={(target) => setInspectedTarget(target)}
-          isClickSuppressed={() => suppressClickRef.current}
+          onInspectSlot={handleInspectSlot}
+          isClickSuppressed={isClickSuppressed}
         >
         <LayoutGroup id="inventory-group">
           <motion.div
@@ -395,11 +405,7 @@ function RouteComponent() {
                     ease: [0.4, 0, 0.2, 1],
                   }}
                 >
-                  {isCombat && (
-                    <RetreatButton gauge={retreatGauge} closedState={retreatClosedState} countdown={retreatWindow}
-                      pending={retreatPending} onRetreat={retreatReady ? chooseRetreat : undefined}
-                      onContinue={retreatReady ? continueCombat : undefined} />
-                  )}
+                  <FieldCombatController characterData={characterData} />
                   <FieldStatusSection discardMode={showDiscardDropZone} />
                   <AnimatePresence initial={false}>
                     {(isCombat || showBackpack) && (

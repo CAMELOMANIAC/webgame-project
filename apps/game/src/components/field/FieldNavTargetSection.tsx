@@ -72,6 +72,7 @@ import ItemDetailModal, {
   type InspectedItem,
 } from "@/components/itemSlot/ItemDetailModal";
 import ItemSlotContent from "@/components/itemSlot/ItemSlotContent";
+import { useFieldNavDestinations } from "@/utils/fieldNavRoutes";
 import { useBuildingAction } from "@/utils/hooks/useBuildingAction";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useJournal } from "@/utils/hooks/useJournal";
@@ -82,7 +83,7 @@ import {
   estimatePathFatigueCost,
   estimatePathTravelMinutes,
   findNearestDistrictNode,
-  findShortestPath,
+  getPathFromTree,
 } from "@/utils/pathfinding";
 import {
   ALL_BUILDINGS_BY_ID,
@@ -385,72 +386,18 @@ const FieldNavTargetSection = () => {
         ? LANDMARK_BUILDING_BY_ROAD_NODE.get(targetNodeId)
         : undefined;
 
-  const recommendedDestinations = useMemo(() => {
-    const candidates: RecommendedDestination[] = [];
-
-    for (const objective of journal.data?.activeObjectives ?? []) {
-      if (objective.status !== "ACTIVE") continue;
-      candidates.push({
-        id: `mission-${objective.targetNodeId}`,
-        nodeId: objective.targetNodeId,
-        name: objective.targetLabel,
-        category: "MISSION",
-      });
-    }
-    for (const extractionId of rules?.extractionNodeIds ?? []) {
-      candidates.push({
-        id: `extraction-${extractionId}`,
-        nodeId: extractionId,
-        name:
-          extractionId === (rules?.startNodeId ?? 0)
-            ? "임시 대피 구역"
-            : "탈출 구역",
-        category: "EXTRACTION",
-      });
-    }
-    for (const staticDest of STATIC_RECOMMENDED_DESTINATIONS) {
-      if (staticDest.buildingId !== undefined) {
-        const b = ALL_BUILDINGS_BY_ID.get(staticDest.buildingId);
-        if (b && isBuildingLockedDown(b, raidTime, raidId)) continue;
-      }
-      candidates.push(staticDest);
-    }
-    return candidates
-      .map((dest) => {
-        const isCurrent =
-          dest.buildingId !== undefined
-            ? currentLandmark?.id === dest.buildingId
-            : dest.nodeId === nodeId;
-        const path =
-          dest.nodeId === nodeId
-            ? [nodeId]
-            : findShortestPath(nodeId, dest.nodeId);
-        return {
-          ...dest,
-          isCurrent,
-          travelMinutes: isCurrent
-            ? 0
-            : estimatePathTravelMinutes(
-                path,
-                dest.buildingId !== undefined,
-                character?.fatigue,
-              ),
-          fatigueCost: isCurrent
-            ? 0
-            : estimatePathFatigueCost(path, dest.buildingId !== undefined),
-        };
-      })
-      .sort((a, b) => a.travelMinutes - b.travelMinutes);
-  }, [
-    journal.data?.activeObjectives,
-    rules?.extractionNodeIds,
-    rules?.startNodeId,
-    nodeId,
-    currentLandmark?.id,
-    character?.fatigue,
-    raidTime,
-    raidId,
-  ]);
+  const { shortestPathTree, recommendedDestinations } = useFieldNavDestinations(
+    {
+      nodeId,
+      activeObjectives: journal.data?.activeObjectives,
+      extractionNodeIds: rules?.extractionNodeIds,
+      startNodeId: rules?.startNodeId,
+      currentLandmarkId: currentLandmark?.id,
+      fatigue: character?.fatigue,
+      raidTime,
+      raidId,
+    },
+  );
 
   const handleBuildingAction = (
     action: BuildingActionInput["action"],
@@ -532,10 +479,7 @@ const FieldNavTargetSection = () => {
     let nearest = matchingLandmarks[0];
     let minMinutes = Infinity;
     for (const dest of matchingLandmarks) {
-      const path =
-        dest.nodeId === nodeId
-          ? [nodeId]
-          : findShortestPath(nodeId, dest.nodeId);
+      const path = getPathFromTree(shortestPathTree, dest.nodeId);
       const minutes = estimatePathTravelMinutes(
         path,
         dest.buildingId !== undefined,

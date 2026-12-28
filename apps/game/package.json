@@ -10,7 +10,7 @@
     "lint": "eslint . --max-warnings 0 && pnpm run lint:css",
     "lint:css": "stylelint \"src/**/*.css\" --max-warnings 0",
     "check-types": "tsc -b --noEmit",
-    "test": "node --test \"src/**/*.test.mjs\"",
+    "test": "node --test \"src/**/*.test.ts\" \"src/**/*.test.mjs\" \"tests/*.test.mjs\"",
     "preview": "vite preview"
   },
   "dependencies": {

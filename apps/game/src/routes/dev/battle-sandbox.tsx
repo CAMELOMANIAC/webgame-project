@@ -13,17 +13,23 @@ import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  appendCombatEventAtom,
+  combatUnitsByIdAtom,
+  resetCombatProjectionAtom,
+} from "@/atoms/combatProjectionAtom";
+import {
   battleLogAtom,
   battlePlaybackSpeedAtom,
+  battleTimelineIndexAtom,
   currentTimeAtom,
   displayEventsAtom,
-  flattenedTimelineAtom,
   processedEventsAtom,
 } from "@/atoms/globalAtom";
 import { BattleCanvas } from "@/components/combat/BattleCanvas";
 import CombatLog from "@/components/combat/CombatLog";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import type { EnemyPlacement } from "@/utils/battleLayout";
+import { EMPTY_BATTLE_EVENTS } from "@/utils/battleTimelineIndex";
 import { useBattleData } from "@/utils/hooks/useBattleData";
 import { useBattleOccluder } from "@/utils/hooks/useBattleOccluder";
 
@@ -188,11 +194,15 @@ function BattleSandboxContent() {
 
   const { setBattleLog } = useBattleData();
   const battleLog = useAtomValue(battleLogAtom);
-  const timeline = useAtomValue(flattenedTimelineAtom);
+  const timelineIndex = useAtomValue(battleTimelineIndexAtom);
   const [time, setTime] = useAtom(currentTimeAtom);
-  const [playbackSpeed, setPlaybackSpeed] = useAtom(battlePlaybackSpeedAtom);
+  const setPlaybackSpeed = useSetAtom(battlePlaybackSpeedAtom);
+  const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
   const setDisplayEvents = useSetAtom(displayEventsAtom);
-  const [processedEvents, setProcessedEvents] = useAtom(processedEventsAtom);
+  const setProcessedEvents = useSetAtom(processedEventsAtom);
+  const appendCombatEvent = useSetAtom(appendCombatEventAtom);
+  const resetCombatProjection = useSetAtom(resetCombatProjectionAtom);
+  const unitsById = useAtomValue(combatUnitsByIdAtom);
   const topOccluderRef = useBattleOccluder("top");
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -212,7 +222,9 @@ function BattleSandboxContent() {
     setIsProcessing(false);
     setIsPlaying(false);
     setDisplayEvents([]);
-  }, [setDisplayEvents]);
+    setProcessedEvents([]);
+    resetCombatProjection(null);
+  }, [setDisplayEvents, setProcessedEvents, resetCombatProjection]);
 
   const startPlayback = useCallback(
     (log: BattleLog) => {
@@ -223,6 +235,7 @@ function BattleSandboxContent() {
       setPlaybackSpeed((prev) => (prev === 0 ? 1 : prev));
       setDisplayEvents([]);
       setProcessedEvents([]);
+      resetCombatProjection(log);
       setIsProcessing(false);
       setIsPlaying(true);
     },
@@ -232,6 +245,7 @@ function BattleSandboxContent() {
       setPlaybackSpeed,
       setDisplayEvents,
       setProcessedEvents,
+      resetCombatProjection,
     ],
   );
 
@@ -247,14 +261,15 @@ function BattleSandboxContent() {
       return;
     }
 
-    const lastTimestamp = timeline[timeline.length - 1]?.timestamp ?? 0;
+    const lastTimestamp = timelineIndex.maxTimestamp;
     if (time > lastTimestamp) {
       setIsPlaying(false);
       return;
     }
 
     const tickTimer = setTimeout(() => {
-      const currentTickEvents = timeline.filter((e) => e.timestamp === time);
+      const currentTickEvents =
+        timelineIndex.eventsByTick.get(time) ?? EMPTY_BATTLE_EVENTS;
       if (currentTickEvents.length > 0) {
         pendingEventsRef.current = [...currentTickEvents];
         setIsProcessing(true);
@@ -270,7 +285,7 @@ function BattleSandboxContent() {
     battleLog,
     isProcessing,
     playbackSpeed,
-    timeline,
+    timelineIndex,
     time,
     setTime,
   ]);
@@ -284,7 +299,7 @@ function BattleSandboxContent() {
         const nextEvent = pendingEventsRef.current.shift();
         if (nextEvent) {
           setDisplayEvents([nextEvent]);
-          setProcessedEvents((prev) => [...prev, nextEvent]);
+          appendCombatEvent(nextEvent);
           const nextPeek = pendingEventsRef.current[0];
           const isImmediate =
             nextEvent.type === "DEATH" || nextPeek?.type === "DEATH";
@@ -309,7 +324,7 @@ function BattleSandboxContent() {
     isProcessing,
     playbackSpeed,
     setDisplayEvents,
-    setProcessedEvents,
+    appendCombatEvent,
     setTime,
   ]);
 
@@ -377,25 +392,23 @@ function BattleSandboxContent() {
     }
   }, [playerHp, enemyHp, playerSlots, enemySlots, startPlayback]);
 
-  // 플레이어 현재 HP/보호막 계산
+  // 플레이어 현재 HP/보호막 계산 (O(1) 증분 프로젝션 조회)
   const playerVitals = useMemo(() => {
-    const initial = battleLog?.initialState.players.find((p) => p.id === PLAYER_ID);
-    let hp = initial?.hp ?? playerHp;
-    let shield = initial?.shield ?? 0;
-    for (const event of processedEvents) {
-      if (event.type === "SHIELD" && event.targetId === PLAYER_ID) {
-        shield = event.currentShield;
-      }
-      if (event.type === "DAMAGE" && event.targetId === PLAYER_ID) {
-        hp = event.remainingHp;
-        shield = event.remainingShield ?? 0;
-      }
-      if (event.type === "HEAL" && event.targetId === PLAYER_ID) {
-        hp = event.remainingHp;
-      }
+    const projected = unitsById.get(PLAYER_ID);
+    if (projected) {
+      return {
+        hp: projected.hp,
+        maxHp: projected.maxHp,
+        shield: projected.shield,
+      };
     }
-    return { hp, maxHp: initial?.maxHp ?? playerHp, shield };
-  }, [battleLog, processedEvents, playerHp]);
+    const initial = battleLog?.initialState.players.find((p) => p.id === PLAYER_ID);
+    return {
+      hp: initial?.hp ?? playerHp,
+      maxHp: initial?.maxHp ?? playerHp,
+      shield: initial?.shield ?? 0,
+    };
+  }, [unitsById, battleLog, playerHp]);
 
   const updateSlot = (
     side: "player" | "enemy",
