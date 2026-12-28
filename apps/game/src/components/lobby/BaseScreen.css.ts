@@ -49,8 +49,13 @@ export const headerContent = recipe({
   variants: {
     withPortrait: {
       true: {
-        paddingRight: "136px",
+        paddingRight: "96px",
         minHeight: "80px",
+        "@container": {
+          [`${lobbyContainerName} (min-width: 520px)`]: {
+            paddingRight: "136px",
+          },
+        },
       },
       false: {},
     },
@@ -66,7 +71,7 @@ export const headerPortraitWrap = recipe({
     top: 0,
     right: 0,
     bottom: 0,
-    width: "148px",
+    width: "108px",
     zIndex: 0,
     pointerEvents: "none",
     overflow: "hidden",
@@ -75,6 +80,11 @@ export const headerPortraitWrap = recipe({
     maskImage:
       "linear-gradient(to right, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.85) 45%, rgba(0, 0, 0, 1) 100%)",
     transition: "opacity 0.2s ease",
+    "@container": {
+      [`${lobbyContainerName} (min-width: 520px)`]: {
+        width: "148px",
+      },
+    },
   },
   variants: {
     hidden: {

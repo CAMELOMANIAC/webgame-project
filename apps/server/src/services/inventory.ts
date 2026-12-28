@@ -272,6 +272,25 @@ type ParsedSlots = {
   inventory: { weaponMasterId: string; slotIndex: number; quantity: number }[];
 };
 
+async function assertNoConsumablesEquipped(
+  tx: Tx,
+  equipment: readonly { weaponMasterId: string }[],
+) {
+  if (equipment.length === 0) return;
+  const equippedMasters = await tx.query.weaponMasters.findMany({
+    where: inArray(
+      weaponMasters.id,
+      equipment.map((item) => item.weaponMasterId),
+    ),
+  });
+  for (const master of equippedMasters) {
+    const effect = master.effect as WeaponEffect | null;
+    if (effect?.itemKind === "CONSUMABLE" || effect?.consumable) {
+      throw new InventoryError("Consumable items cannot be equipped");
+    }
+  }
+}
+
 export async function syncSlotsInTransaction(
   tx: Tx,
   characterId: string,
@@ -293,20 +312,7 @@ export async function syncSlotsInTransaction(
   ) {
     throw new InventoryError("Item quantities must be preserved");
   }
-  if (data.equipment.length) {
-    const equippedMasters = await tx.query.weaponMasters.findMany({
-      where: inArray(
-        weaponMasters.id,
-        data.equipment.map((item) => item.weaponMasterId),
-      ),
-    });
-    for (const master of equippedMasters) {
-      const effect = master.effect as WeaponEffect | null;
-      if (effect?.itemKind === "CONSUMABLE" || effect?.consumable) {
-        throw new InventoryError("Consumable items cannot be equipped");
-      }
-    }
-  }
+  await assertNoConsumablesEquipped(tx, data.equipment);
   await tx
     .delete(characterWeapons)
     .where(eq(characterWeapons.characterId, characterId));
@@ -355,16 +361,18 @@ export function reconcileLoadoutWithStash(
 }
 
 /**
- * 배치 시작 시점에 캐릭터 장비·가방과 유저 공용 창고 수량을 단일 트랜잭션으로 정산·반영한다.
+ * 배치 시작 또는 거점 창고 정비 시점에 캐릭터 장비·가방과 유저 공용 창고 수량을 단일 트랜잭션으로 정산·반영한다.
  */
 export async function syncLoadoutWithStashInTransaction(
   tx: Tx,
   userId: string,
   characterId: string,
   input: SlotsInput,
+  prefetchedCharacter?: Pick<Character, "id" | "userId" | "maxWeight">,
 ) {
   const data = SlotsSchema.parse(input) as ParsedSlots;
-  const character = await getCharacter(tx, characterId);
+  const character =
+    prefetchedCharacter ?? (await getCharacter(tx, characterId));
   if (character.userId !== userId) {
     throw new InventoryError("User does not own this character", 403);
   }
@@ -402,6 +410,33 @@ export async function syncLoadoutWithStashInTransaction(
     requestedCounts,
   );
 
+  const uniqueRequestedIds = [...requestedCounts.keys()];
+  if (uniqueRequestedIds.length > 0) {
+    const masters = await tx.query.weaponMasters.findMany({
+      where: inArray(weaponMasters.id, uniqueRequestedIds),
+    });
+    const masterById = new Map(masters.map((master) => [master.id, master]));
+
+    for (const item of data.equipment) {
+      const master = masterById.get(item.weaponMasterId);
+      const effect = master?.effect as WeaponEffect | null | undefined;
+      if (effect?.itemKind === "CONSUMABLE" || effect?.consumable) {
+        throw new InventoryError("Consumable items cannot be equipped");
+      }
+    }
+
+    let requestedWeight = 0;
+    for (const [weaponMasterId, quantity] of requestedCounts) {
+      const master = masterById.get(weaponMasterId);
+      if (master) {
+        requestedWeight += master.weight * quantity;
+      }
+    }
+    if (requestedWeight > character.maxWeight) {
+      throw new InventoryError("Maximum carrying weight exceeded");
+    }
+  }
+
   await tx
     .delete(characterWeapons)
     .where(eq(characterWeapons.characterId, characterId));
@@ -429,10 +464,46 @@ export async function syncLoadoutWithStashInTransaction(
 
   const snapshot = await updateInventorySnapshot(tx, character);
   return {
-    status: "success",
-    weight: snapshot.weight,
-    value: snapshot.value,
+    status: "success" as const,
+    ...snapshot,
   };
+}
+
+/**
+ * 거점 창고에서 캐릭터 장비·가방과 공용 창고를 단일 트랜잭션으로 동기화하고 최신 스냅샷을 반환한다.
+ */
+export async function syncLoadoutWithStash(
+  database: Database,
+  userId: string,
+  characterId: string,
+  input: SlotsInput,
+): Promise<StashMoveResponse> {
+  const data = SlotsSchema.parse(input);
+  return withInventoryTransaction(database, async (tx) => {
+    await lockUser(tx, userId);
+    await lockCharacter(tx, characterId);
+    const character = await getCharacter(tx, characterId);
+    if (character.userId !== userId) {
+      throw new InventoryError("User does not own this character", 403);
+    }
+    await assertNoActiveRaid(tx, character);
+
+    const { equipment, inventory, weight } =
+      await syncLoadoutWithStashInTransaction(
+        tx,
+        userId,
+        characterId,
+        data,
+        character,
+      );
+    return {
+      status: "success",
+      weight,
+      equipment,
+      inventory,
+      stash: await readUserStash(tx, userId),
+    };
+  });
 }
 
 const MAX_ITEM_QUANTITY = 2147483647;

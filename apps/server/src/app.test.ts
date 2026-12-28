@@ -1128,6 +1128,70 @@ test("POST /internal/market/settle은 Bearer 비밀키를 검증하며 운영 �
   });
 });
 
+test("GET /market/auctions와 GET /market/stash는 경매 폴링과 창고 조회를 분리해 응답한다", async (t) => {
+  const database = createTestDb();
+  let stashSelectCalls = 0;
+  let weaponMasterJoinCalls = 0;
+
+  Reflect.set(database.query.users, "findFirst", async () => ({
+    id: "user-1",
+    credits: 4200,
+  }));
+  Reflect.set(
+    database.query.marketListings,
+    "findMany",
+    async (args?: { with?: Record<string, unknown> }) => {
+      if (args?.with && "weaponMaster" in args.with) {
+        weaponMasterJoinCalls += 1;
+      }
+      return [];
+    },
+  );
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      where: () => ({
+        groupBy: async () => {
+          stashSelectCalls += 1;
+          return [{ weaponMasterId: "wpn_dagger", quantity: 3 }];
+        },
+      }),
+    }),
+  }));
+
+  const app = buildApp({
+    database,
+    logger: false,
+    developmentAuth: true,
+  });
+  t.after(() => app.close());
+
+  const auctionsRes = await app.inject({
+    method: "GET",
+    url: "/market/auctions",
+    headers: { "x-dev-user-id": "user-1" },
+  });
+  assert.equal(auctionsRes.statusCode, 200);
+  const auctionsBody = auctionsRes.json();
+  assert.equal(auctionsBody.credits, 4200);
+  assert.deepEqual(auctionsBody.listings, []);
+  assert.deepEqual(auctionsBody.myListings, []);
+  assert.equal("stash" in auctionsBody, false);
+  assert.equal(stashSelectCalls, 0);
+  assert.equal(weaponMasterJoinCalls, 0);
+
+  const stashRes = await app.inject({
+    method: "GET",
+    url: "/market/stash",
+    headers: { "x-dev-user-id": "user-1" },
+  });
+  assert.equal(stashRes.statusCode, 200);
+  const stashBody = stashRes.json();
+  assert.equal(stashSelectCalls, 1);
+  assert.equal(stashBody.stash.length, 1);
+  assert.equal(stashBody.stash[0].weaponMasterId, "wpn_dagger");
+  assert.equal(stashBody.stash[0].quantity, 3);
+});
+
 test("CORS는 프로젝트 범위로 제한된 CORS_ALLOWED_ORIGIN_PATTERNS를 검증한다", async (t) => {
   const originalCorsOrigins = process.env.CORS_ALLOWED_ORIGINS;
   const originalCorsOriginPatterns = process.env.CORS_ALLOWED_ORIGIN_PATTERNS;

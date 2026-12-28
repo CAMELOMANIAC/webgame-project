@@ -1,7 +1,7 @@
 import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import { cornerBrackets, vars } from "@/styles/theme.css";
+import { cornerBrackets, minTargetSize, vars } from "@/styles/theme.css";
 
 export const browserList = style({
   display: "flex",
@@ -187,17 +187,23 @@ export const recipeIngredientsRow = style({
 });
 
 export const recipeBaseBadge = recipe({
-  base: {
-    fontFamily: vars.font.mono,
-    fontSize: "11px",
-    lineHeight: 1.2,
-    padding: "2px 6px",
-    borderRadius: vars.radius.badge,
-    border: `1px solid ${vars.border.subtle}`,
-    backgroundColor: vars.surface.high,
-    cursor: "pointer",
-    transition: "border-color 0.15s ease, opacity 0.15s ease",
-  },
+  base: [
+    minTargetSize,
+    {
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      fontFamily: vars.font.mono,
+      fontSize: "11px",
+      lineHeight: 1.2,
+      padding: "2px 6px",
+      borderRadius: vars.radius.badge,
+      border: `1px solid ${vars.border.subtle}`,
+      backgroundColor: vars.surface.high,
+      cursor: "pointer",
+      transition: "border-color 0.15s ease, opacity 0.15s ease",
+    },
+  ],
   variants: {
     owned: {
       true: {
@@ -236,15 +242,21 @@ export const recipeBaseBadge = recipe({
 });
 
 export const ingredientChip = recipe({
-  base: {
-    fontSize: "11px",
-    fontWeight: 500,
-    lineHeight: 1.2,
-    padding: "3px 7px",
-    borderRadius: vars.radius.badge,
-    cursor: "pointer",
-    transition: "border-color 0.15s ease, opacity 0.15s ease",
-  },
+  base: [
+    minTargetSize,
+    {
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      fontSize: "11px",
+      fontWeight: 500,
+      lineHeight: 1.2,
+      padding: "3px 7px",
+      borderRadius: vars.radius.badge,
+      cursor: "pointer",
+      transition: "border-color 0.15s ease, opacity 0.15s ease",
+    },
+  ],
   variants: {
     owned: {
       true: {

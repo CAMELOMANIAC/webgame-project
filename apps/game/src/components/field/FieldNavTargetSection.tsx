@@ -32,8 +32,9 @@ import {
 } from "@webgame/types";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  RiAlertLine,
   RiBuilding2Line,
   RiCloseLine,
   RiCompass3Line,
@@ -54,7 +55,6 @@ import {
   isCombatAtom,
   isNavigatingAtom,
   isRecommendDestinationsOpenAtom,
-  navigationProgressAtom,
   navigationStartTimeAtom,
   navListModeAtom,
   pendingBuildingCombatAtom,
@@ -69,13 +69,19 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { RecipeBrowser } from "@/components/common/RecipeBrowser";
-import { RollingText } from "@/components/common/RollingValue";
+import { NavigationTelemetryTimeCells } from "@/components/field/NavigationTelemetryTimeCells";
 import { PendingLootPanel } from "@/components/field/PendingLootPanel";
 import { PinnedRecipeTrackerBar } from "@/components/field/PinnedRecipeTrackerBar";
 import ItemDetailModal, {
   type InspectedItem,
 } from "@/components/itemSlot/ItemDetailModal";
+import {
+  formatExtractionLootLossWarning,
+  isFieldExtractionConfirmationActive,
+  shouldConfirmFieldExtraction,
+} from "@/utils/fieldConfirmations";
 import { useFieldNavDestinations } from "@/utils/fieldNavRoutes";
+import { selectVisibleRecommendedDestinations } from "@/utils/fieldRecommendList";
 import { useBuildingAction } from "@/utils/hooks/useBuildingAction";
 import { useExtractRaid } from "@/utils/hooks/useExtractRaid";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
@@ -89,6 +95,7 @@ import {
   findNearestDistrictNode,
   getPathFromTree,
 } from "@/utils/pathfinding";
+import { createPendingLootSignature } from "@/utils/pendingLoot";
 import {
   formatUnavailableFacilityMessage,
   isCraftSlotOwned,
@@ -143,7 +150,6 @@ const FieldNavTargetSection = () => {
   const targetBuildingId = useAtomValue(targetBuildingIdAtom);
   const shortestPath = useAtomValue(shortestPathAtom);
   const isMoving = useAtomValue(isNavigatingAtom);
-  const navigationProgress = useAtomValue(navigationProgressAtom);
   const navigationStartTime = useAtomValue(navigationStartTimeAtom);
   const isCombat = useAtomValue(isCombatAtom);
   const pending = useAtomValue(pendingNavigationAtom);
@@ -179,6 +185,9 @@ const FieldNavTargetSection = () => {
   const [inspectedRecipeItem, setInspectedRecipeItem] =
     useState<InspectedItem | null>(null);
   const [showAllDestinations, setShowAllDestinations] = useState(false);
+  const [confirmingExtractKey, setConfirmingExtractKey] = useState<
+    string | null
+  >(null);
   const reduceMotion = useReducedMotion();
   const character = data?.raw;
   const locationName =
@@ -344,11 +353,6 @@ const FieldNavTargetSection = () => {
     ? estimatePathFatigueCost(shortestPath, targetBuildingId !== null)
     : 0;
   const estimatedTime = currentTime + travelMinutes;
-  const elapsedMinutes = isMoving
-    ? Math.min(travelMinutes, Math.floor(travelMinutes * navigationProgress))
-    : 0;
-  const displayCurrentTime = currentTime + elapsedMinutes;
-  const displayRemainingMinutes = Math.max(0, travelMinutes - elapsedMinutes);
   const atExtraction = rules?.extractionNodeIds.includes(nodeId) ?? false;
 
   const currentLandmark = useMemo(() => {
@@ -390,6 +394,26 @@ const FieldNavTargetSection = () => {
       raidId,
     },
   );
+
+  const recommendedDestinationView = useMemo(() => {
+    if (!isRecommendOpen || navListMode !== "BUILDING") return null;
+    return selectVisibleRecommendedDestinations(
+      recommendedDestinations,
+      exploration?.usedCraftBuildingIds,
+      showAllDestinations,
+    );
+  }, [
+    isRecommendOpen,
+    navListMode,
+    recommendedDestinations,
+    exploration?.usedCraftBuildingIds,
+    showAllDestinations,
+  ]);
+
+  const itemTabState = useMemo(() => {
+    if (!isRecommendOpen || navListMode !== "ITEM") return null;
+    return { ownedWeapons, materialStock };
+  }, [isRecommendOpen, navListMode, ownedWeapons, materialStock]);
 
   const handleBuildingAction = (
     action: BuildingActionInput["action"],
@@ -568,17 +592,32 @@ const FieldNavTargetSection = () => {
     selectNearestDestinationForDistricts(findCraftTagDistricts(tag));
   };
 
-  const leave = () => {
-    if (!character || !canAct) return;
-    extractRaid.mutate(character.id);
-  };
-
   const pendingLoot = useMemo(
     () => exploration?.pendingLoot ?? [],
     [exploration?.pendingLoot],
   );
+  const pendingLootKey = useMemo(
+    () => createPendingLootSignature(pendingLoot),
+    [pendingLoot],
+  );
   const currentWeight = character?.weight ?? 0;
   const maxWeight = character?.maxWeight ?? 0;
+
+  const leave = () => {
+    if (!character || !canAct) return;
+    if (shouldConfirmFieldExtraction(pendingLoot.length)) {
+      setConfirmingExtractKey(pendingLootKey);
+      return;
+    }
+    setConfirmingExtractKey(null);
+    extractRaid.mutate(character.id);
+  };
+
+  const confirmLeave = () => {
+    if (!character || !canAct) return;
+    setConfirmingExtractKey(null);
+    extractRaid.mutate(character.id);
+  };
 
   const claimableCount = useMemo(() => {
     let simulatedWeight = currentWeight;
@@ -615,6 +654,21 @@ const FieldNavTargetSection = () => {
     !isCurrentBuildingCompleted &&
     !isActiveBuildingUnsearchable,
   );
+  const canExtractAtLocation = Boolean(
+    atExtraction && !canMove && !isMoving && !canReenterBuilding,
+  );
+  const isConfirmingExtract = isFieldExtractionConfirmationActive({
+    confirmingLootKey: confirmingExtractKey,
+    currentLootKey: pendingLootKey,
+    pendingLootCount: pendingLoot.length,
+    isCombat,
+    isMoving,
+    canExtract: canExtractAtLocation,
+  });
+
+  useEffect(() => {
+    setConfirmingExtractKey(null);
+  }, [isCombat, isMoving, pendingLootKey, canExtractAtLocation]);
   const hasPendingLoot = Boolean(
     pendingLoot.length > 0 && !isMoving && !isCombat && character?.isRaiding,
   );
@@ -763,84 +817,43 @@ const FieldNavTargetSection = () => {
                       </button>
                     </div>
                     <div className={styles.recommendList}>
-                      <AnimatePresence mode="wait" initial={false}>
-                        <motion.div
-                          key={navListMode}
-                          className={styles.recommendTabPanel}
-                          initial={
-                            reduceMotion
-                              ? false
-                              : {
-                                  opacity: 0,
-                                  x: navListMode === "ITEM" ? 16 : -16,
-                                }
-                          }
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={
-                            reduceMotion
-                              ? { opacity: 0 }
-                              : {
-                                  opacity: 0,
-                                  x: navListMode === "ITEM" ? -16 : 16,
-                                }
-                          }
-                          transition={
-                            reduceMotion
-                              ? { duration: 0 }
-                              : { duration: 0.16, ease: "easeOut" }
-                          }
-                        >
-                          {navListMode === "BUILDING" ? (
-                            recommendedDestinations.length === 0 ? (
-                              <p className={styles.recommendEmpty}>
-                                표시할 추천 목적지가 없습니다.
-                              </p>
-                            ) : (
-                              (() => {
-                                const usedCraftSet = new Set(
-                                  exploration?.usedCraftBuildingIds ?? [],
-                                );
-                                const seenFacilityCategories =
-                                  new Set<string>();
-                                const coreDestinations =
-                                  recommendedDestinations.filter((d) => {
-                                    if (
-                                      d.category === "MISSION" ||
-                                      d.category === "EXTRACTION" ||
-                                      d.isCurrent
-                                    ) {
-                                      return true;
-                                    }
-                                    if (d.buildingCategory) {
-                                      if (
-                                        d.buildingId !== undefined &&
-                                        usedCraftSet.has(d.buildingId)
-                                      ) {
-                                        return false;
-                                      }
-                                      if (
-                                        seenFacilityCategories.has(
-                                          d.buildingCategory,
-                                        )
-                                      ) {
-                                        return false;
-                                      }
-                                      seenFacilityCategories.add(
-                                        d.buildingCategory,
-                                      );
-                                      return true;
-                                    }
-                                    return false;
-                                  });
-                                const hiddenCount =
-                                  recommendedDestinations.length -
-                                  coreDestinations.length;
-                                const visibleDestinations = showAllDestinations
-                                  ? recommendedDestinations
-                                  : coreDestinations;
-                                return (
-                                  <>
-                                    {visibleDestinations.map((dest) => {
+                      {isRecommendOpen && (
+                        <AnimatePresence mode="wait" initial={false}>
+                          <motion.div
+                            key={navListMode}
+                            className={styles.recommendTabPanel}
+                            initial={
+                              reduceMotion
+                                ? false
+                                : {
+                                    opacity: 0,
+                                    x: navListMode === "ITEM" ? 16 : -16,
+                                  }
+                            }
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={
+                              reduceMotion
+                                ? { opacity: 0 }
+                                : {
+                                    opacity: 0,
+                                    x: navListMode === "ITEM" ? -16 : 16,
+                                  }
+                            }
+                            transition={
+                              reduceMotion
+                                ? { duration: 0 }
+                                : { duration: 0.16, ease: "easeOut" }
+                            }
+                          >
+                            {navListMode === "BUILDING" ? (
+                              recommendedDestinations.length === 0 ? (
+                                <p className={styles.recommendEmpty}>
+                                  표시할 추천 목적지가 없습니다.
+                                </p>
+                              ) : recommendedDestinationView ? (
+                                <>
+                                  {recommendedDestinationView.visibleDestinations.map(
+                                    (dest) => {
                                       const isCurrent = dest.isCurrent;
                                       const isSelected =
                                         dest.buildingId !== undefined
@@ -981,40 +994,41 @@ const FieldNavTargetSection = () => {
                                           </span>
                                         </button>
                                       );
-                                    })}
-                                    {hiddenCount > 0 && (
-                                      <button
-                                        type="button"
-                                        className={styles.showMoreBtn}
-                                        onClick={() =>
-                                          setShowAllDestinations(
-                                            (prev) => !prev,
-                                          )
-                                        }
-                                      >
-                                        {showAllDestinations
-                                          ? "핵심 목적지만 보기"
-                                          : `전체 목적지 보기 (+${hiddenCount})`}
-                                      </button>
-                                    )}
-                                  </>
-                                );
-                              })()
-                            )
-                          ) : (
-                            <RecipeBrowser
-                              ownedWeapons={ownedWeapons}
-                              materialStock={materialStock}
-                              pinnedRecipeId={pinnedRecipeId}
-                              selectedMaterialId={selectedMaterialId}
-                              onSelectRecipe={handleSelectRecipeCard}
-                              onSelectBaseEquipment={handleSelectBaseEquipment}
-                              onSelectIngredient={handleSelectIngredient}
-                              onInspectResultItem={setInspectedRecipeItem}
-                            />
-                          )}
-                        </motion.div>
-                      </AnimatePresence>
+                                    },
+                                  )}
+                                  {recommendedDestinationView.hiddenCount >
+                                    0 && (
+                                    <button
+                                      type="button"
+                                      className={styles.showMoreBtn}
+                                      onClick={() =>
+                                        setShowAllDestinations((prev) => !prev)
+                                      }
+                                    >
+                                      {showAllDestinations
+                                        ? "핵심 목적지만 보기"
+                                        : `전체 목적지 보기 (+${recommendedDestinationView.hiddenCount})`}
+                                    </button>
+                                  )}
+                                </>
+                              ) : null
+                            ) : itemTabState ? (
+                              <RecipeBrowser
+                                ownedWeapons={itemTabState.ownedWeapons}
+                                materialStock={itemTabState.materialStock}
+                                pinnedRecipeId={pinnedRecipeId}
+                                selectedMaterialId={selectedMaterialId}
+                                onSelectRecipe={handleSelectRecipeCard}
+                                onSelectBaseEquipment={
+                                  handleSelectBaseEquipment
+                                }
+                                onSelectIngredient={handleSelectIngredient}
+                                onInspectResultItem={setInspectedRecipeItem}
+                              />
+                            ) : null}
+                          </motion.div>
+                        </AnimatePresence>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1025,41 +1039,13 @@ const FieldNavTargetSection = () => {
                   <div className={styles.bodyContent}>
                     <div className={styles.telemetryGroup}>
                       <div className={styles.telemetryGrid}>
-                        <div className={styles.telemetryCell}>
-                          <span className={styles.cellLabel}>경과 시간</span>
-                          <RollingText
-                            className={styles.cellValue}
-                            value={formatRaidTime(displayCurrentTime)}
-                            direction={isMoving ? "up" : undefined}
-                          />
-                        </div>
-                        <div className={styles.telemetryCell}>
-                          <span className={styles.cellLabel}>예상 소모</span>
-                          <span className={styles.cellValueRow}>
-                            <RollingText
-                              className={styles.cellValue}
-                              value={
-                                travelMinutes > 0
-                                  ? `+${formatRaidTime(
-                                      isExhausted && !isMoving
-                                        ? baseTravelMinutes
-                                        : displayRemainingMinutes,
-                                    )}`
-                                  : "—"
-                              }
-                              direction={
-                                isMoving && travelMinutes > 0
-                                  ? "down"
-                                  : undefined
-                              }
-                            />
-                            {isExhausted && !isMoving && travelMinutes > 0 && (
-                              <span className={styles.exhaustedMultiplier}>
-                                {EXHAUSTED_MULTIPLIER_LABEL}
-                              </span>
-                            )}
-                          </span>
-                        </div>
+                        <NavigationTelemetryTimeCells
+                          currentTime={currentTime}
+                          travelMinutes={travelMinutes}
+                          baseTravelMinutes={baseTravelMinutes}
+                          isMoving={isMoving}
+                          isExhausted={isExhausted}
+                        />
                         <div className={styles.telemetryCell}>
                           <span className={styles.cellLabel}>예상 도착</span>
                           <span className={styles.cellValue}>
@@ -1119,18 +1105,57 @@ const FieldNavTargetSection = () => {
                     isMoving ||
                     hasPending ||
                     Boolean(outro) ? (
-                      atExtraction &&
-                      !canMove &&
-                      !isMoving &&
-                      !canReenterBuilding ? (
-                        <button
-                          type="button"
-                          className={styles.primaryAction}
-                          disabled={!canAct}
-                          onClick={leave}
-                        >
-                          {extractRaid.isPending ? "탈출 처리 중…" : "탈출하기"}
-                        </button>
+                      canExtractAtLocation ? (
+                        isConfirmingExtract ? (
+                          <div className={styles.extractConfirmStack}>
+                            <div
+                              role="alert"
+                              className={styles.extractWarningBanner}
+                            >
+                              <RiAlertLine
+                                size={16}
+                                className={styles.extractWarningIcon}
+                                aria-hidden="true"
+                              />
+                              <span>
+                                {formatExtractionLootLossWarning(
+                                  pendingLoot.length,
+                                )}
+                              </span>
+                            </div>
+                            <div className={styles.extractConfirmActions}>
+                              <button
+                                type="button"
+                                className={styles.extractConfirmDangerBtn}
+                                disabled={!canAct}
+                                onClick={confirmLeave}
+                              >
+                                {extractRaid.isPending
+                                  ? "탈출 처리 중…"
+                                  : "전리품 포기 후 탈출"}
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.extractConfirmCancelBtn}
+                                disabled={extractRaid.isPending}
+                                onClick={() => setConfirmingExtractKey(null)}
+                              >
+                                취소
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className={styles.primaryAction}
+                            disabled={!canAct}
+                            onClick={leave}
+                          >
+                            {extractRaid.isPending
+                              ? "탈출 처리 중…"
+                              : "탈출하기"}
+                          </button>
+                        )
                       ) : (
                         (() => {
                           const isReenter =
@@ -1635,6 +1660,7 @@ const FieldNavTargetSection = () => {
                                           aria-checked={isPicked}
                                           disabled={!canAct}
                                           className={styles.ingredientChip({
+                                            interactive: true,
                                             owned: true,
                                             selected: isPicked,
                                           })}

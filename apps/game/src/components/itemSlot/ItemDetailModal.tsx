@@ -27,7 +27,7 @@ import * as styles from "./ItemDetailModal.css";
 
 export interface ItemDetailAction {
   label: string;
-  tone?: "primary" | "default";
+  tone?: "primary" | "default" | "danger";
   disabled?: boolean;
   onClick: () => void;
 }
@@ -79,11 +79,11 @@ export default function ItemDetailModal({
 
   useEffect(() => {
     setDrilldownStack([]);
-  }, [item]);
+  }, [item?.id]);
 
   useEffect(() => {
     contentRef.current?.scrollTo({ top: 0 });
-  }, [activeItem]);
+  }, [activeItem?.id]);
 
   useEffect(() => {
     const dialog = dialogRef.current;

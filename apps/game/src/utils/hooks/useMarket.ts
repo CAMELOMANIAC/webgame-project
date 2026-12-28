@@ -5,6 +5,8 @@ import type {
   CreateMarketListingResponse,
   InstantSellInput,
   InstantSellResponse,
+  MarketAuctionsResponse,
+  MarketStashResponse,
   MarketStateResponse,
   PlaceMarketBidInput,
   PlaceMarketBidResponse,
@@ -26,6 +28,12 @@ export interface UseMarketOptions {
 export const marketQueryKey = (userId: string | null) =>
   ["market", userId] as const;
 
+export const marketAuctionsQueryKey = (userId: string | null) =>
+  ["market", "auctions", userId] as const;
+
+export const marketStashQueryKey = (userId: string | null) =>
+  ["market", "stash", userId] as const;
+
 export function useMarket(options?: UseMarketOptions) {
   const userId = useAtomValue(selectedUserIdAtom);
   const poll = options?.poll ?? false;
@@ -37,6 +45,37 @@ export function useMarket(options?: UseMarketOptions) {
       return readApiResponse<MarketStateResponse>(response);
     },
     refetchInterval: poll ? MARKET_POLL_INTERVAL_MS : false,
+  });
+}
+
+export function useMarketAuctions(options?: UseMarketOptions) {
+  const userId = useAtomValue(selectedUserIdAtom);
+  const poll = options?.poll ?? false;
+  return useQuery<MarketAuctionsResponse>({
+    enabled: Boolean(userId),
+    queryKey: marketAuctionsQueryKey(userId),
+    queryFn: async ({ signal }) => {
+      const response = await apiFetch(`${API_BASE_URL}/market/auctions`, {
+        signal,
+      });
+      return readApiResponse<MarketAuctionsResponse>(response);
+    },
+    refetchInterval: poll ? MARKET_POLL_INTERVAL_MS : false,
+  });
+}
+
+export function useMarketStash() {
+  const userId = useAtomValue(selectedUserIdAtom);
+  return useQuery<MarketStashResponse>({
+    enabled: Boolean(userId),
+    queryKey: marketStashQueryKey(userId),
+    queryFn: async ({ signal }) => {
+      const response = await apiFetch(`${API_BASE_URL}/market/stash`, {
+        signal,
+      });
+      return readApiResponse<MarketStashResponse>(response);
+    },
+    staleTime: Infinity,
   });
 }
 
@@ -58,6 +97,12 @@ export function useCreateMarketListing() {
       return readApiResponse<CreateMarketListingResponse>(response);
     },
     onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: marketAuctionsQueryKey(userId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: marketStashQueryKey(userId),
+      });
       void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
     },
@@ -85,6 +130,9 @@ export function usePlaceMarketBid() {
       return readApiResponse<PlaceMarketBidResponse>(response);
     },
     onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: marketAuctionsQueryKey(userId),
+      });
       void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) });
     },
@@ -106,6 +154,12 @@ export function useCancelMarketListing() {
       return readApiResponse<CancelMarketListingResponse>(response);
     },
     onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: marketAuctionsQueryKey(userId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: marketStashQueryKey(userId),
+      });
       void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
     },
@@ -126,6 +180,12 @@ export function useInstantSellMarketItem() {
       return readApiResponse<InstantSellResponse>(response);
     },
     onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: marketAuctionsQueryKey(userId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: marketStashQueryKey(userId),
+      });
       void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: ["stash", userId] });

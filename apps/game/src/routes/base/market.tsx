@@ -1,23 +1,29 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   type ItemKind,
   type MarketAuctionListing,
+  type MarketListingStatus,
   type MarketStashEntry,
 } from "@webgame/types";
+import { useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import choiPortrait from "@/assets/choi-portrait.png";
 import { resolveItemImageSrc } from "@/assets/items";
+import { selectedUserIdAtom } from "@/atoms/authAtom";
 import ItemDetailModal, {
   type InspectedItem,
 } from "@/components/itemSlot/ItemDetailModal";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import {
+  marketStashQueryKey,
   useCancelMarketListing,
   useCreateMarketListing,
   useInstantSellMarketItem,
-  useMarket,
+  useMarketAuctions,
+  useMarketStash,
   usePlaceMarketBid,
 } from "@/utils/hooks/useMarket";
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
@@ -31,6 +37,10 @@ import {
   formatAuctionItemMeta,
   resolveAuctionTagLabels,
 } from "@/utils/marketListing";
+import {
+  buildListingStatusMap,
+  hasSettledListingTransition,
+} from "@/utils/marketSettlement";
 import { useSharedSecondClock } from "@/utils/sharedClock";
 
 import * as styles from "./market.css";
@@ -114,10 +124,17 @@ export const Route = createFileRoute("/base/market")({
 });
 
 function MarketScreen() {
-  const marketQuery = useMarket({ poll: true });
-  useQueryErrorToast(marketQuery.error, {
+  const userId = useAtomValue(selectedUserIdAtom);
+  const queryClient = useQueryClient();
+  const auctionsQuery = useMarketAuctions({ poll: true });
+  const stashQuery = useMarketStash();
+  useQueryErrorToast(auctionsQuery.error, {
     key: "market-query-error",
-    onRetry: () => void marketQuery.refetch(),
+    onRetry: () => void auctionsQuery.refetch(),
+  });
+  useQueryErrorToast(stashQuery.error, {
+    key: "market-stash-query-error",
+    onRetry: () => void stashQuery.refetch(),
   });
   const createListingMutation = useCreateMarketListing();
   const bidMutation = usePlaceMarketBid();
@@ -147,21 +164,50 @@ function MarketScreen() {
   } | null>(null);
   useResultToast(feedback?.message, () => setFeedback(null), feedback?.tone);
 
-  const credits = marketQuery.data?.credits ?? 0;
-  const serverTime = marketQuery.data?.serverTime;
-  const dataUpdatedAt = marketQuery.dataUpdatedAt;
+  const credits = auctionsQuery.data?.credits ?? 0;
+  const serverTime = auctionsQuery.data?.serverTime;
+  const dataUpdatedAt = auctionsQuery.dataUpdatedAt;
   const listings = useMemo(
-    () => marketQuery.data?.listings ?? [],
-    [marketQuery.data?.listings],
+    () => auctionsQuery.data?.listings ?? [],
+    [auctionsQuery.data?.listings],
   );
   const myListings = useMemo(
-    () => marketQuery.data?.myListings ?? [],
-    [marketQuery.data?.myListings],
+    () => auctionsQuery.data?.myListings ?? [],
+    [auctionsQuery.data?.myListings],
   );
   const stash = useMemo(
-    () => marketQuery.data?.stash ?? [],
-    [marketQuery.data?.stash],
+    () => stashQuery.data?.stash ?? [],
+    [stashQuery.data?.stash],
   );
+
+  // 계정 전환 시 이전 정산 상태 스냅샷 초기화
+  const prevMyListingStatusesRef = useRef<Map<
+    string,
+    MarketListingStatus
+  > | null>(null);
+  useEffect(() => {
+    prevMyListingStatusesRef.current = null;
+  }, [userId]);
+
+  // 백그라운드 정산으로 ACTIVE -> SOLD/EXPIRED 전환 감지 시 거래소 창고 쿼리 자동 무효화
+  useEffect(() => {
+    if (!auctionsQuery.data) {
+      return;
+    }
+    const nextListings = auctionsQuery.data.myListings;
+    if (
+      hasSettledListingTransition(
+        prevMyListingStatusesRef.current,
+        nextListings,
+      )
+    ) {
+      void queryClient.invalidateQueries({
+        queryKey: marketStashQueryKey(userId),
+      });
+      void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
+    }
+    prevMyListingStatusesRef.current = buildListingStatusMap(nextListings);
+  }, [auctionsQuery.data, queryClient, userId]);
 
   const serverClockOffsetMs = useMemo(
     () => computeServerClockOffsetMs(serverTime, dataUpdatedAt),
@@ -169,12 +215,12 @@ function MarketScreen() {
   );
 
   const responseKey =
-    marketQuery.data && dataUpdatedAt > 0
+    auctionsQuery.data && dataUpdatedAt > 0
       ? `${dataUpdatedAt}:${serverTime ?? ""}`
       : null;
   const refetchedResponseKeyRef = useRef<string | null>(null);
-  const refetchRef = useRef(marketQuery.refetch);
-  refetchRef.current = marketQuery.refetch;
+  const refetchRef = useRef(auctionsQuery.refetch);
+  refetchRef.current = auctionsQuery.refetch;
 
   // 가장 빠른 활성 경매 만료 시점(+500ms)에 맞춰 응답당 최대 1회 자동 갱신
   useEffect(() => {
@@ -262,6 +308,11 @@ function MarketScreen() {
   const handleTabChange = (nextTab: MarketTab) => {
     setTab(nextTab);
     setArmedInstantSellId(null);
+    if (nextTab === "SELL" && tab !== "SELL") {
+      void queryClient.invalidateQueries({
+        queryKey: marketStashQueryKey(userId),
+      });
+    }
   };
 
   const updateActiveFilter = (patch: Partial<TabFilterState>) => {
@@ -513,7 +564,7 @@ function MarketScreen() {
           )}
         </div>
 
-        {marketQuery.isLoading ? (
+        {(tab === "SELL" ? stashQuery.isLoading : auctionsQuery.isLoading) ? (
           <div className={styles.tableShell}>
             <div className={styles.emptyState}>
               거래소 데이터를 불러오는 중...
@@ -650,6 +701,11 @@ function MarketScreen() {
                           className={styles.secondaryBtn}
                           disabled={isBusy || listing.bidCount > 0}
                           onClick={() => handleCancel(listing.id)}
+                          aria-label={
+                            listing.bidCount > 0
+                              ? `${listing.name} 입찰 진행중`
+                              : `${listing.name} 출품 취소`
+                          }
                         >
                           {listing.bidCount > 0 ? "입찰 진행중" : "출품 취소"}
                         </button>
@@ -819,7 +875,7 @@ function MarketScreen() {
                                 item.npcAutoBuyUnitPrice,
                               )
                             }
-                            aria-label="수량 감소"
+                            aria-label={`${item.name} 수량 감소`}
                           >
                             -
                           </button>
@@ -836,7 +892,7 @@ function MarketScreen() {
                                 item.npcAutoBuyUnitPrice,
                               )
                             }
-                            aria-label="수량 증가"
+                            aria-label={`${item.name} 수량 증가`}
                           >
                             +
                           </button>
@@ -857,6 +913,7 @@ function MarketScreen() {
                             parsedStartBid,
                           )
                         }
+                        aria-label={`${item.name} 경매 등록`}
                       >
                         경매 등록
                       </button>
@@ -1029,6 +1086,7 @@ function MarketScreen() {
                             className={styles.secondaryBtn}
                             disabled={isBusy}
                             onClick={() => handleCancel(listing.id)}
+                            aria-label={`${listing.name} 출품 취소`}
                           >
                             출품 취소
                           </button>

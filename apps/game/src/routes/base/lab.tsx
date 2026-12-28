@@ -332,6 +332,7 @@ function GeneLabScreen() {
                           type="button"
                           className={styles.primaryCta}
                           disabled={commitGene.isPending}
+                          aria-label={`${candidate.name} 유전자 적용`}
                           onClick={() =>
                             commitGene.mutate({
                               characterId: character.id,

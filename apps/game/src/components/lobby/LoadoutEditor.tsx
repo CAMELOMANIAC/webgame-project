@@ -13,7 +13,6 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   getCatalogItemById,
   getItemKind,
@@ -32,7 +31,6 @@ import {
   useState,
 } from "react";
 
-import { selectedUserIdAtom } from "@/atoms/authAtom";
 import {
   activeDragIdAtom,
   animatingSlotIdsAtom,
@@ -55,10 +53,7 @@ import { useCharacterRoster } from "@/utils/hooks/useCharacterCollection";
 import { useBaseConsumable } from "@/utils/hooks/useConsumable";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import type { StashItemResponse } from "@/utils/hooks/useGetStash";
-import {
-  buildCharacterDataFromRaw,
-  useInventoryDrag,
-} from "@/utils/hooks/useInventoryDrag";
+import { useInventoryDrag } from "@/utils/hooks/useInventoryDrag";
 import { useMoveStashItem } from "@/utils/hooks/useMoveStashItem";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 import {
@@ -66,11 +61,11 @@ import {
   type SlotInspectTarget,
 } from "@/utils/hooks/useSlotInteraction";
 import { useSyncItemsMutation } from "@/utils/hooks/useSyncItemsMutation";
+import { useSyncLoadoutMutation } from "@/utils/hooks/useSyncLoadoutMutation";
 import {
   useUnequipAllEquipment,
   useUnequipOtherEquipment,
 } from "@/utils/hooks/useUnequipEquipment";
-import { applyInventoryAndStashSnapshot } from "@/utils/inventoryCache";
 import {
   CONSUMABLE_EQUIP_ERROR_MESSAGE,
   moveSlotToStashDraft,
@@ -79,7 +74,6 @@ import {
   unequipAllDraft,
 } from "@/utils/loadoutDraft";
 import { isItemPinnedForRecipe } from "@/utils/pinnedRecipe";
-import { getLocalizedErrorMessage } from "@/utils/request";
 
 import * as styles from "./LoadoutEditor.css";
 
@@ -106,43 +100,6 @@ function resolveStashItemKind(item: StashItemResponse): ItemKind {
     return "CONSUMABLE";
   }
   return getItemKind(item.weaponMaster);
-}
-
-function buildUnequipToBackpackCharacter(
-  characterData: CharacterData,
-  equipIndex: number,
-  targetBackpackSlot: number,
-): CharacterData {
-  const newRaw = JSON.parse(
-    JSON.stringify(characterData.raw),
-  ) as CharacterData["raw"];
-  const equipSlot = newRaw.equipment[equipIndex];
-  if (!equipSlot?.weaponMaster) return characterData;
-
-  while (newRaw.inventory.length <= targetBackpackSlot) {
-    const idx = newRaw.inventory.length;
-    newRaw.inventory.push({
-      id: `empty-inv-${idx}`,
-      slotIndex: idx,
-      weaponMaster: null,
-      quantity: 0,
-    });
-  }
-
-  const movedWeapon = { ...equipSlot.weaponMaster };
-  newRaw.equipment[equipIndex] = {
-    id: `empty-wpn-${equipIndex}`,
-    slotIndex: equipIndex,
-    weaponMaster: null,
-  };
-  newRaw.inventory[targetBackpackSlot] = {
-    id: `local-inv-${crypto.randomUUID()}`,
-    slotIndex: targetBackpackSlot,
-    weaponMaster: movedWeapon,
-    quantity: 1,
-  };
-
-  return buildCharacterDataFromRaw(characterData, newRaw);
 }
 
 function LoadoutDropZone({
@@ -238,11 +195,8 @@ export function LoadoutEditor({
   onDraftChange,
   onRecoveredToStash,
 }: LoadoutEditorProps) {
-  const queryClient = useQueryClient();
-  const selectedUserId = useAtomValue(selectedUserIdAtom);
   const [localError, setLocalError] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
-  const [isChainedMutating, setIsChainedMutating] = useState(false);
   const [stashCategory, setStashCategory] =
     useState<StashCategoryFilter>("ALL");
   const [stashSearchText, setStashSearchText] = useState("");
@@ -260,6 +214,7 @@ export function LoadoutEditor({
   const roster = useCharacterRoster();
   const moveItemMutation = useMoveStashItem();
   const syncMutation = useSyncItemsMutation();
+  const syncLoadoutMutation = useSyncLoadoutMutation();
   const unequipAllMutation = useUnequipAllEquipment();
   const unequipOthersMutation = useUnequipOtherEquipment();
   const baseConsumableMutation = useBaseConsumable();
@@ -284,12 +239,12 @@ export function LoadoutEditor({
   const isBusy = Boolean(
     disabled ||
     !character ||
-    isChainedMutating ||
     unequipOthersMutation.isPending ||
     baseConsumableMutation.isPending ||
     (commitMode === "immediate" &&
       (moveItemMutation.isPending ||
         syncMutation.isPending ||
+        syncLoadoutMutation.isPending ||
         unequipAllMutation.isPending)),
   );
 
@@ -328,6 +283,7 @@ export function LoadoutEditor({
     setLocalError(null);
     moveItemMutation.reset();
     syncMutation.reset();
+    syncLoadoutMutation.reset();
     unequipAllMutation.reset();
     unequipOthersMutation.reset();
     baseConsumableMutation.reset();
@@ -416,7 +372,7 @@ export function LoadoutEditor({
     });
   };
 
-  const handleMoveToEquipment = async (
+  const handleMoveToEquipment = (
     weaponMasterId: string,
     equipSlotIndex: number,
   ) => {
@@ -437,59 +393,14 @@ export function LoadoutEditor({
       onDraftChange?.(result.characterData, result.stash);
       return;
     }
-    const targetBackpackSlot = firstEmptySlot?.slotIndex ?? backpack.length;
-    const displaced =
-      characterData.raw.equipment[equipSlotIndex]?.weaponMaster ?? null;
-    const previousCharacter = characterData;
-    const previousStash = stash;
-    setIsChainedMutating(true);
-    try {
-      if (displaced) {
-        const unequippedCharacter = buildUnequipToBackpackCharacter(
-          characterData,
-          equipSlotIndex,
-          targetBackpackSlot,
-        );
-        await syncMutation.mutateAsync({
-          characterId: character.id,
-          data: unequippedCharacter,
-        });
-        await moveItemMutation.mutateAsync({
-          characterId: character.id,
-          direction: "to_stash",
-          weaponMasterId: displaced.id,
-          slotIndex: targetBackpackSlot,
-        });
-      }
-      await moveItemMutation.mutateAsync({
-        characterId: character.id,
-        direction: "to_backpack",
-        weaponMasterId,
-        slotIndex: targetBackpackSlot,
-      });
-      await syncMutation.mutateAsync({
-        characterId: character.id,
-        data: result.characterData,
-      });
-    } catch (error) {
-      if (selectedUserId) {
-        applyInventoryAndStashSnapshot(
-          queryClient,
-          selectedUserId,
-          character.id,
-          previousCharacter.raw,
-          previousStash,
-        );
-      }
-      setLocalError(
-        getLocalizedErrorMessage(error, "장비를 장착하지 못했습니다."),
-      );
-    } finally {
-      setIsChainedMutating(false);
-    }
+    syncLoadoutMutation.mutate({
+      characterId: character.id,
+      characterData: result.characterData,
+      stash: result.stash,
+    });
   };
 
-  const handleMoveToStash = async (
+  const handleMoveToStash = (
     slotId: string,
     weaponMasterId?: string,
     slotIndex?: number,
@@ -509,46 +420,18 @@ export function LoadoutEditor({
 
     const equipIndex = equipment.findIndex((slot) => slot.id === slotId);
     if (equipIndex !== -1) {
-      const equipSlot = equipment[equipIndex];
-      if (!equipSlot?.weaponMaster) return;
-
-      const targetBackpackSlot = firstEmptySlot?.slotIndex ?? backpack.length;
-      const intermediateCharacter = buildUnequipToBackpackCharacter(
-        characterData,
-        equipIndex,
-        targetBackpackSlot,
-      );
-      const previousCharacter = characterData;
-      const previousStash = stash;
-      clearErrors();
-      setIsChainedMutating(true);
-      try {
-        await syncMutation.mutateAsync({
-          characterId: character.id,
-          data: intermediateCharacter,
-        });
-        await moveItemMutation.mutateAsync({
-          characterId: character.id,
-          direction: "to_stash",
-          weaponMasterId: equipSlot.weaponMaster.id,
-          slotIndex: targetBackpackSlot,
-        });
-      } catch (error) {
-        if (selectedUserId) {
-          applyInventoryAndStashSnapshot(
-            queryClient,
-            selectedUserId,
-            character.id,
-            previousCharacter.raw,
-            previousStash,
-          );
-        }
-        setLocalError(
-          getLocalizedErrorMessage(error, "창고로 보관하지 못했습니다."),
-        );
-      } finally {
-        setIsChainedMutating(false);
+      const result = moveSlotToStashDraft(characterData, stash, slotId);
+      if (!result.ok) {
+        clearErrors();
+        setLocalError(result.error);
+        return;
       }
+      clearErrors();
+      syncLoadoutMutation.mutate({
+        characterId: character.id,
+        characterData: result.characterData,
+        stash: result.stash,
+      });
       return;
     }
 
@@ -666,7 +549,7 @@ export function LoadoutEditor({
         (slot) => slot.id === dropTargetId,
       );
       if (equipIndex !== -1) {
-        void handleMoveToEquipment(weaponMasterId, equipIndex);
+        handleMoveToEquipment(weaponMasterId, equipIndex);
       }
       return;
     }
@@ -677,7 +560,7 @@ export function LoadoutEditor({
         (slot) => slot.id === draggedId,
       );
       if (draggedBackpackSlot?.weaponMaster) {
-        void handleMoveToStash(
+        handleMoveToStash(
           draggedId,
           draggedBackpackSlot.weaponMaster.id,
           draggedBackpackSlot.slotIndex,
@@ -687,7 +570,7 @@ export function LoadoutEditor({
 
       const draggedEquipSlot = equipment.find((slot) => slot.id === draggedId);
       if (draggedEquipSlot?.weaponMaster) {
-        void handleMoveToStash(draggedId);
+        handleMoveToStash(draggedId);
       }
       return;
     }
@@ -746,7 +629,7 @@ export function LoadoutEditor({
           disabled: isBusy || firstEmptyEquipIndex < 0,
           onClick: () => {
             if (firstEmptyEquipIndex >= 0) {
-              void handleMoveToEquipment(
+              handleMoveToEquipment(
                 stashItem.weaponMasterId,
                 firstEmptyEquipIndex,
               );
@@ -817,7 +700,7 @@ export function LoadoutEditor({
           label: "창고로 보관",
           disabled: isBusy,
           onClick: () => {
-            void handleMoveToStash(inspectedTarget.item.id);
+            handleMoveToStash(inspectedTarget.item.id);
             setInspectedTarget(null);
           },
         });
