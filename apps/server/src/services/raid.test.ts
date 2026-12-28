@@ -19,6 +19,9 @@ import {
   characters,
   characterWeapons,
   createDatabase,
+  questDeliveries,
+  questProgresses,
+  raidCommands,
   raidInventoryItems,
   raidSessions,
   type TransactionClient,
@@ -37,11 +40,13 @@ import {
   executeRaidLootAction,
   extractionNodeIds,
   extractRaid,
+  fightRaidMonster,
   getLastRaidSummary,
   getPendingRaidBattle,
   getRaidNavigationResult,
   getRaidNoiseSignals,
   getRaidPathRisks,
+  navigateRaid,
   useRaidConsumable,
 } from "./raid";
 
@@ -370,6 +375,7 @@ test("extractRaid는 활성 세션 일치 경로에서 raidSessions와 ownedChar
     }),
   };
 
+  Reflect.set(database.query.raidCommands, "findFirst", async () => undefined);
   Reflect.set(
     database,
     "transaction",
@@ -386,7 +392,7 @@ test("extractRaid는 활성 세션 일치 경로에서 raidSessions와 ownedChar
   assert.equal(result.raid.status, "EXTRACTED");
   assert.equal(raidFindFirstCalls, 0);
   assert.equal(characterFindFirstCalls, 1);
-  // lockUser 1회 + ownedCharacter FOR UPDATE 1회 = 총 2회 (중복 ownedCharacter 없음)
+  // EXTRACT는 USER_AND_CHARACTER: lockUser 1회 + ownedCharacter FOR UPDATE 1회 = 총 2회
   assert.equal(executeCalls, 2);
 });
 
@@ -475,6 +481,7 @@ test("useRaidConsumable은 활성 세션 일치 경로에서 raidSessions와 own
     }),
   };
 
+  Reflect.set(database.query.raidCommands, "findFirst", async () => undefined);
   Reflect.set(
     database,
     "transaction",
@@ -493,8 +500,8 @@ test("useRaidConsumable은 활성 세션 일치 경로에서 raidSessions와 own
   assert.equal(result.fatigue, 60);
   assert.equal(raidFindFirstCalls, 0);
   assert.equal(characterFindFirstCalls, 1);
-  // lockUser 1회 + ownedCharacter FOR UPDATE 1회 = 총 2회 (중복 ownedCharacter 없음)
-  assert.equal(executeCalls, 2);
+  // USE_ITEM은 CHARACTER_ONLY: lockUser 없이 ownedCharacter FOR UPDATE 1회만 실행
+  assert.equal(executeCalls, 1);
 });
 
 test("decideRaidBattle은 활성 세션 일치 시 raidSessions를 재조회하지 않고 불일치 시에만 폴백 조회한다", async (t) => {
@@ -942,6 +949,672 @@ test("decideRaidBattle 정산 후 pendingRetreat는 id·resolution만 남기고 
   assert.deepEqual(lookup.result, navResult);
 });
 
+function extractSqlText(query: unknown): string {
+  if (typeof query === "string") return query;
+  if (!query || typeof query !== "object") return "";
+  const chunks = (query as { queryChunks?: unknown[] }).queryChunks;
+  if (!Array.isArray(chunks)) return "";
+  return chunks
+    .map((chunk) => {
+      if (typeof chunk === "string") return chunk;
+      if (chunk && typeof chunk === "object" && "value" in chunk) {
+        const val = (chunk as { value?: unknown }).value;
+        if (Array.isArray(val)) return val.join("");
+        if (typeof val === "string") return val;
+      }
+      return extractSqlText(chunk);
+    })
+    .join("");
+}
+
+function isUserLockSql(sqlText: string): boolean {
+  return (
+    sqlText.includes('"User"') &&
+    (sqlText.includes("FOR UPDATE") || sqlText.includes("FOR NO KEY UPDATE"))
+  );
+}
+
+function isCharacterLockSql(sqlText: string): boolean {
+  return sqlText.includes('"Character"') && sqlText.includes("FOR UPDATE");
+}
+
+test("CHARACTER_ONLY 레이드 액션(NAVIGATE·BUILDING_ACTION·LOOT_ACTION·USE_ITEM·BATTLE)과 decideRaidBattle(OPEN·RETREAT)은 User FOR UPDATE를 호출하지 않는다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const firstEdge = mapData.edges.find(
+    (edge) => edge.source === 0 || edge.target === 0,
+  );
+  assert.ok(firstEdge);
+  const nextNode = firstEdge.source === 0 ? firstEdge.target : firstEdge.source;
+  const firstBuilding = mapData.buildings[0];
+  assert.ok(firstBuilding);
+
+  const executedSqls: string[] = [];
+  const insertedCommandResponses: unknown[] = [];
+
+  function installMock(
+    raidOverrides: Record<string, unknown> = {},
+    charOverrides: Record<string, unknown> = {},
+  ) {
+    executedSqls.length = 0;
+    const activeRaid = createBaseRaid({
+      currentNodeId: 0,
+      ...raidOverrides,
+    });
+    const character = {
+      ...createBaseCharacter(activeRaid),
+      user: { id: "user-1", nickname: "테스터" },
+      weapons: [],
+      ...charOverrides,
+    };
+
+    const mockTx = {
+      execute: async (query: unknown) => {
+        executedSqls.push(extractSqlText(query));
+        return [{ id: character.id }];
+      },
+      query: {
+        characters: {
+          findFirst: async () => character,
+        },
+        raidSessions: {
+          findFirst: async () => activeRaid,
+        },
+        raidCommands: {
+          findFirst: async () => undefined,
+        },
+        raidInventoryItems: {
+          findFirst: async () => ({
+            id: "inv-1",
+            characterId: character.id,
+            weaponMasterId: "medkit",
+            slotIndex: 0,
+            quantity: 1,
+            weaponMaster: {
+              id: "medkit",
+              name: "구급상자",
+              weight: 1,
+              value: 50,
+              effect: {
+                consumable: {
+                  category: "MEDICAL",
+                  hpRestore: 25,
+                  fatigueRestore: 10,
+                  useMinutes: 0,
+                },
+              },
+            },
+          }),
+          findMany: async () => [],
+        },
+        characterWeapons: {
+          findMany: async () => [],
+        },
+        questProgresses: {
+          findMany: async () => [],
+        },
+        ghostSnapshots: {
+          findMany: async () => [],
+        },
+        monsterMasters: {
+          findMany: async () => [
+            {
+              id: "monster-1",
+              name: "슬라임",
+              level: 1,
+              maxHp: 1,
+              stamina: 10,
+              maxStamina: 10,
+              staminaRegen: 2,
+              rewardTable: [],
+              weapons: [],
+            },
+          ],
+        },
+        weaponMasters: {
+          findFirst: async () => undefined,
+          findMany: async () => [],
+        },
+      },
+      select: () => ({
+        from: () => ({
+          where: () =>
+            Object.assign(Promise.resolve([]), {
+              orderBy: () =>
+                Object.assign(Promise.resolve([]), {
+                  limit: async () => [],
+                }),
+              limit: async () => [],
+            }),
+        }),
+      }),
+      delete: () => ({
+        where: async () => {},
+      }),
+      update: (table: unknown) => ({
+        set: (values: Record<string, unknown>) => ({
+          where: () => {
+            const updated = {
+              ...activeRaid,
+              ...values,
+              version: activeRaid.version + 1,
+            };
+            return Object.assign(Promise.resolve(undefined), {
+              returning: async () => (table === raidSessions ? [updated] : []),
+            });
+          },
+        }),
+      }),
+      insert: (table: unknown) => ({
+        values: (row: Record<string, unknown>) => {
+          if (table === raidCommands) {
+            insertedCommandResponses.push(row.response);
+          }
+          return Object.assign(Promise.resolve(undefined), {
+            onConflictDoNothing: async () => {},
+          });
+        },
+      }),
+    };
+
+    Reflect.set(
+      database.query.raidCommands,
+      "findFirst",
+      async () => undefined,
+    );
+    Reflect.set(
+      database,
+      "transaction",
+      async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+    );
+    return activeRaid;
+  }
+
+  // 1) NAVIGATE
+  const navRaid = installMock({
+    currentNodeId: 0,
+    ghostRoster: {
+      tracks: Array.from({ length: 10 }, (_, idx) => ({
+        sourceRaidId: `src-${idx}`,
+        characterId: `ghost-${idx}`,
+        lastTime: 999_999,
+        recordedThrough: new Date(0).toISOString(),
+      })),
+      defeatedCharacterIds: [],
+      defeatedPatrolIds: Array.from({ length: 50 }, (_, idx) => `p-${idx}`),
+    },
+    encounterTravel: {
+      visitedEdges: [],
+      remainingDistance: 999_999,
+      lootedBuildingIds: [],
+      districtLootCounts: {},
+      usedCraftBuildingIds: [],
+      buildingEvents: {},
+      completedEventIds: [],
+      pendingLoot: [],
+      searchableBuildingIds: [],
+      discoveredBuildingIds: [],
+      scannedNodeIds: [0],
+      combatRecords: [],
+      missionRecovered: false,
+    },
+  });
+  const navResult = await navigateRaid(database, "user-1", "char-1", {
+    raidId: navRaid.id,
+    expectedVersion: navRaid.version,
+    requestId: "10000000-0000-4000-8000-000000000001",
+    path: [0, nextNode],
+  });
+  assert.equal(executedSqls.some(isUserLockSql), false);
+  assert.equal(executedSqls.some(isCharacterLockSql), true);
+  // RaidCommand 저장 시 JSON.parse(JSON.stringify(response)) 없이 response 객체를 직접 전달한다.
+  assert.equal(insertedCommandResponses.at(-1), navResult);
+
+  // 2) BUILDING_ACTION (SEARCH)
+  const bldRaid = installMock({
+    currentNodeId: firstBuilding.roadNodeId,
+    currentBuildingId: firstBuilding.id,
+    encounterTravel: {
+      visitedEdges: [],
+      remainingDistance: 999_999,
+      lootedBuildingIds: [],
+      districtLootCounts: {},
+      usedCraftBuildingIds: [],
+      buildingEvents: { [String(firstBuilding.id)]: null },
+      completedEventIds: [],
+      pendingLoot: [],
+      searchableBuildingIds: [firstBuilding.id],
+      discoveredBuildingIds: [firstBuilding.id],
+      scannedNodeIds: [firstBuilding.roadNodeId],
+      combatRecords: [],
+      missionRecovered: false,
+    },
+  });
+  await executeRaidBuildingAction(
+    database,
+    "user-1",
+    "char-1",
+    {
+      raidId: bldRaid.id,
+      expectedVersion: bldRaid.version,
+      requestId: "10000000-0000-4000-8000-000000000002",
+      action: "SEARCH",
+    },
+    { random: () => 0.99 },
+  );
+  assert.equal(executedSqls.some(isUserLockSql), false);
+  assert.equal(executedSqls.some(isCharacterLockSql), true);
+
+  // 3) LOOT_ACTION (ABANDON_ALL)
+  const lootRaid = installMock();
+  await executeRaidLootAction(database, "user-1", "char-1", {
+    raidId: lootRaid.id,
+    expectedVersion: lootRaid.version,
+    requestId: "10000000-0000-4000-8000-000000000003",
+    action: "ABANDON_ALL",
+  });
+  assert.equal(executedSqls.some(isUserLockSql), false);
+  assert.equal(executedSqls.some(isCharacterLockSql), true);
+
+  // 4) USE_ITEM
+  const itemRaid = installMock();
+  await useRaidConsumable(database, "user-1", "char-1", {
+    raidId: itemRaid.id,
+    expectedVersion: itemRaid.version,
+    requestId: "10000000-0000-4000-8000-000000000004",
+    slotIndex: 0,
+  });
+  assert.equal(executedSqls.some(isUserLockSql), false);
+  assert.equal(executedSqls.some(isCharacterLockSql), true);
+
+  // 5) BATTLE (생존 승리)
+  const battleRaid = installMock();
+  await fightRaidMonster(
+    database,
+    "user-1",
+    "char-1",
+    {
+      raidId: battleRaid.id,
+      expectedVersion: battleRaid.version,
+      requestId: "10000000-0000-4000-8000-000000000005",
+    },
+    1,
+  );
+  assert.equal(executedSqls.some(isUserLockSql), false);
+  assert.equal(executedSqls.some(isCharacterLockSql), true);
+
+  // 6) decideRaidBattle("OPEN")
+  const openRetreat = createUnsettledRetreat({ ready: false });
+  const openRaid = installMock({ pendingRetreat: openRetreat });
+  await decideRaidBattle(
+    database,
+    "user-1",
+    "char-1",
+    openRaid.id,
+    openRetreat.id,
+    "OPEN",
+  );
+  assert.equal(executedSqls.some(isUserLockSql), false);
+  assert.equal(executedSqls.some(isCharacterLockSql), true);
+
+  // 7) decideRaidBattle("RETREAT")
+  const retreatPending = createUnsettledRetreat({ ready: true });
+  const retreatRaid = installMock({ pendingRetreat: retreatPending });
+  await decideRaidBattle(
+    database,
+    "user-1",
+    "char-1",
+    retreatRaid.id,
+    retreatPending.id,
+    "RETREAT",
+  );
+  assert.equal(executedSqls.some(isUserLockSql), false);
+  assert.equal(executedSqls.some(isCharacterLockSql), true);
+
+  // 8) EXTRACT는 User -> Character 순서로 잠근다.
+  const extractTarget = installMock({
+    currentNodeId: extractionNodeIds[0] ?? 0,
+  });
+  await extractRaid(database, "user-1", "char-1", {
+    raidId: extractTarget.id,
+    expectedVersion: extractTarget.version,
+    requestId: "10000000-0000-4000-8000-000000000006",
+  });
+  assert.equal(executedSqls.length, 2);
+  assert.equal(isUserLockSql(executedSqls[0] ?? ""), true);
+  assert.equal(isCharacterLockSql(executedSqls[1] ?? ""), true);
+});
+
+test("CHARACTER_ONLY 액션에서 DEAD 종료 시 트랜잭션을 중단하고 USER_AND_CHARACTER(User -> Character)로 1회 승격 재시도한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const activeRaid = createBaseRaid({ currentNodeId: 0 });
+  const weakCharacter = {
+    ...createBaseCharacter(activeRaid),
+    hp: 1,
+    maxHp: 1,
+    user: { id: "user-1", nickname: "테스터" },
+    weapons: [],
+  };
+
+  const attemptLocks: string[][] = [];
+  let finishMissionCalls = 0;
+  let insertedCommands = 0;
+
+  Reflect.set(database.query.raidCommands, "findFirst", async () => undefined);
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      const locks: string[] = [];
+      attemptLocks.push(locks);
+      const mockTx = {
+        execute: async (query: unknown) => {
+          locks.push(extractSqlText(query));
+          return [{ id: weakCharacter.id }];
+        },
+        query: {
+          characters: {
+            findFirst: async () => weakCharacter,
+          },
+          raidSessions: {
+            findFirst: async () => activeRaid,
+          },
+          raidCommands: {
+            findFirst: async () => undefined,
+          },
+          raidInventoryItems: {
+            findMany: async () => [],
+          },
+          characterWeapons: {
+            findMany: async () => [],
+          },
+          questProgresses: {
+            findMany: async () => [],
+          },
+          monsterMasters: {
+            findMany: async () => [
+              {
+                id: "boss-1",
+                name: "강적",
+                level: 1,
+                maxHp: 999,
+                stamina: 100,
+                maxStamina: 100,
+                staminaRegen: 20,
+                rewardTable: [],
+                weapons: [
+                  {
+                    slotIndex: 0,
+                    weaponMaster: {
+                      id: "boss-claw",
+                      name: "발톱",
+                      damage: 500,
+                      staminaCost: 1,
+                      cooldownTicks: 1,
+                      castTicks: 0,
+                      weight: 1,
+                      value: 0,
+                      effect: null,
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        delete: () => ({
+          where: async () => {},
+        }),
+        update: (table: unknown) => ({
+          set: (values: Record<string, unknown>) => ({
+            where: () => {
+              if (table === questProgresses || table === questDeliveries) {
+                finishMissionCalls += 1;
+              }
+              const updated = {
+                ...activeRaid,
+                ...values,
+                version: activeRaid.version + 1,
+              };
+              return Object.assign(Promise.resolve(undefined), {
+                returning: async () =>
+                  table === raidSessions ? [updated] : [],
+              });
+            },
+          }),
+        }),
+        insert: (table: unknown) => ({
+          values: () => {
+            if (table === raidCommands) {
+              insertedCommands += 1;
+            }
+            return Object.assign(Promise.resolve(undefined), {
+              onConflictDoNothing: async () => {},
+            });
+          },
+        }),
+      };
+      return cb(mockTx);
+    },
+  );
+
+  const result = await fightRaidMonster(
+    database,
+    "user-1",
+    "char-1",
+    {
+      raidId: activeRaid.id,
+      expectedVersion: activeRaid.version,
+      requestId: "20000000-0000-4000-8000-000000000001",
+    },
+    1,
+  );
+
+  assert.equal(result.playerDied, true);
+  assert.equal(result.raid.status, "DEAD");
+  // 1차 시도: CHARACTER_ONLY (User 잠금 없음) -> DEAD 감지 후 롤백
+  // 2차 시도: USER_AND_CHARACTER (User -> Character 순서로 잠금)
+  assert.equal(attemptLocks.length, 2);
+  assert.equal(attemptLocks[0]!.some(isUserLockSql), false);
+  assert.equal(attemptLocks[0]!.some(isCharacterLockSql), true);
+  assert.equal(isUserLockSql(attemptLocks[1]![0] ?? ""), true);
+  assert.equal(isCharacterLockSql(attemptLocks[1]![1] ?? ""), true);
+  assert.ok(finishMissionCalls > 0);
+  assert.equal(insertedCommands, 1);
+});
+
+test("만료된 decideRaidBattle(RETREAT)이 사망 정산으로 폴백하면 USER_AND_CHARACTER로 승격 재시도한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const expiredDeadPending = createUnsettledRetreat({
+    ready: true,
+    deadline: Date.now() - 1_000,
+    fullLog: createMinimalBattleResult({
+      playerDied: true,
+      initialState: {
+        players: [
+          {
+            id: "char-1",
+            name: "테스터",
+            teamId: "TeamA",
+            hp: 50,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      finalState: {
+        players: [
+          {
+            id: "char-1",
+            name: "테스터",
+            teamId: "TeamA",
+            hp: 0,
+            maxHp: 100,
+            stamina: 0,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      result: {
+        winnerTeamId: "TeamB",
+        reason: "VICTORY",
+        durationTicks: 10,
+      },
+    }),
+  });
+  const activeRaid = createBaseRaid({ pendingRetreat: expiredDeadPending });
+  const character = createBaseCharacter(activeRaid);
+  const attemptLocks: string[][] = [];
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      const locks: string[] = [];
+      attemptLocks.push(locks);
+      const mockTx = {
+        execute: async (query: unknown) => {
+          locks.push(extractSqlText(query));
+          return [{ id: character.id }];
+        },
+        query: {
+          characters: { findFirst: async () => character },
+          raidSessions: { findFirst: async () => activeRaid },
+          raidInventoryItems: { findMany: async () => [] },
+          characterWeapons: { findMany: async () => [] },
+          questProgresses: { findMany: async () => [] },
+        },
+        delete: () => ({ where: async () => {} }),
+        update: () => ({
+          set: () => ({
+            where: () =>
+              Object.assign(Promise.resolve(undefined), {
+                returning: async () => [],
+              }),
+          }),
+        }),
+      };
+      return cb(mockTx);
+    },
+  );
+
+  const decision = await decideRaidBattle(
+    database,
+    "user-1",
+    "char-1",
+    activeRaid.id,
+    expiredDeadPending.id,
+    "RETREAT",
+  );
+  assert.ok("resolution" in decision && decision.resolution);
+  assert.equal(decision.resolution.decision, "CONTINUE");
+  assert.equal(decision.resolution.raid.status, "DEAD");
+  assert.equal(attemptLocks.length, 2);
+  assert.equal(attemptLocks[0]!.some(isUserLockSql), false);
+  assert.equal(isUserLockSql(attemptLocks[1]![0] ?? ""), true);
+  assert.equal(isCharacterLockSql(attemptLocks[1]![1] ?? ""), true);
+});
+
+test("performRaidAction은 중복 requestId를 트랜잭션 없이 선조회로 반환하고 fingerprint 불일치 시 409, 소유권 불일치 시 403을 반환한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const raidId = "11111111-1111-4111-8111-111111111111";
+  const requestId = "30000000-0000-4000-8000-000000000001";
+  const cachedResponse = {
+    status: "success" as const,
+    raid: {
+      id: raidId,
+      status: "ACTIVE" as const,
+      version: 4,
+      currentNodeId: 0,
+      currentBuildingId: null,
+      time: 25,
+    },
+  };
+  const matchingFingerprint = JSON.stringify({
+    kind: "LOOT_ACTION",
+    payload: {
+      action: "ABANDON_ALL",
+      lootId: null,
+      backpackSlotIndex: null,
+      equipmentSlotIndex: null,
+      equipment: null,
+      inventory: null,
+    },
+  });
+
+  let transactionCalls = 0;
+  Reflect.set(database, "transaction", async () => {
+    transactionCalls += 1;
+    throw new Error("Transaction must not be opened on pre-lookup hit");
+  });
+  Reflect.set(database.query.raidCommands, "findFirst", async () => ({
+    raidId,
+    requestId,
+    kind: "LOOT_ACTION",
+    fingerprint: matchingFingerprint,
+    response: cachedResponse,
+  }));
+  Reflect.set(database.query.characters, "findFirst", async () => ({
+    id: "char-1",
+    userId: "user-1",
+    activeRaidId: raidId,
+  }));
+
+  // 1) 동일 fingerprint 재시도: 트랜잭션과 행 잠금 없이 즉시 반환
+  const replayed = await executeRaidLootAction(database, "user-1", "char-1", {
+    raidId,
+    expectedVersion: 3,
+    requestId,
+    action: "ABANDON_ALL",
+  });
+  assert.deepEqual(replayed, cachedResponse);
+  assert.equal(transactionCalls, 0);
+
+  // 2) 다른 payload(fingerprint 불일치): 트랜잭션 없이 409 오류
+  await assert.rejects(
+    () =>
+      executeRaidLootAction(database, "user-1", "char-1", {
+        raidId,
+        expectedVersion: 3,
+        requestId,
+        action: "CLAIM_ALL",
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError && error.statusCode === 409,
+  );
+  assert.equal(transactionCalls, 0);
+
+  // 3) 타인 계정 소유 캐릭터 접근: 403 오류
+  await assert.rejects(
+    () =>
+      executeRaidLootAction(database, "other-user", "char-1", {
+        raidId,
+        expectedVersion: 3,
+        requestId,
+        action: "ABANDON_ALL",
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError && error.statusCode === 403,
+  );
+  assert.equal(transactionCalls, 0);
+});
+
 test("consumeBackpackItemsInTransaction은 스냅샷 재사용·배낭 우선·슬롯 오름차순·excludeEquippedId·O(1) 배치 쓰기를 보장한다", async () => {
   const counts = {
     backpackFindMany: 0,
@@ -1286,6 +1959,7 @@ test("executeRaidLootAction의 5개 분기는 중복 인벤토리 조회 없이 
       }),
     };
 
+    Reflect.set(database.query.raidCommands, "findFirst", async () => null);
     Reflect.set(
       database,
       "transaction",
@@ -1639,6 +2313,7 @@ test("건물 CRAFT 경로는 스냅샷 재사용·재료 소모 배치 쓰기와
     }),
   };
 
+  Reflect.set(database.query.raidCommands, "findFirst", async () => null);
   Reflect.set(
     database,
     "transaction",

@@ -260,6 +260,7 @@ function createMockDb(state: MockState) {
     }),
   };
 
+  Reflect.set(database.query.raidCommands, "findFirst", async () => null);
   Reflect.set(
     database,
     "transaction",

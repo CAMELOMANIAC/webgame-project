@@ -18,7 +18,10 @@ function extractRows(result: unknown): Record<string, unknown>[] {
 }
 
 /**
- * 전역 락 순서(1단계): User 행을 기본 키 오름차순으로 FOR UPDATE 잠근다.
+ * 전역 락 순서(1단계): User 행을 기본 키 오름차순으로 FOR NO KEY UPDATE 잠근다.
+ * User 행의 PK/유니크 키를 변경하거나 삭제하지 않으므로 FOR NO KEY UPDATE를 사용해
+ * 다른 User 갱신·잠금과는 완전히 직렬화하면서도 자식 테이블(GhostSnapshot 등) INSERT의
+ * 외래키 검증(FOR KEY SHARE)이 User 잠금에 블로킹되거나 데드락이 발생하지 않도록 한다.
  */
 export async function lockUsers(
   tx: TransactionClient,
@@ -27,7 +30,7 @@ export async function lockUsers(
   const sorted = uniqueSortedIds(userIds);
   for (const userId of sorted) {
     await tx.execute(
-      sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`,
+      sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`,
     );
   }
 }
@@ -37,7 +40,7 @@ export async function lockUser(
   userId: string,
 ): Promise<void> {
   await tx.execute(
-    sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`,
+    sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`,
   );
 }
 
@@ -46,7 +49,7 @@ export async function lockUserWithCredits(
   userId: string,
 ): Promise<{ id: string; credits: number } | null> {
   const result = await tx.execute(
-    sql`SELECT "id", "credits" FROM "User" WHERE "id" = ${userId} FOR UPDATE`,
+    sql`SELECT "id", "credits" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`,
   );
   const row = extractRows(result)[0];
   if (!row || typeof row.id !== "string") {
@@ -64,7 +67,7 @@ export async function lockUserWithStoryState(
   userId: string,
 ): Promise<{ id: string; credits: number; storyTier: number } | null> {
   const result = await tx.execute(
-    sql`SELECT "id", "credits", "storyTier" FROM "User" WHERE "id" = ${userId} FOR UPDATE`,
+    sql`SELECT "id", "credits", "storyTier" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`,
   );
   const row = extractRows(result)[0];
   if (!row || typeof row.id !== "string") {

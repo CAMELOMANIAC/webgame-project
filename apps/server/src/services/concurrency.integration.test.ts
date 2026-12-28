@@ -8,11 +8,16 @@ import {
 } from "@webgame/types";
 import { eq, inArray, sql } from "drizzle-orm";
 import {
+  characters,
   characterVariants,
   characterWeapons,
   marketBids,
   marketListings,
+  monsterMasters,
+  monsterWeapons,
+  raidCommands,
   raidInventoryItems,
+  raidSessions,
   stashItems,
   users,
   weaponMasters,
@@ -21,6 +26,8 @@ import {
   ensureCatalogWeaponMastersByIds,
   upsertCatalogWeaponMasters,
 } from "../db/catalogWeapons";
+import { patrolsForRaid } from "../logic/ghostPatrols";
+import { gameRules } from "../logic/rules";
 import { firstMission } from "../logic/story";
 import { integrationFixture } from "../testing/integrationFixture";
 import { pathToNode } from "../testing/mapRoute";
@@ -34,6 +41,7 @@ import {
   moveStashItem,
   syncSlots,
 } from "./inventory";
+import { lockUsersWithCredits } from "./locks";
 import {
   buyoutMarketListing,
   createMarketListing,
@@ -49,6 +57,7 @@ import {
   markQuestDialogueRead,
 } from "./quests";
 import {
+  fightRaidMonster,
   getPendingRaidBattle,
   getRaidNavigationResult,
   getRaidNoiseSignals,
@@ -743,6 +752,209 @@ test("실제 DB: 런타임 카탈로그 보장은 기존 행을 덮어쓰지 않
   } finally {
     await upsertCatalogWeaponMasters(db, [sampleItem]);
     await syncCharacterVariantCatalog(db);
+  }
+});
+
+test("실제 DB: navigateRaid는 동일 계정의 lockUsersWithCredits(User FOR NO KEY UPDATE)와 블로킹 없이 병렬 완료되며 중복 requestId는 행 잠금 없이 재응답한다", async (t) => {
+  const { db, user, character } = await integrationFixture(t);
+  const { raid } = await startRaid(db, user.id, character.id);
+
+  // 이동 중 전투 사망으로 인한 잠금 승격 변수를 배제해 순수 NAVIGATE 경로를 검증한다.
+  await db
+    .update(raidSessions)
+    .set({
+      ghostRoster: {
+        tracks: Array.from({ length: gameRules.ghost.trackedCount }, () => ({
+          sourceRaidId: randomUUID(),
+          characterId: randomUUID(),
+          lastTime: 1_000_000,
+          recordedThrough: new Date(0).toISOString(),
+        })),
+        defeatedCharacterIds: [],
+        defeatedPatrolIds: patrolsForRaid(raid.id, raid.currentNodeId).map(
+          (patrol) => patrol.id,
+        ),
+      },
+    })
+    .where(eq(raidSessions.id, raid.id));
+
+  const route = pathToNode(firstMission.targetNodeId);
+  assert.ok(route.length >= 2);
+  const oneHopPath = route.slice(0, 2);
+  const requestId = randomUUID();
+
+  let releaseUserLock!: () => void;
+  let userLockAcquired!: () => void;
+  const userLocked = new Promise<void>((resolve) => {
+    userLockAcquired = resolve;
+  });
+  const holdUserLock = new Promise<void>((resolve) => {
+    releaseUserLock = resolve;
+  });
+
+  // 경매장 정산 경로와 동일한 lockUsersWithCredits로 User 행 FOR NO KEY UPDATE 락을 점유한다.
+  const userLockHolder = db.transaction(async (tx) => {
+    await lockUsersWithCredits(tx, [user.id]);
+    userLockAcquired();
+    await holdUserLock;
+  });
+
+  let navResult!: Awaited<ReturnType<typeof navigateRaid>>;
+  try {
+    await userLocked;
+
+    // NAVIGATE는 CHARACTER_ONLY 잠금만 사용하므로 User 락 점유 중에도 블로킹 없이 완료되어야 한다.
+    navResult = await withTimeout(
+      navigateRaid(db, user.id, character.id, {
+        raidId: raid.id,
+        expectedVersion: raid.version,
+        requestId,
+        path: oneHopPath,
+      }),
+      2500,
+      "navigateRaid while User FOR NO KEY UPDATE is held",
+    );
+    assert.equal(navResult.raid.status, "ACTIVE");
+    assert.equal(navResult.raid.version, raid.version + 1);
+  } finally {
+    releaseUserLock();
+    await userLockHolder;
+  }
+
+  // 이제 User와 Character 행 모두 FOR UPDATE 락이 걸린 상태에서 중복 requestId 재시도를 검증한다.
+  let releaseBothLocks!: () => void;
+  let bothLocksAcquired!: () => void;
+  const bothLocked = new Promise<void>((resolve) => {
+    bothLocksAcquired = resolve;
+  });
+  const holdBothLocks = new Promise<void>((resolve) => {
+    releaseBothLocks = resolve;
+  });
+
+  const bothLockHolder = db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`,
+    );
+    await tx.execute(
+      sql`SELECT "id" FROM "Character" WHERE "id" = ${character.id} FOR UPDATE`,
+    );
+    bothLocksAcquired();
+    await holdBothLocks;
+  });
+
+  try {
+    await bothLocked;
+
+    const replayed = await withTimeout(
+      navigateRaid(db, user.id, character.id, {
+        raidId: raid.id,
+        expectedVersion: raid.version,
+        requestId,
+        path: oneHopPath,
+      }),
+      2500,
+      "duplicate requestId pre-lookup while User+Character locks are held",
+    );
+    assert.deepEqual(replayed, navResult);
+
+    // 다른 payload(fingerprint 불일치)는 잠금 대기 없이 즉시 409 오류를 반환한다.
+    await assert.rejects(
+      () =>
+        withTimeout(
+          navigateRaid(db, user.id, character.id, {
+            raidId: raid.id,
+            expectedVersion: raid.version,
+            requestId,
+            path: [oneHopPath[1]!, oneHopPath[0]!],
+          }),
+          2500,
+          "mismatched fingerprint pre-lookup",
+        ),
+      (error: unknown) =>
+        error instanceof InventoryError && error.statusCode === 409,
+    );
+  } finally {
+    releaseBothLocks();
+    await bothLockHolder;
+  }
+});
+
+test("실제 DB: CHARACTER_ONLY 액션에서 DEAD 종료 시 USER_AND_CHARACTER로 승격 재시도해 데드락 없이 정산과 RaidCommand 저장을 완료한다", async (t) => {
+  const { db, user, character } = await integrationFixture(t);
+  const { raid } = await startRaid(db, user.id, character.id);
+
+  // 1회 전투에서 확실히 사망하도록 캐릭터 HP를 낮추고 초강력 전용 레벨 몬스터를 등록한다.
+  const lethalLevel = 99;
+  const [lethalWeapon] = await db
+    .insert(weaponMasters)
+    .values({
+      name: `LethalClaw-${randomUUID()}`,
+      damage: 5000,
+      staminaCost: 1,
+      cooldownTicks: 1,
+      castTicks: 0,
+      weight: 1,
+      value: 0,
+    })
+    .returning();
+  assert.ok(lethalWeapon);
+
+  const [lethalMonster] = await db
+    .insert(monsterMasters)
+    .values({
+      name: `LethalBoss-${randomUUID()}`,
+      level: lethalLevel,
+      hp: 9999,
+      maxHp: 9999,
+      stamina: 100,
+      maxStamina: 100,
+      staminaRegen: 20,
+    })
+    .returning();
+  assert.ok(lethalMonster);
+
+  await db.insert(monsterWeapons).values({
+    monsterId: lethalMonster.id,
+    weaponMasterId: lethalWeapon.id,
+    slotIndex: 0,
+  });
+
+  await db
+    .update(characters)
+    .set({ hp: 1 })
+    .where(eq(characters.id, character.id));
+
+  const requestId = randomUUID();
+  try {
+    const battleResult = await fightRaidMonster(
+      db,
+      user.id,
+      character.id,
+      {
+        raidId: raid.id,
+        expectedVersion: raid.version,
+        requestId,
+      },
+      lethalLevel,
+    );
+    assert.equal(battleResult.playerDied, true);
+    assert.equal(battleResult.raid.status, "DEAD");
+
+    const savedCommand = await db.query.raidCommands.findFirst({
+      where: eq(raidCommands.requestId, requestId),
+    });
+    assert.ok(savedCommand);
+    assert.equal(savedCommand.raidId, raid.id);
+    assert.equal(savedCommand.kind, "BATTLE");
+    assert.deepEqual(savedCommand.response, battleResult);
+  } finally {
+    await db
+      .delete(monsterWeapons)
+      .where(eq(monsterWeapons.monsterId, lethalMonster.id));
+    await db
+      .delete(monsterMasters)
+      .where(eq(monsterMasters.id, lethalMonster.id));
+    await db.delete(weaponMasters).where(eq(weaponMasters.id, lethalWeapon.id));
   }
 });
 
