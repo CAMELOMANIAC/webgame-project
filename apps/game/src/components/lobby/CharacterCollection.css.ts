@@ -436,3 +436,198 @@ export const portraitImage = recipe({
     state: "idle",
   },
 });
+
+export const horizontalCollection = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "2px",
+  marginBottom: "10px",
+  minWidth: 0,
+});
+
+export const horizontalTitle = style({
+  margin: 0,
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 500,
+  lineHeight: "14px",
+  color: vars.text.secondary,
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const horizontalStrip = style({
+  display: "flex",
+  flexDirection: "row",
+  gap: "8px",
+  overflowX: "auto",
+  overflowY: "visible",
+  padding: "1px 1px 0",
+  scrollbarWidth: "none",
+  selectors: {
+    "&::-webkit-scrollbar": {
+      display: "none",
+    },
+  },
+});
+
+export const horizontalCard = recipe({
+  base: {
+    position: "relative",
+    boxSizing: "border-box",
+    height: "55px",
+    minWidth: "156px",
+    flexShrink: 0,
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "space-between",
+    padding: "7px 10px",
+    borderRadius: vars.radius.control,
+    color: vars.text.primary,
+    cursor: "pointer",
+    textAlign: "left",
+    transition:
+      "background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease",
+    "@media": {
+      "(prefers-reduced-motion: reduce)": {
+        transition: "none",
+      },
+    },
+    selectors: {
+      "&:focus-visible": {
+        outline: `2px solid ${vars.text.primary}`,
+        outlineOffset: "1px",
+      },
+    },
+  },
+  variants: {
+    readOnly: {
+      true: { cursor: "default" },
+      false: {
+        selectors: {
+          "&:hover:not(:disabled)": {
+            backgroundColor: vars.surface.high,
+            borderColor: vars.text.primary,
+            opacity: 1,
+          },
+        },
+      },
+    },
+    state: {
+      selected: [
+        cornerBrackets({ tone: "default" }),
+        {
+          border: `1px solid ${vars.text.primary}`,
+          backgroundColor: vars.surface.high,
+          opacity: 1,
+          selectors: {
+            "&:disabled": {
+              cursor: "default",
+              opacity: 1,
+            },
+          },
+        },
+      ],
+      idle: [
+        cornerBrackets({ tone: "none" }),
+        {
+          border: `1px solid ${vars.border.subtle}`,
+          backgroundColor: vars.surface.low,
+          opacity: 0.84,
+          selectors: {
+            "&:disabled": {
+              cursor: "default",
+              opacity: 0.55,
+            },
+          },
+        },
+      ],
+      raiding: [
+        cornerBrackets({ tone: "none" }),
+        {
+          border: "1px solid rgba(255, 255, 255, 0.14)",
+          backgroundColor: vars.surface.low,
+          opacity: 0.65,
+          selectors: {
+            "&:disabled": {
+              cursor: "default",
+              opacity: 0.65,
+            },
+          },
+        },
+      ],
+    },
+  },
+  compoundVariants: [
+    {
+      variants: { readOnly: true, state: "selected" },
+      style: cornerBrackets({ tone: "none" }),
+    },
+  ],
+  defaultVariants: {
+    state: "idle",
+    readOnly: false,
+  },
+});
+
+export const horizontalNameRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "6px",
+  minWidth: 0,
+});
+
+export const horizontalCardName = recipe({
+  base: {
+    fontSize: vars.fontSize.body,
+    fontWeight: 600,
+    lineHeight: "17px",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  variants: {
+    selected: {
+      true: {
+        color: vars.text.primary,
+      },
+      false: {
+        color: vars.text.secondary,
+      },
+    },
+  },
+  defaultVariants: {
+    selected: false,
+  },
+});
+
+export const horizontalStats = recipe({
+  base: {
+    display: "flex",
+    alignItems: "center",
+    gap: "4px",
+    fontFamily: vars.font.mono,
+    fontSize: vars.fontSize.micro,
+    fontWeight: 500,
+    lineHeight: "14px",
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+  },
+  variants: {
+    tone: {
+      selected: {
+        color: vars.color.positive,
+      },
+      critical: {
+        color: vars.color.negative,
+      },
+      idle: {
+        color: vars.text.secondary,
+      },
+    },
+  },
+  defaultVariants: {
+    tone: "idle",
+  },
+});
