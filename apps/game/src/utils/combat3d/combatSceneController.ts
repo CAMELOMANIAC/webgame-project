@@ -76,6 +76,11 @@ export class CombatScene3DController {
   private readonly ndc = new Vector2();
 
   private activeBattleRef: BattleLog | null | undefined = null;
+  private lastProcessedIndex = 0;
+  private readonly deadIds = new Set<string>();
+  private readonly summonedUnits: PlayerState[] = [];
+  private readonly unitById = new Map<string, PlayerState>();
+  private readonly lastFocusRankByUnitId = new Map<string, number>();
   private seenEventIds = new Set<string>();
   private lastAnchor: CombatAnchor3D = { originX: 0, originZ: 0, yawRad: 0 };
   private lastPlaybackSpeed = 1;
@@ -110,7 +115,12 @@ export class CombatScene3DController {
     this.lastPlaybackSpeed = playbackSpeed;
 
     if (!isCombat || !battleLog) {
-      if (this.group.visible || this.standees.size > 0) {
+      if (
+        this.group.visible ||
+        this.standees.size > 0 ||
+        this.activeBattleRef !== null ||
+        this.lastProcessedIndex > 0
+      ) {
         this.reset();
       }
       return;
@@ -120,6 +130,7 @@ export class CombatScene3DController {
 
     if (battleLog !== this.activeBattleRef) {
       this.activeBattleRef = battleLog;
+      this.resetIncrementalState(battleLog);
       this.seenEventIds.clear();
       this.clearStandees();
       this.vfx.clear();
@@ -127,17 +138,26 @@ export class CombatScene3DController {
       this.focusZoom = 1;
       this.targetOffsetX = 0;
       this.targetOffsetZ = 0;
+    } else if (processedEvents.length < this.lastProcessedIndex) {
+      this.resetIncrementalState(battleLog);
     }
 
-    const deadIds = new Set<string>();
-    const summonedUnits: PlayerState[] = [];
-    for (const ev of processedEvents) {
+    for (let i = this.lastProcessedIndex; i < processedEvents.length; i++) {
+      const ev = processedEvents[i]!;
       if (ev.type === "DEATH") {
-        deadIds.add(ev.playerId);
+        this.deadIds.add(ev.playerId);
       } else if (ev.type === "SUMMON") {
-        summonedUnits.push(ev.combatant);
+        this.summonedUnits.push(ev.combatant);
+        this.unitById.set(ev.combatant.id, ev.combatant);
+      }
+      if ("targetId" in ev) {
+        this.lastFocusRankByUnitId.set(ev.targetId, i * 2);
+      }
+      if ("actorId" in ev) {
+        this.lastFocusRankByUnitId.set(ev.actorId, i * 2 + 1);
       }
     }
+    this.lastProcessedIndex = processedEvents.length;
 
     const selfPlayer = battleLog.initialState.players.find(
       (p) => p.id === characterId,
@@ -148,20 +168,14 @@ export class CombatScene3DController {
       anchor,
       battleLog,
       characterId,
-      summonedUnits,
-      deadIds,
+      this.summonedUnits,
+      this.deadIds,
     );
-
-    const allKnownUnits = [...battleLog.initialState.players, ...summonedUnits];
-    const unitById = new Map<string, PlayerState>();
-    for (const u of allKnownUnits) {
-      unitById.set(u.id, u);
-    }
 
     // Create/update standees for all placed units
     const { fwdX, fwdZ } = yawToForwardXZ(anchor.yawRad);
     for (const [unitId, slot] of formation.entries()) {
-      const unit = unitById.get(unitId);
+      const unit = this.unitById.get(unitId);
       if (!unit) continue;
       let standee = this.standees.get(unitId);
       if (!standee) {
@@ -188,7 +202,7 @@ export class CombatScene3DController {
 
     // Mark dead standees for collapse/fade
     for (const [unitId, standee] of this.standees.entries()) {
-      if (deadIds.has(unitId)) {
+      if (this.deadIds.has(unitId)) {
         standee.setDead(true);
       }
     }
@@ -197,16 +211,13 @@ export class CombatScene3DController {
     const aliveIds = new Set(formation.keys());
     let focusedId: string | null =
       selectedUnitId && aliveIds.has(selectedUnitId) ? selectedUnitId : null;
-    if (!focusedId) {
-      for (let i = processedEvents.length - 1; i >= 0; i--) {
-        const ev = processedEvents[i]!;
-        if ("actorId" in ev && aliveIds.has(ev.actorId)) {
-          focusedId = ev.actorId;
-          break;
-        }
-        if ("targetId" in ev && aliveIds.has(ev.targetId)) {
-          focusedId = ev.targetId;
-          break;
+    if (!focusedId && aliveIds.size > 0) {
+      let bestRank = -1;
+      for (const unitId of aliveIds) {
+        const rank = this.lastFocusRankByUnitId.get(unitId);
+        if (rank !== undefined && rank > bestRank) {
+          bestRank = rank;
+          focusedId = unitId;
         }
       }
     }
@@ -242,7 +253,7 @@ export class CombatScene3DController {
 
       switch (event.type) {
         case "ATTACK": {
-          const attacker = unitById.get(event.actorId);
+          const attacker = this.unitById.get(event.actorId);
           const weapon = attacker?.weapons[event.weaponIndex];
           const kind = resolveAttackEffect(weapon);
           const isPlayerActor = event.actorId === characterId;
@@ -520,6 +531,19 @@ export class CombatScene3DController {
     return pts;
   }
 
+  private resetIncrementalState(battleLog: BattleLog | null): void {
+    this.lastProcessedIndex = 0;
+    this.deadIds.clear();
+    this.summonedUnits.length = 0;
+    this.unitById.clear();
+    this.lastFocusRankByUnitId.clear();
+    if (battleLog) {
+      for (const player of battleLog.initialState.players) {
+        this.unitById.set(player.id, player);
+      }
+    }
+  }
+
   private clearStandees(): void {
     for (const standee of this.standees.values()) {
       this.group.remove(standee.group);
@@ -530,6 +554,7 @@ export class CombatScene3DController {
 
   public reset(): void {
     this.activeBattleRef = null;
+    this.resetIncrementalState(null);
     this.seenEventIds.clear();
     this.clearStandees();
     this.vfx.clear();
