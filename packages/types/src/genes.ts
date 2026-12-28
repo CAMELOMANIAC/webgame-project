@@ -1,5 +1,11 @@
 import type { CharacterVariantStats } from "./characterVariants";
-import type { WeaponData, WeaponEffect, WeaponTag } from "./index";
+import type {
+  ReactiveTriggerEffect,
+  WeaponData,
+  WeaponEffect,
+  WeaponTag,
+} from "./index";
+import { getWeaponTags } from "./itemCatalog";
 
 export type GeneGrade = "COMMON" | "RARE" | "EPIC";
 export type GenePoolScope = "COMMON" | "UNIQUE";
@@ -37,6 +43,25 @@ export interface GenePassiveEffect {
   meleeDamageBonus?: number;
   rangedDamageBonus?: number;
   startingShield?: number;
+  /** 조건부 반응형 키스톤 규칙 (비위치형 가상 슬롯으로 등록) */
+  reactive?: ReactiveTriggerEffect;
+  /** 장착 장비 태그 개수당 추가 보너스 */
+  perEquippedTag?: {
+    tag: WeaponTag;
+    critChanceBonus?: number;
+    meleeDamageBonus?: number;
+    rangedDamageBonus?: number;
+    startingShield?: number;
+  };
+  /** 장착 중량 비율(weight / maxWeight) 임계치 이상일 때 발동하는 보너스 */
+  weightRatioBonus?: {
+    minWeightRatio: number;
+    startingShield?: number;
+    meleeDamageBonus?: number;
+    rangedDamageBonus?: number;
+  };
+  /** 소환수가 1기 이상 생존해 있는 동안 근접 공격 추가 피해 */
+  summonAliveMeleeBonus?: number;
 }
 
 export interface GeneActiveEffect {
@@ -44,6 +69,7 @@ export interface GeneActiveEffect {
   name: string;
   damage: number;
   cooldownTicks: number;
+  initialCooldownTicks?: number;
   castTicks: number;
   tags?: WeaponTag[];
   effect?: WeaponEffect;
@@ -224,12 +250,14 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     name: "아드레날린 분비",
     grade: "RARE",
     pool: "COMMON",
-    summary: "[자동] HP 45% 이하 시 1회 체력 +18 · 스태미나 +18 회복",
+    summary:
+      "[자동] HP 45% 이하 시 1회 체력 +18 · 스태미나 +18 · 모든 장비 가속 -4t 및 스태미나 무소모 부여",
     active: {
       id: "gene-act-adrenaline",
       name: "아드레날린 분비",
       damage: 0,
       cooldownTicks: 6,
+      initialCooldownTicks: 0,
       castTicks: 0,
       effect: {
         type: "HEAL",
@@ -238,6 +266,9 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
         staminaRestore: 18,
         hpThreshold: 0.45,
         oncePerBattle: true,
+        target: "ALL_OTHER",
+        hasteTicks: 4,
+        grantModifier: { kind: "FREE_STAMINA" },
       },
     },
   },
@@ -246,15 +277,23 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     name: "정전기 방출",
     grade: "RARE",
     pool: "COMMON",
-    summary: "[자동] 주기적으로 기계 원거리 피해 10 방출",
+    summary:
+      "[자동] 12틱마다 기계 원거리 피해 7 · 적 재밍 +1 · 기계 장비 가속 -2t",
     active: {
       id: "gene-act-static",
       name: "정전기 방출",
-      damage: 10,
-      cooldownTicks: 26,
+      damage: 7,
+      cooldownTicks: 12,
+      initialCooldownTicks: 3,
       castTicks: 0,
       tags: ["RANGED", "TECH"],
-      effect: { tags: ["RANGED", "TECH"] },
+      effect: {
+        tags: ["RANGED", "TECH"],
+        applyStatus: { status: "JAM", stacks: 1 },
+        target: "TAG",
+        targetTag: "TECH",
+        hasteTicks: 2,
+      },
     },
   },
   {
@@ -262,19 +301,25 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     name: "응급 지혈 반응",
     grade: "RARE",
     pool: "COMMON",
-    summary: "[자동] 주기적으로 체력 +8 자동 회복",
+    summary:
+      "[자동] 12틱마다 HP 90% 이하 시 체력 +5(생체 장비당 +3 · 스태미나 +3) · 생체 장비 가속 -2t",
     active: {
       id: "gene-act-clot",
       name: "응급 지혈 반응",
       damage: 0,
-      cooldownTicks: 30,
+      cooldownTicks: 12,
+      initialCooldownTicks: 5,
       castTicks: 0,
       effect: {
         type: "HEAL",
         tags: ["BIO"],
-        amount: 8,
+        amount: 5,
         hpThreshold: 0.9,
         oncePerBattle: false,
+        perTag: { tag: "BIO", healAmount: 3, staminaRestore: 3 },
+        target: "TAG",
+        targetTag: "BIO",
+        hasteTicks: 2,
       },
     },
   },
@@ -285,26 +330,49 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     name: "신경 과부하",
     grade: "EPIC",
     pool: "COMMON",
-    summary: "스태미나 +20 · 회복 +3 · 치명타 +7%",
+    summary:
+      "[반응] 스태미나 +20 · 회복 +3 · 치명타 +7% · 치명타 시 스태미나 +8 · 모든 장비 가속 -2t",
     stats: { maxStamina: 20, staminaRegen: 3 },
-    passive: { critChanceBonus: 0.07 },
+    passive: {
+      critChanceBonus: 0.07,
+      reactive: {
+        on: "ALLY_CRIT",
+        every: 1,
+        staminaRestore: 8,
+        hasteTarget: "ALL_OTHER",
+        hasteTicks: 2,
+      },
+    },
   },
   {
     id: "gene-e-aegis",
     name: "자율 방호 반응",
     grade: "EPIC",
     pool: "COMMON",
-    summary: "[자동] 주기적으로 보호막 +14 전개 및 반격 피해 8",
+    summary:
+      "[자동·반응] 13틱마다 보호막 +8 · 반격 6 · 방호 가속 -2t · 보호막 파괴 시 반격 10 · 보호막 +8 · 재밍 +1",
     active: {
       id: "gene-act-aegis",
       name: "자율 방호 반응",
-      damage: 8,
-      cooldownTicks: 28,
+      damage: 6,
+      cooldownTicks: 13,
+      initialCooldownTicks: 4,
       castTicks: 0,
+      tags: ["ARMOR", "TECH"],
       effect: {
         type: "SHIELD",
         tags: ["ARMOR", "TECH"],
-        shieldGain: 14,
+        shieldGain: 8,
+        target: "TAG",
+        targetTag: "ARMOR",
+        hasteTicks: 2,
+        reactive: {
+          on: "SHIELD_BREAK",
+          every: 1,
+          damage: 10,
+          shieldGain: 8,
+          applyStatus: { status: "JAM", stacks: 1 },
+        },
       },
     },
   },
@@ -316,9 +384,21 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "COMMON",
     pool: "UNIQUE",
     ownerDefinitionId: "legacy-survivor",
-    summary: "[강도윤 고유] 스태미나 +12 · 화기 효율 +6%",
+    summary:
+      "[강도윤 고유·반응] 스태미나 +12 · 화기 +6% · 화기 장착당 치명타 +4% · 화기 2회 사용마다 화기 관통 40% 부여",
     stats: { maxStamina: 12 },
-    passive: { tagBonus: { tag: "FIREARM", pct: 6 } },
+    passive: {
+      tagBonus: { tag: "FIREARM", pct: 6 },
+      perEquippedTag: { tag: "FIREARM", critChanceBonus: 0.04 },
+      reactive: {
+        on: "EQUIPPED_USE",
+        triggerTag: "FIREARM",
+        every: 2,
+        hasteTarget: "TAG",
+        targetTag: "FIREARM",
+        grantModifier: { kind: "SHIELD_PIERCE", ratio: 0.4 },
+      },
+    },
   },
   {
     id: "gene-u-doyun-r",
@@ -326,15 +406,31 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "RARE",
     pool: "UNIQUE",
     ownerDefinitionId: "legacy-survivor",
-    summary: "[강도윤 고유·자동] 주기적으로 원거리 견제 사격(피해 14)",
+    summary:
+      "[강도윤 고유·자동·반응] 12틱마다 견제 사격(피해 8 · 재밍 +1) · 화기 관통 50% 부여 · 치명타 시 자신 -3t · 화기 가속 -2t",
     active: {
       id: "gene-act-doyun-reflex",
       name: "반사 사격 신경",
-      damage: 14,
-      cooldownTicks: 28,
+      damage: 8,
+      cooldownTicks: 12,
+      initialCooldownTicks: 2,
       castTicks: 0,
       tags: ["RANGED", "FIREARM"],
-      effect: { tags: ["RANGED", "FIREARM"] },
+      effect: {
+        tags: ["RANGED", "FIREARM"],
+        applyStatus: { status: "JAM", stacks: 1 },
+        target: "TAG",
+        targetTag: "FIREARM",
+        grantModifier: { kind: "SHIELD_PIERCE", ratio: 0.5 },
+        reactive: {
+          on: "ALLY_CRIT",
+          every: 1,
+          selfHasteTicks: 3,
+          hasteTarget: "TAG",
+          targetTag: "FIREARM",
+          hasteTicks: 2,
+        },
+      },
     },
   },
   {
@@ -343,20 +439,25 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "EPIC",
     pool: "UNIQUE",
     ownerDefinitionId: "legacy-survivor",
-    summary: "[강도윤 고유·자동] 체력 +18 · HP 55% 이하 1회 보호막 +26",
+    summary:
+      "[강도윤 고유·자동] 체력 +18 · HP 55% 이하 1회 보호막 +24 · 모든 장비 가속 -5t 및 스태미나 무소모 부여",
     stats: { maxHp: 18 },
     active: {
       id: "gene-act-doyun-breach",
       name: "돌파선 각인",
       damage: 0,
       cooldownTicks: 8,
+      initialCooldownTicks: 0,
       castTicks: 0,
       effect: {
         type: "SHIELD",
         tags: ["ARMOR"],
-        shieldGain: 26,
+        shieldGain: 24,
         hpThreshold: 0.55,
         oncePerBattle: true,
+        target: "ALL_OTHER",
+        hasteTicks: 5,
+        grantModifier: { kind: "FREE_STAMINA" },
       },
     },
   },
@@ -368,8 +469,17 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "COMMON",
     pool: "UNIQUE",
     ownerDefinitionId: "survivor-haerin",
-    summary: "[서해린 고유] 최대 중량 +10kg · 최대 피로도 +8",
+    summary:
+      "[서해린 고유] 최대 중량 +10kg · 피로도 +8 · 적재율 50% 이상 시 시작 보호막 +12 · 근접 +4 · 소환수 생존 시 근접 +4",
     stats: { maxWeight: 10, maxFatigue: 8 },
+    passive: {
+      weightRatioBonus: {
+        minWeightRatio: 0.5,
+        startingShield: 12,
+        meleeDamageBonus: 4,
+      },
+      summonAliveMeleeBonus: 4,
+    },
   },
   {
     id: "gene-u-haerin-r",
@@ -377,15 +487,23 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "RARE",
     pool: "UNIQUE",
     ownerDefinitionId: "survivor-haerin",
-    summary: "[서해린 고유·자동] 주기적으로 근접 충격파(피해 15) + 스태미나 +8",
+    summary:
+      "[서해린 고유·자동] 12틱마다 근접 충격파(피해 9 · 과열 +2 · 스태미나 +6) 및 근접 장비 2연타(50%) 부여",
     active: {
       id: "gene-act-haerin-shock",
       name: "외골격 충격파",
-      damage: 15,
-      cooldownTicks: 30,
+      damage: 9,
+      cooldownTicks: 12,
+      initialCooldownTicks: 4,
       castTicks: 0,
       tags: ["MELEE", "BLUNT", "TECH"],
-      effect: { tags: ["MELEE", "BLUNT", "TECH"], staminaRestore: 8 },
+      effect: {
+        tags: ["MELEE", "BLUNT", "TECH"],
+        staminaRestore: 6,
+        applyStatus: { status: "OVERHEAT", stacks: 2 },
+        target: "ALL_MELEE",
+        grantModifier: { kind: "ECHO", powerRatio: 0.5 },
+      },
     },
   },
   {
@@ -394,13 +512,15 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "EPIC",
     pool: "UNIQUE",
     ownerDefinitionId: "survivor-haerin",
-    summary: "[서해린 고유·자동] 중량 +12kg · 전투 중 소형 회수 드론 자동 전개",
+    summary:
+      "[서해린 고유·자동·반응] 중량 +12kg · 14틱마다 회수 드론 전개 · 소환수 파괴 시 쿨다운 -8t · 보호막 +10 · 스태미나 +10",
     stats: { maxWeight: 12 },
     active: {
       id: "gene-act-haerin-drone",
       name: "자율 회수 드론",
       damage: 0,
-      cooldownTicks: 34,
+      cooldownTicks: 14,
+      initialCooldownTicks: 2,
       castTicks: 0,
       tags: ["RANGED", "TECH"],
       effect: {
@@ -411,11 +531,18 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
           name: "회수 드론",
           hp: 32,
           damage: 9,
-          cooldownTicks: 22,
+          cooldownTicks: 14,
           tags: ["RANGED", "TECH"],
           count: 1,
           maxActive: 1,
           respawnOnlyWhenEmpty: true,
+        },
+        reactive: {
+          on: "SUMMON_DEATH",
+          every: 1,
+          selfHasteTicks: 8,
+          shieldGain: 10,
+          staminaRestore: 10,
         },
       },
     },
@@ -428,9 +555,19 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "COMMON",
     pool: "UNIQUE",
     ownerDefinitionId: "survivor-jiwon",
-    summary: "[한지원 고유] 최대 체력 +10 · 생체 효율 +6%",
+    summary:
+      "[한지원 고유·반응] 최대 체력 +10 · 생체 +6% · 생체/화학 상태이상 부여 시 체력 +5 회복 및 부식 +1",
     stats: { maxHp: 10 },
-    passive: { tagBonus: { tag: "BIO", pct: 6 } },
+    passive: {
+      tagBonus: { tag: "BIO", pct: 6 },
+      reactive: {
+        on: "STATUS_APPLY",
+        triggerTags: ["BIO", "CHEM"],
+        every: 1,
+        healAmount: 5,
+        applyStatus: { status: "CORROSION", stacks: 1 },
+      },
+    },
   },
   {
     id: "gene-u-jiwon-r",
@@ -438,19 +575,26 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "RARE",
     pool: "UNIQUE",
     ownerDefinitionId: "survivor-jiwon",
-    summary: "[한지원 고유·자동] 주기적으로 체력 +14 자가 회복",
+    summary:
+      "[한지원 고유·자동] 13틱마다 HP 92% 이하 시 체력 +7(생체 장비당 +3) · 생체 장비 가속 -2t 및 즉시시전 부여",
     active: {
       id: "gene-act-jiwon-regen",
       name: "자가 재생 세포",
       damage: 0,
-      cooldownTicks: 32,
+      cooldownTicks: 13,
+      initialCooldownTicks: 6,
       castTicks: 0,
       effect: {
         type: "HEAL",
         tags: ["BIO"],
-        amount: 14,
+        amount: 7,
         hpThreshold: 0.92,
         oncePerBattle: false,
+        perTag: { tag: "BIO", healAmount: 3 },
+        target: "TAG",
+        targetTag: "BIO",
+        hasteTicks: 2,
+        grantModifier: { kind: "INSTANT_CAST" },
       },
     },
   },
@@ -460,22 +604,26 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "EPIC",
     pool: "UNIQUE",
     ownerDefinitionId: "survivor-jiwon",
-    summary: "[한지원 고유·자동] 스태미나 회복 +3 · 화학 +12% · 주기적 화학 투사(12) + 회복(8)",
+    summary:
+      "[한지원 고유·자동] 스태미나 회복 +3 · 화학 +12% · 12틱마다 화학 투사(피해 7 · 부식 +2) + 회복 4(화학 장비당 피해 +2 · 회복 +3)",
     stats: { staminaRegen: 3 },
     passive: { tagBonus: { tag: "CHEM", pct: 12 } },
     active: {
       id: "gene-act-jiwon-catalyst",
       name: "생체 촉매 활성화",
-      damage: 12,
-      cooldownTicks: 30,
+      damage: 7,
+      cooldownTicks: 12,
+      initialCooldownTicks: 5,
       castTicks: 0,
-      tags: ["RANGED"],
+      tags: ["RANGED", "CHEM", "BIO"],
       effect: {
         type: "HEAL",
         tags: ["CHEM", "BIO"],
-        amount: 8,
+        amount: 4,
         hpThreshold: 0.95,
         oncePerBattle: false,
+        applyStatus: { status: "CORROSION", stacks: 2 },
+        perTag: { tag: "CHEM", damageBonus: 2, healAmount: 3 },
       },
     },
   },
@@ -565,8 +713,7 @@ export function rollInitialCharacterGenes(
   while (chosen.length < GENE_SLOT_COUNT) {
     const eligible = pool.filter(
       (g) =>
-        !chosenSet.has(g.id) &&
-        gradeCounts[g.grade] < GENE_GRADE_CAPS[g.grade],
+        !chosenSet.has(g.id) && gradeCounts[g.grade] < GENE_GRADE_CAPS[g.grade],
     );
     if (eligible.length === 0) break;
     const picked = weightedPick(
@@ -621,8 +768,7 @@ export function rollGeneRerollCandidates(
   if (ampouleOwnerDefinitionId) {
     const ampouleGenes = basePool.filter(
       (g) =>
-        g.pool === "UNIQUE" &&
-        g.ownerDefinitionId === ampouleOwnerDefinitionId,
+        g.pool === "UNIQUE" && g.ownerDefinitionId === ampouleOwnerDefinitionId,
     );
     const remainingAmpoule = [...ampouleGenes];
     while (
@@ -684,7 +830,7 @@ export function computeCharacterStatsFromGenes(
 }
 
 /**
- * 전투 시뮬레이터에서 자동 발동하는 액티브 유전자 목록을 가상 WeaponData 배열로 변환합니다.
+ * 전투 시뮬레이터에서 자동 발동하거나 조건부 반응하는 유전자 목록을 가상 WeaponData 배열로 변환합니다.
  */
 export function resolveGeneActiveWeapons(
   geneIds?: readonly string[] | null,
@@ -693,31 +839,61 @@ export function resolveGeneActiveWeapons(
   const weapons: WeaponData[] = [];
   for (const id of geneIds) {
     const gene = GENE_BY_ID.get(id);
-    if (!gene?.active) continue;
-    weapons.push({
-      id: gene.active.id,
-      name: gene.active.name,
-      damage: gene.active.damage,
-      staminaCost: 0,
-      cooldownTicks: gene.active.cooldownTicks,
-      castTicks: gene.active.castTicks,
-      weight: 0,
-      value: 0,
-      tags: gene.active.tags,
-      effect: gene.active.effect,
-    });
+    if (!gene) continue;
+    if (gene.active) {
+      weapons.push({
+        id: gene.active.id,
+        name: gene.active.name,
+        damage: gene.active.damage,
+        staminaCost: 0,
+        cooldownTicks: gene.active.cooldownTicks,
+        ...(gene.active.initialCooldownTicks !== undefined
+          ? { initialCooldownTicks: gene.active.initialCooldownTicks }
+          : {}),
+        castTicks: gene.active.castTicks,
+        weight: 0,
+        value: 0,
+        tags: gene.active.tags,
+        effect: gene.active.effect,
+      });
+    }
+    if (gene.passive?.reactive) {
+      weapons.push({
+        id: `gene-react-${gene.id}`,
+        name: gene.name,
+        damage: 0,
+        staminaCost: 0,
+        cooldownTicks: 0,
+        castTicks: 0,
+        weight: 0,
+        value: 0,
+        effect: {
+          reactive: gene.passive.reactive,
+        },
+      });
+    }
   }
   return weapons;
+}
+
+export interface GenePassiveAggregateContext {
+  equippedWeapons?: ReadonlyArray<WeaponData | null>;
+  weight?: number;
+  maxWeight?: number;
 }
 
 /**
  * 전투 시뮬레이터용 유전자 패시브 합산 결과를 반환합니다.
  */
-export function aggregateGenePassives(geneIds?: readonly string[] | null): {
+export function aggregateGenePassives(
+  geneIds?: readonly string[] | null,
+  context?: GenePassiveAggregateContext,
+): {
   meleeDamageBonus: number;
   rangedDamageBonus: number;
   critChanceBonus: number;
   startingShield: number;
+  summonAliveMeleeBonus: number;
   tagBonusPct: Partial<Record<WeaponTag, number>>;
 } {
   const agg = {
@@ -725,9 +901,17 @@ export function aggregateGenePassives(geneIds?: readonly string[] | null): {
     rangedDamageBonus: 0,
     critChanceBonus: 0,
     startingShield: 0,
+    summonAliveMeleeBonus: 0,
     tagBonusPct: {} as Partial<Record<WeaponTag, number>>,
   };
   if (!geneIds) return agg;
+  const equippedList = (context?.equippedWeapons ?? []).filter(
+    (w): w is WeaponData => Boolean(w),
+  );
+  const weightRatio =
+    context?.maxWeight && context.maxWeight > 0
+      ? (context.weight ?? 0) / context.maxWeight
+      : 0;
   for (const id of geneIds) {
     const p = GENE_BY_ID.get(id)?.passive;
     if (!p) continue;
@@ -735,9 +919,47 @@ export function aggregateGenePassives(geneIds?: readonly string[] | null): {
     if (p.rangedDamageBonus) agg.rangedDamageBonus += p.rangedDamageBonus;
     if (p.critChanceBonus) agg.critChanceBonus += p.critChanceBonus;
     if (p.startingShield) agg.startingShield += p.startingShield;
+    if (p.summonAliveMeleeBonus) {
+      agg.summonAliveMeleeBonus += p.summonAliveMeleeBonus;
+    }
     if (p.tagBonus) {
       agg.tagBonusPct[p.tagBonus.tag] =
         (agg.tagBonusPct[p.tagBonus.tag] ?? 0) + p.tagBonus.pct;
+    }
+    if (p.perEquippedTag && equippedList.length > 0) {
+      const count = equippedList.reduce(
+        (acc, w) =>
+          getWeaponTags(w).includes(p.perEquippedTag!.tag) ? acc + 1 : acc,
+        0,
+      );
+      if (count > 0) {
+        if (p.perEquippedTag.critChanceBonus) {
+          agg.critChanceBonus += p.perEquippedTag.critChanceBonus * count;
+        }
+        if (p.perEquippedTag.meleeDamageBonus) {
+          agg.meleeDamageBonus += p.perEquippedTag.meleeDamageBonus * count;
+        }
+        if (p.perEquippedTag.rangedDamageBonus) {
+          agg.rangedDamageBonus += p.perEquippedTag.rangedDamageBonus * count;
+        }
+        if (p.perEquippedTag.startingShield) {
+          agg.startingShield += p.perEquippedTag.startingShield * count;
+        }
+      }
+    }
+    if (
+      p.weightRatioBonus &&
+      weightRatio >= p.weightRatioBonus.minWeightRatio
+    ) {
+      if (p.weightRatioBonus.startingShield) {
+        agg.startingShield += p.weightRatioBonus.startingShield;
+      }
+      if (p.weightRatioBonus.meleeDamageBonus) {
+        agg.meleeDamageBonus += p.weightRatioBonus.meleeDamageBonus;
+      }
+      if (p.weightRatioBonus.rangedDamageBonus) {
+        agg.rangedDamageBonus += p.weightRatioBonus.rangedDamageBonus;
+      }
     }
   }
   return agg;

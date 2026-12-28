@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  aggregateGenePassives,
   BASE_CHARACTER_STATS,
   type BattleCombatant,
+  type BattleEvent,
   computeCharacterStatsFromGenes,
   countGeneGrades,
+  GENE_CATALOG,
   GENE_GRADE_CAPS,
   GENE_REROLL_CHOICE_COUNT,
   GENE_SLOT_COUNT,
@@ -13,9 +16,31 @@ import {
   rollGeneRerollCandidates,
   rollInitialCharacterGenes,
   validateGeneGradeCaps,
+  type WeaponData,
 } from "@webgame/types";
 
 import { simulateBattle } from "./simulateBattle";
+
+function makeWeapon(
+  overrides: Partial<WeaponData> & Pick<WeaponData, "id">,
+): WeaponData {
+  return {
+    name: overrides.id,
+    damage: 10,
+    staminaCost: 0,
+    cooldownTicks: 6,
+    castTicks: 0,
+    weight: 5,
+    value: 100,
+    ...overrides,
+  };
+}
+
+function collectEvents(
+  timeline: Array<{ timestamp: number; events: BattleEvent[] }>,
+): BattleEvent[] {
+  return timeline.flatMap((entry) => entry.events);
+}
 
 function makeCombatant(
   overrides: Partial<BattleCombatant> & Pick<BattleCombatant, "id" | "teamId">,
@@ -52,7 +77,9 @@ describe("캐릭터 유전자 풀 조합 및 등급 제한 규칙", () => {
         const genes = profile.slots.map((id) => getGeneById(id)!);
         assert.ok(genes.every(Boolean));
         assert.ok(
-          genes.some((g) => g.pool === "UNIQUE" && g.ownerDefinitionId === defId),
+          genes.some(
+            (g) => g.pool === "UNIQUE" && g.ownerDefinitionId === defId,
+          ),
           `${defId}는 본인 고유 유전자를 최소 1개 포함해야 함`,
         );
         assert.ok(
@@ -133,12 +160,819 @@ describe("캐릭터 유전자 풀 조합 및 등급 제한 규칙", () => {
     );
 
     const initialP1 = result.initialState.players.find((p) => p.id === "p1");
-    assert.equal(initialP1?.shield, 6, "피하 완충 유전자로 시작 보호막 +6 부여");
+    assert.equal(
+      initialP1?.shield,
+      6,
+      "피하 완충 유전자로 시작 보호막 +6 부여",
+    );
 
     const finalDummy = result.finalState.players.find((p) => p.id === "dummy");
     assert.ok(
       (finalDummy?.hp ?? 100) < 100,
       "비무장 상태에서도 액티브 유전자(반사 사격 신경)가 자동 발동해 피해를 입혀야 함",
+    );
+  });
+});
+
+describe("액티브 유전자 키스톤 리워크 및 조건부 패시브 규칙", () => {
+  it("29종 유전자 ID가 보존되며 액티브 10종 모두 특수 메커니즘과 단축 쿨다운을 갖는다", () => {
+    const expectedIds = [
+      "gene-c-hp",
+      "gene-c-stamina",
+      "gene-c-regen",
+      "gene-c-fatigue",
+      "gene-c-weight",
+      "gene-c-melee",
+      "gene-c-ranged",
+      "gene-c-crit",
+      "gene-c-shield",
+      "gene-c-blade",
+      "gene-c-firearm",
+      "gene-c-tech",
+      "gene-r-vital",
+      "gene-r-pack",
+      "gene-r-barrier",
+      "gene-r-adrenaline",
+      "gene-r-static",
+      "gene-r-clot",
+      "gene-e-overclock",
+      "gene-e-aegis",
+      "gene-u-doyun-c",
+      "gene-u-doyun-r",
+      "gene-u-doyun-e",
+      "gene-u-haerin-c",
+      "gene-u-haerin-r",
+      "gene-u-haerin-e",
+      "gene-u-jiwon-c",
+      "gene-u-jiwon-r",
+      "gene-u-jiwon-e",
+    ];
+    assert.deepEqual(
+      GENE_CATALOG.map((g) => g.id),
+      expectedIds,
+    );
+
+    const actives = GENE_CATALOG.filter((g) => Boolean(g.active));
+    assert.equal(actives.length, 10);
+    for (const gene of actives) {
+      const eff = gene.active!.effect;
+      const hasSpecialMechanic = Boolean(
+        eff?.applyStatus ||
+        eff?.grantModifier ||
+        eff?.hasteTicks ||
+        eff?.perTag ||
+        eff?.summon ||
+        eff?.reactive,
+      );
+      assert.ok(
+        hasSpecialMechanic,
+        `${gene.id}는 상태이상·변조·가속·perTag·소환·반응 중 하나 이상을 가져야 함`,
+      );
+      if (!eff?.oncePerBattle) {
+        assert.ok(
+          gene.active!.cooldownTicks >= 10 && gene.active!.cooldownTicks <= 14,
+          `${gene.id} 주기형 쿨다운은 10~14틱 범위여야 함 (현재: ${gene.active!.cooldownTicks})`,
+        );
+      }
+    }
+
+    for (const passiveId of [
+      "gene-e-overclock",
+      "gene-u-doyun-c",
+      "gene-u-haerin-c",
+      "gene-u-jiwon-c",
+    ]) {
+      const p = getGeneById(passiveId)?.passive;
+      assert.ok(
+        p?.reactive ||
+          p?.perEquippedTag ||
+          p?.weightRatioBonus ||
+          p?.summonAliveMeleeBonus,
+        `${passiveId}는 조건부 전투 규칙을 가져야 함`,
+      );
+    }
+  });
+
+  it("22~25틱 T2 전투 시뮬레이션에서 주기형 액티브 유전자가 분산 발동하며 전투당 최소 2회 발동한다", () => {
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          hp: 200,
+          maxHp: 250,
+          geneIds: ["gene-r-static", "gene-u-doyun-r", "gene-e-aegis"],
+          weapons: [
+            makeWeapon({
+              id: "rifle",
+              damage: 10,
+              cooldownTicks: 8,
+              tags: ["RANGED", "FIREARM"],
+            }),
+            makeWeapon({
+              id: "tech-gun",
+              damage: 8,
+              cooldownTicks: 9,
+              tags: ["RANGED", "TECH"],
+            }),
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "enemy",
+          teamId: "TeamB",
+          hp: 600,
+          maxHp: 600,
+          weapons: [
+            makeWeapon({
+              id: "enemy-gun",
+              damage: 6,
+              cooldownTicks: 7,
+              tags: ["RANGED"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 24 },
+    );
+
+    // capturePlayers 계약: 장착 슬롯 6개만 노출되어야 함
+    const initialP1 = result.initialState.players.find((p) => p.id === "p1");
+    assert.equal(initialP1?.weapons.length, 6);
+
+    const events = collectEvents(result.timeline);
+    const geneCooldownTicks = (slotIdx: number) =>
+      events
+        .filter(
+          (e) =>
+            e.type === "COOLDOWN" &&
+            e.actorId === "p1" &&
+            e.weaponIndex === slotIdx,
+        )
+        .map((e) => e.timestamp);
+
+    const staticTicks = geneCooldownTicks(6);
+    const doyunTicks = geneCooldownTicks(7);
+    const aegisTicks = geneCooldownTicks(8);
+
+    assert.ok(
+      staticTicks.length >= 2,
+      `gene-r-static은 24틱 내 최소 2회 발동해야 함 (실제: ${staticTicks.join(",")})`,
+    );
+    assert.ok(
+      doyunTicks.length >= 2,
+      `gene-u-doyun-r은 24틱 내 최소 2회 발동해야 함 (실제: ${doyunTicks.join(",")})`,
+    );
+    assert.ok(
+      aegisTicks.length >= 2,
+      `gene-e-aegis는 24틱 내 최소 2회 발동해야 함 (실제: ${aegisTicks.join(",")})`,
+    );
+
+    // 시작 쿨다운 분산 검증: 첫 발동 틱이 모두 동일하지 않아야 함
+    const firstTicks = new Set([staticTicks[0], doyunTicks[0], aegisTicks[0]]);
+    assert.ok(
+      firstTicks.size >= 2,
+      `초기 쿨다운 분산으로 첫 발동 틱이 분산되어야 함 (${[...firstTicks].join(",")})`,
+    );
+  });
+
+  it("gene-r-static은 JAM 부여와 TECH 슬롯 가속을 수행한다", () => {
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          geneIds: ["gene-r-static"],
+          weapons: [
+            makeWeapon({
+              id: "tech-wpn",
+              damage: 5,
+              cooldownTicks: 10,
+              tags: ["TECH", "RANGED"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "enemy",
+          teamId: "TeamB",
+          hp: 200,
+          maxHp: 200,
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 10 },
+    );
+
+    const events = collectEvents(result.timeline);
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "STATUS_APPLY" &&
+          e.targetId === "enemy" &&
+          e.status === "JAM",
+      ),
+    );
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "SYNERGY" &&
+          e.sourceSlotIndex === 6 &&
+          e.targetSlotIndices.includes(0) &&
+          e.hasteTicks === 2,
+      ),
+    );
+  });
+
+  it("gene-r-clot과 gene-u-jiwon-r은 BIO 태그 스케일링 회복·가속·INSTANT_CAST를 수행한다", () => {
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          hp: 60,
+          maxHp: 120,
+          stamina: 50,
+          maxStamina: 100,
+          geneIds: ["gene-r-clot", "gene-u-jiwon-r"],
+          weapons: [
+            makeWeapon({
+              id: "bio-caster",
+              damage: 10,
+              cooldownTicks: 8,
+              castTicks: 3,
+              tags: ["BIO", "RANGED"],
+            }),
+            makeWeapon({
+              id: "bio-sub",
+              damage: 6,
+              cooldownTicks: 10,
+              tags: ["BIO", "MELEE"],
+            }),
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "enemy",
+          teamId: "TeamB",
+          hp: 300,
+          maxHp: 300,
+          weapons: [
+            makeWeapon({ id: "poke", damage: 5, cooldownTicks: 5 }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 22 },
+    );
+
+    const events = collectEvents(result.timeline);
+    const heals = events.filter(
+      (e) => e.type === "HEAL" && e.targetId === "p1",
+    );
+    assert.ok(heals.length >= 2, "주기형 회복 유전자들이 회복을 수행해야 함");
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "SYNERGY" &&
+          e.actorId === "p1" &&
+          e.modifier?.kind === "INSTANT_CAST" &&
+          e.targetSlotIndices.includes(0),
+      ),
+      "gene-u-jiwon-r이 BIO 장비에 INSTANT_CAST를 부여해야 함",
+    );
+  });
+
+  it("gene-r-adrenaline과 gene-u-doyun-e는 HP 임계치 이하에서만 1회 발동해 ALL_OTHER 가속과 FREE_STAMINA를 부여한다", () => {
+    const fullHpResult = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          hp: 100,
+          maxHp: 100,
+          geneIds: ["gene-r-adrenaline", "gene-u-doyun-e"],
+          weapons: [
+            makeWeapon({
+              id: "heavy",
+              damage: 10,
+              staminaCost: 20,
+              cooldownTicks: 8,
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({ id: "enemy", teamId: "TeamB", hp: 300, maxHp: 300 }),
+      ],
+      { random: () => 0.99, maxTicks: 10 },
+    );
+    const fullHpEvents = collectEvents(fullHpResult.timeline);
+    assert.ok(
+      !fullHpEvents.some(
+        (e) =>
+          e.type === "COOLDOWN" &&
+          e.actorId === "p1" &&
+          (e.weaponIndex === 6 || e.weaponIndex === 7),
+      ),
+      "HP가 임계치 초과이면 위기 유전자는 발동하지 않아야 함",
+    );
+
+    const lowHpResult = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          hp: 35,
+          maxHp: 100,
+          stamina: 50,
+          maxStamina: 100,
+          staminaRegen: 0,
+          geneIds: ["gene-r-adrenaline", "gene-u-doyun-e"],
+          weapons: [
+            makeWeapon({
+              id: "heavy",
+              damage: 10,
+              staminaCost: 50,
+              cooldownTicks: 12,
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({ id: "enemy", teamId: "TeamB", hp: 300, maxHp: 300 }),
+      ],
+      { random: () => 0.99, maxTicks: 12 },
+    );
+    const lowHpEvents = collectEvents(lowHpResult.timeline);
+    const crisisSynergies = lowHpEvents.filter(
+      (e) =>
+        e.type === "SYNERGY" &&
+        e.actorId === "p1" &&
+        e.modifier?.kind === "FREE_STAMINA",
+    );
+    assert.equal(crisisSynergies.length, 2);
+    const heavyAttacks = lowHpEvents.filter(
+      (e) => e.type === "ATTACK" && e.actorId === "p1" && e.weaponIndex === 0,
+    );
+    assert.ok(
+      heavyAttacks.length >= 2,
+      "ALL_OTHER 가속과 FREE_STAMINA 변조 덕분에 스태미나 부족 상태에서도 2회차 중장비 공격이 발동해야 함",
+    );
+  });
+
+  it("gene-e-aegis는 보호막 파괴 시 SHIELD_BREAK 반응형 반격·보호막 재전개·JAM을 발동한다", () => {
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          hp: 200,
+          maxHp: 200,
+          geneIds: ["gene-c-shield", "gene-e-aegis"],
+          weapons: [null, null, null, null, null, null],
+        }),
+        makeCombatant({
+          id: "enemy",
+          teamId: "TeamB",
+          hp: 200,
+          maxHp: 200,
+          weapons: [
+            makeWeapon({ id: "breaker", damage: 15, cooldownTicks: 5 }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 10 },
+    );
+
+    const events = collectEvents(result.timeline);
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "REACTIVE_PROC" &&
+          e.actorId === "p1" &&
+          e.trigger === "SHIELD_BREAK",
+      ),
+    );
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "STATUS_APPLY" &&
+          e.targetId === "enemy" &&
+          e.status === "JAM",
+      ),
+    );
+  });
+
+  it("강도윤 빌드(gene-e-overclock + gene-u-doyun-c + gene-u-doyun-r)는 ALLY_CRIT 및 EQUIPPED_USE 반응과 관통/가속을 수행한다", () => {
+    const passiveAgg = aggregateGenePassives(["gene-u-doyun-c"], {
+      equippedWeapons: [
+        makeWeapon({ id: "f1", tags: ["RANGED", "FIREARM"] }),
+        makeWeapon({ id: "f2", tags: ["RANGED", "FIREARM"] }),
+      ],
+    });
+    assert.ok(
+      Math.abs(passiveAgg.critChanceBonus - 0.08) < 1e-9,
+      "화기 2개 장착 시 치명타 +8%가 반영되어야 함",
+    );
+
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "doyun",
+          teamId: "TeamA",
+          hp: 200,
+          maxHp: 200,
+          stamina: 60,
+          maxStamina: 120,
+          geneIds: ["gene-e-overclock", "gene-u-doyun-c", "gene-u-doyun-r"],
+          weapons: [
+            makeWeapon({
+              id: "rifle",
+              damage: 10,
+              staminaCost: 10,
+              cooldownTicks: 6,
+              tags: ["RANGED", "FIREARM"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "enemy",
+          teamId: "TeamB",
+          hp: 300,
+          maxHp: 300,
+          geneIds: ["gene-r-barrier"],
+        }),
+      ],
+      { random: () => 0.0, maxTicks: 18 },
+    );
+
+    const events = collectEvents(result.timeline);
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "REACTIVE_PROC" &&
+          e.actorId === "doyun" &&
+          e.trigger === "ALLY_CRIT",
+      ),
+      "치명타 시 ALLY_CRIT 반응이 기록되어야 함",
+    );
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "REACTIVE_PROC" &&
+          e.actorId === "doyun" &&
+          e.trigger === "EQUIPPED_USE",
+      ),
+      "화기 2회 사용 시 gene-u-doyun-c EQUIPPED_USE 반응이 기록되어야 함",
+    );
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "SYNERGY" &&
+          e.actorId === "doyun" &&
+          e.modifier?.kind === "SHIELD_PIERCE",
+      ),
+      "화기 슬롯에 SHIELD_PIERCE 변조가 부여되어야 함",
+    );
+  });
+
+  it("서해린 빌드(gene-u-haerin-c + gene-u-haerin-r + gene-u-haerin-e)는 중량·소환수 보너스, ECHO/OVERHEAT 및 SUMMON_DEATH 반응을 수행한다", () => {
+    const lightAgg = aggregateGenePassives(["gene-u-haerin-c"], {
+      weight: 10,
+      maxWeight: 50,
+    });
+    assert.equal(lightAgg.startingShield, 0);
+    assert.equal(lightAgg.meleeDamageBonus, 0);
+
+    const heavyAgg = aggregateGenePassives(["gene-u-haerin-c"], {
+      weight: 30,
+      maxWeight: 50,
+    });
+    assert.equal(heavyAgg.startingShield, 12);
+    assert.equal(heavyAgg.meleeDamageBonus, 4);
+    assert.equal(heavyAgg.summonAliveMeleeBonus, 4);
+
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "haerin",
+          teamId: "TeamA",
+          hp: 250,
+          maxHp: 250,
+          weight: 30,
+          maxWeight: 50,
+          stamina: 50,
+          maxStamina: 100,
+          geneIds: ["gene-u-haerin-c", "gene-u-haerin-r", "gene-u-haerin-e"],
+          weapons: [
+            makeWeapon({
+              id: "hammer",
+              damage: 10,
+              cooldownTicks: 6,
+              tags: ["MELEE", "BLUNT"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "enemy",
+          teamId: "TeamB",
+          hp: 400,
+          maxHp: 400,
+          weapons: [
+            makeWeapon({
+              id: "drone-killer",
+              damage: 40,
+              cooldownTicks: 3,
+              strategy: "RANDOM",
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 24 },
+    );
+
+    const initialHaerin = result.initialState.players.find(
+      (p) => p.id === "haerin",
+    );
+    assert.equal(initialHaerin?.shield, 12);
+
+    const events = collectEvents(result.timeline);
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "STATUS_APPLY" &&
+          e.targetId === "enemy" &&
+          e.status === "OVERHEAT",
+      ),
+      "gene-u-haerin-r이 OVERHEAT을 부여해야 함",
+    );
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "ATTACK" && e.actorId === "haerin" && e.isEcho === true,
+      ),
+      "gene-u-haerin-r의 ECHO 변조로 근접 2연타가 발생해야 함",
+    );
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "REACTIVE_PROC" &&
+          e.actorId === "haerin" &&
+          e.trigger === "SUMMON_DEATH",
+      ),
+      "회수 드론 파괴 시 SUMMON_DEATH 반응이 기록되어야 함",
+    );
+  });
+
+  it("한지원 빌드(gene-u-jiwon-c + gene-u-jiwon-e)는 CORROSION 누적, CHEM 스케일링, STATUS_APPLY 반응 회복을 수행한다", () => {
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "jiwon",
+          teamId: "TeamA",
+          hp: 100,
+          maxHp: 200,
+          geneIds: ["gene-u-jiwon-c", "gene-u-jiwon-e"],
+          weapons: [
+            makeWeapon({
+              id: "chem-sprayer",
+              damage: 8,
+              cooldownTicks: 7,
+              tags: ["RANGED", "CHEM"],
+              effect: {
+                tags: ["RANGED", "CHEM"],
+                applyStatus: { status: "CORROSION", stacks: 1 },
+              },
+            }),
+            makeWeapon({
+              id: "chem-vial",
+              damage: 6,
+              cooldownTicks: 9,
+              tags: ["RANGED", "CHEM"],
+            }),
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "enemy",
+          teamId: "TeamB",
+          hp: 300,
+          maxHp: 300,
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 22 },
+    );
+
+    const events = collectEvents(result.timeline);
+    const statusProcs = events.filter(
+      (e) =>
+        e.type === "REACTIVE_PROC" &&
+        e.actorId === "jiwon" &&
+        e.trigger === "STATUS_APPLY",
+    );
+    assert.ok(
+      statusProcs.length >= 2,
+      "BIO/CHEM 상태이상 적용 시 gene-u-jiwon-c의 STATUS_APPLY 반응이 발동해야 함",
+    );
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "STATUS_APPLY" &&
+          e.targetId === "enemy" &&
+          e.status === "CORROSION" &&
+          e.stacks === 2,
+      ),
+      "gene-u-jiwon-e가 CORROSION +2를 부여해야 함",
+    );
+    assert.ok(
+      events.some((e) => e.type === "HEAL" && e.targetId === "jiwon"),
+      "한지원 유전자 조합이 회복을 수행해야 함",
+    );
+  });
+
+  it("다중 반응형 유전자 스트레스 테스트에서 무한 루프 없이 전투가 정상 종료된다", () => {
+    const reactiveLoadout = [
+      "gene-e-overclock",
+      "gene-e-aegis",
+      "gene-u-doyun-c",
+      "gene-u-doyun-r",
+      "gene-u-haerin-e",
+      "gene-u-jiwon-c",
+    ];
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "a",
+          teamId: "TeamA",
+          hp: 180,
+          maxHp: 180,
+          geneIds: reactiveLoadout,
+          weapons: [
+            makeWeapon({
+              id: "chem-gun-a",
+              damage: 12,
+              cooldownTicks: 4,
+              tags: ["RANGED", "FIREARM", "CHEM"],
+              effect: {
+                tags: ["RANGED", "FIREARM", "CHEM"],
+                applyStatus: { status: "CORROSION", stacks: 1 },
+              },
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "b",
+          teamId: "TeamB",
+          hp: 180,
+          maxHp: 180,
+          geneIds: reactiveLoadout,
+          weapons: [
+            makeWeapon({
+              id: "chem-gun-b",
+              damage: 12,
+              cooldownTicks: 4,
+              tags: ["RANGED", "FIREARM", "CHEM"],
+              effect: {
+                tags: ["RANGED", "FIREARM", "CHEM"],
+                applyStatus: { status: "CORROSION", stacks: 1 },
+              },
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.0, maxTicks: 120 },
+    );
+
+    assert.notEqual(result.result.reason, "MAX_TICKS");
+    const events = collectEvents(result.timeline);
+    assert.ok(
+      events.some((e) => e.type === "REACTIVE_PROC"),
+      "다중 반응형 유전자가 실제로 REACTIVE_PROC를 기록해야 함",
+    );
+  });
+
+  it("회복·보호막 유전자 조합도 30틱 감쇠와 40틱 과부하 규칙 하에서 무한 교착 없이 종료된다", () => {
+    const sustainGenes = [
+      "gene-r-barrier",
+      "gene-r-clot",
+      "gene-r-adrenaline",
+      "gene-e-aegis",
+      "gene-u-doyun-e",
+      "gene-u-jiwon-r",
+      "gene-u-jiwon-e",
+    ];
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "tank-a",
+          teamId: "TeamA",
+          hp: 200,
+          maxHp: 200,
+          geneIds: sustainGenes,
+          weapons: [
+            makeWeapon({
+              id: "bio-a",
+              damage: 4,
+              cooldownTicks: 8,
+              tags: ["BIO", "ARMOR"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "tank-b",
+          teamId: "TeamB",
+          hp: 200,
+          maxHp: 200,
+          geneIds: sustainGenes,
+          weapons: [
+            makeWeapon({
+              id: "bio-b",
+              damage: 4,
+              cooldownTicks: 8,
+              tags: ["BIO", "ARMOR"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 200 },
+    );
+
+    assert.notEqual(
+      result.result.reason,
+      "MAX_TICKS",
+      "회복·보호막 유전자 조합이 무한 교착에 빠지면 안 됨",
+    );
+    assert.ok(
+      result.result.durationTicks < 120,
+      `과부하 규칙 하에 합리적 틱 내 종료되어야 함 (실제: ${result.result.durationTicks}t)`,
     );
   });
 });

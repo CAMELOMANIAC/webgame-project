@@ -2679,7 +2679,7 @@ test("gene-u-doyun-e 보호막은 HP 55% 초과에서는 대기하고 55% 이하
   );
 
   // maxHp = 118, hpThreshold = 0.55 => 임계치 64.9
-  // T1: -20 (98), T3: -20 (78), T5: -20 (58 <= 64.9), T6: 돌파선 각인 1회 발동 (+26 보호막)
+  // T1: -20 (98), T3: -20 (78), T5: -20 (58 <= 64.9), T6: 돌파선 각인 1회 발동 (+24 보호막)
   const shieldEntries = log.timeline.flatMap((entry) =>
     entry.events
       .filter((e) => e.type === "SHIELD" && e.targetId === "doyun")
@@ -2689,7 +2689,7 @@ test("gene-u-doyun-e 보호막은 HP 55% 초과에서는 대기하고 55% 이하
   assert.equal(shieldEntries[0]?.timestamp, 6);
   assert.equal(
     shieldEntries[0]?.event.type === "SHIELD" && shieldEntries[0].event.amount,
-    26,
+    24,
   );
 
   // HP가 임계치 초과로 유지되는 전투에서는 발동하지 않는다

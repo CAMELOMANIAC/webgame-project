@@ -1549,11 +1549,13 @@ export const STATUS_LABELS: Record<StatusId, string> = {
 
 export const REACTIVE_TRIGGER_LABELS: Record<ReactiveTriggerEvent, string> = {
   ADJACENT_USE: "인접발동",
+  EQUIPPED_USE: "장비발동",
   ALLY_CRIT: "치명타시",
   ON_SELF_CRIT: "자신치명타",
   SHIELD_BREAK: "보호막파괴",
   ON_HIT_TAKEN: "피격시",
   SUMMON_DEATH: "소환수파괴",
+  STATUS_APPLY: "상태이상시",
 };
 
 export function formatSlotModifierLabel(modifier: SlotModifier): string {
@@ -1648,6 +1650,15 @@ export function formatSynergySummary(
     if (r.selfHasteTicks) rParts.push(`자신 -${r.selfHasteTicks}t`);
     if (r.staminaRestore) rParts.push(`+${r.staminaRestore}ENG`);
     if (r.shieldGain) rParts.push(`+${r.shieldGain}SHD`);
+    if (r.healAmount) rParts.push(`+${r.healAmount}HP`);
+    if (r.applyStatus) {
+      rParts.push(
+        `${STATUS_LABELS[r.applyStatus.status]} +${r.applyStatus.stacks}`,
+      );
+    }
+    if (r.grantModifier) {
+      rParts.push(formatSlotModifierLabel(r.grantModifier));
+    }
     parts.push(
       rParts.length > 0 ? `${triggerLabel}→${rParts.join("/")}` : triggerLabel,
     );
