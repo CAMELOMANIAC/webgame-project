@@ -195,9 +195,28 @@ export const slotBox = recipe({
         },
       },
     },
+    pinned: {
+      true: {},
+      false: {},
+    },
   },
+  compoundVariants: [
+    {
+      variants: { blocked: false, pinned: true },
+      style: {
+        border: `1px solid ${vars.border.positive}`,
+        backgroundColor: vars.surface.high,
+        selectors: {
+          [`${slotButton}:hover &`]: {
+            borderColor: vars.text.primary,
+          },
+        },
+      },
+    },
+  ],
   defaultVariants: {
     blocked: false,
+    pinned: false,
   },
 });
 
@@ -269,6 +288,42 @@ export const lootSlotDeficit = style({
   fontVariantNumeric: "tabular-nums",
   textShadow: "0 1px 2px rgba(0, 0, 0, 0.95)",
   pointerEvents: "none",
+});
+
+export const lootSlotPinnedBadge = style({
+  position: "absolute",
+  bottom: "3px",
+  left: "4px",
+  zIndex: 2,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "3px",
+  padding: "1px 4px",
+  borderRadius: "2px",
+  border: `1px solid ${vars.border.positive}`,
+  backgroundColor: "rgba(9, 9, 11, 0.9)",
+  color: vars.color.positive,
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 600,
+  lineHeight: 1,
+  pointerEvents: "none",
+});
+
+export const slotCraftTag = style({
+  maxWidth: "100%",
+  padding: "1px 4px",
+  borderRadius: "2px",
+  border: `1px solid ${vars.border.subtle}`,
+  backgroundColor: vars.surface.mid,
+  color: vars.text.secondary,
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 500,
+  lineHeight: 1.1,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
 });
 
 export const slotName = recipe({

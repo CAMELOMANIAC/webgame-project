@@ -1,6 +1,13 @@
-import { type PendingLootItem, resolveItemVisualTier } from "@webgame/types";
+import {
+  CRAFT_TAG_LABELS,
+  getItemCraftTags,
+  type PendingLootItem,
+  resolveItemVisualTier,
+} from "@webgame/types";
+import { useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
 
+import { pinnedRecipeIdAtom } from "@/atoms/raidAtom";
 import * as slotStyles from "@/components/itemSlot/ItemSlot.css";
 import { ItemSlotIcon } from "@/components/itemSlot/ItemSlotContent";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
@@ -9,6 +16,7 @@ import {
   createPendingLootSignature,
   formatWeight,
 } from "@/utils/pendingLoot";
+import { isItemPinnedForRecipe } from "@/utils/pinnedRecipe";
 
 import * as styles from "./PendingLootPanel.css";
 
@@ -33,6 +41,7 @@ export function PendingLootPanel({
   onAbandonAll,
   onOpenBackpack,
 }: PendingLootPanelProps) {
+  const pinnedRecipeId = useAtomValue(pinnedRecipeIdAtom);
   const { onInspectSlot } = useSlotInteraction();
   const pendingLootKey = useMemo(
     () => createPendingLootSignature(pendingLoot),
@@ -114,6 +123,18 @@ export function PendingLootPanel({
               id: item.weaponMasterId,
               name: item.name,
             });
+            const isPinned = isItemPinnedForRecipe(
+              { id: item.weaponMasterId, name: item.name },
+              pinnedRecipeId,
+            );
+            const craftTags = getItemCraftTags({
+              id: item.weaponMasterId,
+              name: item.name,
+            });
+            const craftTagText =
+              craftTags.length > 0
+                ? craftTags.map((tag) => CRAFT_TAG_LABELS[tag]).join("·")
+                : null;
 
             return (
               <button
@@ -127,7 +148,12 @@ export function PendingLootPanel({
                 }
                 onClick={() => handleInspectLoot(item)}
               >
-                <div className={styles.slotBox({ blocked: isBlocked })}>
+                <div
+                  className={styles.slotBox({
+                    blocked: isBlocked,
+                    pinned: isPinned,
+                  })}
+                >
                   <div
                     className={slotStyles.tierPattern({ tier })}
                     aria-hidden="true"
@@ -148,6 +174,14 @@ export function PendingLootPanel({
                       size={32}
                     />
                   </div>
+                  {isPinned && (
+                    <span
+                      className={styles.lootSlotPinnedBadge}
+                      data-testid="pending-loot-pinned-badge"
+                    >
+                      목표
+                    </span>
+                  )}
                   {isBlocked && deficitWeight > 0 && (
                     <span className={styles.lootSlotDeficit}>
                       +{formatWeight(deficitWeight)}kg
@@ -157,6 +191,14 @@ export function PendingLootPanel({
                 <span className={styles.slotName({ overweight: isBlocked })}>
                   {item.name}
                 </span>
+                {craftTagText && (
+                  <span
+                    className={styles.slotCraftTag}
+                    data-testid="pending-loot-craft-tag"
+                  >
+                    {craftTagText}
+                  </span>
+                )}
               </button>
             );
           },
