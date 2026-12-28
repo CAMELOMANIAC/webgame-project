@@ -193,9 +193,9 @@ interface SoloBenchmarkResult {
   avgTicks: number;
 }
 
-function evaluateSoloVsTier2(
-  weaponId: string,
-  runsPerEnemy = 10,
+function evaluateLoadoutVsTier2(
+  weaponIds: readonly string[],
+  runsPerEnemy = 20,
   resolveItem: ItemResolver = getCatalogItemById,
 ): SoloBenchmarkResult {
   let wins = 0;
@@ -222,7 +222,7 @@ function evaluateSoloVsTier2(
     for (let run = 0; run < runsPerEnemy; run++) {
       const log = simulateBattle(
         [
-          buildCombatant("player", "Player", [weaponId], resolveItem),
+          buildCombatant("player", "Player", weaponIds, resolveItem),
           enemyTemplate,
         ],
         { random: createDeterministicRng(1000 + run) },
@@ -239,10 +239,18 @@ function evaluateSoloVsTier2(
   };
 }
 
+function evaluateSoloVsTier2(
+  weaponId: string,
+  runsPerEnemy = 20,
+  resolveItem: ItemResolver = getCatalogItemById,
+): SoloBenchmarkResult {
+  return evaluateLoadoutVsTier2([weaponId], runsPerEnemy, resolveItem);
+}
+
 function findSoloInversions(
   recipes: readonly CraftingRecipe[],
   resolveItem: ItemResolver = getCatalogItemById,
-  runsPerEnemy = 10,
+  runsPerEnemy = 20,
 ): string[] {
   const cache = new Map<string, SoloBenchmarkResult>();
   const getSolo = (weaponId: string) => {
@@ -259,11 +267,46 @@ function findSoloInversions(
     const result = getSolo(recipe.resultEquipmentId);
     const isWinRateDrop = result.winRate < base.winRate;
     const isTtkRegression =
-      result.winRate === base.winRate &&
+      Math.abs(result.winRate - base.winRate) <= 0.02 &&
       result.winRate > 0 &&
       result.avgTicks > base.avgTicks;
 
     if (isWinRateDrop || isTtkRegression) {
+      inversions.push(
+        `${recipe.id} (${recipe.baseEquipmentId} -> ${recipe.resultEquipmentId}): ` +
+          `WR ${(base.winRate * 100).toFixed(1)}% -> ${(result.winRate * 100).toFixed(1)}%, ` +
+          `TTK ${base.avgTicks.toFixed(2)}t -> ${result.avgTicks.toFixed(2)}t`,
+      );
+    }
+  }
+
+  return inversions;
+}
+
+function find3SlotPveWinRateInversions(
+  recipes: readonly CraftingRecipe[],
+  buildSlots: (itemId: string) => readonly string[],
+  resolveItem: ItemResolver = getCatalogItemById,
+  runsPerEnemy = 20,
+): string[] {
+  const cache = new Map<string, SoloBenchmarkResult>();
+  const getLoadout = (weaponId: string) => {
+    const cached = cache.get(weaponId);
+    if (cached) return cached;
+    const measured = evaluateLoadoutVsTier2(
+      buildSlots(weaponId),
+      runsPerEnemy,
+      resolveItem,
+    );
+    cache.set(weaponId, measured);
+    return measured;
+  };
+
+  const inversions: string[] = [];
+  for (const recipe of recipes) {
+    const base = getLoadout(recipe.baseEquipmentId);
+    const result = getLoadout(recipe.resultEquipmentId);
+    if (result.winRate < base.winRate) {
       inversions.push(
         `${recipe.id} (${recipe.baseEquipmentId} -> ${recipe.resultEquipmentId}): ` +
           `WR ${(base.winRate * 100).toFixed(1)}% -> ${(result.winRate * 100).toFixed(1)}%, ` +
@@ -324,7 +367,7 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
     const inversions = findSoloInversions(
       CRAFTING_RECIPES,
       getCatalogItemById,
-      10,
+      20,
     );
     assert.deepEqual(
       inversions,
@@ -345,6 +388,10 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
       {
         label: "슬롯0(선두)",
         buildSlots: (id) => [id, "wpn_primary", "mat-tape"],
+      },
+      {
+        label: "슬롯0(초반재료)",
+        buildSlots: (id) => [id, "mat-tape", "mat-wire"],
       },
     ];
 
@@ -389,11 +436,32 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
     );
   });
 
+  it("3슬롯 초반 재료 배치([X, mat-tape, mat-wire]) T2 적 5종 기준 18개 전체 레시피에서 승률 역전이 0건이다", () => {
+    assert.equal(TIER2_ENEMIES.length, 5);
+    const inversions = find3SlotPveWinRateInversions(
+      CRAFTING_RECIPES,
+      (id) => [id, "mat-tape", "mat-wire"],
+      getCatalogItemById,
+      20,
+    );
+    assert.deepEqual(
+      inversions,
+      [],
+      `3슬롯 초반 재료 배치 T2 적 5종 기준 승률 역전 감지:\n${inversions.join("\n")}`,
+    );
+  });
+
   it("보정된 장비의 기본 화력은 기존 상위 장비(eq-com-t2a) 상한을 초과하지 않는다", () => {
     const comT2a = getCatalogItemById("eq-com-t2a")!;
     const comT2aDps = comT2a.damage / comT2a.cooldownTicks;
 
-    for (const id of ["eq-log-t1", "eq-pub-t2b", "eq-inf-t1", "eq-inf-t2b"]) {
+    for (const id of [
+      "eq-log-t1",
+      "eq-pub-t1",
+      "eq-pub-t2b",
+      "eq-inf-t1",
+      "eq-inf-t2b",
+    ]) {
       const item = getCatalogItemById(id)!;
       const dps =
         item.damage / Math.max(1, item.cooldownTicks + item.castTicks);
@@ -417,9 +485,18 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
     };
 
     const rcpLog1 = getRecipeById("rcp-log-1")!;
-    const soloInversions = findSoloInversions([rcpLog1], invertedResolver, 10);
+    const soloInversions = findSoloInversions([rcpLog1], invertedResolver, 20);
     assert.equal(soloInversions.length, 1);
     assert.ok(soloInversions[0]?.includes("rcp-log-1"));
+
+    const pve3SlotInversions = find3SlotPveWinRateInversions(
+      [rcpLog1],
+      (id) => [id, "mat-tape", "mat-wire"],
+      invertedResolver,
+      20,
+    );
+    assert.equal(pve3SlotInversions.length, 1);
+    assert.ok(pve3SlotInversions[0]?.includes("rcp-log-1"));
 
     const pvpStats = evaluateSymmetric3SlotMatchup(
       rcpLog1.baseEquipmentId,
