@@ -9,6 +9,7 @@ import {
   moveStashItem,
   MoveItemSchema,
   SlotsSchema,
+  syncLoadoutWithStash,
   syncSlots,
   unequipAllEquipment,
   unequipOtherCharactersEquipment,
@@ -63,6 +64,24 @@ export function registerInventoryRoutes(
       return sendInventoryError(reply, error);
     }
   });
+  fastify.post(
+    "/character/:characterId/loadout/sync",
+    async (request, reply) => {
+      try {
+        const actorUserId = requireActorUserId(request);
+        const { characterId } = request.params as { characterId: string };
+        return await syncLoadoutWithStash(
+          database,
+          actorUserId,
+          characterId,
+          SlotsSchema.parse(request.body),
+        );
+      } catch (error) {
+        fastify.log.error(error);
+        return sendInventoryError(reply, error);
+      }
+    },
+  );
   fastify.patch("/character/:characterId/equipment", async (request, reply) => {
     try {
       const { characterId } = request.params as { characterId: string };
