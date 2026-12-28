@@ -18,9 +18,14 @@ import {
 } from "../logic/roadDistances";
 import { gameRules } from "../logic/rules";
 import {
+  type BestCandidate,
+  type CandidateRaid,
+  type CandidateSnapshot,
+  collectBestCandidatesForWindow,
   createGhostTracker,
   findClosestStep,
   type GhostRoster,
+  lowerBoundByTime,
 } from "./ghostRoster";
 import { toGhostMatch } from "./ghosts";
 import { getRaidPathRisks } from "./raid";
@@ -1926,4 +1931,365 @@ test("회귀 테스트: 다중 고스트·장거리 스텝 200홉 getRaidPathRis
     );
   }
   assert.deepEqual(firstResult.segmentRisks, expectedRisks);
+});
+
+test("lowerBoundByTime은 빈 배열, 중복 time, 경계값, 대용량 배열(100,000개) O(log S) 탐색에서 정확히 동작한다", () => {
+  assert.equal(lowerBoundByTime([], 0), 0);
+  assert.equal(lowerBoundByTime([], 100), 0);
+
+  const steps = [
+    { nodeId: "1", time: -10 },
+    { nodeId: "2", time: 0 },
+    { nodeId: "3", time: 0 },
+    { nodeId: "4", time: 15 },
+    { nodeId: "5", time: 15 },
+    { nodeId: "6", time: 15 },
+    { nodeId: "7", time: 40 },
+  ];
+  assert.equal(lowerBoundByTime(steps, -20), 0);
+  assert.equal(lowerBoundByTime(steps, -10), 0);
+  assert.equal(lowerBoundByTime(steps, -1), 1);
+  assert.equal(lowerBoundByTime(steps, 0), 1);
+  assert.equal(lowerBoundByTime(steps, 1), 3);
+  assert.equal(lowerBoundByTime(steps, 15), 3);
+  assert.equal(lowerBoundByTime(steps, 16), 6);
+  assert.equal(lowerBoundByTime(steps, 40), 6);
+  assert.equal(lowerBoundByTime(steps, 41), 7);
+
+  const large = Array.from({ length: 100_000 }, (_, i) => ({
+    nodeId: String(i % 10),
+    time: i * 3,
+  }));
+  let reads = 0;
+  const tracked = new Proxy(large, {
+    get(target, prop, receiver) {
+      if (typeof prop === "string" && /^\d+$/.test(prop)) {
+        reads++;
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  const idx = lowerBoundByTime(tracked, 180_001);
+  assert.equal(idx, 60_001);
+  assert.ok(
+    reads < 25,
+    `lowerBoundByTime은 O(log S)여야 하지만 ${reads}회 접근함`,
+  );
+});
+
+test("동등성 테스트: 단조 증가 홉, 비단조 시간 호출, initial 호출, 동일 createdAt 동률, 다중 페이지 키셋 커서 경계, 혼합 캐릭터 레이드에서 기준 구현과 100% 일치한다", async () => {
+  const now = new Date("2026-12-27T12:00:00.000Z");
+  const currentRaidId = "raid-eq-current";
+  const farNode = findFarNodeId(0, 350);
+  const farNodeStr = String(farNode);
+  const tiedCreatedAt = new Date(now.getTime() - 120_000);
+
+  const snapshots: GhostSnapshot[] = [];
+
+  // 1) 동일 createdAt 동률 캐릭터들 (characterId ASC 및 동일 캐릭터 id ASC 검증)
+  for (const charSuffix of ["c", "a", "b"]) {
+    const raidId = `raid-tie-${charSuffix}`;
+    const characterId = `char-tie-${charSuffix}`;
+    // 동일 캐릭터 내 동일 createdAt에서 id가 더 작은 스냅샷을 우선 선택해야 함
+    snapshots.push(
+      makeSnapshot({
+        id: `snap-tie-${charSuffix}-z`,
+        raidId,
+        characterId,
+        nodeId: farNodeStr,
+        time: 0,
+        createdAt: tiedCreatedAt,
+      }),
+      makeSnapshot({
+        id: `snap-tie-${charSuffix}-a`,
+        raidId,
+        characterId,
+        nodeId: farNodeStr,
+        time: 0,
+        createdAt: tiedCreatedAt,
+      }),
+      makeSnapshot({
+        id: `snap-tie-${charSuffix}-later`,
+        raidId,
+        characterId,
+        nodeId: farNodeStr,
+        time: 90,
+        createdAt: tiedCreatedAt,
+      }),
+    );
+  }
+
+  // 2) 다중 페이지 키셋 커서 경계: 1페이지(48건) 이상을 플레이어 근접 노드로 채워
+  //    hasProvenTopVacancies가 false를 반환하고 2페이지로 넘어가도록 유도한다.
+  for (let i = 0; i < 60; i++) {
+    const raidId = `raid-near-page-${String(i).padStart(3, "0")}`;
+    const characterId = `char-near-page-${String(i).padStart(3, "0")}`;
+    // 앞쪽 48개는 tiedCreatedAt보다 최신이지만 nodeId="0"이라 nearbySet에서 탈락
+    const createdAt = new Date(now.getTime() - (i + 1) * 1000);
+    snapshots.push(
+      makeSnapshot({
+        id: `snap-near-${i}-0`,
+        raidId,
+        characterId,
+        nodeId: "0",
+        time: 0,
+        createdAt,
+      }),
+      makeSnapshot({
+        id: `snap-near-${i}-1`,
+        raidId,
+        characterId,
+        nodeId: "0",
+        time: 120,
+        createdAt,
+      }),
+      makeSnapshot({
+        id: `snap-near-${i}-2`,
+        raidId,
+        characterId,
+        nodeId: "0",
+        time: 260,
+        createdAt,
+      }),
+    );
+  }
+
+  // 3) 2페이지 이후에 존재하는 원거리 후보들 (비단조 시간대 포함: 60, 120, 200, 260)
+  for (let i = 0; i < 12; i++) {
+    const raidId = `raid-far-page2-${String(i).padStart(2, "0")}`;
+    const characterId = `char-far-page2-${String(i).padStart(2, "0")}`;
+    // 일부는 동일 createdAt 동률 부여
+    const createdAt = new Date(
+      now.getTime() - 200_000 - Math.floor(i / 2) * 5_000,
+    );
+    const times = [40, 80, 120, 160, 200, 260];
+    for (const t of times) {
+      snapshots.push(
+        makeSnapshot({
+          id: `snap-far2-${i}-${t}`,
+          raidId,
+          characterId,
+          nodeId: farNodeStr,
+          time: t,
+          createdAt,
+        }),
+      );
+    }
+  }
+
+  // 4) 혼합 캐릭터 레이드 픽스처 (singleCharacterId === null):
+  //    char-mixed-excluded는 제외되어도 같은 레이드의 char-mixed-valid는 영입 가능해야 함
+  const mixedCreatedAt = new Date(now.getTime() - 90_000);
+  snapshots.push(
+    makeSnapshot({
+      id: "snap-mixed-1",
+      raidId: "raid-mixed-chars",
+      characterId: "char-mixed-excluded",
+      nodeId: farNodeStr,
+      time: 80,
+      createdAt: mixedCreatedAt,
+    }),
+    makeSnapshot({
+      id: "snap-mixed-2",
+      raidId: "raid-mixed-chars",
+      characterId: "char-mixed-valid",
+      nodeId: farNodeStr,
+      time: 120,
+      createdAt: mixedCreatedAt,
+    }),
+    makeSnapshot({
+      id: "snap-mixed-3",
+      raidId: "raid-mixed-chars",
+      characterId: "char-mixed-valid",
+      nodeId: farNodeStr,
+      time: 260,
+      createdAt: mixedCreatedAt,
+    }),
+  );
+
+  const optRoster: GhostRoster = {
+    tracks: [],
+    defeatedCharacterIds: ["char-mixed-excluded"],
+  };
+  const refRoster: GhostRoster = {
+    tracks: [],
+    defeatedCharacterIds: ["char-mixed-excluded"],
+  };
+
+  const harness = createInMemoryGhostDb({
+    snapshots,
+    currentRaidId,
+    now,
+  });
+  const optTracker = createGhostTracker(
+    harness.db,
+    optRoster,
+    "user-player",
+    260,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+  const refTracker = createReferenceTracker(
+    snapshots,
+    refRoster,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+
+  // Step 1: initial === true (time = 0)
+  await optTracker.initialize(0);
+  refTracker.initialize(0);
+  assert.deepEqual(optRoster, refRoster, "initialize 결과 불일치");
+
+  // Step 2: 단조 증가 홉 (time = 100 -> 기존 tie 트랙 만료 후 재영입, 혼합 캐릭터 포함)
+  await optTracker.advance(0, 100);
+  refTracker.advance(0, 100);
+  assert.deepEqual(optRoster, refRoster, "time=100 단조 홉 불일치");
+
+  // Step 3: defeat 호출 후 제외 집합 동기화 검증
+  const defeatedTarget = optRoster.tracks[0]!.characterId;
+  optTracker.defeat(defeatedTarget);
+  refRoster.defeatedCharacterIds.push(defeatedTarget);
+  refRoster.tracks = refRoster.tracks.filter(
+    (track) => track.characterId !== defeatedTarget,
+  );
+
+  // Step 4: 더 높은 시각(200)으로 전진해 커서를 밀어냄
+  await optTracker.advance(0, 200);
+  refTracker.advance(0, 200);
+  assert.deepEqual(optRoster, refRoster, "time=200 전진 불일치");
+
+  // Step 5: 트랙 1개 제거 후 비단조 시간 호출 (time=200 -> initial(0) -> time=80 -> time=120)
+  const removedChar =
+    optRoster.tracks[optRoster.tracks.length - 1]!.characterId;
+  optTracker.defeat(removedChar);
+  refRoster.defeatedCharacterIds.push(removedChar);
+  refRoster.tracks = refRoster.tracks.filter(
+    (track) => track.characterId !== removedChar,
+  );
+
+  await optTracker.initialize(0);
+  refTracker.initialize(0);
+  assert.deepEqual(optRoster, refRoster, "중간 initial(0) 재호출 불일치");
+
+  await optTracker.advance(0, 80);
+  refTracker.advance(0, 80);
+  assert.deepEqual(optRoster, refRoster, "비단조 감소(time=80) 불일치");
+
+  await optTracker.advance(0, 120);
+  refTracker.advance(0, 120);
+  assert.deepEqual(
+    optRoster,
+    refRoster,
+    "비단조 이후 단조 재전진(time=120) 불일치",
+  );
+});
+
+test("성능 회귀 테스트: 25홉·60스텝·480개 후보 레이드에서 이진 탐색·단조 슬라이딩 커서·레이드 단위 제외 필터가 스텝 비교 횟수를 80% 이상 절감한다", () => {
+  const now = new Date("2026-12-27T12:00:00.000Z");
+  const raidCount = 480;
+  const stepsPerRaid = 60;
+  const hopTimes = Array.from({ length: 25 }, (_, i) => 1000 + i * 15);
+  const matchWindowMinutes = gameRules.ghost.matchWindowMinutes;
+  const excluded = new Set(
+    Array.from({ length: 10 }, (_, i) => `char-bench-${i}`),
+  );
+  const nearbySet = new Set(["0"]);
+
+  let optimizedStepReads = 0;
+  let excludedRaidStepReads = 0;
+  const optimizedRaids: CandidateRaid[] = [];
+  const legacyRaids: CandidateRaid[] = [];
+
+  for (let r = 0; r < raidCount; r++) {
+    const raidId = `raid-bench-${r}`;
+    const characterId = `char-bench-${r}`;
+    const createdAt = new Date(now.getTime() - r * 1000);
+    const rawSteps: CandidateSnapshot[] = Array.from(
+      { length: stepsPerRaid },
+      (_, s) => ({
+        id: `snap-bench-${r}-${s}`,
+        raidId,
+        characterId,
+        nodeId: "0",
+        time: (s + 1) * 30,
+        createdAt,
+      }),
+    );
+
+    const isExcluded = excluded.has(characterId);
+    const proxiedSteps = new Proxy(rawSteps, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) {
+          optimizedStepReads++;
+          if (isExcluded) excludedRaidStepReads++;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    optimizedRaids.push({
+      raidId,
+      steps: proxiedSteps,
+      minTime: rawSteps[0]!.time,
+      lastTime: rawSteps[rawSteps.length - 1]!.time,
+      singleCharacterId: characterId,
+      windowStartIndex: 0,
+      cursorMinWindowTime: -Infinity,
+    });
+    legacyRaids.push({
+      raidId,
+      steps: rawSteps,
+      minTime: rawSteps[0]!.time,
+      lastTime: rawSteps[rawSteps.length - 1]!.time,
+      singleCharacterId: characterId,
+      windowStartIndex: 0,
+      cursorMinWindowTime: -Infinity,
+    });
+  }
+
+  let legacyStepComparisons = 0;
+  for (const time of hopTimes) {
+    const minWindowTime = Math.max(1, time - matchWindowMinutes);
+    const maxWindowTime = time + matchWindowMinutes;
+    for (const raid of legacyRaids) {
+      if (
+        raid.lastTime < time ||
+        raid.minTime > maxWindowTime ||
+        raid.lastTime < minWindowTime
+      ) {
+        continue;
+      }
+      for (const step of raid.steps) {
+        legacyStepComparisons++;
+        if (step.time > maxWindowTime) break;
+        if (step.time < minWindowTime) continue;
+        if (excluded.has(step.characterId)) continue;
+        if (nearbySet.has(step.nodeId)) continue;
+      }
+    }
+  }
+
+  for (const time of hopTimes) {
+    const bestByCharacter = new Map<string, BestCandidate>();
+    collectBestCandidatesForWindow(optimizedRaids, bestByCharacter, {
+      time,
+      minWindowTime: Math.max(1, time - matchWindowMinutes),
+      maxWindowTime: time + matchWindowMinutes,
+      initial: false,
+      excluded,
+      nearbySet,
+    });
+  }
+
+  assert.equal(
+    excludedRaidStepReads,
+    0,
+    "singleCharacterId가 excluded에 포함된 레이드는 스텝 루프에 진입하지 않아야 한다",
+  );
+  const reductionRatio = 1 - optimizedStepReads / legacyStepComparisons;
+  assert.ok(
+    reductionRatio >= 0.85,
+    `스텝 비교 절감률이 85% 이상이어야 하지만 ${(reductionRatio * 100).toFixed(2)}%임 (legacy=${legacyStepComparisons}, optimized=${optimizedStepReads})`,
+  );
 });

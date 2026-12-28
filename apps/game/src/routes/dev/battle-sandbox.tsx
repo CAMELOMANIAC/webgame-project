@@ -32,6 +32,7 @@ import { API_BASE_URL, apiFetch } from "@/utils/api";
 import { EMPTY_BATTLE_EVENTS } from "@/utils/battleTimelineIndex";
 import { useBattleData } from "@/utils/hooks/useBattleData";
 import { useBattleOccluder } from "@/utils/hooks/useBattleOccluder";
+import { STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./battle-sandbox.css";
 
@@ -449,11 +450,11 @@ function BattleSandboxContent() {
               </div>
               <div className={styles.vitalsGroup}>
                 <span>
-                  HP {playerVitals.hp}/{playerVitals.maxHp}
+                  {STAT_LABELS.hp} {playerVitals.hp}/{playerVitals.maxHp}
                 </span>
                 {playerVitals.shield > 0 && (
                   <span className={styles.positiveText}>
-                    SHD +{playerVitals.shield}
+                    {STAT_LABELS.shield} +{playerVitals.shield}
                   </span>
                 )}
                 <span className={styles.statusBadge}>

@@ -3,6 +3,7 @@ import {
   getCatalogItemById,
   getCatalogItemByName,
   type PlayerState,
+  STAT_LABELS,
 } from "@webgame/types";
 import { Fragment, useMemo } from "react";
 
@@ -76,7 +77,7 @@ export function CombatSummaryOverlay({
       <div className={styles.sectionHeader}>
         <h3 className={styles.sectionTitle}>{heading}</h3>
         <span className={styles.sectionMeta}>
-          HP {combatant.finalHp}/{combatant.maxHp}
+          {STAT_LABELS.hp} {combatant.finalHp}/{combatant.maxHp}
         </span>
       </div>
       {combatant.items.length > 0 ? (
@@ -91,7 +92,7 @@ export function CombatSummaryOverlay({
             className={styles.statsHeaderCell({ align: "right" })}
             role="columnheader"
           >
-            피해
+            {STAT_LABELS.damage}
           </div>
           <div
             className={styles.statsHeaderCell({ align: "right" })}
@@ -103,7 +104,7 @@ export function CombatSummaryOverlay({
             className={styles.statsHeaderCell({ align: "right" })}
             role="columnheader"
           >
-            보호막
+            {STAT_LABELS.shield}
           </div>
           <div
             className={styles.statsHeaderCell({ align: "right" })}
@@ -211,7 +212,7 @@ export function CombatSummaryOverlay({
           {summary.player && (
             <div className={styles.kpiGrid}>
               <div className={styles.kpiCell}>
-                <span className={styles.kpiLabel}>총 피해</span>
+                <span className={styles.kpiLabel}>총 {STAT_LABELS.damage}</span>
                 <span className={styles.kpiValue({ tone: "neutral" })}>
                   {summary.player.totalDamage}
                 </span>
@@ -223,7 +224,7 @@ export function CombatSummaryOverlay({
                 </span>
               </div>
               <div className={styles.kpiCell}>
-                <span className={styles.kpiLabel}>보호막</span>
+                <span className={styles.kpiLabel}>{STAT_LABELS.shield}</span>
                 <span
                   className={styles.kpiValue({
                     tone:

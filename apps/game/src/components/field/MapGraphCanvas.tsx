@@ -9,6 +9,7 @@ import {
   isBuildingLockedDown,
   LOCKDOWN_WARNING_MINUTES,
   type MapBuilding,
+  type MapPoint,
   type PathSegmentRisk,
   type RaidPathRiskResult,
   resolveBuildingLockdownMinute,
@@ -63,6 +64,7 @@ import {
 import { WebGLFallbackCard } from "@/components/common/WebGLFallbackCard";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import {
+  characterKey,
   type SerializedLoadoutSlots,
   serializeLoadoutSlots,
 } from "@/utils/characterData";
@@ -113,8 +115,13 @@ import {
   shortestAngleDelta,
   stepYawSmoothly,
 } from "@/utils/map3d/cameraController";
+import type {
+  BuildingsGeometryBuffers,
+  WaterGeometryBuffers,
+} from "@/utils/map3d/geometryBufferBuilders";
 import {
-  buildBuildingsResources,
+  assembleBuildingsResources,
+  assembleWaterResources,
   buildDistrictsGroup,
   buildHoverBuildingOverlay,
   type Building3D,
@@ -122,7 +129,6 @@ import {
   buildLockdownWarningOverlay,
   buildNodesInstancedMesh,
   buildRoadsGroup,
-  buildWaterMesh,
   type DistrictsResources,
   getBuildingExtrudedHeight,
   type HoverBuildingOverlay,
@@ -131,12 +137,19 @@ import {
   raycastBuildingPrism,
   type RoadEdge2D,
   type RoadNode2D,
+  type WaterResources,
 } from "@/utils/map3d/geometryBuilders";
 import { createHoverRaycastScheduler } from "@/utils/map3d/hoverScheduler";
 import {
   createLockdownWarningPulseScheduler,
   type LockdownWarningPulseScheduler,
 } from "@/utils/map3d/lockdownPulseScheduler";
+import {
+  buildBuildingsGeometryBuffersAsync,
+  buildWaterGeometryBuffersAsync,
+  getCachedBuildingsGeometryBuffers,
+  getCachedWaterGeometryBuffers,
+} from "@/utils/map3d/mapGeometryBufferCache";
 import {
   createNoiseRipple3D,
   type NoiseRipple3DController,
@@ -306,7 +319,6 @@ function getProcessedBuildings(
 
   const processed: Building3D[] = rawBuildings.map((b) => ({
     ...b,
-    flatPoints: b.coordinates.flatMap((p) => [p.x, p.y]),
     extrudedHeight: getBuildingExtrudedHeight(b),
     isSpecial: Boolean(b.category),
   }));
@@ -401,9 +413,9 @@ interface SceneHandles {
   scene: Scene;
   camera: PerspectiveCamera;
   fog: FogExp2;
-  buildings: BuildingsResources;
+  buildings: BuildingsResources | null;
   roadsGroup: ReturnType<typeof buildRoadsGroup>;
-  waterGroup: ReturnType<typeof buildWaterMesh>;
+  waterGroup: WaterResources | null;
   districts: DistrictsResources;
   nodesMesh: NodesInstancedResources;
   lockdownWarning: LockdownWarningOverlay;
@@ -450,14 +462,18 @@ const MapGraphCanvas = ({
     processedBuildings;
   const buildingsRef = useRef(buildings);
   buildingsRef.current = buildings;
+  const buildingsByIdRef = useRef(buildingsById);
+  buildingsByIdRef.current = buildingsById;
   const buildingsRTreeRef = useRef(buildingsRTree);
   buildingsRTreeRef.current = buildingsRTree;
   const buildingTreeBuildTimeMsRef = useRef(buildingTreeBuildTimeMs);
   buildingTreeBuildTimeMsRef.current = buildingTreeBuildTimeMs;
   const waterRef = useRef(water);
   waterRef.current = water;
-  const mountedBuildingsRef = useRef<readonly Building3D[]>(buildings);
-  const mountedWaterRef = useRef(water);
+  const mountedBuildingsRef = useRef<readonly Building3D[] | null>(null);
+  const mountedWaterRef = useRef<readonly MapPoint[] | null>(null);
+  const buildingsBuildTokenRef = useRef(0);
+  const waterBuildTokenRef = useRef(0);
 
   // 3D 카메라 상태 (렌더 루프에서 직접 갱신 — 드래그/회전/줌 시 React 리렌더 0회)
   const cameraStateRef = useRef<CameraState3D>({
@@ -597,7 +613,9 @@ const MapGraphCanvas = ({
   useEffect(() => {
     showBuildingsRef.current = showBuildings;
     if (handlesRef.current) {
-      handlesRef.current.buildings.group.visible = showBuildings;
+      if (handlesRef.current.buildings) {
+        handlesRef.current.buildings.group.visible = showBuildings;
+      }
       handlesRef.current.hoverOverlay.clear();
       requestRender();
     }
@@ -661,7 +679,7 @@ const MapGraphCanvas = ({
       if (isCombat) {
         handles.hoverOverlay.clear();
         handles.scanPulse.cancel();
-        handles.buildings.clearRevealPings();
+        handles.buildings?.clearRevealPings();
         pulseDimmedIdsRef.current.clear();
         scanMaskActiveRef.current = false;
       } else {
@@ -670,7 +688,7 @@ const MapGraphCanvas = ({
         combatOcclusionTrackerRef.current.reset();
         if (lastXRayIdsRef.current.size > 0) {
           lastXRayIdsRef.current = new Set();
-          handles.buildings.setCombatXRayBuildings(lastXRayIdsRef.current);
+          handles.buildings?.setCombatXRayBuildings(lastXRayIdsRef.current);
         }
       }
       requestRender();
@@ -836,7 +854,12 @@ const MapGraphCanvas = ({
           setTargetNodeId(null);
           lockCameraYawRef.current = false;
           setIsNavigating(false);
-          void queryClient.invalidateQueries({ queryKey: ["character"] });
+          void queryClient.invalidateQueries({
+            queryKey: characterKey(
+              characterData.raw.userId,
+              characterData.raw.id,
+            ),
+          });
         },
       },
     );
@@ -996,9 +1019,18 @@ const MapGraphCanvas = ({
     scene.add(hemiLight, dirLight);
 
     const initialWater = waterRef.current;
-    mountedWaterRef.current = initialWater;
-    const waterGroup = buildWaterMesh(initialWater);
-    scene.add(waterGroup.group);
+    const cachedWaterBuffers =
+      initialWater.length > 0
+        ? getCachedWaterGeometryBuffers(initialWater)
+        : null;
+    let waterGroup: WaterResources | null = null;
+    if (cachedWaterBuffers) {
+      waterGroup = assembleWaterResources(cachedWaterBuffers);
+      scene.add(waterGroup.group);
+      mountedWaterRef.current = initialWater;
+    } else {
+      mountedWaterRef.current = null;
+    }
 
     const districts = buildDistrictsGroup();
     scene.add(districts.group);
@@ -1008,10 +1040,22 @@ const MapGraphCanvas = ({
     scene.add(roadsGroup.group);
 
     const initialBuildings = buildingsRef.current;
-    mountedBuildingsRef.current = initialBuildings;
-    const buildingsRes = buildBuildingsResources(initialBuildings);
-    buildingsRes.group.visible = showBuildingsRef.current;
-    scene.add(buildingsRes.group);
+    const cachedBuildingsBuffers =
+      initialBuildings.length > 0
+        ? getCachedBuildingsGeometryBuffers(initialBuildings)
+        : null;
+    let buildingsRes: BuildingsResources | null = null;
+    if (cachedBuildingsBuffers) {
+      buildingsRes = assembleBuildingsResources(
+        cachedBuildingsBuffers,
+        buildingsByIdRef.current,
+      );
+      buildingsRes.group.visible = showBuildingsRef.current;
+      scene.add(buildingsRes.group);
+      mountedBuildingsRef.current = initialBuildings;
+    } else {
+      mountedBuildingsRef.current = null;
+    }
 
     const nodesMesh = buildNodesInstancedMesh(nodes, DEFAULT_NODE_RADIUS * 0.8);
     nodesMesh.mesh.visible = showNodesRef.current;
@@ -1211,7 +1255,9 @@ const MapGraphCanvas = ({
       let noisePulsingActive = false;
       if (!isCombatRef.current) {
         scanPulseActive = scanPulse.update(now);
-        revealPingsActive = handles.buildings.updateRevealPings(now);
+        revealPingsActive = handles.buildings
+          ? handles.buildings.updateRevealPings(now)
+          : false;
         noisePulsingActive = noiseScheduler.update(
           now,
           navigatingStateRef.current,
@@ -1239,13 +1285,15 @@ const MapGraphCanvas = ({
         );
         if (occlusionResult.changed) {
           lastXRayIdsRef.current = occlusionResult.occludedIds;
-          handles.buildings.setCombatXRayBuildings(occlusionResult.occludedIds);
+          handles.buildings?.setCombatXRayBuildings(
+            occlusionResult.occludedIds,
+          );
         }
       } else {
         combatOcclusionTrackerRef.current.reset();
         if (lastXRayIdsRef.current.size > 0) {
           lastXRayIdsRef.current = new Set();
-          handles.buildings.setCombatXRayBuildings(lastXRayIdsRef.current);
+          handles.buildings?.setCombatXRayBuildings(lastXRayIdsRef.current);
         }
         applyCameraStateToPerspectiveCamera(camera, state);
       }
@@ -1323,10 +1371,14 @@ const MapGraphCanvas = ({
       renderSchedulerRef.current = null;
       setIsSceneReady(false);
       handlesRef.current = null;
+      mountedBuildingsRef.current = null;
+      mountedWaterRef.current = null;
+      buildingsBuildTokenRef.current += 1;
+      waterBuildTokenRef.current += 1;
       combatController.dispose();
-      handles.buildings.dispose();
+      handles.buildings?.dispose();
       roadsGroup.dispose();
-      handles.waterGroup.dispose();
+      handles.waterGroup?.dispose();
       districts.dispose();
       nodesMesh.dispose();
       lockdownWarning.dispose();
@@ -1344,33 +1396,102 @@ const MapGraphCanvas = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rendererEpoch]);
 
-  // 1.55. 비동기 정적 JSON(water, buildings) 로드 완료 시 3D 메시를 지연 교체
+  // 1.55. 비동기 정적 JSON(water, buildings) 로드 완료 시 Web Worker + 버퍼 캐시로 3D 메시 조립
   useEffect(() => {
     const handles = handlesRef.current;
-    if (!isSceneReady || !handles || !waterLoaded) return;
-    if (mountedWaterRef.current === water) return;
-    handles.scene.remove(handles.waterGroup.group);
-    handles.waterGroup.dispose();
-    const nextWaterGroup = buildWaterMesh(water);
-    handles.scene.add(nextWaterGroup.group);
-    handles.waterGroup = nextWaterGroup;
-    mountedWaterRef.current = water;
-    requestRender();
+    if (!isSceneReady || !handles || !waterLoaded || water.length === 0) return;
+    if (mountedWaterRef.current === water && handles.waterGroup) return;
+
+    const attachWater = (buffers: WaterGeometryBuffers) => {
+      if (handlesRef.current !== handles) return;
+      if (handles.waterGroup) {
+        handles.scene.remove(handles.waterGroup.group);
+        handles.waterGroup.dispose();
+      }
+      const nextWaterGroup = assembleWaterResources(buffers);
+      handles.scene.add(nextWaterGroup.group);
+      handles.waterGroup = nextWaterGroup;
+      mountedWaterRef.current = water;
+      requestRender();
+    };
+
+    const cached = getCachedWaterGeometryBuffers(water);
+    if (cached) {
+      attachWater(cached);
+      return;
+    }
+
+    let cancelled = false;
+    const requestToken = ++waterBuildTokenRef.current;
+    void buildWaterGeometryBuffersAsync(water)
+      .then((buffers) => {
+        if (
+          cancelled ||
+          requestToken !== waterBuildTokenRef.current ||
+          handlesRef.current !== handles
+        ) {
+          return;
+        }
+        attachWater(buffers);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
   }, [isSceneReady, waterLoaded, water, requestRender]);
 
   useEffect(() => {
     const handles = handlesRef.current;
-    if (!isSceneReady || !handles || !buildingsLoaded) return;
-    if (mountedBuildingsRef.current === buildings) return;
-    handles.scene.remove(handles.buildings.group);
-    handles.buildings.dispose();
-    const nextBuildingsRes = buildBuildingsResources(buildings);
-    nextBuildingsRes.group.visible = showBuildingsRef.current;
-    handles.scene.add(nextBuildingsRes.group);
-    handles.buildings = nextBuildingsRes;
-    mountedBuildingsRef.current = buildings;
-    syncBuildingOverlaysRef.current();
-    requestRender();
+    if (!isSceneReady || !handles || !buildingsLoaded || buildings.length === 0)
+      return;
+    if (mountedBuildingsRef.current === buildings && handles.buildings) return;
+
+    const attachBuildings = (buffers: BuildingsGeometryBuffers) => {
+      if (handlesRef.current !== handles) return;
+      if (handles.buildings) {
+        handles.scene.remove(handles.buildings.group);
+        handles.buildings.dispose();
+      }
+      const nextBuildingsRes = assembleBuildingsResources(
+        buffers,
+        buildingsByIdRef.current,
+      );
+      nextBuildingsRes.group.visible = showBuildingsRef.current;
+      handles.scene.add(nextBuildingsRes.group);
+      handles.buildings = nextBuildingsRes;
+      mountedBuildingsRef.current = buildings;
+      syncBuildingOverlaysRef.current();
+      if (isCombatRef.current && lastXRayIdsRef.current.size > 0) {
+        nextBuildingsRes.setCombatXRayBuildings(lastXRayIdsRef.current);
+      }
+      requestRender();
+    };
+
+    const cached = getCachedBuildingsGeometryBuffers(buildings);
+    if (cached) {
+      attachBuildings(cached);
+      return;
+    }
+
+    let cancelled = false;
+    const requestToken = ++buildingsBuildTokenRef.current;
+    void buildBuildingsGeometryBuffersAsync(buildings)
+      .then((buffers) => {
+        if (
+          cancelled ||
+          requestToken !== buildingsBuildTokenRef.current ||
+          handlesRef.current !== handles
+        ) {
+          return;
+        }
+        attachBuildings(buffers);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
   }, [isSceneReady, buildingsLoaded, buildings, requestRender]);
 
   // 1.6. 렌더러 리사이즈 동기화
@@ -2451,12 +2572,14 @@ const MapGraphCanvas = ({
       }
     }
 
-    handles.buildings.updateTint(
-      lootedSet,
-      lockedSet,
-      inactiveSet,
-      effectiveDiscoveredSet,
-    );
+    if (handles.buildings) {
+      handles.buildings.updateTint(
+        lootedSet,
+        lockedSet,
+        inactiveSet,
+        effectiveDiscoveredSet,
+      );
+    }
     const hasWarnings = handles.lockdownWarning.updateBuildings(
       combatNow ? [] : warningBuildings,
     );
@@ -2544,17 +2667,21 @@ const MapGraphCanvas = ({
         for (const id of buildingIds) {
           pulseDimmedIdsRef.current.add(id);
         }
-        handles.buildings.markDimmed(buildingIds);
+        if (handles.buildings) {
+          handles.buildings.markDimmed(buildingIds);
+        }
         requestRender();
       },
       onRevealBatch: (buildingIds) => {
         for (const id of buildingIds) {
           visibleDiscoveredIdsRef.current.add(id);
         }
-        handles.buildings.markDiscoveredBatch(buildingIds);
-        const nowMs = performance.now();
-        for (const id of buildingIds) {
-          handles.buildings.triggerRevealPing(id, nowMs);
+        if (handles.buildings) {
+          handles.buildings.markDiscoveredBatch(buildingIds);
+          const nowMs = performance.now();
+          for (const id of buildingIds) {
+            handles.buildings.triggerRevealPing(id, nowMs);
+          }
         }
         requestRender();
       },
@@ -3182,7 +3309,6 @@ const MapGraphCanvas = ({
           handlesRef.current?.scanPulse.cancel();
           triggerCombat(res.battleLog);
         } else {
-          void queryClient.invalidateQueries({ queryKey: ["character"] });
           if (res && !res.encounterTriggered) {
             setNoiseSignals(raidNoiseState(res.raid.id, res));
           }
@@ -3293,7 +3419,15 @@ const MapGraphCanvas = ({
               setTargetNodeId(null);
               lockCameraYawRef.current = false;
               setIsNavigating(false);
-              void queryClient.invalidateQueries({ queryKey: ["character"] });
+              const activeCharacter = characterDataRef.current?.raw;
+              if (activeCharacter) {
+                void queryClient.invalidateQueries({
+                  queryKey: characterKey(
+                    activeCharacter.userId,
+                    activeCharacter.id,
+                  ),
+                });
+              }
               hopGateWaitStart = null;
               return;
             }
