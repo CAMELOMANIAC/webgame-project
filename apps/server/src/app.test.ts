@@ -18,7 +18,11 @@ import {
   roadFatigueCost,
   roadTravelMinutes,
 } from "./logic/roadDistances";
-import { extractRaidExploration } from "./services/raid";
+import {
+  extractRaidExploration,
+  resolveLegacyDiscoveredBuildingIds,
+  resolveRaidExplorationView,
+} from "./services/raid";
 
 // 실제 접속은 하지 않는다. DB 의존 API는 주입한 클라이언트의 메서드로 대체한다.
 function createTestDb() {
@@ -235,6 +239,157 @@ test("extractRaidExploration은 discoveredBuildingIds만 노출하고 searchable
       searchableBuildingIds: [10, 20, 30],
     }),
     undefined,
+  );
+});
+
+test("resolveRaidExplorationView는 레거시 활성 레이드 탐사 필드를 정규화하고 기존 필드를 보존한다", () => {
+  const sampleLoot = [
+    {
+      id: "loot-legacy-1",
+      weaponMasterId: "mat-scrap",
+      name: "고철 파편",
+      quantity: 2,
+      weight: 1,
+      value: 20,
+      iconKey: "AXE",
+      source: "SEARCH" as const,
+    },
+  ];
+  const baseRaid = {
+    id: "raid-legacy-1",
+    status: "ACTIVE",
+    entryNodeId: 0,
+    currentNodeId: 1,
+    currentBuildingId: null,
+  };
+  const expectedDiscovered = resolveLegacyDiscoveredBuildingIds({
+    ...baseRaid,
+    encounterTravel: null,
+  });
+
+  // encounterTravel이 null 또는 undefined인 레거시 활성 레이드
+  for (const encounterTravel of [null, undefined] as const) {
+    const result = resolveRaidExplorationView({
+      ...baseRaid,
+      encounterTravel,
+    });
+    assert.deepEqual(result, {
+      lootedBuildingIds: [],
+      usedCraftBuildingIds: [],
+      buildingEvents: {},
+      ...(expectedDiscovered.length > 0
+        ? { discoveredBuildingIds: expectedDiscovered }
+        : {}),
+      scannedNodeIds: [1],
+    });
+  }
+
+  const sampleBuildingEvents = {
+    "42": { stage: "CLEARED" as const, text: "탐색 완료", eventId: "evt-1" },
+  };
+  // completedEventIds, pendingLoot 등 기존 필드 보존 + 레거시 폴백 적용
+  const preserved = resolveRaidExplorationView({
+    ...baseRaid,
+    encounterTravel: {
+      visitedEdges: ["0-1"],
+      remainingDistance: 0,
+      lootedBuildingIds: [42],
+      usedCraftBuildingIds: [7],
+      buildingEvents: sampleBuildingEvents,
+      completedEventIds: ["story-evacuation-echo"],
+      pendingLoot: sampleLoot,
+    },
+  });
+  assert.deepEqual(preserved, {
+    lootedBuildingIds: [42],
+    usedCraftBuildingIds: [7],
+    buildingEvents: sampleBuildingEvents,
+    completedEventIds: ["story-evacuation-echo"],
+    pendingLoot: sampleLoot,
+    ...(expectedDiscovered.length > 0
+      ? { discoveredBuildingIds: expectedDiscovered }
+      : {}),
+    scannedNodeIds: [1],
+  });
+
+  // discoveredBuildingIds가 빈 배열 []이고 scannedNodeIds만 undefined인 경우
+  const emptyDiscovered = resolveRaidExplorationView({
+    ...baseRaid,
+    encounterTravel: {
+      visitedEdges: [],
+      remainingDistance: 0,
+      discoveredBuildingIds: [],
+    },
+  });
+  assert.deepEqual(emptyDiscovered, {
+    lootedBuildingIds: [],
+    usedCraftBuildingIds: [],
+    buildingEvents: {},
+    scannedNodeIds: [1],
+  });
+  assert.equal("discoveredBuildingIds" in (emptyDiscovered ?? {}), false);
+
+  // discoveredBuildingIds가 undefined이고 scannedNodeIds가 빈 배열 []인 경우
+  const emptyScanned = resolveRaidExplorationView({
+    ...baseRaid,
+    encounterTravel: {
+      visitedEdges: [],
+      remainingDistance: 0,
+      scannedNodeIds: [],
+    },
+  });
+  assert.deepEqual(emptyScanned, {
+    lootedBuildingIds: [],
+    usedCraftBuildingIds: [],
+    buildingEvents: {},
+    ...(expectedDiscovered.length > 0
+      ? { discoveredBuildingIds: expectedDiscovered }
+      : {}),
+    scannedNodeIds: [],
+  });
+
+  // 이미 두 필드가 모두 채워진 정상 활성 레이드
+  const completeActive = resolveRaidExplorationView({
+    ...baseRaid,
+    encounterTravel: {
+      visitedEdges: [],
+      remainingDistance: 0,
+      discoveredBuildingIds: [10],
+      scannedNodeIds: [0, 1],
+    },
+  });
+  assert.deepEqual(completeActive, {
+    lootedBuildingIds: [],
+    usedCraftBuildingIds: [],
+    buildingEvents: {},
+    discoveredBuildingIds: [10],
+    scannedNodeIds: [0, 1],
+  });
+
+  // 비활성 레이드(status !== "ACTIVE")에서는 레거시 폴백 미적용
+  assert.equal(
+    resolveRaidExplorationView({
+      ...baseRaid,
+      status: "EXTRACTED",
+      encounterTravel: null,
+    }),
+    undefined,
+  );
+  assert.deepEqual(
+    resolveRaidExplorationView({
+      ...baseRaid,
+      status: "DIED",
+      encounterTravel: {
+        visitedEdges: [],
+        remainingDistance: 0,
+        lootedBuildingIds: [42],
+      },
+    }),
+    {
+      lootedBuildingIds: [42],
+      usedCraftBuildingIds: [],
+      buildingEvents: {},
+    },
   );
 });
 
