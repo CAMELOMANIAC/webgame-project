@@ -81,6 +81,25 @@ export const focusRouteTargetAtom = atom<{
 // 이동 애니메이션 진행률 (0 ~ 1)
 export const navigationProgressAtom = atom<number>(0);
 
+export function computeNavigationElapsedMinutes(
+  isMoving: boolean,
+  travelMinutes: number,
+  progress: number,
+): number {
+  if (!isMoving || travelMinutes <= 0) return 0;
+  return Math.min(travelMinutes, Math.floor(travelMinutes * progress));
+}
+
+// 이동 진행률을 정수 경과 분(elapsedMinutes)으로 양자화하는 파생 atom 생성기
+export function createNavigationElapsedMinutesAtom(travelMinutes: number) {
+  return atom<number>((get) => {
+    const isMoving = get(isNavigatingAtom);
+    if (!isMoving || travelMinutes <= 0) return 0;
+    const progress = get(navigationProgressAtom);
+    return computeNavigationElapsedMinutes(isMoving, travelMinutes, progress);
+  });
+}
+
 // 이동 시작 시점의 레이드 경과 시간 (분 단위, 이동 중 서버 응답으로 인한 선반영 방지)
 export const navigationStartTimeAtom = atom<number | null>(null);
 

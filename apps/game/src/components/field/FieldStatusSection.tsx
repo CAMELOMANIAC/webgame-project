@@ -1,21 +1,15 @@
 import { useDroppable } from "@dnd-kit/core";
 import { useAtomValue } from "jotai";
+import { useMemo } from "react";
 import { RiDeleteBinLine } from "react-icons/ri";
 
 import { battleLogAtom } from "@/atoms/globalAtom";
-import {
-  isCombatAtom,
-  isNavigatingAtom,
-  navigationProgressAtom,
-  shortestPathAtom,
-  targetBuildingIdAtom,
-} from "@/atoms/raidAtom";
+import { isCombatAtom } from "@/atoms/raidAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
 import FieldCharacterInfo from "@/components/field/FieldCharacterInfo";
-import { resolveFatigueStatus, resolveWeightStatus } from "@/utils/fieldStatus";
+import { FieldFatigueWidget } from "@/components/field/FieldFatigueWidget";
+import { resolveWeightStatus } from "@/utils/fieldStatus";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
-import { estimateSpentFatigueAtProgress } from "@/utils/pathfinding";
-import { STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./FieldStatusSection.css";
 
@@ -31,10 +25,6 @@ const FieldStatusSection = ({
   const { data } = useGetCharacter();
   const log = useAtomValue(battleLogAtom);
   const isCombat = useAtomValue(isCombatAtom);
-  const isNavigating = useAtomValue(isNavigatingAtom);
-  const navigationProgress = useAtomValue(navigationProgressAtom);
-  const shortestPath = useAtomValue(shortestPathAtom);
-  const targetBuildingId = useAtomValue(targetBuildingIdAtom);
   const { setNodeRef: setDiscardRef, isOver: isDiscardOver } = useDroppable({
     id: FIELD_DISCARD_DROP_ID,
     disabled: !discardMode,
@@ -42,29 +32,21 @@ const FieldStatusSection = ({
   const player = log?.initialState.players[0];
   const baseFatigue = data?.raw.fatigue ?? player?.fatigue;
   const maxFatigue = data?.raw.maxFatigue ?? player?.maxFatigue;
-  const optimisticSpentFatigue =
-    isNavigating && !log
-      ? estimateSpentFatigueAtProgress(
-          shortestPath,
-          navigationProgress,
-          shortestPath.length === 1 && targetBuildingId !== null,
-        )
-      : 0;
-  const fatigue =
-    baseFatigue !== undefined
-      ? Math.max(0, baseFatigue - optimisticSpentFatigue)
-      : undefined;
-  const fatigueStatus = resolveFatigueStatus(fatigue, maxFatigue);
-  const weight = data
-    ? data.raw.equipment.reduce(
+  const equipment = data?.raw.equipment;
+  const inventory = data?.raw.inventory;
+  const weight = useMemo(() => {
+    if (!equipment || !inventory) return undefined;
+    return (
+      equipment.reduce(
         (sum, item) => sum + (item.weaponMaster?.weight ?? 0),
         0,
       ) +
-      data.raw.inventory.reduce(
+      inventory.reduce(
         (sum, item) => sum + (item.weaponMaster?.weight ?? 0) * item.quantity,
         0,
       )
-    : undefined;
+    );
+  }, [equipment, inventory]);
   const displayWeight = player?.weight ?? weight;
   const maxWeight = player?.maxWeight ?? data?.raw.maxWeight;
   const weightStatus = resolveWeightStatus(displayWeight, maxWeight);
@@ -77,28 +59,11 @@ const FieldStatusSection = ({
         className={styles.sideCol({ combat: isCombat })}
         aria-hidden={isCombat}
       >
-        <div
-          className={styles.compactWidget({ hidden: discardMode })}
-          aria-hidden={discardMode}
-        >
-          <div className={styles.cellHeader}>
-            <p className={styles.widgetLabel}>{STAT_LABELS.fatigue}</p>
-            {fatigueStatus.badge && fatigueStatus.tone !== "default" && (
-              <span
-                className={styles.statusBadge({ tone: fatigueStatus.tone })}
-              >
-                {fatigueStatus.badge}
-              </span>
-            )}
-          </div>
-          <p
-            className={styles.capacityText({
-              tone: fatigueStatus.tone,
-            })}
-          >
-            <RollingNumber value={fatigue} /> / {maxFatigue ?? "—"}
-          </p>
-        </div>
+        <FieldFatigueWidget
+          baseFatigue={baseFatigue}
+          maxFatigue={maxFatigue}
+          discardMode={discardMode}
+        />
         <div
           className={styles.compactWidget({ hidden: discardMode })}
           aria-hidden={discardMode}
