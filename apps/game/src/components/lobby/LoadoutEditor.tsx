@@ -50,8 +50,14 @@ import ItemSlotContent from "@/components/itemSlot/ItemSlotContent";
 import { SlotInteractionProvider } from "@/components/itemSlot/SlotInteractionContext";
 import SlotManager from "@/components/itemSlot/SlotManager";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
-import { useCharacterRoster } from "@/utils/hooks/useCharacterCollection";
-import { useBaseConsumable } from "@/utils/hooks/useConsumable";
+import {
+  characterKey,
+  useCharacterRoster,
+} from "@/utils/hooks/useCharacterCollection";
+import {
+  useBaseConsumable,
+  type UseBaseConsumableResult,
+} from "@/utils/hooks/useConsumable";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import type { StashItemResponse } from "@/utils/hooks/useGetStash";
 import {
@@ -71,10 +77,12 @@ import {
 } from "@/utils/hooks/useUnequipEquipment";
 import { applyInventoryAndStashSnapshot } from "@/utils/inventoryCache";
 import {
+  applyConsumableUseToDraft,
   CONSUMABLE_EQUIP_ERROR_MESSAGE,
   moveSlotToStashDraft,
   moveStashToBackpackDraft,
   moveStashToEquipmentDraft,
+  resolveServerConsumableRequest,
   unequipAllDraft,
 } from "@/utils/loadoutDraft";
 import { getLocalizedErrorMessage } from "@/utils/request";
@@ -182,6 +190,12 @@ interface LoadoutEditorProps {
     nextStash: StashItemResponse[],
   ) => void;
   onRecoveredToStash?: (recoveredItems: RecoveredStashDelta[]) => void;
+  onConsumableUsed?: (args: {
+    source: "stash" | "backpack";
+    weaponMasterId: string;
+    slotIndex?: number;
+    result: UseBaseConsumableResult;
+  }) => void;
 }
 
 function StashItemCard({
@@ -229,6 +243,7 @@ export function LoadoutEditor({
   commitMode = "immediate",
   onDraftChange,
   onRecoveredToStash,
+  onConsumableUsed,
 }: LoadoutEditorProps) {
   const queryClient = useQueryClient();
   const selectedUserId = useAtomValue(selectedUserIdAtom);
@@ -572,6 +587,84 @@ export function LoadoutEditor({
     unequipAllMutation.mutate(character.id);
   };
 
+  const handleUseConsumable = (args: {
+    source: "stash" | "backpack";
+    weaponMasterId: string;
+    slotIndex?: number;
+  }) => {
+    if (!characterData || !character || isBusy) return;
+    clearErrors();
+
+    if (commitMode !== "deferred") {
+      baseConsumableMutation.mutate(
+        args.source === "stash"
+          ? {
+              characterId: character.id,
+              source: "stash",
+              weaponMasterId: args.weaponMasterId,
+            }
+          : {
+              characterId: character.id,
+              source: "backpack",
+              slotIndex: args.slotIndex ?? 0,
+            },
+      );
+      return;
+    }
+
+    const serverCharacter = selectedUserId
+      ? queryClient.getQueryData<CharacterData>(
+          characterKey(selectedUserId, character.id),
+        )
+      : undefined;
+    const serverStash = selectedUserId
+      ? queryClient.getQueryData<StashItemResponse[]>(["stash", selectedUserId])
+      : undefined;
+    const serverRequest = resolveServerConsumableRequest({
+      characterId: character.id,
+      uiSource: args.source,
+      weaponMasterId: args.weaponMasterId,
+      uiSlotIndex: args.slotIndex,
+      serverCharacter,
+      serverStash,
+    });
+
+    baseConsumableMutation.mutate(serverRequest, {
+      onSuccess: (result) => {
+        // 연속 사용 시 서버 캐시도 즉시 정합성을 유지하도록 갱신
+        if (selectedUserId && serverCharacter && serverStash) {
+          const syncedServer = applyConsumableUseToDraft(
+            serverCharacter,
+            serverStash,
+            {
+              source: serverRequest.source,
+              weaponMasterId: args.weaponMasterId,
+              slotIndex:
+                serverRequest.source === "backpack"
+                  ? serverRequest.slotIndex
+                  : undefined,
+              result,
+            },
+          );
+          queryClient.setQueryData<CharacterData>(
+            characterKey(selectedUserId, character.id),
+            syncedServer.characterData,
+          );
+          queryClient.setQueryData<StashItemResponse[]>(
+            ["stash", selectedUserId],
+            syncedServer.stash,
+          );
+        }
+        onConsumableUsed?.({
+          source: args.source,
+          weaponMasterId: args.weaponMasterId,
+          slotIndex: args.slotIndex,
+          result,
+        });
+      },
+    });
+  };
+
   const handleUnequipOthers = () => {
     if (!character || isBusy || !hasOtherSurvivors) return;
     clearErrors();
@@ -748,16 +841,14 @@ export function LoadoutEditor({
         });
       }
 
-      if (isConsumable && characterData && commitMode !== "deferred") {
+      if (isConsumable && characterData) {
         stashActions.push({
           label: "사용",
           tone: "primary",
           disabled: isBusy,
           onClick: () => {
             if (isBusy) return;
-            clearErrors();
-            baseConsumableMutation.mutate({
-              characterId: characterData.raw.id,
+            handleUseConsumable({
               source: "stash",
               weaponMasterId: stashItem.weaponMasterId,
             });
@@ -818,21 +909,17 @@ export function LoadoutEditor({
           baseItem.weaponData?.effect?.itemKind === "CONSUMABLE" ||
           baseItem.weaponData?.effect?.consumable,
         );
-        if (
-          isConsumable &&
-          commitMode !== "deferred" &&
-          rawSlotIndex !== undefined
-        ) {
+        if (isConsumable && rawSlotIndex !== undefined && baseItem.masterId) {
+          const masterId = baseItem.masterId;
           actions.push({
             label: "사용",
             tone: "primary",
             disabled: isBusy,
             onClick: () => {
               if (isBusy) return;
-              clearErrors();
-              baseConsumableMutation.mutate({
-                characterId: characterData.raw.id,
+              handleUseConsumable({
                 source: "backpack",
+                weaponMasterId: masterId,
                 slotIndex: rawSlotIndex,
               });
               setInspectedTarget(null);
