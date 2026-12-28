@@ -59,6 +59,28 @@ test("ghostWeapons는 snapshotId 보조 인덱스를 정의한다", () => {
   assert.deepEqual(getColumnNames(idx.config.columns), ["snapshotId"]);
 });
 
+test("ghostSnapshots는 (raidId, time, nodeId) 복합 유니크 인덱스를 정의한다", () => {
+  const { indexes } = getTableConfig(ghostSnapshots);
+  const idx = indexes.find(
+    (entry) => entry.config.name === "GhostSnapshot_raidId_time_nodeId_key",
+  );
+
+  assert.ok(idx, "GhostSnapshot_raidId_time_nodeId_key 인덱스가 존재해야 한다");
+  assert.equal(idx.config.unique, true);
+  assert.deepEqual(getColumnNames(idx.config.columns), [
+    "raidId",
+    "time",
+    "nodeId",
+  ]);
+  assert.equal(
+    indexes.some(
+      (entry) => entry.config.name === "GhostSnapshot_raidId_time_nodeId_idx",
+    ),
+    false,
+    "기존 비고유 GhostSnapshot_raidId_time_nodeId_idx 인덱스는 제거되어야 한다",
+  );
+});
+
 test("ghostSnapshots는 (rulesVersion, mapVersion, createdAt, time) 비고유 복합 인덱스를 정의한다", () => {
   const { indexes } = getTableConfig(ghostSnapshots);
   const idx = indexes.find(

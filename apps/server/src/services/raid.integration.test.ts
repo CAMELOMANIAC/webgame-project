@@ -658,7 +658,10 @@ test("실제 DB: 탐색 불가 일반 건물도 진입 가능하며 탐색 불�
   }
 
   const targetBuilding = (mapData.buildings as unknown as MapBuilding[]).find(
-    (b) => discoveredIds.has(b.id) && !b.category,
+    (b) =>
+      discoveredIds.has(b.id) &&
+      !b.category &&
+      !isBuildingLockedDown(b, latestRaid.time, latestRaid.id),
   );
   assert.ok(targetBuilding);
   if (targetBuilding.roadNodeId !== latestRaid.currentNodeId) {
