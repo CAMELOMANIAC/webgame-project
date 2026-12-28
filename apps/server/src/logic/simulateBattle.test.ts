@@ -4552,7 +4552,7 @@ test("capturePlayers()가 물리 6슬롯과 유전자 가상 슬롯(virtualWeapo
 test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonus, executeScaling, shieldDamageRatio, rampPerTrigger 6종을 모두 표시한다", () => {
   const sniper = getCatalogItemById("wpn_sniper");
   assert.ok(sniper);
-  assert.equal(formatSynergySummary(sniper.effect), "관통 100% · CRIT +35%");
+  assert.equal(formatSynergySummary(sniper.effect), "관통 50% · CRIT +20%");
 
   const giantSlayer = getCatalogItemById("wpn_giant_slayer");
   assert.ok(giantSlayer);
