@@ -97,9 +97,9 @@ function MarketScreen() {
   const [searchText, setSearchText] = useState("");
   const [bidInputs, setBidInputs] = useState<Record<string, string>>({});
   const [sellQtyMap, setSellQtyMap] = useState<Record<string, number>>({});
-  const [sellStartBidMap, setSellStartBidMap] = useState<Record<string, string>>(
-    {},
-  );
+  const [sellStartBidMap, setSellStartBidMap] = useState<
+    Record<string, string>
+  >({});
   const [feedback, setFeedback] = useState<{
     tone: "positive" | "negative";
     message: string;
@@ -163,6 +163,11 @@ function MarketScreen() {
   }, [responseKey, listings, serverTime, dataUpdatedAt]);
 
   const normalizedQuery = searchText.trim().toLowerCase();
+  const hasActiveFilter = category !== "ALL" || normalizedQuery.length > 0;
+  const handleResetFilters = () => {
+    setCategory("ALL");
+    setSearchText("");
+  };
 
   const filteredListings = useMemo(() => {
     return listings.filter((item) => {
@@ -203,7 +208,12 @@ function MarketScreen() {
     return Math.max(1, Math.min(raw, Math.max(1, max)));
   };
 
-  const setSellQty = (id: string, next: number, max: number, unitAutoBuy: number) => {
+  const setSellQty = (
+    id: string,
+    next: number,
+    max: number,
+    unitAutoBuy: number,
+  ) => {
     const clamped = Math.max(1, Math.min(next, Math.max(1, max)));
     setSellQtyMap((prev) => ({ ...prev, [id]: clamped }));
     setSellStartBidMap((prev) => ({
@@ -310,8 +320,6 @@ function MarketScreen() {
       }
     >
       <div className={styles.layout}>
-
-
         <div className={styles.toolbar}>
           <div className={styles.tabGroup}>
             <button
@@ -367,12 +375,29 @@ function MarketScreen() {
 
         {marketQuery.isLoading ? (
           <div className={styles.tableShell}>
-            <div className={styles.emptyState}>거래소 데이터를 불러오는 중...</div>
+            <div className={styles.emptyState}>
+              거래소 데이터를 불러오는 중...
+            </div>
           </div>
         ) : tab === "AUCTIONS" ? (
           <div className={styles.tableShell}>
             {filteredListings.length === 0 ? (
-              <div className={styles.emptyState}>진행 중인 경매가 없습니다.</div>
+              <div className={styles.emptyState}>
+                {listings.length > 0 && hasActiveFilter ? (
+                  <>
+                    <span>조건에 일치하는 경매가 없습니다.</span>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      onClick={handleResetFilters}
+                    >
+                      필터 초기화
+                    </button>
+                  </>
+                ) : (
+                  "진행 중인 경매가 없습니다."
+                )}
+              </div>
             ) : (
               filteredListings.map((listing) => {
                 const imgSrc = resolveItemImageSrc(
@@ -495,7 +520,20 @@ function MarketScreen() {
           <div className={styles.tableShell}>
             {filteredStash.length === 0 ? (
               <div className={styles.emptyState}>
-                창고에 출품 또는 매각할 품목이 없습니다.
+                {stash.length > 0 && hasActiveFilter ? (
+                  <>
+                    <span>조건에 일치하는 품목이 없습니다.</span>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      onClick={handleResetFilters}
+                    >
+                      필터 초기화
+                    </button>
+                  </>
+                ) : (
+                  "창고에 출품 또는 매각할 품목이 없습니다."
+                )}
               </div>
             ) : (
               filteredStash.map((item) => {
@@ -530,8 +568,8 @@ function MarketScreen() {
                         <span className={styles.itemName}>{item.name}</span>
                       </div>
                       <span className={styles.itemMeta}>
-                        기준가 {item.value} CR · 즉시 매각 {item.instantSellPrice}{" "}
-                        CR/개
+                        기준가 {item.value} CR · 즉시 매각{" "}
+                        {item.instantSellPrice} CR/개
                       </span>
                     </div>
 

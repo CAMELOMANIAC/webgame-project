@@ -15,12 +15,14 @@ import {
   characters,
   characterWeapons,
   type Database,
+  type DbOrTx,
   raidInventoryItems,
   type StashItem,
   stashItems,
   type TransactionClient,
   weaponMasters,
 } from "../db";
+import { lockCharacter, lockUser, lockUserCharacters } from "./locks";
 
 const equipmentEntry = z.object({
   weaponMasterId: z.string().min(1),
@@ -76,26 +78,78 @@ export function isSerializationError(error: unknown): boolean {
   return false;
 }
 
-// 같은 아이템을 동시에 이동해도 수량을 잃거나 복제하지 않도록 직렬화 충돌을 재시도한다.
+export interface TransactionRetryOptions {
+  isolationLevel?: "read committed" | "repeatable read" | "serializable";
+  maxAttempts?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
+}
+
+const DEFAULT_TX_MAX_ATTEMPTS = 5;
+const DEFAULT_TX_BASE_DELAY_MS = 15;
+const DEFAULT_TX_MAX_DELAY_MS = 200;
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function computeRetryBackoffMs(
+  attempt: number,
+  baseDelayMs = DEFAULT_TX_BASE_DELAY_MS,
+  maxDelayMs = DEFAULT_TX_MAX_DELAY_MS,
+  random: () => number = Math.random,
+): number {
+  const ceiling = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt);
+  const clampedRandom = Math.min(1, Math.max(0, random()));
+  return Math.max(1, Math.round(ceiling * (0.5 + clampedRandom * 0.5)));
+}
+
+// 명시적 FOR UPDATE 행 락과 READ COMMITTED 격리 수준으로 동작하며, 일시적 40P01/40001 충돌 시 지터 지수 백오프로 재시도한다.
 export async function withInventoryTransaction<T>(
   database: Database,
   action: (tx: Tx) => Promise<T>,
+  options?: TransactionRetryOptions,
 ): Promise<T> {
-  for (let attempt = 0; attempt < 5; attempt++) {
+  const isolationLevel = options?.isolationLevel ?? "read committed";
+  const maxAttempts = Math.max(1, options?.maxAttempts ?? DEFAULT_TX_MAX_ATTEMPTS);
+  const baseDelayMs = options?.baseDelayMs ?? DEFAULT_TX_BASE_DELAY_MS;
+  const maxDelayMs = options?.maxDelayMs ?? DEFAULT_TX_MAX_DELAY_MS;
+  const sleep = options?.sleep ?? defaultSleep;
+  const random = options?.random ?? Math.random;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       return await database.transaction(action, {
-        isolationLevel: "serializable",
+        isolationLevel,
       });
     } catch (error) {
       if (!isSerializationError(error)) throw error;
-      if (attempt === 4)
+      if (attempt === maxAttempts - 1)
         throw new InventoryError(
           "Inventory changed concurrently; retry the request",
           409,
         );
+      const delayMs = computeRetryBackoffMs(
+        attempt,
+        baseDelayMs,
+        maxDelayMs,
+        random,
+      );
+      await sleep(delayMs);
     }
   }
   throw new InventoryError("Inventory transaction failed", 409);
+}
+
+async function resolveCharacterOwnerId(tx: Tx, characterId: string): Promise<string> {
+  const owner = await tx.query.characters.findFirst({
+    where: eq(characters.id, characterId),
+    columns: { userId: true },
+  });
+  if (!owner) throw new InventoryError("Character not found", 404);
+  return owner.userId;
 }
 
 async function getCharacter(tx: Tx, characterId: string) {
@@ -187,9 +241,10 @@ export async function syncSlots(
   characterId: string,
   input: SlotsInput,
 ) {
-  return withInventoryTransaction(database, (tx) =>
-    syncSlotsInTransaction(tx, characterId, input),
-  );
+  return withInventoryTransaction(database, async (tx) => {
+    await lockCharacter(tx, characterId);
+    return syncSlotsInTransaction(tx, characterId, input);
+  });
 }
 
 type ParsedSlots = {
@@ -364,7 +419,7 @@ export async function syncLoadoutWithStashInTransaction(
 }
 
 async function writeStashQuantity(
-  tx: Tx,
+  tx: DbOrTx,
   userId: string,
   weaponMasterId: string,
   rows: StashItem[],
@@ -404,7 +459,7 @@ async function writeStashQuantity(
 }
 
 export async function mergeIntoStash(
-  tx: Tx,
+  tx: DbOrTx,
   userId: string,
   weaponMasterId: string,
   quantity: number,
@@ -456,6 +511,9 @@ export async function moveStashItem(
 ): Promise<StashMoveResponse> {
   const { direction, weaponMasterId, slotIndex } = MoveItemSchema.parse(input);
   return withInventoryTransaction(database, async (tx) => {
+    const ownerUserId = await resolveCharacterOwnerId(tx, characterId);
+    await lockUser(tx, ownerUserId);
+    await lockCharacter(tx, characterId);
     const character = await getCharacter(tx, characterId);
     await assertNoActiveRaid(tx, character);
     const stash = await tx.query.stashItems.findMany({
@@ -520,6 +578,9 @@ export async function unequipAllEquipment(
   characterId: string,
 ): Promise<StashMoveResponse> {
   return withInventoryTransaction(database, async (tx) => {
+    const ownerUserId = await resolveCharacterOwnerId(tx, characterId);
+    await lockUser(tx, ownerUserId);
+    await lockCharacter(tx, characterId);
     const character = await getCharacter(tx, characterId);
     await assertNoActiveRaid(tx, character);
 
@@ -554,6 +615,9 @@ export async function unequipOtherCharactersEquipment(
   keepCharacterId: string,
 ): Promise<UnequipOthersResponse> {
   return withInventoryTransaction(database, async (tx) => {
+    const ownerUserId = await resolveCharacterOwnerId(tx, keepCharacterId);
+    await lockUser(tx, ownerUserId);
+    await lockUserCharacters(tx, ownerUserId);
     const keepCharacter = await getCharacter(tx, keepCharacterId);
     await assertNoActiveRaid(tx, keepCharacter);
 
@@ -671,6 +735,7 @@ export async function equipItem(
 ) {
   const { slotIndex, weaponMasterId } = EquipItemSchema.parse(input);
   return withInventoryTransaction(database, async (tx) => {
+    await lockCharacter(tx, characterId);
     const character = await getCharacter(tx, characterId);
     const equipped = await tx.query.characterWeapons.findFirst({
       where: and(
@@ -744,6 +809,10 @@ export async function useBaseConsumable(
 ) {
   const parsed = UseBaseConsumableSchema.parse(input);
   return withInventoryTransaction(database, async (tx) => {
+    if (parsed.source === "stash") {
+      await lockUser(tx, userId);
+    }
+    await lockCharacter(tx, characterId);
     const character = await getCharacter(tx, characterId);
     if (character.userId !== userId) {
       throw new InventoryError("Character does not belong to user", 403);
@@ -839,7 +908,7 @@ export async function useBaseConsumable(
 
 /** 창고에서 수량을 뺀다. 부족하면 false를 돌려주고 아무것도 바꾸지 않는다. */
 export async function removeFromStash(
-  tx: Tx,
+  tx: DbOrTx,
   userId: string,
   weaponMasterId: string,
   quantity: number,
