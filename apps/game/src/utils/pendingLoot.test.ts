@@ -96,4 +96,22 @@ describe("pendingLoot utilities", () => {
       createPendingLootSignature(lootC),
     );
   });
+
+  it("computes total item weight and deficit for stacked overweight items when remaining weight is zero", () => {
+    const loot: PendingLootItem[] = [
+      makeLoot({
+        id: "battery",
+        name: "군용 비상 배터리",
+        weight: 1.5,
+        quantity: 3,
+      }),
+    ];
+
+    const metrics = calculatePendingLootMetrics(loot, 55, 55);
+    assert.equal(metrics.remainingWeight, 0);
+    assert.equal(metrics.claimableCount, 0);
+    assert.equal(metrics.items[0]?.itemWeight, 4.5);
+    assert.equal(metrics.items[0]?.canFitWeight, false);
+    assert.equal(metrics.items[0]?.deficitWeight, 4.5);
+  });
 });
