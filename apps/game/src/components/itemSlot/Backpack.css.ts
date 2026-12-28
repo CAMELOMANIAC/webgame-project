@@ -7,6 +7,7 @@ import { itemSlotSize } from "./ItemSlot.css";
 export const container = style({
   width: "100%",
   height: "100%",
+  minHeight: 0,
   display: "flex",
   flex: 1,
   flexDirection: "column",

@@ -10,6 +10,7 @@ import { selectedUserIdAtom } from "@/atoms/authAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
 import { ApiError, readApiResponse, resolveApiErrorMessage } from "../request";
+import { creditsQueryKey } from "./useGetCredits";
 import { useToast } from "./useToast";
 
 export const questDialogueKey = (
@@ -93,6 +94,7 @@ export function useAdvanceQuestDialogue(questId: string | null) {
       }
       await Promise.all([
         client.invalidateQueries({ queryKey: ["stash", userId] }),
+        client.invalidateQueries({ queryKey: creditsQueryKey(userId) }),
         client.invalidateQueries({ queryKey: ["market"] }),
       ]);
     },

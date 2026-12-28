@@ -15,6 +15,7 @@ import { selectedUserIdAtom } from "@/atoms/authAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
 import { readApiResponse } from "../request";
+import { creditsQueryKey } from "./useGetCredits";
 
 export const MARKET_POLL_INTERVAL_MS = 15_000;
 
@@ -85,6 +86,7 @@ export function usePlaceMarketBid() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
+      void queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) });
     },
   });
 }
@@ -125,6 +127,7 @@ export function useInstantSellMarketItem() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
+      void queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
     },
   });
