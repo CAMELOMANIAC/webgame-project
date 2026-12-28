@@ -976,3 +976,584 @@ describe("액티브 유전자 키스톤 리워크 및 조건부 패시브 규칙
     );
   });
 });
+
+describe("공통 유전자 아키타입 브릿지 리워크 및 detonate 반응 훅", () => {
+  it("공통 풀 20종 중 조건부·반응형·액티브 유전자가 17종 이상이고 4개 아키타입이 모두 포함된다", () => {
+    const commonPool = GENE_CATALOG.filter((g) => g.pool === "COMMON");
+    assert.equal(commonPool.length, 20);
+
+    const hasConditionalOrActive = (g: (typeof commonPool)[number]) =>
+      Boolean(
+        g.active ||
+        g.passive?.reactive ||
+        g.passive?.perEquippedTag ||
+        g.passive?.weightRatioBonus ||
+        g.passive?.summonAliveMeleeBonus ||
+        g.passive?.summonAliveRangedBonus,
+      );
+
+    const richGenes = commonPool.filter(hasConditionalOrActive);
+    const flatGenes = commonPool.filter((g) => !hasConditionalOrActive(g));
+
+    assert.ok(
+      richGenes.length >= 17,
+      `공통 풀 조건부·반응형·액티브 유전자는 17종 이상이어야 함 (현재: ${richGenes.length})`,
+    );
+    assert.ok(
+      flatGenes.length <= 3,
+      `공통 풀 단순 스탯 유전자는 3종 이하여야 함 (현재: ${flatGenes.length})`,
+    );
+    assert.deepEqual(
+      flatGenes.map((g) => g.id),
+      ["gene-c-hp", "gene-c-fatigue", "gene-c-weight"],
+    );
+
+    const hasCorrosion = commonPool.some(
+      (g) =>
+        g.passive?.reactive?.applyStatus?.status === "CORROSION" ||
+        g.passive?.reactive?.triggerStatuses?.includes("CORROSION") ||
+        g.passive?.reactive?.detonate?.statuses?.includes("CORROSION"),
+    );
+    const hasOverheat = commonPool.some(
+      (g) =>
+        g.passive?.reactive?.applyStatus?.status === "OVERHEAT" ||
+        g.passive?.reactive?.triggerStatuses?.includes("OVERHEAT") ||
+        g.passive?.reactive?.detonate?.statuses?.includes("OVERHEAT"),
+    );
+    const hasDetonate = commonPool.some((g) =>
+      Boolean(g.passive?.reactive?.detonate),
+    );
+    const hasSummon = commonPool.some(
+      (g) =>
+        g.passive?.reactive?.on === "SUMMON_DEATH" ||
+        Boolean(g.passive?.summonAliveMeleeBonus) ||
+        Boolean(g.passive?.summonAliveRangedBonus),
+    );
+
+    assert.ok(hasCorrosion, "공통 풀에 CORROSION 연계 유전자가 있어야 함");
+    assert.ok(hasOverheat, "공통 풀에 OVERHEAT 연계 유전자가 있어야 함");
+    assert.ok(hasDetonate, "공통 풀에 detonate 연계 유전자가 있어야 함");
+    assert.ok(hasSummon, "공통 풀에 SUMMON 연계 유전자가 있어야 함");
+
+    for (const gene of commonPool) {
+      if (gene.passive?.reactive) {
+        assert.ok(
+          gene.summary.startsWith("[반응]"),
+          `${gene.id} summary는 [반응] 접두어로 시작해야 함 (현재: ${gene.summary})`,
+        );
+      }
+    }
+  });
+
+  it("gene-r-vital은 부식/과열 3회 부여마다 ReactiveTriggerEffect.detonate로 기폭 및 체력 회복을 수행한다", () => {
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          hp: 70,
+          maxHp: 120,
+          geneIds: ["gene-r-vital"],
+          weapons: [
+            makeWeapon({
+              id: "heat-emitter",
+              damage: 4,
+              cooldownTicks: 3,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                tags: ["RANGED", "FIREARM"],
+                applyStatus: { status: "OVERHEAT", stacks: 2 },
+              },
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "dummy",
+          teamId: "TeamB",
+          hp: 400,
+          maxHp: 400,
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 12 },
+    );
+
+    const events = collectEvents(result.timeline);
+    const detonateEvent = events.find(
+      (e) =>
+        e.type === "DETONATE" && e.actorId === "p1" && e.targetId === "dummy",
+    );
+    assert.ok(
+      detonateEvent && detonateEvent.type === "DETONATE",
+      "gene-r-vital이 부식/과열 3회 부여 시 DETONATE 이벤트를 발행해야 함",
+    );
+    assert.equal(detonateEvent.damage, detonateEvent.consumedStacks * 3);
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "REACTIVE_PROC" &&
+          e.actorId === "p1" &&
+          e.trigger === "STATUS_APPLY",
+      ),
+      "gene-r-vital 발동 시 STATUS_APPLY REACTIVE_PROC가 기록되어야 함",
+    );
+    assert.ok(
+      events.some(
+        (e) => e.type === "HEAL" && e.targetId === "p1" && e.amount === 6,
+      ),
+      "gene-r-vital 발동 시 체력 +6 회복이 적용되어야 함",
+    );
+  });
+
+  it("gene-c-crit은 치명타 2회마다 대상의 부식/과열 스택을 기폭한다", () => {
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "crit-p1",
+          teamId: "TeamA",
+          geneIds: ["gene-c-crit"],
+          weapons: [
+            makeWeapon({
+              id: "crit-gun",
+              damage: 5,
+              cooldownTicks: 3,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                tags: ["RANGED", "FIREARM"],
+                applyStatus: { status: "OVERHEAT", stacks: 2 },
+              },
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "dummy",
+          teamId: "TeamB",
+          hp: 400,
+          maxHp: 400,
+        }),
+      ],
+      { random: () => 0.0, maxTicks: 10 },
+    );
+
+    const events = collectEvents(result.timeline);
+    const detonateEvent = events.find(
+      (e) =>
+        e.type === "DETONATE" &&
+        e.actorId === "crit-p1" &&
+        e.targetId === "dummy",
+    );
+    assert.ok(
+      detonateEvent && detonateEvent.type === "DETONATE",
+      "gene-c-crit이 2회 치명타 시 DETONATE 이벤트를 발행해야 함",
+    );
+    assert.equal(detonateEvent.damage, detonateEvent.consumedStacks * 2);
+  });
+
+  it("gene-c-ranged의 summonAliveRangedBonus는 소환수 생존 시 원거리 무기 피해를 증가시킨다", () => {
+    const rangedWeapon = makeWeapon({
+      id: "ranged-rifle",
+      damage: 10,
+      cooldownTicks: 4,
+      tags: ["RANGED", "FIREARM"],
+    });
+    const agg = aggregateGenePassives(["gene-c-ranged"], {
+      equippedWeapons: [rangedWeapon, null, null, null, null, null],
+    });
+    assert.equal(agg.rangedDamageBonus, 3);
+    assert.equal(agg.summonAliveRangedBonus, 2);
+
+    const withoutSummon = simulateBattle(
+      [
+        makeCombatant({
+          id: "shooter",
+          teamId: "TeamA",
+          geneIds: ["gene-c-ranged"],
+          weapons: [rangedWeapon, null, null, null, null, null],
+        }),
+        makeCombatant({
+          id: "dummy",
+          teamId: "TeamB",
+          hp: 200,
+          maxHp: 200,
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 5 },
+    );
+
+    const withSummon = simulateBattle(
+      [
+        makeCombatant({
+          id: "shooter",
+          teamId: "TeamA",
+          geneIds: ["gene-c-ranged"],
+          weapons: [
+            makeWeapon({
+              id: "drone-spawner",
+              damage: 0,
+              cooldownTicks: 20,
+              initialCooldownTicks: 0,
+              tags: ["TECH"],
+              effect: {
+                type: "SUMMON",
+                tags: ["TECH"],
+                summon: {
+                  id: "helper-drone",
+                  name: "보조 드론",
+                  hp: 50,
+                  damage: 0,
+                  cooldownTicks: 99,
+                  tags: ["TECH"],
+                },
+              },
+            }),
+            rangedWeapon,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "dummy",
+          teamId: "TeamB",
+          hp: 200,
+          maxHp: 200,
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 5 },
+    );
+
+    const dmgWithout = collectEvents(withoutSummon.timeline).find(
+      (e) => e.type === "DAMAGE" && e.targetId === "dummy",
+    );
+    const dmgWith = collectEvents(withSummon.timeline).find(
+      (e) => e.type === "DAMAGE" && e.targetId === "dummy",
+    );
+    assert.ok(dmgWithout && dmgWithout.type === "DAMAGE");
+    assert.ok(dmgWith && dmgWith.type === "DAMAGE");
+    assert.equal(
+      dmgWith.amount - dmgWithout.amount,
+      2,
+      "소환수 생존 시 gene-c-ranged가 원거리 무기 피해를 +2 증가시켜야 함",
+    );
+  });
+
+  it("공통 아키타입 브릿지 유전자(도검·화기·방호·기계·소환·피격)가 실전투 이벤트를 정상 발행한다", () => {
+    const bladeResult = simulateBattle(
+      [
+        makeCombatant({
+          id: "blade-user",
+          teamId: "TeamA",
+          stamina: 50,
+          maxStamina: 100,
+          staminaRegen: 0,
+          geneIds: ["gene-c-blade", "gene-c-regen", "gene-c-stamina"],
+          weapons: [
+            makeWeapon({
+              id: "blade-1",
+              damage: 6,
+              staminaCost: 5,
+              cooldownTicks: 3,
+              tags: ["MELEE", "BLADE"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "dummy",
+          teamId: "TeamB",
+          hp: 300,
+          maxHp: 300,
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 15 },
+    );
+    const bladeEvents = collectEvents(bladeResult.timeline);
+    assert.ok(
+      bladeEvents.some(
+        (e) =>
+          e.type === "STATUS_APPLY" &&
+          e.targetId === "dummy" &&
+          e.status === "CORROSION",
+      ),
+      "gene-c-blade가 도검 2회 사용마다 CORROSION을 부여해야 함",
+    );
+    assert.ok(
+      bladeEvents.some(
+        (e) =>
+          e.type === "REACTIVE_PROC" &&
+          e.actorId === "blade-user" &&
+          e.trigger === "EQUIPPED_USE",
+      ),
+      "gene-c-blade/gene-c-stamina가 EQUIPPED_USE 반응을 발동해야 함",
+    );
+
+    const firearmBarrierResult = simulateBattle(
+      [
+        makeCombatant({
+          id: "p1",
+          teamId: "TeamA",
+          geneIds: ["gene-c-firearm", "gene-r-barrier", "gene-c-shield"],
+          weapons: [
+            makeWeapon({
+              id: "pistol",
+              damage: 5,
+              cooldownTicks: 3,
+              tags: ["RANGED", "FIREARM"],
+            }),
+            makeWeapon({
+              id: "vest",
+              damage: 0,
+              cooldownTicks: 12,
+              tags: ["ARMOR"],
+              effect: { type: "SHIELD", tags: ["ARMOR"], shieldGain: 4 },
+            }),
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "attacker",
+          teamId: "TeamB",
+          hp: 300,
+          maxHp: 300,
+          weapons: [
+            makeWeapon({
+              id: "heavy-hit",
+              damage: 15,
+              cooldownTicks: 3,
+              tags: ["MELEE"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 15 },
+    );
+    const initialP1 = firearmBarrierResult.initialState.players.find(
+      (p) => p.id === "p1",
+    );
+    // gene-r-barrier (14 + ARMOR 1개*6 = 20) + gene-c-shield (6) = 26
+    assert.equal(initialP1?.shield, 26);
+
+    const fbEvents = collectEvents(firearmBarrierResult.timeline);
+    assert.ok(
+      fbEvents.some(
+        (e) =>
+          e.type === "STATUS_APPLY" &&
+          e.targetId === "attacker" &&
+          e.status === "OVERHEAT",
+      ),
+      "gene-c-firearm/gene-r-barrier가 OVERHEAT를 부여해야 함",
+    );
+    assert.ok(
+      fbEvents.some(
+        (e) =>
+          e.type === "REACTIVE_PROC" &&
+          e.actorId === "p1" &&
+          e.trigger === "SHIELD_BREAK",
+      ),
+      "gene-r-barrier가 SHIELD_BREAK 반응을 발동해야 함",
+    );
+    assert.ok(
+      fbEvents.some(
+        (e) =>
+          e.type === "REACTIVE_PROC" &&
+          e.actorId === "p1" &&
+          e.trigger === "ON_HIT_TAKEN",
+      ),
+      "gene-c-shield가 피격 3회마다 ON_HIT_TAKEN 반응을 발동해야 함",
+    );
+
+    const summonDeathResult = simulateBattle(
+      [
+        makeCombatant({
+          id: "tech-user",
+          teamId: "TeamA",
+          weight: 35,
+          maxWeight: 50,
+          stamina: 50,
+          maxStamina: 100,
+          staminaRegen: 0,
+          geneIds: ["gene-r-pack", "gene-c-tech"],
+          weapons: [
+            makeWeapon({
+              id: "fragile-drone-bay",
+              damage: 0,
+              cooldownTicks: 15,
+              initialCooldownTicks: 0,
+              tags: ["TECH"],
+              effect: {
+                type: "SUMMON",
+                tags: ["TECH"],
+                summon: {
+                  id: "fragile-drone",
+                  name: "경량 드론",
+                  hp: 5,
+                  damage: 1,
+                  cooldownTicks: 20,
+                  tags: ["TECH"],
+                  aggroWeight: 10,
+                },
+              },
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "hunter",
+          teamId: "TeamB",
+          hp: 300,
+          maxHp: 300,
+          weapons: [
+            makeWeapon({
+              id: "smasher",
+              damage: 20,
+              cooldownTicks: 2,
+              tags: ["MELEE"],
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.99, maxTicks: 10 },
+    );
+    const initialTech = summonDeathResult.initialState.players.find(
+      (p) => p.id === "tech-user",
+    );
+    // weightRatio = 35/50 = 0.7 >= 0.6 -> gene-r-pack startingShield +10
+    assert.equal(initialTech?.shield, 10);
+
+    const sdEvents = collectEvents(summonDeathResult.timeline);
+    assert.ok(
+      sdEvents.some(
+        (e) =>
+          e.type === "REACTIVE_PROC" &&
+          e.actorId === "tech-user" &&
+          e.trigger === "SUMMON_DEATH",
+      ),
+      "소환수 파괴 시 gene-r-pack/gene-c-tech가 SUMMON_DEATH 반응을 발동해야 함",
+    );
+    assert.ok(
+      sdEvents.some(
+        (e) =>
+          e.type === "SYNERGY" &&
+          e.actorId === "tech-user" &&
+          e.targetSlotIndices.includes(0),
+      ),
+      "소환수 파괴 시 TECH 슬롯 가속 SYNERGY가 발행되어야 함",
+    );
+  });
+
+  it("gene-r-vital과 gene-c-regen 등 상태이상 반응형 공통 유전자 동시 장착 시 무한 연쇄 없이 정상 종료되고 6슬롯 계약을 유지한다", () => {
+    const reactiveCommonLoadout = [
+      "gene-r-vital",
+      "gene-r-barrier",
+      "gene-c-regen",
+      "gene-c-crit",
+      "gene-c-blade",
+      "gene-c-firearm",
+      "gene-c-shield",
+      "gene-c-stamina",
+    ];
+    const result = simulateBattle(
+      [
+        makeCombatant({
+          id: "a",
+          teamId: "TeamA",
+          hp: 200,
+          maxHp: 200,
+          geneIds: reactiveCommonLoadout,
+          weapons: [
+            makeWeapon({
+              id: "blade-a",
+              damage: 10,
+              cooldownTicks: 4,
+              tags: ["MELEE", "BLADE"],
+              effect: {
+                tags: ["MELEE", "BLADE"],
+                applyStatus: { status: "CORROSION", stacks: 1 },
+              },
+            }),
+            makeWeapon({
+              id: "gun-a",
+              damage: 10,
+              cooldownTicks: 5,
+              tags: ["RANGED", "FIREARM"],
+            }),
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        makeCombatant({
+          id: "b",
+          teamId: "TeamB",
+          hp: 200,
+          maxHp: 200,
+          geneIds: reactiveCommonLoadout,
+          weapons: [
+            makeWeapon({
+              id: "blade-b",
+              damage: 10,
+              cooldownTicks: 4,
+              tags: ["MELEE", "BLADE"],
+              effect: {
+                tags: ["MELEE", "BLADE"],
+                applyStatus: { status: "CORROSION", stacks: 1 },
+              },
+            }),
+            makeWeapon({
+              id: "gun-b",
+              damage: 10,
+              cooldownTicks: 5,
+              tags: ["RANGED", "FIREARM"],
+            }),
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: () => 0.0, maxTicks: 120 },
+    );
+
+    assert.notEqual(result.result.reason, "MAX_TICKS");
+    for (const p of result.initialState.players) {
+      assert.equal(p.weapons.length, 6);
+    }
+    const events = collectEvents(result.timeline);
+    assert.ok(events.some((e) => e.type === "STATUS_APPLY"));
+    assert.ok(events.some((e) => e.type === "DETONATE"));
+    assert.ok(events.some((e) => e.type === "REACTIVE_PROC"));
+  });
+});
