@@ -39,13 +39,14 @@
      - `pnpm format`: 저장소 루트에서 Prettier 쓰기 모드로 포맷을 일괄 정리합니다(로컬 훅을 거치지 않았거나 CI `Format Check`가 실패한 경우 실행해 스타일을 맞춥니다).
      - `pnpm --filter game lint:css`: `apps/game/stylelint.config.cjs` 기준으로 `apps/game/src/**/*.css`에 대해 `stylelint`를 실행합니다(`pnpm --filter game lint`에 포함됨).
      - **자동 프리커밋 훅 (`.husky/pre-commit`)**: 커밋 시 `pnpm exec lint-staged`가 자동 실행되어 스테이징된 `*.{ts,tsx,md}` 파일에 Prettier, 스테이징된 워크스페이스 소스 파일에 ESLint(`--max-warnings 0`), 스테이징된 `apps/game/**/*.css` 파일에 Stylelint(`--max-warnings 0`)를 적용하며 오류 시 커밋을 차단합니다. (`pnpm install` 시 `prepare` 스크립트가 Husky 훅을 자동 초기화합니다.)
-   - **GitHub Actions CI (`.github/workflows/ci.yml`)**: `dev` 및 `main` 대상 `pull_request`와 `push`에서 아래 6개 병렬 잡이 자동 실행되며, `apps/server` 통합 테스트 경계(로컬 `webgame_test_*` DB 전용)를 포함한 전체 워크스페이스 최종 검증을 담당합니다.
+   - **GitHub Actions CI (`.github/workflows/ci.yml`)**: `dev` 및 `main` 대상 `pull_request`·`push`와 재사용 호출(`workflow_call`)에서 아래 6개 병렬 잡이 자동 실행되며, `apps/server` 통합 테스트 경계(로컬 `webgame_test_*` DB 전용)를 포함한 전체 워크스페이스 최종 검증을 담당합니다.
      - `Format Check` (`format-check`) → `pnpm format:check`
      - `Check Types` (`check-types`) → `pnpm check-types`
      - `Lint` (`lint`) → `pnpm lint`
      - `Test` (`test`) → `pnpm test`
      - `Build` (`build`) → `pnpm build`
      - `Integration Test` (`integration-test`) → `postgres:16-alpine`(`127.0.0.1:5432/webgame_test_ci`) 기동 후 `pnpm --filter server db:push --force` → `pnpm --filter server test:integration`
+   - **GitHub Actions 배포 (`.github/workflows/deploy.yml`)**: 태그(`v*`, `preview-*`) 푸시와 수동(`workflow_dispatch`) 배포 시 `verify` 잡이 `.github/workflows/ci.yml`을 `workflow_call`로 선행 실행해 6개 검증 잡을 모두 통과한 경우에만 배포를 진행합니다. `deploy-server`·`deploy-game`은 GitHub Environments(`production`/`preview`) 보호 아래 루트 `package.json`·`pnpm-lock.yaml`에 고정된 `pnpm exec vercel`로 사전 빌드 및 배포를 수행합니다.
 3. **커밋 단위**: 서로 다른 작업을 거대한 단일 커밋으로 묶지 말고 논리적 단위로 잘게 나눕니다.
 4. **커밋 메시지**: Conventional Commits(`type(scope): 요약`), **요약과 본문은 한국어**로 작성합니다.
 
