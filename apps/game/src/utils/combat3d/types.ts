@@ -34,12 +34,6 @@ export interface CombatUnitVisualAdapter {
 
 export type CombatForegroundSignalType = "LUNGE" | "HIT" | "DEATH";
 
-export interface CombatForegroundSignal {
-  type: CombatForegroundSignalType;
-  intensity?: number;
-  timestamp: number;
-}
-
 export type TacticalPulseKind =
   | "DETONATE"
   | "INTERRUPT"

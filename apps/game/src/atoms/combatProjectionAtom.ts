@@ -46,16 +46,6 @@ export const combatUnitsByIdAtom = selectAtom(
   (state) => state.unitsById,
 );
 
-export const combatDeadUnitIdsAtom = selectAtom(
-  combatProjectionAtom,
-  (state) => state.deadUnitIds,
-);
-
-export const combatSummonedUnitsAtom = selectAtom(
-  combatProjectionAtom,
-  (state) => state.summonedUnits,
-);
-
 export const combatRecentCombatantIdsAtom = selectAtom(
   combatProjectionAtom,
   (state) => state.recentCombatantIds,

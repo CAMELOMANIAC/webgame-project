@@ -12,7 +12,6 @@ export const RETREAT_STATUS = {
 } as const;
 
 export type RetreatStatusKey = keyof typeof RETREAT_STATUS;
-export type RetreatStatus = (typeof RETREAT_STATUS)[RetreatStatusKey];
 export type RetreatClosedState = "CONTINUED" | "EXPIRED";
 
 export interface RetreatButtonProps {
@@ -151,6 +150,3 @@ export const RetreatButton = ({
     </div>
   );
 };
-
-export default RetreatButton;
-export { RetreatButton as RetreadButton };

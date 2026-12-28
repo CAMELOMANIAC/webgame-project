@@ -11,10 +11,7 @@ import {
   selectedCharacterId,
 } from "../services/characters";
 import { InventoryError } from "../services/inventory";
-import {
-  extractRaidExploration,
-  resolveLegacyDiscoveredBuildingIds,
-} from "../services/raid";
+import { resolveRaidExplorationView } from "../services/raid";
 import { sendApiError } from "./errorResponse";
 
 function applyBaseRecoveryToCharacter<
@@ -61,7 +58,9 @@ function formatCharacterResponse<
       entryNodeId: number;
       currentNodeId: number;
       currentBuildingId?: number | null;
-      encounterTravel?: Parameters<typeof extractRaidExploration>[0];
+      encounterTravel?: Parameters<
+        typeof resolveRaidExplorationView
+      >[0]["encounterTravel"];
       [key: string]: unknown;
     } | null;
   },
@@ -71,34 +70,14 @@ function formatCharacterResponse<
   const formattedRaid = activeRaid
     ? (() => {
         const { encounterTravel, ...raidRest } = activeRaid;
-        const extracted = extractRaidExploration(encounterTravel);
-        let exploration = extracted;
-        if (
-          activeRaid.status === "ACTIVE" &&
-          (encounterTravel?.discoveredBuildingIds === undefined ||
-            encounterTravel?.scannedNodeIds === undefined)
-        ) {
-          const legacyDiscovered =
-            resolveLegacyDiscoveredBuildingIds(activeRaid);
-          const legacyScannedNodes = encounterTravel?.scannedNodeIds ?? [
-            activeRaid.currentNodeId,
-          ];
-          exploration = {
-            lootedBuildingIds: extracted?.lootedBuildingIds ?? [],
-            usedCraftBuildingIds: extracted?.usedCraftBuildingIds ?? [],
-            buildingEvents: extracted?.buildingEvents ?? {},
-            ...(extracted?.completedEventIds
-              ? { completedEventIds: extracted.completedEventIds }
-              : {}),
-            ...(extracted?.pendingLoot
-              ? { pendingLoot: extracted.pendingLoot }
-              : {}),
-            ...(legacyDiscovered.length > 0
-              ? { discoveredBuildingIds: legacyDiscovered }
-              : {}),
-            scannedNodeIds: legacyScannedNodes,
-          };
-        }
+        const exploration = resolveRaidExplorationView({
+          id: activeRaid.id,
+          status: activeRaid.status,
+          entryNodeId: activeRaid.entryNodeId,
+          currentNodeId: activeRaid.currentNodeId,
+          currentBuildingId: activeRaid.currentBuildingId,
+          encounterTravel,
+        });
         return {
           ...raidRest,
           ...(exploration ? { exploration } : {}),

@@ -35,12 +35,6 @@ export function isActiveStatus(status: JournalMissionItem["status"]) {
   return status !== "COMPLETE" && status !== "LOCKED";
 }
 
-export function statusTone(status: JournalMissionItem["status"]) {
-  if (status === "RECOVERED") return "negative" as const;
-  if (status === "COMPLETE" || status === "LOCKED") return "neutral" as const;
-  return "positive" as const;
-}
-
 /**
  * 서버 응답에 issuerContactId가 누락되거나 contacts와 어긋나더라도
  * 항상 안정적인 비어있지 않은 담당자 키를 반환한다.
