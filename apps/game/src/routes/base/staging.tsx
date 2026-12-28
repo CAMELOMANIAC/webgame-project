@@ -7,6 +7,7 @@ import {
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   calculateEntryDelayMinutes,
+  calculateLiveBaseRecovery,
   calculateLoadoutTotalValue,
   CENTRAL_EXTRACTION_NODE_ID,
   formatRaidTime,
@@ -31,7 +32,10 @@ import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import CharacterCollection from "@/components/lobby/CharacterCollection";
 import { LoadoutEditor } from "@/components/lobby/LoadoutEditor";
 import { page } from "@/styles/theme.css";
-import { useBaseRecovery } from "@/utils/hooks/useBaseRecovery";
+import {
+  type RecoverableCharacter,
+  useBaseRecovery,
+} from "@/utils/hooks/useBaseRecovery";
 import {
   characterKey,
   useCharacterCollectionActions,
@@ -79,6 +83,67 @@ function entryMapPosition(point: { x: number; y: number }) {
 interface StagingLoadoutDraft {
   characterData: CharacterData;
   stash: StashItemResponse[];
+}
+
+interface StagingStep1CtaProps {
+  character: RecoverableCharacter | undefined;
+  effectiveSelectedId: string | null;
+  isStep1Pending: boolean;
+  isRosterPending: boolean;
+  onProceed: () => void;
+}
+
+function StagingStep1Cta({
+  character,
+  effectiveSelectedId,
+  isStep1Pending,
+  isRosterPending,
+  onProceed,
+}: StagingStep1CtaProps) {
+  const initialRecovery = character
+    ? calculateLiveBaseRecovery({
+        hp: character.hp,
+        maxHp: character.maxHp,
+        fatigue: character.fatigue,
+        maxFatigue: character.maxFatigue,
+        isRaiding: character.isRaiding,
+        returnedAt: character.returnedAt,
+        serverTime: character.serverTime,
+        elapsedSinceResponseMs: 0,
+      })
+    : null;
+  const needsRecoveryTick = Boolean(
+    initialRecovery && initialRecovery.hp <= 0 && initialRecovery.isRecovering,
+  );
+  const liveRecovery = useBaseRecovery(needsRecoveryTick ? character : null);
+  const currentHp = needsRecoveryTick
+    ? liveRecovery.hp
+    : (initialRecovery?.hp ?? 0);
+
+  const canProceedStep1 = Boolean(effectiveSelectedId && currentHp > 0);
+  const step1CtaLabel = isStep1Pending
+    ? "선택 반영 중…"
+    : canProceedStep1
+      ? "장비 선택 →"
+      : !effectiveSelectedId
+        ? isRosterPending
+          ? "생존자 불러오는 중…"
+          : "생존자를 선택하세요"
+        : "체력 회복 필요 · 다른 생존자 선택";
+
+  return (
+    <button
+      type="button"
+      disabled={!canProceedStep1 || isStep1Pending}
+      className={styles.floatingCtaButton}
+      onClick={() => {
+        if (!canProceedStep1 || isStep1Pending) return;
+        onProceed();
+      }}
+    >
+      {step1CtaLabel}
+    </button>
+  );
 }
 
 export const Route = createFileRoute("/base/staging")({
@@ -219,17 +284,6 @@ function ExpeditionStagingScreen() {
   const selectedRosterCharacter = rosterQuery.data?.characters.find(
     (entry) => entry.id === effectiveSelectedId,
   );
-  const recovery = useBaseRecovery(character ?? selectedRosterCharacter);
-  const canProceedStep1 = Boolean(effectiveSelectedId && recovery.hp > 0);
-  const step1CtaLabel = isStep1Pending
-    ? "선택 반영 중…"
-    : canProceedStep1
-      ? "장비 선택 →"
-      : !effectiveSelectedId
-        ? rosterQuery.isPending
-          ? "생존자 불러오는 중…"
-          : "생존자를 선택하세요"
-        : "체력 회복 필요 · 다른 생존자 선택";
 
   const handleBack = () => {
     if (startRaid.isPending || isStep1Pending || isMutatingInventory) return;
@@ -244,13 +298,7 @@ function ExpeditionStagingScreen() {
   };
 
   const handleProceedToStep2 = async () => {
-    if (
-      !selectedUserId ||
-      !effectiveSelectedId ||
-      !canProceedStep1 ||
-      isStep1Pending
-    )
-      return;
+    if (!selectedUserId || !effectiveSelectedId || isStep1Pending) return;
     setStep1Error(null);
     select.reset();
     setIsPreparingStep2(true);
@@ -565,14 +613,13 @@ function ExpeditionStagingScreen() {
                 mass: 0.8,
               }}
             >
-              <button
-                type="button"
-                disabled={!canProceedStep1 || isStep1Pending}
-                className={styles.floatingCtaButton}
-                onClick={() => void handleProceedToStep2()}
-              >
-                {step1CtaLabel}
-              </button>
+              <StagingStep1Cta
+                character={character ?? selectedRosterCharacter}
+                effectiveSelectedId={effectiveSelectedId}
+                isStep1Pending={isStep1Pending}
+                isRosterPending={rosterQuery.isPending}
+                onProceed={() => void handleProceedToStep2()}
+              />
             </motion.div>
           )}
           {step === 2 && canDeploy && character && (
