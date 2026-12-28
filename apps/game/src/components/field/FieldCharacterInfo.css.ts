@@ -120,6 +120,8 @@ export const labelRow = style({
   flexDirection: "row",
   justifyContent: "space-between",
   alignItems: "center",
+  gap: "4px",
+  minWidth: 0,
 });
 
 export const metricLabel = style({
@@ -127,6 +129,7 @@ export const metricLabel = style({
   fontSize: "11px",
   fontWeight: 500,
   color: vars.text.muted,
+  whiteSpace: "nowrap",
 });
 
 export const metricValueGroup = style({
@@ -134,6 +137,7 @@ export const metricValueGroup = style({
   flexDirection: "row",
   alignItems: "center",
   gap: "6px",
+  minWidth: 0,
 });
 
 export const shieldValue = style({
@@ -142,6 +146,7 @@ export const shieldValue = style({
   fontWeight: 600,
   color: vars.color.positive,
   fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
 });
 
 export const metricValue = recipe({
@@ -150,6 +155,7 @@ export const metricValue = recipe({
     fontSize: "12px",
     fontWeight: 600,
     fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
   },
   variants: {
     critical: {

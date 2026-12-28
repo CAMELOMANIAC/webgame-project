@@ -103,10 +103,16 @@ export function registerCharacterRoutes(app: FastifyInstance, db: Database) {
         with: { variant: { with: { definition: true } } },
         orderBy: [asc(characters.createdAt), asc(characters.id)],
       });
+      const actorUser = request.actorContext?.user;
+      const knownSelectedCharacterId =
+        actorUser?.id === request.params.userId
+          ? actorUser.selectedCharacterId
+          : undefined;
       return {
         selectedCharacterId: await selectedCharacterId(
           db,
           request.params.userId,
+          knownSelectedCharacterId,
         ),
         characters: rows.map((row) => applyBaseRecoveryToCharacter(row, now)),
       };
@@ -115,7 +121,16 @@ export function registerCharacterRoutes(app: FastifyInstance, db: Database) {
   app.get<{ Params: { userId: string } }>(
     "/user/:userId/character",
     async (request, reply) => {
-      const id = await selectedCharacterId(db, request.params.userId);
+      const actorUser = request.actorContext?.user;
+      const knownSelectedCharacterId =
+        actorUser?.id === request.params.userId
+          ? actorUser.selectedCharacterId
+          : undefined;
+      const id = await selectedCharacterId(
+        db,
+        request.params.userId,
+        knownSelectedCharacterId,
+      );
       const character = id
         ? await db.query.characters.findFirst({
             where: and(

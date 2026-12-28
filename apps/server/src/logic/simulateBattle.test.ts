@@ -16,6 +16,8 @@ import {
 } from "@webgame/types";
 import {
   MAX_ACTIVE_SUMMONS_PER_SUMMONER,
+  MAX_HASTE_OVERFLOW_CRIT_BONUS,
+  MAX_HASTE_OVERFLOW_DAMAGE_BONUS,
   MAX_TOTAL_COMBATANTS,
   MAX_TOTAL_SUMMONS_PER_BATTLE,
   simulateBattle,
@@ -2657,13 +2659,13 @@ test("동일 스펙 미러전 5개 로드아웃(T0~T5)은 결정론적 전투에
 
 test("기본·제식 장비 4종과 방호 재료 3종의 formatSynergySummary가 새 전투 메커니즘을 표시한다", () => {
   const expected: ReadonlyArray<readonly [string, string]> = [
-    ["wpn_primary", "SHD +2 · NEXT +3DMG · 3HIT"],
+    ["wpn_primary", "보호막 +2 · NEXT +3 피해 · 3HIT"],
     ["wpn_dagger", "NEXT -1t · 3HIT"],
-    ["hanlim-relief-carbine", "NEXT +15%CRIT · 2HIT"],
-    ["hanlim-control-baton", "SHD +4 · 보호막파괴→자신 -1t/+6ENG"],
-    ["mat-tape", "SHD +6 · NEXT +3SHD"],
-    ["mat-ceramic", "SHD +9 · [ARMOR]×(+2SHD)"],
-    ["mat-titanium", "SHD +8 · 보호막파괴→+5ENG"],
+    ["hanlim-relief-carbine", "NEXT +15% 치명타 · 2HIT"],
+    ["hanlim-control-baton", "보호막 +4 · 보호막파괴→자신 -1t/+6 스태미나"],
+    ["mat-tape", "보호막 +6 · NEXT +3 보호막"],
+    ["mat-ceramic", "보호막 +9 · [ARMOR]×(+2 보호막)"],
+    ["mat-titanium", "보호막 +8 · 보호막파괴→+5 스태미나"],
   ];
 
   for (const [itemId, summary] of expected) {
@@ -3804,15 +3806,15 @@ test("eq-med-t2a는 보호막 파괴 시 SHIELD_BREAK 반응 자가 가속·보�
   );
   assert.ok(shieldEvents.some((e) => e.type === "SHIELD" && e.amount === 3));
 
-  // ALL_OTHER 시너지로 다른 슬롯에 피해(+6)·치명타(+15%)·가속(2틱)을 부여한다
+  // ALL_OTHER 시너지로 다른 슬롯에 피해(+4)·치명타(+10%)·가속(1틱)을 부여한다
   const synergyEvent = events.find(
     (e) => e.type === "SYNERGY" && e.actorId === "p" && e.sourceSlotIndex === 0,
   );
   assert.ok(synergyEvent && synergyEvent.type === "SYNERGY");
   assert.deepEqual(synergyEvent.targetSlotIndices, [1]);
-  assert.equal(synergyEvent.hasteTicks, 2);
-  assert.equal(synergyEvent.damageBonus, 6);
-  assert.equal(synergyEvent.critChanceBonus, 0.15);
+  assert.equal(synergyEvent.hasteTicks, 1);
+  assert.equal(synergyEvent.damageBonus, 4);
+  assert.equal(synergyEvent.critChanceBonus, 0.1);
 });
 
 test("과부하 피해는 40틱부터 5틱마다 각 유닛의 maxHp 비례(12%/24%/36%/48%)로 차감된다", () => {
@@ -4231,48 +4233,48 @@ test("formatSynergySummary가 PR #50 6종 프리미티브와 신규 FoodBuffEffe
   const culT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-cul-t2a")!.effect,
   );
-  assert.ok(culT2aSummary?.includes("2HIT→×1.25DMG"));
+  assert.ok(culT2aSummary?.includes("2HIT→×1.25 피해"));
 
   const culT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-cul-t2b")!.effect,
   );
-  assert.ok(culT2bSummary?.includes("2HIT→+6DMG"));
+  assert.ok(culT2bSummary?.includes("2HIT→+6 피해"));
 
   const logT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-log-t2b")!.effect,
   );
-  assert.ok(logT2bSummary?.includes("처형 HP≤60% 잃은HP 40%(최대 +14)"));
+  assert.ok(logT2bSummary?.includes("처형 체력≤60% 잃은체력 40%(최대 +14)"));
 
   const pubT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-pub-t2b")!.effect,
   );
-  assert.ok(pubT2bSummary?.includes("보호막 비례 25%DMG(최대 +10)"));
+  assert.ok(pubT2bSummary?.includes("보호막 비례 25% 피해(최대 +10)"));
 
   const infT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-inf-t2a")!.effect,
   );
-  assert.ok(infT2aSummary?.includes("누적 +2DMG(최대 5회, 상한 +10)"));
+  assert.ok(infT2aSummary?.includes("누적 +2 피해(최대 5회, 상한 +10)"));
 
   const comT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-com-t2a")!.effect,
   );
-  assert.ok(comT2aSummary?.includes("자신치명타→자신 -1t/+4ENG"));
+  assert.ok(comT2aSummary?.includes("자신치명타→자신 -1t/+4 스태미나"));
 
   const plateSummary = formatSynergySummary(
     getCatalogItemById("eq-reactive-plate")!.effect,
   );
-  assert.ok(plateSummary?.includes("피격시 2회→10DMG/+8ENG"));
-  assert.ok(plateSummary?.includes("보호막 비례 45%DMG(최대 +20)"));
+  assert.ok(plateSummary?.includes("피격시 2회→10 피해/+8 스태미나"));
+  assert.ok(plateSummary?.includes("보호막 비례 45% 피해(최대 +20)"));
 
   const rationSummary = formatSynergySummary(
     getCatalogItemById("food-combat-ration")!.effect,
   );
-  assert.ok(rationSummary?.includes("시작SHD +10"));
+  assert.ok(rationSummary?.includes("시작 보호막 +10"));
 
   const summonFoodSummary = formatSynergySummary(
     getCatalogItemById("food-summon-ration")!.effect,
   );
-  assert.ok(summonFoodSummary?.includes("소환DMG +2"));
+  assert.ok(summonFoodSummary?.includes("소환 피해 +2"));
 
   const statusFoodSummary = formatSynergySummary(
     getCatalogItemById("food-catalyst-tonic")!.effect,
@@ -4552,13 +4554,13 @@ test("capturePlayers()가 물리 6슬롯과 유전자 가상 슬롯(virtualWeapo
 test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonus, executeScaling, shieldDamageRatio, rampPerTrigger 6종을 모두 표시한다", () => {
   const sniper = getCatalogItemById("wpn_sniper");
   assert.ok(sniper);
-  assert.equal(formatSynergySummary(sniper.effect), "관통 100% · CRIT +35%");
+  assert.equal(formatSynergySummary(sniper.effect), "관통 50% · 치명타 +20%");
 
   const giantSlayer = getCatalogItemById("wpn_giant_slayer");
   assert.ok(giantSlayer);
   assert.equal(
     formatSynergySummary(giantSlayer.effect),
-    "관통 50% · CRIT +20%",
+    "관통 50% · 치명타 +20%",
   );
 
   assert.equal(
@@ -4571,7 +4573,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
         detonate: { damagePerStack: 4 },
       },
     }),
-    "3HIT→×1.5DMG/+8DMG/부식 +2/기폭 ×4",
+    "3HIT→×1.5 피해/+8 피해/부식 +2/기폭 ×4",
   );
 
   assert.equal(
@@ -4582,7 +4584,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
         maxBonusDamage: 30,
       },
     }),
-    "처형 HP≤50% 잃은HP 40%(최대 +30)",
+    "처형 체력≤50% 잃은체력 40%(최대 +30)",
   );
 
   assert.equal(
@@ -4590,7 +4592,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
       shieldDamageRatio: 0.75,
       shieldDamageMaxBonus: 25,
     }),
-    "보호막 비례 75%DMG(최대 +25)",
+    "보호막 비례 75% 피해(최대 +25)",
   );
 
   assert.equal(
@@ -4602,7 +4604,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
         maxBonus: 15,
       },
     }),
-    "누적 +3DMG/+2SHD(최대 5회, 상한 +15)",
+    "누적 +3 피해/+2 보호막(최대 5회, 상한 +15)",
   );
 });
 
@@ -4858,6 +4860,204 @@ test("이미 발동한 무기에 쿨다운 0을 초과하는 가속(hasteTicks)�
     .map((ev) => (ev.type === "DAMAGE" ? ev.amount : 0));
 
   assert.deepEqual(fastGunDamages, [10, 14]);
+});
+
+test("여러 틱에 걸쳐 가속 초과가 누적되어도 무기당 피해(+6)와 치명타(+0.24) 보너스 총합 상한을 넘지 않고 발동 후 0으로 초기화된다", () => {
+  const runScenario = (randomValue: number, maxTicks: number) =>
+    simulateBattle(
+      [
+        player("p", "A", {
+          hp: 200,
+          maxHp: 200,
+          stamina: 100,
+          maxStamina: 100,
+          staminaRegen: 20,
+          weapons: [
+            weapon({
+              id: "main-gun",
+              damage: 10,
+              staminaCost: 0,
+              cooldownTicks: 1,
+              tags: ["RANGED", "FIREARM"],
+            }),
+            weapon({
+              id: "haste-buffer-1",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+              },
+            }),
+            weapon({
+              id: "haste-buffer-2",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+              },
+            }),
+            weapon({
+              id: "haste-buffer-3",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+              },
+            }),
+            null,
+            null,
+          ],
+        }),
+        player("dummy", "B", {
+          hp: 500,
+          maxHp: 500,
+        }),
+      ],
+      { random: () => randomValue, maxTicks },
+    );
+
+  const extractDamageEvents = (log: ReturnType<typeof simulateBattle>) =>
+    log.timeline
+      .flatMap((entry) => entry.events)
+      .filter(
+        (ev): ev is Extract<BattleEvent, { type: "DAMAGE" }> =>
+          ev.type === "DAMAGE" && ev.targetId === "dummy",
+      );
+
+  // Tick 1: main-gun fires (10). Ticks 2-4: 3 buffers apply 2 overflow ticks each (total 6 overflow ticks),
+  // capped at +MAX_HASTE_OVERFLOW_DAMAGE_BONUS (+6) and +MAX_HASTE_OVERFLOW_CRIT_BONUS (+0.24).
+  // Tick 5: main-gun fires with 10 + 6 = 16 damage and resets haste bonuses to 0.
+  // Tick 6: main-gun fires again with base 10 damage (no leftover haste bonus).
+  const nonCritHits = extractDamageEvents(runScenario(0.9, 6));
+  assert.deepEqual(
+    nonCritHits.map((ev) => ev.amount),
+    [10, 10 + MAX_HASTE_OVERFLOW_DAMAGE_BONUS, 10],
+  );
+
+  // Base crit 0.1 + capped haste overflow crit 0.24 = 0.34.
+  // Roll 0.33 crits only on the boosted 2nd hit, not on the 1st or post-reset 3rd hit.
+  const justBelowCapCritHits = extractDamageEvents(runScenario(0.33, 6));
+  assert.deepEqual(
+    justBelowCapCritHits.map((ev) => Boolean(ev.isCritical)),
+    [false, true, false],
+  );
+
+  // Roll 0.35 must NOT crit because cumulative haste overflow crit is capped at 0.24 (total 0.34).
+  const justAboveCapCritHits = extractDamageEvents(runScenario(0.35, 5));
+  assert.deepEqual(
+    justAboveCapCritHits.map((ev) => Boolean(ev.isCritical)),
+    [false, false],
+  );
+  assert.equal(MAX_HASTE_OVERFLOW_CRIT_BONUS, 0.24);
+});
+
+test("가속 초과 상한이 적용되어도 일반 SYNERGY 피해·치명타 보너스는 잘리지 않고 독립적으로 합산된다", () => {
+  const runScenario = (randomValue: number) =>
+    simulateBattle(
+      [
+        player("p", "A", {
+          hp: 200,
+          maxHp: 200,
+          stamina: 100,
+          maxStamina: 100,
+          staminaRegen: 20,
+          weapons: [
+            weapon({
+              id: "main-gun",
+              damage: 10,
+              staminaCost: 0,
+              cooldownTicks: 1,
+              tags: ["RANGED", "FIREARM"],
+            }),
+            weapon({
+              id: "haste-buffer-1",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+              },
+            }),
+            weapon({
+              id: "haste-buffer-2",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+              },
+            }),
+            weapon({
+              id: "synergy-buffer",
+              damage: 0,
+              staminaCost: 0,
+              cooldownTicks: 10,
+              tags: ["RANGED", "FIREARM"],
+              effect: {
+                type: "SYNERGY",
+                target: "ALL_RANGED",
+                hasteTicks: 2,
+                damageBonus: 5,
+                critChanceBonus: 0.2,
+              },
+            }),
+            null,
+            null,
+          ],
+        }),
+        player("dummy", "B", {
+          hp: 500,
+          maxHp: 500,
+        }),
+      ],
+      { random: () => randomValue, maxTicks: 5 },
+    );
+
+  const extractDamageEvents = (log: ReturnType<typeof simulateBattle>) =>
+    log.timeline
+      .flatMap((entry) => entry.events)
+      .filter(
+        (ev): ev is Extract<BattleEvent, { type: "DAMAGE" }> =>
+          ev.type === "DAMAGE" && ev.targetId === "dummy",
+      );
+
+  // Tick 5: base 10 + capped haste overflow 6 + SYNERGY damageBonus 5 = 21.
+  const nonCritHits = extractDamageEvents(runScenario(0.9));
+  assert.deepEqual(
+    nonCritHits.map((ev) => ev.amount),
+    [10, 10 + MAX_HASTE_OVERFLOW_DAMAGE_BONUS + 5],
+  );
+
+  // Total critChance = base 0.1 + capped haste overflow 0.24 + SYNERGY critChanceBonus 0.2 = 0.54.
+  const belowCombinedCrit = extractDamageEvents(runScenario(0.53));
+  assert.deepEqual(
+    belowCombinedCrit.map((ev) => Boolean(ev.isCritical)),
+    [false, true],
+  );
+
+  const aboveCombinedCrit = extractDamageEvents(runScenario(0.55));
+  assert.deepEqual(
+    aboveCombinedCrit.map((ev) => Boolean(ev.isCritical)),
+    [false, false],
+  );
 });
 
 test("대규모 소환수·반응형·상태이상 고정 시드 전투가 최적화 기준선 BattleLog 스냅샷과 완전히 일치한다", () => {

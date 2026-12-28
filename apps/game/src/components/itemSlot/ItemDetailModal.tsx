@@ -20,6 +20,7 @@ import {
   resolveItemCraftTargets,
   resolveItemRecipe,
 } from "@/utils/resolveItemRecipe";
+import { STAT_LABELS } from "@/utils/uiCopy";
 import { useDeferredItemSource } from "@/utils/useDeferredItemSource";
 
 import * as styles from "./ItemDetailModal.css";
@@ -370,19 +371,25 @@ export default function ItemDetailModal({
                 {showCombatStats ? (
                   <div className={styles.statsGrid}>
                     <div className={styles.statCell}>
-                      <span className={styles.statLabel}>DMG</span>
+                      <span className={styles.statLabel}>
+                        {STAT_LABELS.damage}
+                      </span>
                       <span className={styles.statValue()}>
                         {mergedWeapon.damage}
                       </span>
                     </div>
                     <div className={styles.statCell}>
-                      <span className={styles.statLabel}>CD</span>
+                      <span className={styles.statLabel}>
+                        {STAT_LABELS.cooldown}
+                      </span>
                       <span className={styles.statValue()}>
                         {mergedWeapon.cooldownTicks}s
                       </span>
                     </div>
                     <div className={styles.statCell}>
-                      <span className={styles.statLabel}>CAST</span>
+                      <span className={styles.statLabel}>
+                        {STAT_LABELS.cast}
+                      </span>
                       <span
                         className={styles.statValue({
                           tone:
@@ -397,13 +404,17 @@ export default function ItemDetailModal({
                       </span>
                     </div>
                     <div className={styles.statCell}>
-                      <span className={styles.statLabel}>STM</span>
+                      <span className={styles.statLabel}>
+                        {STAT_LABELS.stamina}
+                      </span>
                       <span className={styles.statValue()}>
                         {mergedWeapon.staminaCost}
                       </span>
                     </div>
                     <div className={styles.statCell}>
-                      <span className={styles.statLabel}>WGT</span>
+                      <span className={styles.statLabel}>
+                        {STAT_LABELS.weight}
+                      </span>
                       <span
                         className={styles.statValue({
                           tone: activeItem.overweight ? "negative" : "default",
@@ -413,7 +424,9 @@ export default function ItemDetailModal({
                       </span>
                     </div>
                     <div className={styles.statCell}>
-                      <span className={styles.statLabel}>VAL</span>
+                      <span className={styles.statLabel}>
+                        {STAT_LABELS.value}
+                      </span>
                       <span className={styles.statValue()}>
                         {mergedWeapon.value}
                       </span>
@@ -422,11 +435,15 @@ export default function ItemDetailModal({
                 ) : (
                   <div className={styles.statsGrid}>
                     <div className={styles.statCell}>
-                      <span className={styles.statLabel}>QTY</span>
+                      <span className={styles.statLabel}>
+                        {STAT_LABELS.quantity}
+                      </span>
                       <span className={styles.statValue()}>{quantity}</span>
                     </div>
                     <div className={styles.statCell}>
-                      <span className={styles.statLabel}>WGT</span>
+                      <span className={styles.statLabel}>
+                        {STAT_LABELS.weight}
+                      </span>
                       <span
                         className={styles.statValue({
                           tone: activeItem.overweight ? "negative" : "default",
@@ -436,7 +453,9 @@ export default function ItemDetailModal({
                       </span>
                     </div>
                     <div className={styles.statCell}>
-                      <span className={styles.statLabel}>VAL</span>
+                      <span className={styles.statLabel}>
+                        {STAT_LABELS.value}
+                      </span>
                       <span className={styles.statValue()}>
                         {mergedWeapon.value}
                       </span>
