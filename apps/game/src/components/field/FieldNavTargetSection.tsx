@@ -53,7 +53,6 @@ import {
   isCombatAtom,
   isNavigatingAtom,
   isRecommendDestinationsOpenAtom,
-  navigationProgressAtom,
   navigationStartTimeAtom,
   navListModeAtom,
   pendingBuildingCombatAtom,
@@ -67,12 +66,16 @@ import {
   targetBuildingIdAtom,
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
-import { RollingText } from "@/components/common/RollingValue";
+import { NavigationTelemetryTimeCells } from "@/components/field/NavigationTelemetryTimeCells";
 import { PendingLootPanel } from "@/components/field/PendingLootPanel";
 import ItemDetailModal, {
   type InspectedItem,
 } from "@/components/itemSlot/ItemDetailModal";
 import { useFieldNavDestinations } from "@/utils/fieldNavRoutes";
+import {
+  selectVisibleCraftingRecipes,
+  selectVisibleRecommendedDestinations,
+} from "@/utils/fieldRecommendList";
 import { useBuildingAction } from "@/utils/hooks/useBuildingAction";
 import { useExtractRaid } from "@/utils/hooks/useExtractRaid";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
@@ -154,7 +157,6 @@ const FieldNavTargetSection = () => {
   const targetBuildingId = useAtomValue(targetBuildingIdAtom);
   const shortestPath = useAtomValue(shortestPathAtom);
   const isMoving = useAtomValue(isNavigatingAtom);
-  const navigationProgress = useAtomValue(navigationProgressAtom);
   const navigationStartTime = useAtomValue(navigationStartTimeAtom);
   const isCombat = useAtomValue(isCombatAtom);
   const pending = useAtomValue(pendingNavigationAtom);
@@ -355,11 +357,6 @@ const FieldNavTargetSection = () => {
     ? estimatePathFatigueCost(shortestPath, targetBuildingId !== null)
     : 0;
   const estimatedTime = currentTime + travelMinutes;
-  const elapsedMinutes = isMoving
-    ? Math.min(travelMinutes, Math.floor(travelMinutes * navigationProgress))
-    : 0;
-  const displayCurrentTime = currentTime + elapsedMinutes;
-  const displayRemainingMinutes = Math.max(0, travelMinutes - elapsedMinutes);
   const atExtraction = rules?.extractionNodeIds.includes(nodeId) ?? false;
 
   const currentLandmark = useMemo(() => {
@@ -401,6 +398,37 @@ const FieldNavTargetSection = () => {
       raidId,
     },
   );
+
+  const recommendedDestinationView = useMemo(() => {
+    if (!isRecommendOpen || navListMode !== "BUILDING") return null;
+    return selectVisibleRecommendedDestinations(
+      recommendedDestinations,
+      exploration?.usedCraftBuildingIds,
+      showAllDestinations,
+    );
+  }, [
+    isRecommendOpen,
+    navListMode,
+    recommendedDestinations,
+    exploration?.usedCraftBuildingIds,
+    showAllDestinations,
+  ]);
+
+  const craftingRecipeView = useMemo(() => {
+    if (!isRecommendOpen || navListMode !== "ITEM") return null;
+    return selectVisibleCraftingRecipes(
+      CRAFTING_RECIPES,
+      ownedWeapons,
+      materialStock,
+      showAllRecipes,
+    );
+  }, [
+    isRecommendOpen,
+    navListMode,
+    ownedWeapons,
+    materialStock,
+    showAllRecipes,
+  ]);
 
   const handleBuildingAction = (
     action: BuildingActionInput["action"],
@@ -752,83 +780,43 @@ const FieldNavTargetSection = () => {
                     </button>
                   </div>
                   <div className={styles.recommendList}>
-                    <AnimatePresence mode="wait" initial={false}>
-                      <motion.div
-                        key={navListMode}
-                        className={styles.recommendTabPanel}
-                        initial={
-                          reduceMotion
-                            ? false
-                            : {
-                                opacity: 0,
-                                x: navListMode === "ITEM" ? 16 : -16,
-                              }
-                        }
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={
-                          reduceMotion
-                            ? { opacity: 0 }
-                            : {
-                                opacity: 0,
-                                x: navListMode === "ITEM" ? -16 : 16,
-                              }
-                        }
-                        transition={
-                          reduceMotion
-                            ? { duration: 0 }
-                            : { duration: 0.16, ease: "easeOut" }
-                        }
-                      >
-                        {navListMode === "BUILDING" ? (
-                          recommendedDestinations.length === 0 ? (
-                            <p className={styles.recommendEmpty}>
-                              표시할 추천 목적지가 없습니다.
-                            </p>
-                          ) : (
-                            (() => {
-                              const usedCraftSet = new Set(
-                                exploration?.usedCraftBuildingIds ?? [],
-                              );
-                              const seenFacilityCategories = new Set<string>();
-                              const coreDestinations =
-                                recommendedDestinations.filter((d) => {
-                                  if (
-                                    d.category === "MISSION" ||
-                                    d.category === "EXTRACTION" ||
-                                    d.isCurrent
-                                  ) {
-                                    return true;
-                                  }
-                                  if (d.buildingCategory) {
-                                    if (
-                                      d.buildingId !== undefined &&
-                                      usedCraftSet.has(d.buildingId)
-                                    ) {
-                                      return false;
-                                    }
-                                    if (
-                                      seenFacilityCategories.has(
-                                        d.buildingCategory,
-                                      )
-                                    ) {
-                                      return false;
-                                    }
-                                    seenFacilityCategories.add(
-                                      d.buildingCategory,
-                                    );
-                                    return true;
-                                  }
-                                  return false;
-                                });
-                              const hiddenCount =
-                                recommendedDestinations.length -
-                                coreDestinations.length;
-                              const visibleDestinations = showAllDestinations
-                                ? recommendedDestinations
-                                : coreDestinations;
-                              return (
-                                <>
-                                  {visibleDestinations.map((dest) => {
+                    {isRecommendOpen && (
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.div
+                          key={navListMode}
+                          className={styles.recommendTabPanel}
+                          initial={
+                            reduceMotion
+                              ? false
+                              : {
+                                  opacity: 0,
+                                  x: navListMode === "ITEM" ? 16 : -16,
+                                }
+                          }
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={
+                            reduceMotion
+                              ? { opacity: 0 }
+                              : {
+                                  opacity: 0,
+                                  x: navListMode === "ITEM" ? -16 : 16,
+                                }
+                          }
+                          transition={
+                            reduceMotion
+                              ? { duration: 0 }
+                              : { duration: 0.16, ease: "easeOut" }
+                          }
+                        >
+                          {navListMode === "BUILDING" ? (
+                            recommendedDestinations.length === 0 ? (
+                              <p className={styles.recommendEmpty}>
+                                표시할 추천 목적지가 없습니다.
+                              </p>
+                            ) : recommendedDestinationView ? (
+                              <>
+                                {recommendedDestinationView.visibleDestinations.map(
+                                  (dest) => {
                                     const isCurrent = dest.isCurrent;
                                     const isSelected =
                                       dest.buildingId !== undefined
@@ -957,72 +945,34 @@ const FieldNavTargetSection = () => {
                                         </span>
                                       </button>
                                     );
-                                  })}
-                                  {hiddenCount > 0 && (
-                                    <button
-                                      type="button"
-                                      className={styles.showMoreBtn}
-                                      onClick={() =>
-                                        setShowAllDestinations((prev) => !prev)
-                                      }
-                                    >
-                                      {showAllDestinations
-                                        ? "핵심 목적지만 보기"
-                                        : `전체 목적지 보기 (+${hiddenCount})`}
-                                    </button>
-                                  )}
-                                </>
-                              );
-                            })()
-                          )
-                        ) : (
-                          (() => {
-                            const sortedRecipes = [...CRAFTING_RECIPES].sort(
-                              (a, b) => {
-                                const aBase = ownedWeapons.some((w) =>
-                                  matchesRecipeBase(a, w),
-                                );
-                                const bBase = ownedWeapons.some((w) =>
-                                  matchesRecipeBase(b, w),
-                                );
-                                const aMats =
-                                  pickDefaultCraftMaterials(
-                                    a,
-                                    materialStock,
-                                  ) !== null;
-                                const bMats =
-                                  pickDefaultCraftMaterials(
-                                    b,
-                                    materialStock,
-                                  ) !== null;
-                                const aScore =
-                                  (aBase ? 2 : 0) + (aBase && aMats ? 1 : 0);
-                                const bScore =
-                                  (bBase ? 2 : 0) + (bBase && bMats ? 1 : 0);
-                                return bScore - aScore;
-                              },
-                            );
-                            const upgradeableRecipes = sortedRecipes.filter(
-                              (recipe) =>
-                                ownedWeapons.some((w) =>
-                                  matchesRecipeBase(recipe, w),
-                                ),
-                            );
-                            const visibleRecipes = showAllRecipes
-                              ? sortedRecipes
-                              : upgradeableRecipes;
-                            const hasHiddenRecipes =
-                              sortedRecipes.length > upgradeableRecipes.length;
-
-                            return (
-                              <>
-                                {visibleRecipes.length === 0 ? (
-                                  <p className={styles.recommendEmpty}>
-                                    현재 보유 장비로 업그레이드 가능한 레시피가
-                                    없습니다.
-                                  </p>
-                                ) : (
-                                  visibleRecipes.map((recipe) => {
+                                  },
+                                )}
+                                {recommendedDestinationView.hiddenCount > 0 && (
+                                  <button
+                                    type="button"
+                                    className={styles.showMoreBtn}
+                                    onClick={() =>
+                                      setShowAllDestinations((prev) => !prev)
+                                    }
+                                  >
+                                    {showAllDestinations
+                                      ? "핵심 목적지만 보기"
+                                      : `전체 목적지 보기 (+${recommendedDestinationView.hiddenCount})`}
+                                  </button>
+                                )}
+                              </>
+                            ) : null
+                          ) : craftingRecipeView ? (
+                            <>
+                              {craftingRecipeView.visibleRecipes.length ===
+                              0 ? (
+                                <p className={styles.recommendEmpty}>
+                                  현재 보유 장비로 업그레이드 가능한 레시피가
+                                  없습니다.
+                                </p>
+                              ) : (
+                                craftingRecipeView.visibleRecipes.map(
+                                  (recipe) => {
                                     const resultCatalog = getCatalogItemById(
                                       recipe.resultEquipmentId,
                                     );
@@ -1195,27 +1145,27 @@ const FieldNavTargetSection = () => {
                                         </div>
                                       </div>
                                     );
-                                  })
-                                )}
-                                {hasHiddenRecipes && (
-                                  <button
-                                    type="button"
-                                    className={styles.showMoreBtn}
-                                    onClick={() =>
-                                      setShowAllRecipes((prev) => !prev)
-                                    }
-                                  >
-                                    {showAllRecipes
-                                      ? "보유 장비 업그레이드만 보기"
-                                      : `전체 레시피 보기 (${sortedRecipes.length})`}
-                                  </button>
-                                )}
-                              </>
-                            );
-                          })()
-                        )}
-                      </motion.div>
-                    </AnimatePresence>
+                                  },
+                                )
+                              )}
+                              {craftingRecipeView.hasHiddenRecipes && (
+                                <button
+                                  type="button"
+                                  className={styles.showMoreBtn}
+                                  onClick={() =>
+                                    setShowAllRecipes((prev) => !prev)
+                                  }
+                                >
+                                  {showAllRecipes
+                                    ? "보유 장비 업그레이드만 보기"
+                                    : `전체 레시피 보기 (${craftingRecipeView.sortedRecipes.length})`}
+                                </button>
+                              )}
+                            </>
+                          ) : null}
+                        </motion.div>
+                      </AnimatePresence>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1226,39 +1176,13 @@ const FieldNavTargetSection = () => {
                 <div className={styles.bodyContent}>
                   <div className={styles.telemetryGroup}>
                     <div className={styles.telemetryGrid}>
-                      <div className={styles.telemetryCell}>
-                        <span className={styles.cellLabel}>경과 시간</span>
-                        <RollingText
-                          className={styles.cellValue}
-                          value={formatRaidTime(displayCurrentTime)}
-                          direction={isMoving ? "up" : undefined}
-                        />
-                      </div>
-                      <div className={styles.telemetryCell}>
-                        <span className={styles.cellLabel}>예상 소모</span>
-                        <span className={styles.cellValueRow}>
-                          <RollingText
-                            className={styles.cellValue}
-                            value={
-                              travelMinutes > 0
-                                ? `+${formatRaidTime(
-                                    isExhausted && !isMoving
-                                      ? baseTravelMinutes
-                                      : displayRemainingMinutes,
-                                  )}`
-                                : "—"
-                            }
-                            direction={
-                              isMoving && travelMinutes > 0 ? "down" : undefined
-                            }
-                          />
-                          {isExhausted && !isMoving && travelMinutes > 0 && (
-                            <span className={styles.exhaustedMultiplier}>
-                              ×1.5
-                            </span>
-                          )}
-                        </span>
-                      </div>
+                      <NavigationTelemetryTimeCells
+                        currentTime={currentTime}
+                        travelMinutes={travelMinutes}
+                        baseTravelMinutes={baseTravelMinutes}
+                        isMoving={isMoving}
+                        isExhausted={isExhausted}
+                      />
                       <div className={styles.telemetryCell}>
                         <span className={styles.cellLabel}>예상 도착</span>
                         <span className={styles.cellValue}>
