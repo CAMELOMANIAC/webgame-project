@@ -28,6 +28,7 @@ import {
   computeServerClockOffsetMs,
   formatRemainingTime,
 } from "@/utils/marketClock";
+import { useSharedSecondClock } from "@/utils/sharedClock";
 
 import * as styles from "./market.css";
 
@@ -59,15 +60,10 @@ function AuctionCountdown({
   endsAt: string;
   serverClockOffsetMs: number;
 }) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    setNowMs(Date.now());
-    const timer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [endsAt, serverClockOffsetMs]);
+  const endsAtMs = Date.parse(endsAt);
+  const isActive =
+    Number.isFinite(endsAtMs) && endsAtMs > Date.now() + serverClockOffsetMs;
+  const nowMs = useSharedSecondClock(isActive);
 
   return <>{formatRemainingTime(endsAt, nowMs + serverClockOffsetMs)}</>;
 }

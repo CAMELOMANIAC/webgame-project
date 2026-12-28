@@ -2,16 +2,20 @@
   "name": "@webgame/types",
   "version": "0.1.0",
   "private": true,
-  "main": "./dist/index.js",
+  "sideEffects": false,
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
   "types": "./src/index.ts",
   "exports": {
     ".": {
       "types": "./src/index.ts",
-      "default": "./dist/index.js"
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js",
+      "default": "./dist/cjs/index.js"
     }
   },
   "scripts": {
-    "build": "tsc",
+    "build": "node scripts/build.mjs",
     "dev": "tsc --watch",
     "lint": "eslint src --max-warnings 0",
     "check-types": "tsc --noEmit"

@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ALL_CATALOG_ITEMS,
   type BattleCombatant,
   type BattleEvent,
+  CONSUMABLES,
+  ENEMY_ARCHETYPES,
   formatSynergySummary,
+  GENE_CATALOG,
   getCatalogItemById,
   resolveCatalogWeaponData,
   type WeaponData,
@@ -3788,7 +3792,7 @@ test("eq-med-t2a는 보호막 파괴 시 SHIELD_BREAK 반응 자가 가속·보�
   assert.ok(healEvent && healEvent.type === "HEAL");
   assert.equal(healEvent.amount, 38);
 
-  // Enemy 12 dmg breaks 8 shield -> triggers SHIELD_BREAK reactive (+6 shield & selfHasteTicks 2)
+  // Enemy 12 dmg breaks 8 shield -> triggers SHIELD_BREAK reactive (+3 shield & selfHasteTicks 1)
   const reactiveProc = events.find(
     (e) => e.type === "REACTIVE_PROC" && e.trigger === "SHIELD_BREAK",
   );
@@ -3796,7 +3800,808 @@ test("eq-med-t2a는 보호막 파괴 시 SHIELD_BREAK 반응 자가 가속·보�
   const shieldEvents = events.filter(
     (e) => e.type === "SHIELD" && e.targetId === "p",
   );
-  assert.ok(shieldEvents.some((e) => e.type === "SHIELD" && e.amount === 6));
+  assert.ok(shieldEvents.some((e) => e.type === "SHIELD" && e.amount === 3));
+
+  // ALL_OTHER 시너지로 다른 슬롯에 피해(+6)·치명타(+15%)·가속(2틱)을 부여한다
+  const synergyEvent = events.find(
+    (e) => e.type === "SYNERGY" && e.actorId === "p" && e.sourceSlotIndex === 0,
+  );
+  assert.ok(synergyEvent && synergyEvent.type === "SYNERGY");
+  assert.deepEqual(synergyEvent.targetSlotIndices, [1]);
+  assert.equal(synergyEvent.hasteTicks, 2);
+  assert.equal(synergyEvent.damageBonus, 6);
+  assert.equal(synergyEvent.critChanceBonus, 0.15);
+});
+
+test("과부하 피해는 40틱부터 5틱마다 각 유닛의 maxHp 비례(12%/24%/36%/48%)로 차감된다", () => {
+  const zeroDmgShield = weapon({
+    id: "zero-shield",
+    damage: 0,
+    staminaCost: 0,
+    cooldownTicks: 3,
+    effect: { type: "SHIELD", shieldGain: 10 },
+  });
+  const log = simulateBattle(
+    [
+      player("p-high", "A", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [zeroDmgShield, null, null, null, null, null],
+      }),
+      player("p-low", "B", {
+        hp: 43,
+        maxHp: 43,
+        weapons: [zeroDmgShield, null, null, null, null, null],
+      }),
+    ],
+    { random: () => 0.5, maxTicks: 100 },
+  );
+
+  const overloadByTarget = (targetId: string) =>
+    log.timeline
+      .flatMap((entry) => entry.events)
+      .filter(
+        (e): e is Extract<BattleEvent, { type: "DAMAGE" }> =>
+          e.type === "DAMAGE" &&
+          Boolean(e.isOverload) &&
+          e.targetId === targetId,
+      )
+      .map((e) => ({ tick: e.timestamp, amount: e.amount }));
+
+  // maxHp 100 => 40t: 12, 45t: 24, 50t: 36, 55t: 48
+  assert.deepEqual(overloadByTarget("p-high"), [
+    { tick: 40, amount: 12 },
+    { tick: 45, amount: 24 },
+    { tick: 50, amount: 36 },
+    { tick: 55, amount: 48 },
+  ]);
+  // maxHp 43 => 40t: ceil(5.16)=6, 45t: ceil(10.32)=11, 50t: ceil(15.48)=16, 55t: ceil(20.64)=21
+  assert.deepEqual(overloadByTarget("p-low"), [
+    { tick: 40, amount: 6 },
+    { tick: 45, amount: 11 },
+    { tick: 50, amount: 16 },
+    { tick: 55, amount: 21 },
+  ]);
+  assert.equal(log.result.durationTicks, 55);
+  assert.equal(log.result.reason, "DRAW");
+  assert.equal(log.result.winnerTeamId, null);
+});
+
+test("sustainMultiplier는 30틱부터 틱당 0.10씩 감쇠해 40틱에 0.00이 되어 무기와 반응형 회복·보호막이 모두 차단된다", () => {
+  const healShieldWeapon = weapon({
+    id: "late-sustain",
+    damage: 0,
+    staminaCost: 0,
+    cooldownTicks: 1,
+    effect: {
+      type: "HEAL",
+      amount: 20,
+      shieldGain: 20,
+      reactive: {
+        on: "ON_HIT_TAKEN",
+        healAmount: 10,
+        shieldGain: 10,
+      },
+    },
+  });
+  const poker = weapon({
+    id: "light-poke",
+    damage: 1,
+    staminaCost: 0,
+    cooldownTicks: 1,
+  });
+  const log = simulateBattle(
+    [
+      player("sustain", "A", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [healShieldWeapon, null, null, null, null, null],
+      }),
+      player("poker", "B", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [poker, null, null, null, null, null],
+      }),
+    ],
+    { random: () => 0.99, maxTicks: 60 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const sustainEventsAtOrAfter40 = events.filter(
+    (e) =>
+      e.timestamp >= 40 &&
+      (e.type === "HEAL" || e.type === "SHIELD") &&
+      e.targetId === "sustain",
+  );
+  assert.equal(sustainEventsAtOrAfter40.length, 0);
+
+  // 35틱에서는 sustainMultiplier = 0.50이므로 기본 보호막 20 -> 10이 적용된다
+  const shieldAt35 = events.find(
+    (e) =>
+      e.timestamp === 35 &&
+      e.type === "SHIELD" &&
+      e.targetId === "sustain" &&
+      e.amount === 10,
+  );
+  assert.ok(shieldAt35);
+});
+
+test("과부하 동시 사망 시 누적 비과부하 피해량이 높은 팀이 VICTORY를 얻고, 동일 피해량이나 일반 틱 동시 사망은 DRAW를 유지한다", () => {
+  const shieldOnly = weapon({
+    id: "big-shield",
+    damage: 0,
+    staminaCost: 0,
+    cooldownTicks: 1,
+    effect: { type: "SHIELD", shieldGain: 30 },
+  });
+  const lightTap = weapon({
+    id: "light-tap",
+    damage: 5,
+    staminaCost: 0,
+    cooldownTicks: 5,
+  });
+
+  // Case 1: A가 보호막에 막히더라도 비과부하 직접 피해를 누적한 뒤 55틱 과부하 동시 사망 -> A VICTORY
+  const asymmetricOverload = simulateBattle(
+    [
+      player("pA", "A", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [shieldOnly, lightTap, null, null, null, null],
+      }),
+      player("pB", "B", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [shieldOnly, null, null, null, null, null],
+      }),
+    ],
+    { random: () => 0.99, maxTicks: 100 },
+  );
+  assert.equal(asymmetricOverload.result.durationTicks, 55);
+  assert.equal(asymmetricOverload.result.reason, "VICTORY");
+  assert.equal(asymmetricOverload.result.winnerTeamId, "A");
+
+  // Case 2: 양측 비과부하 피해량이 동일한 미러 과부하 동시 사망 -> DRAW
+  const mirrorOverload = simulateBattle(
+    [
+      player("mA", "A", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [shieldOnly, lightTap, null, null, null, null],
+      }),
+      player("mB", "B", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [shieldOnly, lightTap, null, null, null, null],
+      }),
+    ],
+    { random: () => 0.99, maxTicks: 100 },
+  );
+  assert.equal(mirrorOverload.result.durationTicks, 55);
+  assert.equal(mirrorOverload.result.reason, "DRAW");
+  assert.equal(mirrorOverload.result.winnerTeamId, null);
+
+  // Case 3: 비과부하 일반 틱에서 누적 피해량이 다르더라도 동시 사망하면 기존대로 DRAW
+  const normalTickMutualKill = simulateBattle(
+    [
+      player("nA", "A", {
+        hp: 50,
+        maxHp: 100,
+        weapons: [
+          weapon({ id: "heavy", damage: 80, staminaCost: 0, cooldownTicks: 5 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("nB", "B", {
+        hp: 50,
+        maxHp: 100,
+        weapons: [
+          weapon({
+            id: "medium",
+            damage: 50,
+            staminaCost: 0,
+            cooldownTicks: 5,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.99, maxTicks: 10 },
+  );
+  assert.equal(normalTickMutualKill.result.durationTicks, 1);
+  assert.equal(normalTickMutualKill.result.reason, "DRAW");
+  assert.equal(normalTickMutualKill.result.winnerTeamId, null);
+});
+
+test("무기 피해 0인 eq-med-t2a 단독 및 Med-Turtle 조합은 PvE T2~T4 결정론적 전투에서 과부하 지연 승리가 0건이다", () => {
+  const resolveSlots = (ids: readonly string[]): BattleCombatant["weapons"] => {
+    const slots: BattleCombatant["weapons"] = [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ];
+    ids.forEach((id, idx) => {
+      const item = getCatalogItemById(id);
+      assert.ok(item, `Missing catalog item ${id}`);
+      slots[idx] = resolveCatalogWeaponData(item);
+    });
+    return slots;
+  };
+
+  const stallLoadouts: ReadonlyArray<readonly [string, readonly string[]]> = [
+    ["eq-med-t2a-solo", ["eq-med-t2a"]],
+    ["Med-Turtle", ["eq-med-t2a", "eq-med-t1", "mat-ceramic", "mat-biogel"]],
+  ];
+  const t2ToT4Enemies = ENEMY_ARCHETYPES.filter(
+    (enemy) => enemy.tier >= 2 && enemy.tier <= 4,
+  );
+  assert.ok(t2ToT4Enemies.length > 0);
+
+  for (const [label, loadoutIds] of stallLoadouts) {
+    let stallWins = 0;
+    for (const enemy of t2ToT4Enemies) {
+      const log = simulateBattle(
+        [
+          player("p", "A", {
+            hp: 100,
+            maxHp: 100,
+            stamina: 100,
+            maxStamina: 100,
+            staminaRegen: 8,
+            weapons: resolveSlots(loadoutIds),
+          }),
+          player(enemy.id, "B", {
+            hp: enemy.hp,
+            maxHp: enemy.hp,
+            stamina: enemy.stamina,
+            maxStamina: enemy.stamina,
+            staminaRegen: enemy.staminaRegen,
+            weapons: resolveSlots(enemy.weaponIds),
+          }),
+        ],
+        { random: () => 0.5 },
+      );
+      if (log.result.winnerTeamId === "A") {
+        stallWins += 1;
+      }
+    }
+    assert.equal(
+      stallWins,
+      0,
+      `${label} should have 0 PvE T2~T4 stall wins, got ${stallWins}`,
+    );
+  }
+});
+
+test("eq-med-t2a 포함 4슬롯 회복 하이브리드 빌드는 PvP 풀리그에서 0% 승률 고착을 벗어나고 과부하 무승부율이 5% 이하를 유지한다", () => {
+  const resolveSlots = (ids: readonly string[]): BattleCombatant["weapons"] => {
+    const slots: BattleCombatant["weapons"] = [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ];
+    ids.forEach((id, idx) => {
+      const item = getCatalogItemById(id);
+      assert.ok(item, `Missing catalog item ${id}`);
+      slots[idx] = resolveCatalogWeaponData(item);
+    });
+    return slots;
+  };
+  const createSeededRng = (seed: number) => {
+    let s = seed >>> 0;
+    return () => {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+
+  const hybridLoadout = [
+    "eq-med-t2a",
+    "eq-med-t2b",
+    "wpn_lifesaver",
+    "mat-biogel",
+  ];
+  const opponents: ReadonlyArray<readonly string[]> = [
+    ["eq-med-t2a", "eq-mono-katana", "eq-med-t1", "mat-biogel"],
+    ["eq-med-t2a", "eq-med-t1", "eq-reactive-plate", "mat-titanium"],
+    ["eq-med-t2b", "eq-med-t1", "mat-anticoagulant", "mat-nanosuture"],
+    ["eq-com-t2a", "eq-com-t1", "mat-lens", "mat-battery"],
+    ["eq-com-t2b", "hanlim-relief-carbine", "mat-lens", "mat-relay"],
+    ["eq-cul-t2a", "eq-cul-t1", "mat-lighter", "mat-electrolyte"],
+    ["eq-cul-t2b", "wpn_primary", "wpn_dagger", "mat-tape"],
+    ["eq-pub-t2a", "eq-pub-t1", "mat-titanium", "mat-core"],
+    ["eq-pub-t2b", "eq-reactive-plate", "mat-titanium", "mat-ceramic"],
+    ["eq-log-t2a", "eq-log-t1", "mat-relay", "mat-battery"],
+    ["eq-summon-swarm", "eq-summon-drone", "eq-med-t2a", "mat-battery"],
+    ["eq-summon-turret", "eq-pub-t1", "mat-core", "mat-titanium"],
+    ["wpn_giant_slayer", "wpn_sniper", "mat-lens", "mat-relay"],
+  ];
+
+  let wins = 0;
+  let overloadDraws = 0;
+  const total = opponents.length * 4;
+
+  opponents.forEach((oppIds, oppIdx) => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const log = simulateBattle(
+        [
+          player("hybrid", "A", {
+            hp: 100,
+            maxHp: 100,
+            stamina: 100,
+            maxStamina: 100,
+            staminaRegen: 8,
+            weapons: resolveSlots(hybridLoadout),
+          }),
+          player("opp", "B", {
+            hp: 100,
+            maxHp: 100,
+            stamina: 100,
+            maxStamina: 100,
+            staminaRegen: 8,
+            weapons: resolveSlots(oppIds),
+          }),
+        ],
+        { random: createSeededRng((oppIdx + 1) * 100 + seed) },
+      );
+      if (log.result.winnerTeamId === "A") wins += 1;
+      if (log.result.reason === "DRAW" && log.result.durationTicks >= 40) {
+        overloadDraws += 1;
+      }
+    }
+  });
+
+  assert.ok(
+    wins > 0,
+    `Expected eq-med-t2a hybrid wins > 0, got ${wins}/${total}`,
+  );
+  assert.ok(
+    overloadDraws / total <= 0.05,
+    `Expected overload draw rate <= 5%, got ${overloadDraws}/${total}`,
+  );
+});
+
+test("PR #50 6종 프리미티브가 ALL_CATALOG_ITEMS 또는 GENE_CATALOG에 각 1건 이상 배치되고 CONSUMABLES 중 3종 이상이 아키타입 버프를 제공한다", () => {
+  const allEffects = [
+    ...ALL_CATALOG_ITEMS.map((item) => item.effect),
+    ...GENE_CATALOG.flatMap((gene) => [
+      ...(gene.active?.effect ? [gene.active.effect] : []),
+      ...(gene.passive?.reactive ? [{ reactive: gene.passive.reactive }] : []),
+    ]),
+  ];
+
+  assert.ok(
+    allEffects.some((e) => Boolean(e.nthHitBonus)),
+    "nthHitBonus가 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+  assert.ok(
+    allEffects.some((e) => Boolean(e.executeScaling)),
+    "executeScaling이 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+  assert.ok(
+    allEffects.some((e) => Boolean(e.shieldDamageRatio)),
+    "shieldDamageRatio가 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+  assert.ok(
+    allEffects.some((e) => Boolean(e.rampPerTrigger)),
+    "rampPerTrigger가 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+  assert.ok(
+    allEffects.some((e) => e.reactive?.on === "ON_SELF_CRIT"),
+    "ON_SELF_CRIT이 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+  assert.ok(
+    allEffects.some((e) => e.reactive?.on === "ON_HIT_TAKEN"),
+    "ON_HIT_TAKEN이 카탈로그에 최소 1건 이상 배치되어야 합니다.",
+  );
+
+  const archetypeConsumables = CONSUMABLES.filter((item) => {
+    const buff = item.effect.consumable?.buff;
+    return Boolean(
+      buff?.startingShieldBonus ||
+      buff?.summonDamageBonus ||
+      buff?.statusBonusStacks,
+    );
+  });
+  assert.ok(
+    archetypeConsumables.length >= 3,
+    `아키타입 연계 CONSUMABLES는 3종 이상이어야 합니다 (현재: ${archetypeConsumables.length})`,
+  );
+});
+
+test("formatSynergySummary가 PR #50 6종 프리미티브와 신규 FoodBuffEffect 필드를 모두 한국어 요약으로 출력한다", () => {
+  const culT2aSummary = formatSynergySummary(
+    getCatalogItemById("eq-cul-t2a")!.effect,
+  );
+  assert.ok(culT2aSummary?.includes("2HIT→×1.25DMG"));
+
+  const culT2bSummary = formatSynergySummary(
+    getCatalogItemById("eq-cul-t2b")!.effect,
+  );
+  assert.ok(culT2bSummary?.includes("2HIT→+6DMG"));
+
+  const logT2bSummary = formatSynergySummary(
+    getCatalogItemById("eq-log-t2b")!.effect,
+  );
+  assert.ok(logT2bSummary?.includes("처형 HP≤60% 잃은HP 40%(최대 +14)"));
+
+  const pubT2bSummary = formatSynergySummary(
+    getCatalogItemById("eq-pub-t2b")!.effect,
+  );
+  assert.ok(pubT2bSummary?.includes("보호막 비례 25%DMG(최대 +10)"));
+
+  const infT2aSummary = formatSynergySummary(
+    getCatalogItemById("eq-inf-t2a")!.effect,
+  );
+  assert.ok(infT2aSummary?.includes("누적 +2DMG(최대 5회, 상한 +10)"));
+
+  const comT2aSummary = formatSynergySummary(
+    getCatalogItemById("eq-com-t2a")!.effect,
+  );
+  assert.ok(comT2aSummary?.includes("자신치명타→자신 -1t/+4ENG"));
+
+  const plateSummary = formatSynergySummary(
+    getCatalogItemById("eq-reactive-plate")!.effect,
+  );
+  assert.ok(plateSummary?.includes("피격시 2회→10DMG/+8ENG"));
+  assert.ok(plateSummary?.includes("보호막 비례 45%DMG(최대 +20)"));
+
+  const rationSummary = formatSynergySummary(
+    getCatalogItemById("food-combat-ration")!.effect,
+  );
+  assert.ok(rationSummary?.includes("시작SHD +10"));
+
+  const summonFoodSummary = formatSynergySummary(
+    getCatalogItemById("food-summon-ration")!.effect,
+  );
+  assert.ok(summonFoodSummary?.includes("소환DMG +2"));
+
+  const statusFoodSummary = formatSynergySummary(
+    getCatalogItemById("food-catalyst-tonic")!.effect,
+  );
+  assert.ok(statusFoodSummary?.includes("상태이상 +1스택"));
+});
+
+test("아키타입 연계 FoodBuffEffect(시작 보호막·소환수 피해·상태이상 스택)가 전투 시뮬레이션에 적용되고 구버전 activeFoodBuff와 호환된다", () => {
+  // 1) startingShieldBonus + summonDamageBonus + statusBonusStacks (fatigue > 0)
+  const buffed = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 100,
+        maxHp: 100,
+        fatigue: 30,
+        activeFoodBuff: {
+          id: "food-archetype-test",
+          name: "아키타입 테스트 식량",
+          startingShieldBonus: 12,
+          summonDamageBonus: 3,
+          statusBonusStacks: 1,
+        },
+        weapons: [
+          weapon({
+            id: "summoner-wpn",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SUMMON",
+              applyStatus: { status: "CORROSION", stacks: 2 },
+              summon: {
+                id: "summon-test-drone",
+                name: "테스트 드론",
+                hp: 20,
+                damage: 4,
+                cooldownTicks: 1,
+                count: 1,
+                maxActive: 1,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.99, maxTicks: 3 },
+  );
+
+  assert.equal(buffed.initialState.players[0]?.shield, 12);
+  const buffedEvents = buffed.timeline.flatMap((entry) => entry.events);
+  const statusApply = buffedEvents.find(
+    (e): e is Extract<BattleEvent, { type: "STATUS_APPLY" }> =>
+      e.type === "STATUS_APPLY" && e.status === "CORROSION",
+  );
+  assert.ok(statusApply);
+  assert.equal(statusApply.stacks, 3); // base 2 + food statusBonusStacks 1
+
+  const summonEvent = buffedEvents.find(
+    (e): e is Extract<BattleEvent, { type: "SUMMON" }> => e.type === "SUMMON",
+  );
+  assert.ok(summonEvent);
+  assert.equal(summonEvent.combatant.weapons[0]?.damage, 7); // base 4 + food summonDamageBonus 3
+
+  // 2) fatigue === 0 일 때는 신규 아키타입 음식 버프가 적용되지 않는다
+  const exhausted = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 100,
+        maxHp: 100,
+        fatigue: 0,
+        activeFoodBuff: {
+          id: "food-archetype-test",
+          name: "아키타입 테스트 식량",
+          startingShieldBonus: 12,
+          summonDamageBonus: 3,
+          statusBonusStacks: 1,
+        },
+        weapons: [
+          weapon({
+            id: "summoner-wpn",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+            effect: {
+              type: "SUMMON",
+              applyStatus: { status: "CORROSION", stacks: 2 },
+              summon: {
+                id: "summon-test-drone",
+                name: "테스트 드론",
+                hp: 20,
+                damage: 4,
+                cooldownTicks: 1,
+                count: 1,
+                maxActive: 1,
+              },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.99, maxTicks: 2 },
+  );
+  assert.equal(exhausted.initialState.players[0]?.shield, 0);
+  const exhaustedEvents = exhausted.timeline.flatMap((entry) => entry.events);
+  const exhaustedStatus = exhaustedEvents.find(
+    (e): e is Extract<BattleEvent, { type: "STATUS_APPLY" }> =>
+      e.type === "STATUS_APPLY" && e.status === "CORROSION",
+  );
+  assert.equal(exhaustedStatus?.stacks, 2);
+  const exhaustedSummon = exhaustedEvents.find(
+    (e): e is Extract<BattleEvent, { type: "SUMMON" }> => e.type === "SUMMON",
+  );
+  assert.equal(exhaustedSummon?.combatant.weapons[0]?.damage, 4);
+
+  // 3) 기존 activeFoodBuff 레코드(신규 필드 없음)도 오류 없이 처리된다
+  const legacy = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 100,
+        maxHp: 100,
+        fatigue: 20,
+        activeFoodBuff: {
+          id: "food-legacy",
+          name: "구버전 전투식량",
+          maxHpBonus: 10,
+        },
+        weapons: [
+          weapon({ damage: 10, staminaCost: 0, cooldownTicks: 2 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 100, maxHp: 100 }),
+    ],
+    { random: () => 0.99, maxTicks: 2 },
+  );
+  assert.equal(legacy.initialState.players[0]?.maxHp, 110);
+  assert.equal(legacy.initialState.players[0]?.shield, 0);
+});
+
+test("capturePlayers()가 물리 6슬롯과 유전자 가상 슬롯(virtualWeapons)을 분리 직렬화하고 30틱 유전자 이벤트의 이름을 모두 해석한다", () => {
+  const resolveItem = (id: string): WeaponData => {
+    const item = getCatalogItemById(id);
+    assert.ok(item, `Missing catalog item ${id}`);
+    return resolveCatalogWeaponData(item);
+  };
+
+  const log = simulateBattle(
+    [
+      player("gene-tester", "A", {
+        hp: 400,
+        maxHp: 400,
+        stamina: 200,
+        maxStamina: 200,
+        staminaRegen: 20,
+        geneIds: [
+          "gene-u-doyun-c",
+          "gene-u-doyun-r",
+          "gene-e-overclock",
+          "gene-e-aegis",
+        ],
+        weapons: [
+          resolveItem("hanlim-relief-carbine"),
+          resolveItem("wpn_primary"),
+          resolveItem("wpn_dagger"),
+          resolveItem("mat-ceramic"),
+          resolveItem("wpn_sniper"),
+          resolveItem("mat-titanium"),
+        ],
+      }),
+      player("dummy", "B", {
+        hp: 800,
+        maxHp: 800,
+        stamina: 200,
+        maxStamina: 200,
+        staminaRegen: 20,
+        weapons: [
+          weapon({
+            id: "dummy-hit",
+            damage: 14,
+            staminaCost: 0,
+            cooldownTicks: 3,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.1, maxTicks: 30 },
+  );
+
+  const captured = log.initialState.players.find((p) => p.id === "gene-tester");
+  assert.ok(captured, "Expected captured player state");
+  assert.equal(
+    captured.weapons.length,
+    6,
+    "Physical weapons length must remain 6",
+  );
+  assert.ok(
+    captured.virtualWeapons && captured.virtualWeapons.length > 0,
+    "Expected virtualWeapons metadata for equipped genes",
+  );
+  for (const vw of captured.virtualWeapons) {
+    assert.ok(
+      vw.slotIndex >= 6,
+      `virtual slotIndex ${vw.slotIndex} should be >= 6`,
+    );
+    assert.ok(vw.name.length > 0, "virtual weapon must have a non-empty name");
+    assert.ok(
+      vw.source === "GENE_ACTIVE" || vw.source === "GENE_REACTIVE",
+      `unexpected source ${vw.source}`,
+    );
+  }
+
+  const virtualBySlot = new Map(
+    captured.virtualWeapons.map((vw) => [vw.slotIndex, vw]),
+  );
+
+  const allEvents = log.timeline.flatMap((entry) => entry.events);
+  let virtualEventCount = 0;
+
+  for (const event of allEvents) {
+    let slotIndex: number | undefined;
+    let isGeneTesterEvent = false;
+    if (event.type === "SYNERGY" && event.actorId === "gene-tester") {
+      slotIndex = event.sourceSlotIndex;
+      isGeneTesterEvent = true;
+    } else if (
+      (event.type === "ATTACK" ||
+        event.type === "CAST_CANCEL" ||
+        event.type === "DETONATE" ||
+        event.type === "REACTIVE_PROC" ||
+        event.type === "COOLDOWN") &&
+      event.actorId === "gene-tester"
+    ) {
+      slotIndex = event.weaponIndex;
+      isGeneTesterEvent = true;
+    } else if (event.type === "SHIELD" && event.targetId === "gene-tester") {
+      slotIndex = event.weaponIndex;
+      isGeneTesterEvent = true;
+    }
+
+    if (isGeneTesterEvent && slotIndex !== undefined && slotIndex >= 6) {
+      virtualEventCount++;
+      const resolved = virtualBySlot.get(slotIndex);
+      assert.ok(
+        resolved && resolved.name.length > 0,
+        `Event ${event.type} at virtual slot ${slotIndex} failed to resolve gene name`,
+      );
+    }
+  }
+
+  assert.ok(
+    virtualEventCount > 0,
+    "Expected at least one virtual gene event in 30-tick probe",
+  );
+});
+
+test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonus, executeScaling, shieldDamageRatio, rampPerTrigger 6종을 모두 표시한다", () => {
+  const sniper = getCatalogItemById("wpn_sniper");
+  assert.ok(sniper);
+  assert.equal(formatSynergySummary(sniper.effect), "관통 100% · CRIT +35%");
+
+  const giantSlayer = getCatalogItemById("wpn_giant_slayer");
+  assert.ok(giantSlayer);
+  assert.equal(
+    formatSynergySummary(giantSlayer.effect),
+    "관통 50% · CRIT +20%",
+  );
+
+  assert.equal(
+    formatSynergySummary({
+      triggerEveryNHits: 3,
+      nthHitBonus: {
+        damageMultiplier: 1.5,
+        bonusDamage: 8,
+        applyStatus: { status: "CORROSION", stacks: 2 },
+        detonate: { damagePerStack: 4 },
+      },
+    }),
+    "3HIT→×1.5DMG/+8DMG/부식 +2/기폭 ×4",
+  );
+
+  assert.equal(
+    formatSynergySummary({
+      executeScaling: {
+        missingHpDamageMultiplier: 0.4,
+        hpThreshold: 0.5,
+        maxBonusDamage: 30,
+      },
+    }),
+    "처형 HP≤50% 잃은HP 40%(최대 +30)",
+  );
+
+  assert.equal(
+    formatSynergySummary({
+      shieldDamageRatio: 0.75,
+      shieldDamageMaxBonus: 25,
+    }),
+    "보호막 비례 75%DMG(최대 +25)",
+  );
+
+  assert.equal(
+    formatSynergySummary({
+      rampPerTrigger: {
+        damageBonus: 3,
+        shieldGain: 2,
+        maxStacks: 5,
+        maxBonus: 15,
+      },
+    }),
+    "누적 +3DMG/+2SHD(최대 5회, 상한 +15)",
+  );
 });
 
 test("본체 체력이 소폭 감소해도 소환수가 어그로 점수 균형에 따라 피해를 흡수한다", () => {

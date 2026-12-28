@@ -30,12 +30,7 @@ import {
   combatForegroundSignalAtom,
   selectedCombatantIdAtom,
 } from "@/atoms/battleLayoutAtom";
-import {
-  battleLogAtom,
-  battlePlaybackSpeedAtom,
-  displayEventsAtom,
-  processedEventsAtom,
-} from "@/atoms/globalAtom";
+import { battleLogAtom, battlePlaybackSpeedAtom } from "@/atoms/globalAtom";
 import {
   pendingNavigationAtom,
   pendingNavigationKey,
@@ -75,6 +70,7 @@ import {
   findOccludingBuildingIds,
 } from "@/utils/combat3d/occlusion";
 import type { CombatAnchor3D } from "@/utils/combat3d/types";
+import { useCombatSceneStoreSync } from "@/utils/combat3d/useCombatSceneStoreSync";
 import { getBuildingCenter } from "@/utils/getBuildingCenter";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import type {
@@ -412,8 +408,6 @@ const MapGraphCanvas = ({
   const [isSceneReady, setIsSceneReady] = useState(false);
   const focusPlayerTrigger = useAtomValue(focusPlayerTriggerAtom);
   const battleLog = useAtomValue(battleLogAtom);
-  const processedEvents = useAtomValue(processedEventsAtom);
-  const displayEvents = useAtomValue(displayEventsAtom);
   const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
   const [selectedCombatantId, setSelectedCombatantId] = useAtom(
     selectedCombatantIdAtom,
@@ -1945,32 +1939,18 @@ const MapGraphCanvas = ({
     playerCoords,
   ]);
 
-  // 2.1.5. 3D 전투 컨트롤러 상태 동기화
-  useEffect(() => {
-    const handles = handlesRef.current;
-    if (!isSceneReady || !handles) return;
-    handles.combatController.syncState({
-      isCombat,
-      battleLog,
-      characterId: characterData?.raw.id,
-      anchor: combatAnchorRef.current,
-      processedEvents,
-      displayEvents,
-      selectedUnitId: selectedCombatantId,
-      playbackSpeed,
-    });
-    requestRender();
-  }, [
+  // 2.1.5. 3D 전투 컨트롤러 상태 동기화 (고빈도 전투 이벤트는 Jotai store.sub으로 직접 구독)
+  useCombatSceneStoreSync({
     isSceneReady,
     isCombat,
     battleLog,
-    characterData?.raw.id,
-    processedEvents,
-    displayEvents,
-    selectedCombatantId,
+    characterId: characterData?.raw.id,
+    selectedUnitId: selectedCombatantId,
     playbackSpeed,
+    getController: () => handlesRef.current?.combatController,
+    getAnchor: () => combatAnchorRef.current,
     requestRender,
-  ]);
+  });
 
   // 탐사 종료 직전 라이브 카메라 상태를 캡처할 수 있도록 리더 등록
   useEffect(() => {

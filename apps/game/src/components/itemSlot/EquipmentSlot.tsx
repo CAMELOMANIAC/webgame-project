@@ -29,6 +29,7 @@ import { getIndexedTickTransitionDuration } from "@/utils/battleTimelineIndex";
 import { getSlotProjection } from "@/utils/combatProjection";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
+import type { PreviewSlotRole } from "@/utils/synergyPreview";
 
 import * as styles from "./EquipmentSlot.css";
 import * as slotStyles from "./ItemSlot.css";
@@ -72,12 +73,24 @@ interface EquipmentSlotProps {
   item: Item;
   index: number;
   characterData: CharacterData | undefined;
+  previewRole?: PreviewSlotRole | null;
+  previewBadge?: string | null;
+  onPreviewEnter?: () => void;
+  onPreviewLeave?: () => void;
+  onPreviewFocus?: () => void;
+  onPreviewBlur?: () => void;
 }
 
 const EquipmentSlot = ({
   item,
   index,
   characterData,
+  previewRole = null,
+  previewBadge = null,
+  onPreviewEnter,
+  onPreviewLeave,
+  onPreviewFocus,
+  onPreviewBlur,
 }: EquipmentSlotProps) => {
   const isCombat = useAtomValue(isCombatAtom);
   const activeDragId = useAtomValue(activeDragIdAtom);
@@ -175,11 +188,13 @@ const EquipmentSlot = ({
       synergyKey = `${targetSynergy.id}-${targetSynergy.timestamp}`;
       const parts: string[] = [];
       if (targetSynergy.hasteTicks) parts.push(`-${targetSynergy.hasteTicks}t`);
-      if (targetSynergy.damageBonus) parts.push(`+${targetSynergy.damageBonus}DMG`);
+      if (targetSynergy.damageBonus)
+        parts.push(`+${targetSynergy.damageBonus}DMG`);
       if (targetSynergy.critChanceBonus) {
         parts.push(`+${Math.round(targetSynergy.critChanceBonus * 100)}%CRIT`);
       }
-      if (targetSynergy.shieldBonus) parts.push(`+${targetSynergy.shieldBonus}SHD`);
+      if (targetSynergy.shieldBonus)
+        parts.push(`+${targetSynergy.shieldBonus}SHD`);
       if (targetSynergy.modifier) {
         parts.push(formatSlotModifierLabel(targetSynergy.modifier));
       }
@@ -187,12 +202,16 @@ const EquipmentSlot = ({
     } else if (sourceSynergy) {
       synergyRole = "source";
       synergyKey = `${sourceSynergy.id}-${sourceSynergy.timestamp}`;
-      if (sourceSynergy.staminaRestore && sourceSynergy.targetSlotIndices.length === 0) {
+      if (
+        sourceSynergy.staminaRestore &&
+        sourceSynergy.targetSlotIndices.length === 0
+      ) {
         synergySummary = `+${sourceSynergy.staminaRestore}STM`;
       }
     }
 
-    const { lastCastStart, lastCastEndTimestamp, lastCooldown } = slotProjection;
+    const { lastCastStart, lastCastEndTimestamp, lastCooldown } =
+      slotProjection;
 
     if (lastCastStart) {
       if (
@@ -288,9 +307,36 @@ const EquipmentSlot = ({
         if (isEmpty || isClickSuppressed?.()) return;
         onInspectSlot?.({ source: "equipment", item, index });
       }}
+      onPointerEnter={() => {
+        if (!isCombat && !isEmpty) onPreviewEnter?.();
+      }}
+      onPointerLeave={() => {
+        if (!isCombat) onPreviewLeave?.();
+      }}
+      onFocus={() => {
+        if (!isCombat && !isEmpty) onPreviewFocus?.();
+      }}
+      onBlur={() => {
+        if (!isCombat) onPreviewBlur?.();
+      }}
       {...attributes}
       {...listeners}
     >
+      {!isCombat && previewRole && (
+        <div
+          className={styles.previewRing({ role: previewRole })}
+          aria-hidden="true"
+        />
+      )}
+
+      {!isCombat && previewRole && previewBadge && (
+        <div className={styles.previewBadgeWrap} aria-hidden="true">
+          <span className={styles.previewBadge({ role: previewRole })}>
+            {previewBadge}
+          </span>
+        </div>
+      )}
+
       {!isEmpty && (
         <>
           <ItemSlotContent

@@ -14,6 +14,7 @@ export * from "./characterVariants";
 export * from "./genes";
 export * from "./questDialogue";
 export * from "./pathfindingGraph";
+export * from "./synergy";
 export type TargetingStrategy = "WEAKEST" | "STRONGEST" | "RANDOM";
 export type ItemKind = "EQUIPMENT" | "MATERIAL" | "CONSUMABLE";
 export type ConsumableCategory = "FOOD" | "MEDICAL";
@@ -29,6 +30,9 @@ export interface FoodBuffEffect {
     tag: WeaponTag;
     amount: number;
   };
+  startingShieldBonus?: number;
+  summonDamageBonus?: number;
+  statusBonusStacks?: number;
 }
 
 export interface ConsumableEffect {
@@ -123,6 +127,7 @@ export interface ReactiveTriggerEffect {
   shieldGain?: number;
   healAmount?: number;
   applyStatus?: StatusApplication;
+  detonate?: DetonateEffect;
   grantModifier?: SlotModifier;
 }
 
@@ -243,6 +248,14 @@ export interface BattleSummary {
   durationTicks: number;
 }
 
+export interface PlayerVirtualWeapon {
+  slotIndex: number;
+  id: string;
+  name: string;
+  source: "GENE_ACTIVE" | "GENE_REACTIVE";
+  tags?: WeaponTag[];
+}
+
 export interface PlayerState {
   id: string;
   teamId: string;
@@ -269,6 +282,7 @@ export interface PlayerState {
     weight: number;
     tags?: WeaponTag[];
   } | null>;
+  virtualWeapons?: PlayerVirtualWeapon[];
 }
 
 export interface User {

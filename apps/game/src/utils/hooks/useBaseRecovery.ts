@@ -4,6 +4,11 @@ import {
 } from "@webgame/types";
 import { useEffect, useState } from "react";
 
+import {
+  SHARED_SECOND_CLOCK_INTERVAL_MS,
+  useSharedSecondClock,
+} from "@/utils/sharedClock";
+
 export interface RecoverableCharacter {
   hp: number;
   maxHp: number;
@@ -22,18 +27,20 @@ const EMPTY_RECOVERY: BaseRecoveryResult = {
 };
 
 export function useRecoveryClock(enabled: boolean, intervalMs = 1000): number {
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const useSharedClock = intervalMs === SHARED_SECOND_CLOCK_INTERVAL_MS;
+  const sharedNowMs = useSharedSecondClock(enabled && useSharedClock);
+  const [customNowMs, setCustomNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!enabled) return;
-    setNowMs(Date.now());
+    if (!enabled || useSharedClock) return;
+    setCustomNowMs(Date.now());
     const id = window.setInterval(() => {
-      setNowMs(Date.now());
+      setCustomNowMs(Date.now());
     }, intervalMs);
     return () => window.clearInterval(id);
-  }, [enabled, intervalMs]);
+  }, [enabled, intervalMs, useSharedClock]);
 
-  return nowMs;
+  return useSharedClock ? sharedNowMs : customNowMs;
 }
 
 export function useBaseRecovery(

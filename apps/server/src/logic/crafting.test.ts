@@ -193,9 +193,9 @@ interface SoloBenchmarkResult {
   avgTicks: number;
 }
 
-function evaluateSoloVsTier2(
-  weaponId: string,
-  runsPerEnemy = 10,
+function evaluateLoadoutVsTier2(
+  weaponIds: readonly string[],
+  runsPerEnemy = 20,
   resolveItem: ItemResolver = getCatalogItemById,
 ): SoloBenchmarkResult {
   let wins = 0;
@@ -222,7 +222,7 @@ function evaluateSoloVsTier2(
     for (let run = 0; run < runsPerEnemy; run++) {
       const log = simulateBattle(
         [
-          buildCombatant("player", "Player", [weaponId], resolveItem),
+          buildCombatant("player", "Player", weaponIds, resolveItem),
           enemyTemplate,
         ],
         { random: createDeterministicRng(1000 + run) },
@@ -239,10 +239,18 @@ function evaluateSoloVsTier2(
   };
 }
 
+function evaluateSoloVsTier2(
+  weaponId: string,
+  runsPerEnemy = 20,
+  resolveItem: ItemResolver = getCatalogItemById,
+): SoloBenchmarkResult {
+  return evaluateLoadoutVsTier2([weaponId], runsPerEnemy, resolveItem);
+}
+
 function findSoloInversions(
   recipes: readonly CraftingRecipe[],
   resolveItem: ItemResolver = getCatalogItemById,
-  runsPerEnemy = 10,
+  runsPerEnemy = 20,
 ): string[] {
   const cache = new Map<string, SoloBenchmarkResult>();
   const getSolo = (weaponId: string) => {
@@ -259,11 +267,46 @@ function findSoloInversions(
     const result = getSolo(recipe.resultEquipmentId);
     const isWinRateDrop = result.winRate < base.winRate;
     const isTtkRegression =
-      result.winRate === base.winRate &&
+      Math.abs(result.winRate - base.winRate) <= 0.02 &&
       result.winRate > 0 &&
       result.avgTicks > base.avgTicks;
 
     if (isWinRateDrop || isTtkRegression) {
+      inversions.push(
+        `${recipe.id} (${recipe.baseEquipmentId} -> ${recipe.resultEquipmentId}): ` +
+          `WR ${(base.winRate * 100).toFixed(1)}% -> ${(result.winRate * 100).toFixed(1)}%, ` +
+          `TTK ${base.avgTicks.toFixed(2)}t -> ${result.avgTicks.toFixed(2)}t`,
+      );
+    }
+  }
+
+  return inversions;
+}
+
+function find3SlotPveWinRateInversions(
+  recipes: readonly CraftingRecipe[],
+  buildSlots: (itemId: string) => readonly string[],
+  resolveItem: ItemResolver = getCatalogItemById,
+  runsPerEnemy = 20,
+): string[] {
+  const cache = new Map<string, SoloBenchmarkResult>();
+  const getLoadout = (weaponId: string) => {
+    const cached = cache.get(weaponId);
+    if (cached) return cached;
+    const measured = evaluateLoadoutVsTier2(
+      buildSlots(weaponId),
+      runsPerEnemy,
+      resolveItem,
+    );
+    cache.set(weaponId, measured);
+    return measured;
+  };
+
+  const inversions: string[] = [];
+  for (const recipe of recipes) {
+    const base = getLoadout(recipe.baseEquipmentId);
+    const result = getLoadout(recipe.resultEquipmentId);
+    if (result.winRate < base.winRate) {
       inversions.push(
         `${recipe.id} (${recipe.baseEquipmentId} -> ${recipe.resultEquipmentId}): ` +
           `WR ${(base.winRate * 100).toFixed(1)}% -> ${(result.winRate * 100).toFixed(1)}%, ` +
@@ -324,7 +367,7 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
     const inversions = findSoloInversions(
       CRAFTING_RECIPES,
       getCatalogItemById,
-      10,
+      20,
     );
     assert.deepEqual(
       inversions,
@@ -345,6 +388,10 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
       {
         label: "슬롯0(선두)",
         buildSlots: (id) => [id, "wpn_primary", "mat-tape"],
+      },
+      {
+        label: "슬롯0(초반재료)",
+        buildSlots: (id) => [id, "mat-tape", "mat-wire"],
       },
     ];
 
@@ -389,11 +436,32 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
     );
   });
 
+  it("3슬롯 초반 재료 배치([X, mat-tape, mat-wire]) T2 적 5종 기준 18개 전체 레시피에서 승률 역전이 0건이다", () => {
+    assert.equal(TIER2_ENEMIES.length, 5);
+    const inversions = find3SlotPveWinRateInversions(
+      CRAFTING_RECIPES,
+      (id) => [id, "mat-tape", "mat-wire"],
+      getCatalogItemById,
+      20,
+    );
+    assert.deepEqual(
+      inversions,
+      [],
+      `3슬롯 초반 재료 배치 T2 적 5종 기준 승률 역전 감지:\n${inversions.join("\n")}`,
+    );
+  });
+
   it("보정된 장비의 기본 화력은 기존 상위 장비(eq-com-t2a) 상한을 초과하지 않는다", () => {
     const comT2a = getCatalogItemById("eq-com-t2a")!;
     const comT2aDps = comT2a.damage / comT2a.cooldownTicks;
 
-    for (const id of ["eq-log-t1", "eq-pub-t2b", "eq-inf-t1", "eq-inf-t2b"]) {
+    for (const id of [
+      "eq-log-t1",
+      "eq-pub-t1",
+      "eq-pub-t2b",
+      "eq-inf-t1",
+      "eq-inf-t2b",
+    ]) {
       const item = getCatalogItemById(id)!;
       const dps =
         item.damage / Math.max(1, item.cooldownTicks + item.castTicks);
@@ -417,9 +485,18 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
     };
 
     const rcpLog1 = getRecipeById("rcp-log-1")!;
-    const soloInversions = findSoloInversions([rcpLog1], invertedResolver, 10);
+    const soloInversions = findSoloInversions([rcpLog1], invertedResolver, 20);
     assert.equal(soloInversions.length, 1);
     assert.ok(soloInversions[0]?.includes("rcp-log-1"));
+
+    const pve3SlotInversions = find3SlotPveWinRateInversions(
+      [rcpLog1],
+      (id) => [id, "mat-tape", "mat-wire"],
+      invertedResolver,
+      20,
+    );
+    assert.equal(pve3SlotInversions.length, 1);
+    assert.ok(pve3SlotInversions[0]?.includes("rcp-log-1"));
 
     const pvpStats = evaluateSymmetric3SlotMatchup(
       rcpLog1.baseEquipmentId,
@@ -482,31 +559,48 @@ describe("조합 업그레이드 단조성 회귀 검증", () => {
 });
 
 describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증", () => {
-  it("핵심 장비 25종이 6대 아키타입을 100% 커버하고 제작 장비 18종에 5개 누락 메커니즘이 모두 포함된다", () => {
+  it("핵심 장비 26종이 6대 메커니즘 축을 2종 이상씩 100%(6/6) 커버하고 제작 장비 19종에 소환 2종 이상이 포함된다", () => {
     const coreEquipments = [
       ...BASE_EQUIPMENTS,
       ...CORPORATE_EQUIPMENTS,
       ...CRAFTED_EQUIPMENTS,
     ];
-    assert.equal(coreEquipments.length, 25);
-    assert.equal(CRAFTED_EQUIPMENTS.length, 18);
-    assert.equal(CRAFTING_RECIPES.length, 18);
+    assert.equal(coreEquipments.length, 26);
+    assert.equal(CRAFTED_EQUIPMENTS.length, 19);
+    assert.equal(CRAFTING_RECIPES.length, 19);
 
-    const archetypes = {
-      synergy: coreEquipments.some((item) => item.effect.type === "SYNERGY"),
-      heal: coreEquipments.some((item) => item.effect.type === "HEAL"),
-      shieldOrReactive: coreEquipments.some(
-        (item) =>
-          Boolean(item.effect.shieldGain) || Boolean(item.effect.reactive),
-      ),
-      statusApply: coreEquipments.some((item) =>
-        Boolean(item.effect.applyStatus),
-      ),
-      detonate: coreEquipments.some((item) => Boolean(item.effect.detonate)),
-      summon: coreEquipments.some((item) => item.effect.type === "SUMMON"),
+    const axisCounts = {
+      positionSynergy: coreEquipments.filter((item) =>
+        Boolean(item.effect.target),
+      ).length,
+      reactiveTrigger: coreEquipments.filter((item) =>
+        Boolean(item.effect.reactive),
+      ).length,
+      tagScaling: coreEquipments.filter((item) => Boolean(item.effect.perTag))
+        .length,
+      slotModifier: coreEquipments.filter((item) =>
+        Boolean(item.effect.grantModifier),
+      ).length,
+      statusDetonate: coreEquipments.filter((item) =>
+        Boolean(item.effect.detonate),
+      ).length,
+      summon: coreEquipments.filter((item) => item.effect.type === "SUMMON")
+        .length,
     };
-    const coveredCount = Object.values(archetypes).filter(Boolean).length;
-    assert.equal(coveredCount, 6);
+    const coveredAxes = Object.values(axisCounts).filter((c) => c >= 2).length;
+    assert.equal(
+      coveredAxes,
+      6,
+      `핵심 장비 6대 메커니즘 축이 모두 2종 이상이어야 합니다: ${JSON.stringify(axisCounts)}`,
+    );
+
+    const craftedSummonCount = CRAFTED_EQUIPMENTS.filter(
+      (item) => item.effect.type === "SUMMON",
+    ).length;
+    assert.ok(
+      craftedSummonCount >= 2,
+      `CRAFTED_EQUIPMENTS에 SUMMON 장비가 2종 이상 필요합니다 (현재: ${craftedSummonCount})`,
+    );
 
     assert.ok(
       CRAFTED_EQUIPMENTS.some(
@@ -517,10 +611,6 @@ describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증
     assert.ok(
       CRAFTED_EQUIPMENTS.some((item) => Boolean(item.effect.detonate)),
       "CRAFTED_EQUIPMENTS에 detonate 장비가 필요합니다.",
-    );
-    assert.ok(
-      CRAFTED_EQUIPMENTS.some((item) => item.effect.type === "SUMMON"),
-      "CRAFTED_EQUIPMENTS에 SUMMON 장비가 필요합니다.",
     );
     assert.ok(
       CRAFTED_EQUIPMENTS.some(
@@ -541,6 +631,7 @@ describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증
       ["eq-log-t2b", "부식"],
       ["eq-cul-t2b", "기폭"],
       ["eq-inf-t2b", "소환"],
+      ["eq-med-t2c", "소환"],
       ["eq-pub-t2b", "보호막파괴"],
       ["eq-pub-t2a", "시전방해"],
     ];
@@ -622,10 +713,14 @@ describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증
       "eq-cul-t2b가 누적된 상태이상을 기폭해야 합니다.",
     );
 
-    // 2. 경량 전술 드론 소환(eq-inf-t2b)
+    // 2. 경량 전술 드론 소환(eq-inf-t2b) 및 배양 생체 군체 소환(eq-med-t2c)
     const summonLog = simulateBattle(
       [
-        buildCombatant("player", "Player", ["eq-inf-t2b", "wpn_primary"]),
+        buildCombatant("player", "Player", [
+          "eq-inf-t2b",
+          "eq-med-t2c",
+          "wpn_primary",
+        ]),
         {
           ...buildCombatant("dummy", "Enemy", ["wpn_dagger"]),
           hp: 250,
@@ -637,15 +732,27 @@ describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증
     const summonEvents = summonLog.timeline.flatMap((t) => t.events);
     assert.ok(
       summonEvents.some(
-        (e) => e.type === "SUMMON" && e.summonerId === "player",
+        (e) =>
+          e.type === "SUMMON" &&
+          e.summonerId === "player" &&
+          e.combatant.name === "경량 전술 드론",
       ),
       "eq-inf-t2b가 드론을 소환해야 합니다.",
     );
     assert.ok(
       summonEvents.some(
+        (e) =>
+          e.type === "SUMMON" &&
+          e.summonerId === "player" &&
+          e.combatant.name === "배양 생체 군체",
+      ),
+      "eq-med-t2c가 배양 생체 군체를 소환해야 합니다.",
+    );
+    assert.ok(
+      summonEvents.some(
         (e) => e.type === "ATTACK" && e.actorId.startsWith("player:summon:"),
       ),
-      "소환된 드론이 공격 이벤트를 발생시켜야 합니다.",
+      "소환된 유닛이 공격 이벤트를 발생시켜야 합니다.",
     );
 
     // 3. 보호막 파괴 반격(eq-pub-t2b)

@@ -24,6 +24,15 @@ export function formatFoodBuffLabel(
     activeBuff.tagDamageBonus
       ? `${WEAPON_TAG_LABELS[activeBuff.tagDamageBonus.tag] ?? activeBuff.tagDamageBonus.tag} 피해 +${activeBuff.tagDamageBonus.amount}`
       : null,
+    activeBuff.startingShieldBonus
+      ? `시작 보호막 +${activeBuff.startingShieldBonus}`
+      : null,
+    activeBuff.summonDamageBonus
+      ? `소환수 피해 +${activeBuff.summonDamageBonus}`
+      : null,
+    activeBuff.statusBonusStacks
+      ? `상태이상 +${activeBuff.statusBonusStacks}스택`
+      : null,
   ].filter(Boolean);
 
   return parts.length > 0 ? parts.join(" · ") : null;
