@@ -71,6 +71,7 @@ export interface ScanRevealTarget {
 
 export interface ScanPulseCallbacks {
   onDimBatch?: (buildingIds: number[]) => void;
+  onRevealBatch?: (buildingIds: number[]) => void;
   onReveal?: (buildingId: number) => void;
   onComplete?: () => void;
 }
@@ -327,14 +328,23 @@ export function createScanPulse3D(): ScanPulse3DController {
       callbacks.onDimBatch?.(newlyDimmed);
     }
 
-    // 5. 파동에 닿은 탐색 가능 건물 발견 알림 (옥상 윤곽 단발 핑 연결)
+    // 5. 파동에 닿은 탐색 가능 건물 배치 발견 알림 (옥상 윤곽 단발 핑 연결)
+    const newlyRevealed: number[] = [];
     while (pendingReveals.length > 0) {
       const next = pendingReveals[0]!;
       if (next.distance <= primaryRadius) {
         pendingReveals.shift();
-        callbacks.onReveal?.(next.buildingId);
+        newlyRevealed.push(next.buildingId);
       } else {
         break;
+      }
+    }
+    if (newlyRevealed.length > 0) {
+      callbacks.onRevealBatch?.(newlyRevealed);
+      if (callbacks.onReveal) {
+        for (const id of newlyRevealed) {
+          callbacks.onReveal(id);
+        }
       }
     }
 
