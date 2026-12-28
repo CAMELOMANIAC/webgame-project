@@ -1,10 +1,12 @@
 import {
-  applyExhaustedTravelMinutes,
-  FATIGUE_RULES,
+  calculateBaseRoadTravelMinutes,
+  calculatePathFatigueCost,
+  calculatePathTravelMinutes,
+  calculateRoadFatigueCost,
+  calculateRoadTravelMinutes,
   NumberMinHeap,
 } from "@webgame/types";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
-import { gameRules } from "./rules";
 
 const roads: { nodeId: number; length: number }[][] = mapData.nodes.map(
   () => [],
@@ -19,19 +21,7 @@ for (const { source, target } of mapData.edges) {
 }
 
 export function baseRoadTravelMinutes(from: number, to: number): number {
-  const {
-    stepUnitMinutes,
-    maxEdgeMinutes,
-    distancePerStepUnit,
-    buildingMoveMinutes,
-  } = gameRules.travel;
-  if (from === to) return buildingMoveMinutes;
-  const fromNode = mapData.nodes[from];
-  const toNode = mapData.nodes[to];
-  if (!fromNode || !toNode) return stepUnitMinutes;
-  const length = Math.hypot(fromNode.x - toNode.x, fromNode.y - toNode.y);
-  const rawMinutes = Math.round(length / distancePerStepUnit) * stepUnitMinutes;
-  return Math.min(maxEdgeMinutes, Math.max(stepUnitMinutes, rawMinutes));
+  return calculateBaseRoadTravelMinutes(mapData.nodes, from, to);
 }
 
 export function roadTravelMinutes(
@@ -39,25 +29,15 @@ export function roadTravelMinutes(
   to: number,
   fatigue?: number,
 ): number {
-  return applyExhaustedTravelMinutes(baseRoadTravelMinutes(from, to), fatigue);
+  return calculateRoadTravelMinutes(mapData.nodes, from, to, fatigue);
 }
 
 export function roadFatigueCost(from: number, to: number): number {
-  if (from === to) return FATIGUE_RULES.buildingMoveFatigueCost;
-  const baseMinutes = baseRoadTravelMinutes(from, to);
-  const steps = Math.max(
-    1,
-    Math.round(baseMinutes / gameRules.travel.stepUnitMinutes),
-  );
-  return steps * FATIGUE_RULES.fatiguePerStepUnit;
+  return calculateRoadFatigueCost(mapData.nodes, from, to);
 }
 
 export function pathFatigueCost(path: number[]): number {
-  let total = 0;
-  for (let index = 1; index < path.length; index++) {
-    total += roadFatigueCost(path[index - 1]!, path[index]!);
-  }
-  return total;
+  return calculatePathFatigueCost(mapData.nodes, path);
 }
 
 export function hasRoad(from: number, to: number): boolean {
@@ -81,7 +61,7 @@ export function pathTravelVisits(
 }
 
 export function pathTravelMinutes(path: number[], fatigue?: number): number {
-  return pathTravelVisits(path, 0, fatigue).at(-1)?.time ?? 0;
+  return calculatePathTravelMinutes(mapData.nodes, path, { fatigue });
 }
 
 export function nodesCloserThan(origin: number, minimumDistance: number) {
