@@ -731,13 +731,21 @@ export async function moveStashItem(
   database: Database,
   characterId: string,
   input: z.infer<typeof MoveItemSchema>,
+  actorUserId?: string,
 ): Promise<StashMoveResponse> {
   const { direction, weaponMasterId, slotIndex } = MoveItemSchema.parse(input);
   return withInventoryTransaction(database, async (tx) => {
-    const ownerUserId = await resolveCharacterOwnerId(tx, characterId);
+    const ownerUserId =
+      actorUserId ?? (await resolveCharacterOwnerId(tx, characterId));
     await lockUser(tx, ownerUserId);
     await lockCharacter(tx, characterId);
     const character = await getCharacter(tx, characterId);
+    if (actorUserId && character.userId !== actorUserId)
+      throw new InventoryError(
+        "User does not own this character",
+        403,
+        "FORBIDDEN_RESOURCE",
+      );
     await assertNoActiveRaid(tx, character);
     const stash = await tx.query.stashItems.findMany({
       where: and(
@@ -799,12 +807,20 @@ export async function moveStashItem(
 export async function unequipAllEquipment(
   database: Database,
   characterId: string,
+  actorUserId?: string,
 ): Promise<StashMoveResponse> {
   return withInventoryTransaction(database, async (tx) => {
-    const ownerUserId = await resolveCharacterOwnerId(tx, characterId);
+    const ownerUserId =
+      actorUserId ?? (await resolveCharacterOwnerId(tx, characterId));
     await lockUser(tx, ownerUserId);
     await lockCharacter(tx, characterId);
     const character = await getCharacter(tx, characterId);
+    if (actorUserId && character.userId !== actorUserId)
+      throw new InventoryError(
+        "User does not own this character",
+        403,
+        "FORBIDDEN_RESOURCE",
+      );
     await assertNoActiveRaid(tx, character);
 
     const equipped = await tx.query.characterWeapons.findMany({
@@ -838,12 +854,20 @@ export async function unequipAllEquipment(
 export async function unequipOtherCharactersEquipment(
   database: Database,
   keepCharacterId: string,
+  actorUserId?: string,
 ): Promise<UnequipOthersResponse> {
   return withInventoryTransaction(database, async (tx) => {
-    const ownerUserId = await resolveCharacterOwnerId(tx, keepCharacterId);
+    const ownerUserId =
+      actorUserId ?? (await resolveCharacterOwnerId(tx, keepCharacterId));
     await lockUser(tx, ownerUserId);
     await lockUserCharacters(tx, ownerUserId);
     const keepCharacter = await getCharacter(tx, keepCharacterId);
+    if (actorUserId && keepCharacter.userId !== actorUserId)
+      throw new InventoryError(
+        "User does not own this character",
+        403,
+        "FORBIDDEN_RESOURCE",
+      );
     await assertNoActiveRaid(tx, keepCharacter);
 
     const otherChars = await tx.query.characters.findMany({

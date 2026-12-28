@@ -63,6 +63,7 @@ import {
 import { WebGLFallbackCard } from "@/components/common/WebGLFallbackCard";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 import {
+  characterKey,
   type SerializedLoadoutSlots,
   serializeLoadoutSlots,
 } from "@/utils/characterData";
@@ -832,7 +833,12 @@ const MapGraphCanvas = ({
           setTargetNodeId(null);
           lockCameraYawRef.current = false;
           setIsNavigating(false);
-          void queryClient.invalidateQueries({ queryKey: ["character"] });
+          void queryClient.invalidateQueries({
+            queryKey: characterKey(
+              characterData.raw.userId,
+              characterData.raw.id,
+            ),
+          });
         },
       },
     );
@@ -3159,7 +3165,6 @@ const MapGraphCanvas = ({
           handlesRef.current?.scanPulse.cancel();
           triggerCombat(res.battleLog);
         } else {
-          void queryClient.invalidateQueries({ queryKey: ["character"] });
           if (res && !res.encounterTriggered) {
             setNoiseSignals(raidNoiseState(res.raid.id, res));
           }
@@ -3270,7 +3275,15 @@ const MapGraphCanvas = ({
               setTargetNodeId(null);
               lockCameraYawRef.current = false;
               setIsNavigating(false);
-              void queryClient.invalidateQueries({ queryKey: ["character"] });
+              const activeCharacter = characterDataRef.current?.raw;
+              if (activeCharacter) {
+                void queryClient.invalidateQueries({
+                  queryKey: characterKey(
+                    activeCharacter.userId,
+                    activeCharacter.id,
+                  ),
+                });
+              }
               hopGateWaitStart = null;
               return;
             }

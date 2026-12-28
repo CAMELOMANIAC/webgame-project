@@ -19,6 +19,7 @@ import {
   getEnemyArchetypeById,
   getRecipeById,
   hasBuildingChoiceCondition,
+  type InventorySnapshot,
   isBuildingLockedDown,
   isUnarmedLoadout,
   isValidCraftMaterialSelection,
@@ -29,6 +30,7 @@ import {
   type PendingLootItem,
   type RaidActionInput,
   type RaidBattleResult,
+  type RaidCharacterSnapshot,
   type RaidCombatRecord,
   type RaidExplorationState,
   type RaidLootActionInput,
@@ -68,7 +70,6 @@ import {
   type RaidStatus,
   type TransactionClient,
   users,
-  weaponMasters,
 } from "../db";
 import { ensureCatalogWeaponMastersByIds } from "../db/catalogWeapons";
 import {
@@ -104,7 +105,6 @@ import { recordGhosts } from "./ghosts";
 import {
   calculateInventoryLoadout,
   calculateInventoryWeight,
-  computeInventoryWeight,
   InventoryError,
   mergeManyIntoStash,
   putInBackpack,
@@ -855,6 +855,35 @@ export async function getRaidNavigationResult(
   throw new InventoryError("탐사 상태가 변경되었습니다.", 409);
 }
 
+function toBackpackSlotSnapshots(inventory: InventorySnapshot["inventory"]) {
+  return inventory.flatMap((row) =>
+    row.weaponMaster
+      ? [
+          {
+            id: row.id,
+            weaponMasterId: row.weaponMaster.id,
+            slotIndex: row.slotIndex,
+            quantity: row.quantity,
+          },
+        ]
+      : [],
+  );
+}
+
+function buildRaidCharacterSnapshot(
+  hp: number,
+  fatigue: number,
+  snapshot: Pick<InventorySnapshot, "weight" | "equipment" | "inventory">,
+): RaidCharacterSnapshot {
+  return {
+    hp,
+    fatigue,
+    weight: snapshot.weight,
+    equipment: snapshot.equipment,
+    inventory: snapshot.inventory,
+  };
+}
+
 export async function navigateRaid(
   database: Database,
   userId: string,
@@ -899,8 +928,9 @@ export async function navigateRaid(
         if (!hasRoad(parsed.path[index - 1]!, parsed.path[index]!))
           throw new InventoryError("Path contains disconnected nodes");
       }
+      let syncedSnapshot: InventorySnapshot | undefined;
       if (parsed.equipment && parsed.inventory)
-        await syncSlotsInTransaction(tx, characterId, {
+        syncedSnapshot = await syncSlotsInTransaction(tx, characterId, {
           equipment: parsed.equipment,
           inventory: parsed.inventory,
         });
@@ -997,6 +1027,7 @@ export async function navigateRaid(
                     { deferLootToPending: true },
                   );
           const pendingRetreat = retreat.finish(battleLog);
+          let missionRecovered = false;
           if (
             battleLog.result.winnerTeamId === "TeamA" &&
             !battleLog.playerDied
@@ -1016,6 +1047,7 @@ export async function navigateRaid(
                 missionAtStop.questId,
               );
               moveExp.missionRecovered = true;
+              missionRecovered = true;
             }
           }
           if (!pendingRetreat) {
@@ -1066,6 +1098,8 @@ export async function navigateRaid(
               encounterTriggered: true,
               stopNodeId,
               battleLog,
+              fatigue: nextFatigue,
+              journalChanged: missionRecovered || battleLog.playerDied,
               ...(hopNoiseSignals.length > 0 ? { hopNoiseSignals } : {}),
             },
             currentNodeId: stopNodeId,
@@ -1122,6 +1156,17 @@ export async function navigateRaid(
         payload: {
           encounterTriggered: false,
           noiseSignals,
+          fatigue: nextFatigue,
+          journalChanged: false,
+          ...(syncedSnapshot
+            ? {
+                characterSnapshot: buildRaidCharacterSnapshot(
+                  character.hp,
+                  nextFatigue,
+                  syncedSnapshot,
+                ),
+              }
+            : {}),
           ...(hopNoiseSignals.length > 0 ? { hopNoiseSignals } : {}),
           ...(!isBuildingMove
             ? { scannedBuildingIds: scan.activeInRange }
@@ -2421,12 +2466,31 @@ export async function executeRaidBuildingAction(
         );
       }
 
+      let syncedSnapshot: InventorySnapshot | undefined;
       if (parsed.equipment && parsed.inventory) {
-        await syncSlotsInTransaction(tx, characterId, {
+        syncedSnapshot = await syncSlotsInTransaction(tx, characterId, {
           equipment: parsed.equipment,
           inventory: parsed.inventory,
         });
       }
+
+      const readPostEncounterSnapshot = async (
+        fallbackHp: number,
+        fallbackFatigue: number,
+      ): Promise<RaidCharacterSnapshot> => {
+        const [latestCharacter, snapshot] = await Promise.all([
+          tx.query.characters.findFirst({
+            where: eq(characters.id, characterId),
+            columns: { hp: true, fatigue: true },
+          }),
+          readInventorySnapshot(tx, characterId),
+        ]);
+        return buildRaidCharacterSnapshot(
+          latestCharacter?.hp ?? fallbackHp,
+          latestCharacter?.fatigue ?? fallbackFatigue,
+          snapshot,
+        );
+      };
 
       const district = getBuildingDistrict(building);
       const exp = readExplorationState(raid);
@@ -2530,22 +2594,28 @@ export async function executeRaidBuildingAction(
         if (prevEvent.stage !== "INTRO") {
           throw new InventoryError("이미 건물 내부 상황을 확인했습니다.", 409);
         }
-        const { extraTimeMinutes } = await requireAndSpendFatigue(
+        const { nextFatigue, extraTimeMinutes } = await requireAndSpendFatigue(
           FATIGUE_RULES.buildingActionCosts.INVESTIGATE,
         );
         const actionTime = nextTime + extraTimeMinutes;
         const combatTriggered = random() < encounterRate;
         if (combatTriggered) {
-          const { retreat, battleLog } = await runBuildingEncounter();
+          const { pendingRetreat, battleLog } = await runBuildingEncounter();
+          const characterSnapshot = await readPostEncounterSnapshot(
+            character.hp,
+            nextFatigue,
+          );
           const payload: Omit<BuildingActionResult, "raid"> = {
             action: "INVESTIGATE",
             encounterTriggered: true,
             battleLog,
             message: "건물 내부에서 적과 조우했습니다!",
+            characterSnapshot,
+            ...(battleLog.playerDied ? { journalChanged: true } : {}),
           };
           return {
             payload,
-            pendingRetreat: retreat.finish(battleLog),
+            pendingRetreat,
             time: actionTime,
             encounterTravel: writeExplorationState(raid, exp),
             status: battleLog.playerDied ? "DEAD" : "ACTIVE",
@@ -2557,11 +2627,18 @@ export async function executeRaidBuildingAction(
           stage: "READY",
           text: "내부는 조용합니다. 남은 물자를 수색할 수 있습니다.",
         };
+        const inventorySnapshot =
+          syncedSnapshot ?? (await readInventorySnapshot(tx, characterId));
         const payload: Omit<BuildingActionResult, "raid"> = {
           action: "INVESTIGATE",
           encounterTriggered: false,
           message:
             "방금 전까지 누군가 머문 흔적만 남아 있습니다. 주변을 수색할 수 있습니다.",
+          characterSnapshot: buildRaidCharacterSnapshot(
+            character.hp,
+            nextFatigue,
+            inventorySnapshot,
+          ),
         };
         return {
           payload,
@@ -2580,21 +2657,27 @@ export async function executeRaidBuildingAction(
         if (exp.lootedBuildingIds.includes(building.id)) {
           throw new InventoryError("이미 수색을 완료한 건물입니다.", 409);
         }
-        const { extraTimeMinutes } = await requireAndSpendFatigue(
+        const { nextFatigue, extraTimeMinutes } = await requireAndSpendFatigue(
           FATIGUE_RULES.buildingActionCosts.SEARCH,
         );
         const actionTime = nextTime + extraTimeMinutes;
         if (prevEvent.stage === "INTRO" && random() < encounterRate) {
-          const { retreat, battleLog } = await runBuildingEncounter();
+          const { pendingRetreat, battleLog } = await runBuildingEncounter();
+          const characterSnapshot = await readPostEncounterSnapshot(
+            character.hp,
+            nextFatigue,
+          );
           const payload: Omit<BuildingActionResult, "raid"> = {
             action: "SEARCH",
             encounterTriggered: true,
             battleLog,
             message: "건물 내부에서 적과 조우했습니다!",
+            characterSnapshot,
+            ...(battleLog.playerDied ? { journalChanged: true } : {}),
           };
           return {
             payload,
-            pendingRetreat: retreat.finish(battleLog),
+            pendingRetreat,
             time: actionTime,
             encounterTravel: writeExplorationState(raid, exp),
             status: battleLog.playerDied ? "DEAD" : "ACTIVE",
@@ -2640,11 +2723,18 @@ export async function executeRaidBuildingAction(
           text: resultText,
         };
 
+        const inventorySnapshot =
+          syncedSnapshot ?? (await readInventorySnapshot(tx, characterId));
         const payload: Omit<BuildingActionResult, "raid"> = {
           action: "SEARCH",
           encounterTriggered: false,
           obtainedItems,
           message: resultText,
+          characterSnapshot: buildRaidCharacterSnapshot(
+            character.hp,
+            nextFatigue,
+            inventorySnapshot,
+          ),
         };
         return {
           payload,
@@ -2677,48 +2767,19 @@ export async function executeRaidBuildingAction(
           );
         }
 
-        const needsConsumeAny = Boolean(choice.condition?.consumeAnyItemCount);
-        const [equippedRows, valuedBackpackRows, plainBackpackRows] =
-          await Promise.all([
-            tx.query.characterWeapons.findMany({
-              where: eq(characterWeapons.characterId, characterId),
-              columns: { id: true, weaponMasterId: true, slotIndex: true },
-              orderBy: [asc(characterWeapons.slotIndex)],
-            }),
-            needsConsumeAny
-              ? tx.query.raidInventoryItems.findMany({
-                  where: eq(raidInventoryItems.characterId, characterId),
-                  columns: {
-                    id: true,
-                    weaponMasterId: true,
-                    slotIndex: true,
-                    quantity: true,
-                  },
-                  with: { weaponMaster: { columns: { value: true } } },
-                  orderBy: [asc(raidInventoryItems.slotIndex)],
-                })
-              : Promise.resolve(undefined),
-            needsConsumeAny
-              ? Promise.resolve(undefined)
-              : tx.query.raidInventoryItems.findMany({
-                  where: eq(raidInventoryItems.characterId, characterId),
-                  columns: {
-                    id: true,
-                    weaponMasterId: true,
-                    slotIndex: true,
-                    quantity: true,
-                  },
-                  orderBy: [asc(raidInventoryItems.slotIndex)],
-                }),
-          ]);
-        const backpackRows = valuedBackpackRows ?? plainBackpackRows ?? [];
-        const backpackItemCount = backpackRows.reduce(
+        const preChoiceSnapshot =
+          syncedSnapshot ?? (await readInventorySnapshot(tx, characterId));
+        const backpackItemCount = preChoiceSnapshot.inventory.reduce(
           (sum, row) => sum + row.quantity,
           0,
         );
         const ownedItemIds = [
-          ...equippedRows.map((r) => r.weaponMasterId),
-          ...backpackRows.map((r) => r.weaponMasterId),
+          ...preChoiceSnapshot.equipment.flatMap((r) =>
+            r.weaponMaster ? [r.weaponMaster.id] : [],
+          ),
+          ...preChoiceSnapshot.inventory.flatMap((r) =>
+            r.weaponMaster ? [r.weaponMaster.id] : [],
+          ),
         ];
 
         if (
@@ -2732,6 +2793,32 @@ export async function executeRaidBuildingAction(
         const fatigueCost = choice.fatigueCost ?? 0;
         const isLowFatigue = fatigueCost > 0 && character.fatigue < fatigueCost;
 
+        const valuedBackpackRows = preChoiceSnapshot.inventory.flatMap((row) =>
+          row.weaponMaster
+            ? [
+                {
+                  id: row.id,
+                  weaponMasterId: row.weaponMaster.id,
+                  slotIndex: row.slotIndex,
+                  quantity: row.quantity,
+                  weaponMaster: { value: row.weaponMaster.value },
+                },
+              ]
+            : [],
+        );
+        const equippedRows = preChoiceSnapshot.equipment.flatMap((row) =>
+          row.weaponMaster
+            ? [
+                {
+                  id: row.id,
+                  weaponMasterId: row.weaponMaster.id,
+                  slotIndex: row.slotIndex,
+                },
+              ]
+            : [],
+        );
+
+        let consumedItems = false;
         let consumedSummary: ConsumeItemsMutationSummary | undefined;
         if (choice.condition?.consumeItemId) {
           consumedSummary = await consumeBackpackItemsInTransaction(
@@ -2739,10 +2826,11 @@ export async function executeRaidBuildingAction(
             characterId,
             [{ itemId: choice.condition.consumeItemId, quantity: 1 }],
             undefined,
-            { backpackRows, equippedRows },
+            { backpackRows: valuedBackpackRows, equippedRows },
           );
+          consumedItems = true;
         }
-        if (choice.condition?.consumeAnyItemCount && valuedBackpackRows) {
+        if (choice.condition?.consumeAnyItemCount) {
           const remainingValuedBackpack = consumedSummary
             ? valuedBackpackRows
                 .filter(
@@ -2761,6 +2849,7 @@ export async function executeRaidBuildingAction(
             choice.condition.consumeAnyItemCount,
             remainingValuedBackpack,
           );
+          consumedItems = true;
         }
 
         const roll = random();
@@ -2899,6 +2988,24 @@ export async function executeRaidBuildingAction(
           text: outcome.text,
         };
 
+        const postChoiceInventory =
+          !shouldTriggerCombat && consumedItems
+            ? await readInventorySnapshot(tx, characterId)
+            : preChoiceSnapshot;
+        if (!shouldTriggerCombat && consumedItems) {
+          await tx
+            .update(characters)
+            .set({ weight: postChoiceInventory.weight })
+            .where(eq(characters.id, characterId));
+        }
+        const characterSnapshot = shouldTriggerCombat
+          ? await readPostEncounterSnapshot(nextHp, nextFatigue)
+          : buildRaidCharacterSnapshot(
+              nextHp,
+              nextFatigue,
+              postChoiceInventory,
+            );
+
         const netFatigueDelta = nextFatigue - character.fatigue;
         const payload: Omit<BuildingActionResult, "raid"> = {
           action: "EVENT_CHOICE",
@@ -2908,6 +3015,8 @@ export async function executeRaidBuildingAction(
           ...(hpDelta !== 0 ? { hpDelta: nextHp - character.hp } : {}),
           ...(netFatigueDelta !== 0 ? { fatigueDelta: netFatigueDelta } : {}),
           message: outcome.text,
+          characterSnapshot,
+          ...(battleLog?.playerDied ? { journalChanged: true } : {}),
         };
         return {
           payload,
@@ -2948,30 +3057,23 @@ export async function executeRaidBuildingAction(
           400,
         );
       }
-      const { extraTimeMinutes: craftExtraTime } = await requireAndSpendFatigue(
-        FATIGUE_RULES.buildingActionCosts.CRAFT,
-      );
+      const { nextFatigue: craftFatigue, extraTimeMinutes: craftExtraTime } =
+        await requireAndSpendFatigue(FATIGUE_RULES.buildingActionCosts.CRAFT);
 
-      const [equippedList, backpackList] = await Promise.all([
-        tx.query.characterWeapons.findMany({
-          where: eq(characterWeapons.characterId, characterId),
-          with: { weaponMaster: true },
-          orderBy: [asc(characterWeapons.slotIndex)],
-        }),
-        tx.query.raidInventoryItems.findMany({
-          where: eq(raidInventoryItems.characterId, characterId),
-          with: { weaponMaster: true },
-          orderBy: [asc(raidInventoryItems.slotIndex)],
-        }),
-      ]);
+      const preCraftSnapshot =
+        syncedSnapshot ?? (await readInventorySnapshot(tx, characterId));
 
-      const baseEquipped = equippedList.find((slot) =>
-        matchesRecipeBase(recipe, slot.weaponMaster),
+      const baseEquipped = preCraftSnapshot.equipment.find(
+        (slot) =>
+          slot.weaponMaster !== null &&
+          matchesRecipeBase(recipe, slot.weaponMaster),
       );
       const baseBackpack = baseEquipped
         ? undefined
-        : backpackList.find((slot) =>
-            matchesRecipeBase(recipe, slot.weaponMaster),
+        : preCraftSnapshot.inventory.find(
+            (slot) =>
+              slot.weaponMaster !== null &&
+              matchesRecipeBase(recipe, slot.weaponMaster),
           );
       if (!baseEquipped && !baseBackpack) {
         throw new InventoryError("조합에 필요한 기반 장비가 없습니다.", 409);
@@ -2984,29 +3086,41 @@ export async function executeRaidBuildingAction(
       const materialReqs = [...materialCountMap.entries()].map(
         ([itemId, quantity]) => ({ itemId, quantity }),
       );
-      if (baseBackpack) {
-        materialReqs.push({ itemId: baseBackpack.weaponMasterId, quantity: 1 });
+      if (baseBackpack?.weaponMaster) {
+        materialReqs.push({
+          itemId: baseBackpack.weaponMaster.id,
+          quantity: 1,
+        });
       }
+      const craftBackpackRows = toBackpackSlotSnapshots(
+        preCraftSnapshot.inventory,
+      );
+      const craftEquippedRows = preCraftSnapshot.equipment.flatMap((row) =>
+        row.weaponMaster
+          ? [
+              {
+                id: row.id,
+                weaponMasterId: row.weaponMaster.id,
+                slotIndex: row.slotIndex,
+              },
+            ]
+          : [],
+      );
       const consumed = await consumeBackpackItemsInTransaction(
         tx,
         characterId,
         materialReqs,
         baseEquipped?.id,
-        { backpackRows: backpackList, equippedRows: equippedList },
+        { backpackRows: craftBackpackRows, equippedRows: craftEquippedRows },
       );
 
-      const remainingBackpack = backpackList
+      const remainingBackpack = craftBackpackRows
         .filter((row) => !consumed.deletedBackpackIds.has(row.id))
         .map((row) => ({
           ...row,
           quantity:
             consumed.updatedBackpackQuantities.get(row.id) ?? row.quantity,
         }));
-      const remainingEquipped = equippedList.filter(
-        (row) =>
-          !consumed.deletedEquippedIds.has(row.id) &&
-          row.id !== baseEquipped?.id,
-      );
 
       let equippedSlotIndex: number | undefined;
       await ensureCatalogWeaponMastersByIds(tx, [recipe.resultEquipmentId]);
@@ -3031,17 +3145,8 @@ export async function executeRaidBuildingAction(
       }
 
       const resultCatalog = getCatalogItemById(recipe.resultEquipmentId);
-      const resultWeight = resultCatalog
-        ? resultCatalog.weight
-        : ((
-            await tx.query.weaponMasters.findFirst({
-              where: eq(weaponMasters.id, recipe.resultEquipmentId),
-              columns: { weight: true },
-            })
-          )?.weight ?? 0);
-      const nextWeight =
-        computeInventoryWeight(remainingEquipped, remainingBackpack) +
-        resultWeight;
+      const finalSnapshot = await readInventorySnapshot(tx, characterId);
+      const nextWeight = finalSnapshot.weight;
       if (nextWeight > character.maxWeight) {
         throw new InventoryError(
           "조합 완성품 중량이 허용 한계를 초과합니다.",
@@ -3070,6 +3175,11 @@ export async function executeRaidBuildingAction(
           ...(equippedSlotIndex !== undefined ? { equippedSlotIndex } : {}),
         },
         message: `${resultName} 조합을 완료했습니다. (해당 건물 설비 소진)`,
+        characterSnapshot: buildRaidCharacterSnapshot(
+          character.hp,
+          craftFatigue,
+          finalSnapshot,
+        ),
       };
       return {
         payload,
@@ -3103,27 +3213,34 @@ export async function executeRaidLootAction(
       inventory: parsed.inventory ?? null,
     },
     async (tx, raid, character) => {
-      let syncedWeight: number | undefined;
+      let syncedSnapshot: InventorySnapshot | undefined;
       if (parsed.equipment && parsed.inventory) {
-        const synced = await syncSlotsInTransaction(tx, characterId, {
+        syncedSnapshot = await syncSlotsInTransaction(tx, characterId, {
           equipment: parsed.equipment,
           inventory: parsed.inventory,
         });
-        syncedWeight = synced.weight;
       }
 
       const exp = readExplorationState(raid);
+      const getInitialSnapshot = async () =>
+        syncedSnapshot ?? (await readInventorySnapshot(tx, characterId));
 
       if (parsed.action === "ABANDON_ALL") {
+        const initialSnapshot = await getInitialSnapshot();
         const count = exp.pendingLoot.length;
         exp.pendingLoot = [];
         const payload: Omit<RaidLootActionResult, "raid"> = {
           action: "ABANDON_ALL",
-          weight: syncedWeight ?? character.weight,
+          weight: initialSnapshot.weight,
           message:
             count > 0
               ? `남은 전리품 ${count}건을 두고 이동합니다.`
               : "정리할 전리품이 없습니다.",
+          characterSnapshot: buildRaidCharacterSnapshot(
+            character.hp,
+            character.fatigue,
+            initialSnapshot,
+          ),
         };
         return {
           payload,
@@ -3142,9 +3259,9 @@ export async function executeRaidLootAction(
           throw new InventoryError("회수할 전리품을 찾을 수 없습니다.", 404);
         }
         const target = exp.pendingLoot[targetIndex]!;
-        const snapshot = await readInventorySnapshot(tx, characterId);
+        const initialSnapshot = await getInitialSnapshot();
         const addWeight = target.weight * target.quantity;
-        if (snapshot.weight + addWeight > character.maxWeight) {
+        if (initialSnapshot.weight + addWeight > character.maxWeight) {
           throw new InventoryError(
             "중량 한도를 초과하여 회수할 수 없습니다.",
             409,
@@ -3157,9 +3274,10 @@ export async function executeRaidLootAction(
           characterId,
           target.weaponMasterId,
           target.quantity,
-          snapshot.inventory,
+          toBackpackSlotSnapshots(initialSnapshot.inventory),
         );
-        const finalWeight = snapshot.weight + addWeight;
+        const finalSnapshot = await readInventorySnapshot(tx, characterId);
+        const finalWeight = finalSnapshot.weight;
         await tx
           .update(characters)
           .set({ weight: finalWeight })
@@ -3177,6 +3295,11 @@ export async function executeRaidLootAction(
           ],
           weight: finalWeight,
           message: `${target.name} x${target.quantity}을(를) 배낭에 넣었습니다.`,
+          characterSnapshot: buildRaidCharacterSnapshot(
+            character.hp,
+            character.fatigue,
+            finalSnapshot,
+          ),
         };
         return {
           payload,
@@ -3189,8 +3312,8 @@ export async function executeRaidLootAction(
           throw new InventoryError("회수할 전리품이 없습니다.", 404);
         }
 
-        const snapshot = await readInventorySnapshot(tx, characterId);
-        let currentWeight = snapshot.weight;
+        const initialSnapshot = await getInitialSnapshot();
+        let currentWeight = initialSnapshot.weight;
         const toClaim: PendingLootItem[] = [];
         const remainingLoot: PendingLootItem[] = [];
 
@@ -3224,7 +3347,7 @@ export async function executeRaidLootAction(
             weaponMasterId: item.weaponMasterId,
             quantity: item.quantity,
           })),
-          snapshot.inventory,
+          toBackpackSlotSnapshots(initialSnapshot.inventory),
         );
         const claimedMap = new Map<
           string,
@@ -3242,7 +3365,8 @@ export async function executeRaidLootAction(
           }
         }
 
-        const finalWeight = currentWeight;
+        const finalSnapshot = await readInventorySnapshot(tx, characterId);
+        const finalWeight = finalSnapshot.weight;
         await tx
           .update(characters)
           .set({ weight: finalWeight })
@@ -3258,6 +3382,11 @@ export async function executeRaidLootAction(
             remainingLoot.length > 0
               ? `${claimedItems.map((i) => `${i.name} x${i.quantity}`).join(", ")} 회수 완료 (${remainingLoot.length}개 미회수)`
               : `${claimedItems.map((i) => `${i.name} x${i.quantity}`).join(", ")} 모두 회수 완료`,
+          characterSnapshot: buildRaidCharacterSnapshot(
+            character.hp,
+            character.fatigue,
+            finalSnapshot,
+          ),
         };
         return {
           payload,
@@ -3269,11 +3398,11 @@ export async function executeRaidLootAction(
         if (parsed.equipmentSlotIndex === undefined) {
           throw new InventoryError("버릴 장비 슬롯 번호가 필요합니다.", 400);
         }
-        const snapshot = await readInventorySnapshot(tx, characterId);
-        const equipItem = snapshot.equipment.find(
+        const initialSnapshot = await getInitialSnapshot();
+        const equipItem = initialSnapshot.equipment.find(
           (item) => item.slotIndex === parsed.equipmentSlotIndex,
         );
-        if (!equipItem) {
+        if (!equipItem || !equipItem.weaponMaster) {
           throw new InventoryError("비울 장비 슬롯에 아이템이 없습니다.", 404);
         }
 
@@ -3283,8 +3412,15 @@ export async function executeRaidLootAction(
 
         const finalWeight = Math.max(
           0,
-          snapshot.weight - equipItem.weaponMaster.weight,
+          initialSnapshot.weight - equipItem.weaponMaster.weight,
         );
+        const finalSnapshot = {
+          weight: finalWeight,
+          equipment: initialSnapshot.equipment.filter(
+            (item) => item.id !== equipItem.id,
+          ),
+          inventory: initialSnapshot.inventory,
+        };
         await tx
           .update(characters)
           .set({ weight: finalWeight })
@@ -3293,12 +3429,17 @@ export async function executeRaidLootAction(
         const payload: Omit<RaidLootActionResult, "raid"> = {
           action: "DISCARD_EQUIPMENT",
           discardedItem: {
-            weaponMasterId: equipItem.weaponMasterId,
+            weaponMasterId: equipItem.weaponMaster.id,
             name: equipItem.weaponMaster.name,
             slotIndex: equipItem.slotIndex,
           },
           weight: finalWeight,
           message: `${equipItem.weaponMaster.name}을(를) 버렸습니다.`,
+          characterSnapshot: buildRaidCharacterSnapshot(
+            character.hp,
+            character.fatigue,
+            finalSnapshot,
+          ),
         };
         return { payload };
       }
@@ -3306,11 +3447,11 @@ export async function executeRaidLootAction(
       if (parsed.backpackSlotIndex === undefined) {
         throw new InventoryError("버릴 배낭 슬롯 번호가 필요합니다.", 400);
       }
-      const snapshot = await readInventorySnapshot(tx, characterId);
-      const slotItem = snapshot.inventory.find(
+      const initialSnapshot = await getInitialSnapshot();
+      const slotItem = initialSnapshot.inventory.find(
         (item) => item.slotIndex === parsed.backpackSlotIndex,
       );
-      if (!slotItem) {
+      if (!slotItem || !slotItem.weaponMaster) {
         throw new InventoryError("비울 배낭 슬롯에 아이템이 없습니다.", 404);
       }
 
@@ -3327,8 +3468,22 @@ export async function executeRaidLootAction(
 
       const finalWeight = Math.max(
         0,
-        snapshot.weight - slotItem.weaponMaster.weight,
+        initialSnapshot.weight - slotItem.weaponMaster.weight,
       );
+      const finalSnapshot = {
+        weight: finalWeight,
+        equipment: initialSnapshot.equipment,
+        inventory:
+          slotItem.quantity > 1
+            ? initialSnapshot.inventory.map((item) =>
+                item.id === slotItem.id
+                  ? { ...item, quantity: item.quantity - 1 }
+                  : item,
+              )
+            : initialSnapshot.inventory.filter(
+                (item) => item.id !== slotItem.id,
+              ),
+      };
       await tx
         .update(characters)
         .set({ weight: finalWeight })
@@ -3337,12 +3492,17 @@ export async function executeRaidLootAction(
       const payload: Omit<RaidLootActionResult, "raid"> = {
         action: "DISCARD_BACKPACK",
         discardedItem: {
-          weaponMasterId: slotItem.weaponMasterId,
+          weaponMasterId: slotItem.weaponMaster.id,
           name: slotItem.weaponMaster.name,
           slotIndex: slotItem.slotIndex,
         },
         weight: finalWeight,
         message: `${slotItem.weaponMaster.name} 1개를 버렸습니다.`,
+        characterSnapshot: buildRaidCharacterSnapshot(
+          character.hp,
+          character.fatigue,
+          finalSnapshot,
+        ),
       };
       return { payload };
     },
