@@ -5,6 +5,7 @@ import {
   type MissionStatus,
   type QuestDialoguePending,
   type QuestDialogueView,
+  type QuestOutcome,
 } from "@webgame/types";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
@@ -47,9 +48,9 @@ import {
 import {
   InventoryError,
   mergeManyIntoStash,
-  removeFromStash,
+  removeManyFromStash,
 } from "./inventory";
-import { lockUser } from "./locks";
+import { lockUserWithStoryState } from "./locks";
 
 type Tx = DbOrTx;
 type DialogueContextKind = "BASE" | "RAID";
@@ -59,6 +60,17 @@ const CATALOG_BY_ID = new Map(ALL_CATALOG_ITEMS.map((item) => [item.id, item]));
 export interface PlayContext {
   kind: DialogueContextKind;
   raidId: string | null;
+}
+
+/** 단일 트랜잭션 내에서 공유되는 계정 대화 상태 스냅샷. 트랜잭션 외부로 캐시하지 않는다. */
+export interface DialogueTxContext {
+  userId: string;
+  userFound: boolean;
+  credits: number;
+  storyTier: number;
+  flags: Map<string, FlagValue>;
+  questRows: Map<string, QuestProgress>;
+  stash: Map<string, number>;
 }
 
 /** 작업 중인 진행 행. 변경을 모았다가 `persist`로 한 번에 저장한다. */
@@ -129,6 +141,82 @@ export function objectiveOf(
   );
 }
 
+export async function loadDialogueTxContext(
+  tx: Tx,
+  userId: string,
+  prefetchedUser?: { id: string; credits: number; storyTier: number } | null,
+): Promise<DialogueTxContext> {
+  const [flagRows, questRows, stashRows, fetchedUser] = await Promise.all([
+    tx.query.storyFlags.findMany({ where: eq(storyFlags.userId, userId) }),
+    tx.query.questProgresses.findMany({
+      where: eq(questProgresses.userId, userId),
+    }),
+    tx.query.stashItems.findMany({ where: eq(stashItems.userId, userId) }),
+    prefetchedUser === undefined
+      ? tx.query.users.findFirst({
+          where: eq(users.id, userId),
+          columns: { id: true, credits: true, storyTier: true },
+        })
+      : Promise.resolve(prefetchedUser),
+  ]);
+  const user =
+    prefetchedUser === undefined ? (fetchedUser ?? null) : prefetchedUser;
+  const stash = new Map<string, number>();
+  for (const row of stashRows) {
+    stash.set(
+      row.weaponMasterId,
+      (stash.get(row.weaponMasterId) ?? 0) + row.quantity,
+    );
+  }
+  return {
+    userId,
+    userFound: user !== null,
+    credits: user?.credits ?? 0,
+    storyTier: user?.storyTier ?? 0,
+    flags: new Map(flagRows.map((row) => [row.key, row.value])),
+    questRows: new Map(questRows.map((row) => [row.questId, row])),
+    stash,
+  };
+}
+
+export function toDialogueState(
+  txState: DialogueTxContext,
+  context: PlayContext,
+  excludeQuestId?: string,
+): DialogueState {
+  const occupied = new Set<number>();
+  const quests = new Map<
+    string,
+    {
+      status: MissionStatus;
+      outcome: QuestOutcome | null;
+      choices: ReadonlySet<string>;
+    }
+  >();
+  for (const row of txState.questRows.values()) {
+    if (
+      row.questId !== excludeQuestId &&
+      (row.status === "ACTIVE" || row.status === "RECOVERED")
+    ) {
+      const def = getMissionDefinitionById(row.questId);
+      if (def) occupied.add(objectiveOf(def, row).targetNodeId);
+    }
+    quests.set(row.questId, {
+      status: row.status,
+      outcome: row.outcome ?? (row.status === "COMPLETE" ? "COMPLETE" : null),
+      choices: new Set(row.choiceHistory.map((choice) => choice.choiceId)),
+    });
+  }
+  return {
+    inRaid: context.kind === "RAID",
+    flags: txState.flags,
+    quests,
+    stash: txState.stash,
+    credits: txState.credits,
+    occupiedTargetNodeIds: occupied,
+  };
+}
+
 export async function loadDialogueState(
   tx: Tx,
   userId: string,
@@ -139,6 +227,13 @@ export async function loadDialogueState(
     tx.query.storyFlags.findMany({ where: eq(storyFlags.userId, userId) }),
     tx.query.questProgresses.findMany({
       where: eq(questProgresses.userId, userId),
+      columns: {
+        questId: true,
+        status: true,
+        outcome: true,
+        objectiveId: true,
+        choiceHistory: true,
+      },
     }),
     tx.query.stashItems.findMany({ where: eq(stashItems.userId, userId) }),
     tx.query.users.findFirst({
@@ -177,6 +272,17 @@ export async function loadDialogueState(
     credits: user?.credits ?? 0,
     occupiedTargetNodeIds: occupied,
   };
+}
+
+async function resolveDialogueState(
+  tx: Tx,
+  userId: string,
+  context: PlayContext,
+  txState?: DialogueTxContext,
+  excludeQuestId?: string,
+): Promise<DialogueState> {
+  if (txState) return toDialogueState(txState, context, excludeQuestId);
+  return loadDialogueState(tx, userId, context, excludeQuestId);
 }
 
 // ---------------------------------------------------------------------------
@@ -293,28 +399,59 @@ function checkEffects(
   return { ok: true };
 }
 
-async function setFlag(
-  tx: Tx,
-  userId: string,
-  key: string,
-  value: FlagValue,
-  questId: string,
-) {
-  await tx
-    .insert(storyFlags)
-    .values({ userId, key, value, sourceQuestId: questId })
-    .onConflictDoUpdate({
-      target: [storyFlags.userId, storyFlags.key],
-      set: { value, sourceQuestId: questId, setAt: new Date() },
-    });
+interface StashBatchOp {
+  kind: "CONSUME" | "GRANT";
+  items: { weaponId: string; quantity: number }[];
 }
 
-async function applyEffect(
-  tx: Tx,
-  userId: string,
+interface EffectBatch {
+  flags: Map<string, FlagValue>;
+  lockQuestIds: Set<string>;
+  disclosures: Map<string, { kind: "RECORD" | "CONTACT"; refId: string }>;
+  stashOps: StashBatchOp[];
+  raidDeliveries: {
+    raidId: string;
+    items: { weaponId: string; quantity: number }[];
+    credits: number;
+  }[];
+  creditsDelta: number;
+  minCreditsRequired: number;
+  maxStoryTier: number | null;
+}
+
+function createEffectBatch(): EffectBatch {
+  return {
+    flags: new Map(),
+    lockQuestIds: new Set(),
+    disclosures: new Map(),
+    stashOps: [],
+    raidDeliveries: [],
+    creditsDelta: 0,
+    minCreditsRequired: 0,
+    maxStoryTier: null,
+  };
+}
+
+function appendStashOp(
+  batch: EffectBatch,
+  kind: "CONSUME" | "GRANT",
+  items: readonly { weaponId: string; quantity: number }[],
+) {
+  if (items.length === 0) return;
+  const last = batch.stashOps.at(-1);
+  if (last && last.kind === kind) {
+    last.items.push(...items);
+  } else {
+    batch.stashOps.push({ kind, items: [...items] });
+  }
+}
+
+function queueEffect(
   w: Working,
   effect: Effect,
   context: PlayContext,
+  batch: EffectBatch,
+  txState?: DialogueTxContext,
 ) {
   const { def } = w;
   switch (effect.type) {
@@ -342,9 +479,7 @@ async function applyEffect(
       const credits = effect.type === "GRANT_CREDITS" ? effect.amount : 0;
       if (items.length === 0 && credits <= 0) return;
       if (context.kind === "RAID" && context.raidId) {
-        await tx.insert(questDeliveries).values({
-          userId,
-          questId: def.id,
+        batch.raidDeliveries.push({
           raidId: context.raidId,
           items: [...items],
           credits,
@@ -359,7 +494,21 @@ async function applyEffect(
           pushSystem(w, `[지급 예정] ${credits} CR`, context.kind);
         return;
       }
-      await grantNow(tx, userId, items, credits);
+      if (items.length > 0) {
+        appendStashOp(batch, "GRANT", items);
+        if (txState) {
+          for (const item of items) {
+            txState.stash.set(
+              item.weaponId,
+              (txState.stash.get(item.weaponId) ?? 0) + item.quantity,
+            );
+          }
+        }
+      }
+      if (credits > 0) {
+        batch.creditsDelta += credits;
+        if (txState) txState.credits += credits;
+      }
       if (!def.announceEffects) return;
       for (const item of items)
         pushSystem(
@@ -370,16 +519,20 @@ async function applyEffect(
       if (credits > 0) pushSystem(w, `[지급] ${credits} CR`, context.kind);
       return;
     }
-    case "CONSUME_ITEMS":
+    case "CONSUME_ITEMS": {
+      const items = effect.items.filter((item) => item.quantity > 0);
+      if (items.length > 0) {
+        appendStashOp(batch, "CONSUME", items);
+        if (txState) {
+          for (const item of items) {
+            const next =
+              (txState.stash.get(item.weaponId) ?? 0) - item.quantity;
+            if (next <= 0) txState.stash.delete(item.weaponId);
+            else txState.stash.set(item.weaponId, next);
+          }
+        }
+      }
       for (const item of effect.items) {
-        const removed = await removeFromStash(
-          tx,
-          userId,
-          item.weaponId,
-          item.quantity,
-        );
-        if (!removed)
-          throw new InventoryError("전달할 물자가 부족합니다.", 409);
         if (def.announceEffects)
           pushSystem(
             w,
@@ -388,73 +541,191 @@ async function applyEffect(
           );
       }
       return;
+    }
     case "SPEND_CREDITS": {
-      const [updated] = await tx
-        .update(users)
-        .set({
-          credits: sql`${users.credits} - ${effect.amount}`,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(eq(users.id, userId), sql`${users.credits} >= ${effect.amount}`),
-        )
-        .returning({ id: users.id });
-      if (!updated) throw new InventoryError("크레딧이 부족합니다.", 409);
+      batch.creditsDelta -= effect.amount;
+      batch.minCreditsRequired = Math.max(
+        batch.minCreditsRequired,
+        -batch.creditsDelta,
+      );
+      if (txState) txState.credits -= effect.amount;
       if (def.announceEffects)
         pushSystem(w, `[전달] ${effect.amount} CR`, context.kind);
       return;
     }
     case "SET_FLAG":
-      await setFlag(tx, userId, effect.key, effect.value, def.id);
+      batch.flags.set(effect.key, effect.value);
+      if (txState) txState.flags.set(effect.key, effect.value);
       return;
-    case "UNLOCK_QUEST":
-      await setFlag(tx, userId, `unlock:${effect.questId}`, true, def.id);
+    case "UNLOCK_QUEST": {
+      const key = `unlock:${effect.questId}`;
+      batch.flags.set(key, true);
+      if (txState) txState.flags.set(key, true);
       return;
-    case "LOCK_QUEST":
-      await setFlag(tx, userId, `lock:${effect.questId}`, true, def.id);
-      await tx
-        .update(questProgresses)
-        .set({ status: "LOCKED", updatedAt: new Date() })
-        .where(
-          and(
-            eq(questProgresses.userId, userId),
-            eq(questProgresses.questId, effect.questId),
-            eq(questProgresses.status, "OFFERED"),
-          ),
-        );
+    }
+    case "LOCK_QUEST": {
+      const key = `lock:${effect.questId}`;
+      batch.flags.set(key, true);
+      batch.lockQuestIds.add(effect.questId);
+      if (txState) {
+        txState.flags.set(key, true);
+        const targetRow = txState.questRows.get(effect.questId);
+        if (targetRow && targetRow.status === "OFFERED") {
+          targetRow.status = "LOCKED";
+        }
+      }
       return;
+    }
     case "DISCLOSE": {
-      const rows = [
-        ...(effect.recordIds ?? []).map((refId) => ({
-          kind: "RECORD" as const,
-          refId,
-        })),
-        ...(effect.contactIds ?? []).map((refId) => ({
-          kind: "CONTACT" as const,
-          refId,
-        })),
-      ];
-      if (rows.length === 0) return;
-      await tx
-        .insert(storyDisclosures)
-        .values(rows.map((row) => ({ ...row, userId, sourceQuestId: def.id })))
-        .onConflictDoNothing();
-      for (const recordId of effect.recordIds ?? []) {
-        const record = getStoryRecordById(recordId);
+      for (const refId of effect.recordIds ?? []) {
+        batch.disclosures.set(`RECORD:${refId}`, { kind: "RECORD", refId });
+        const record = getStoryRecordById(refId);
         if (record && def.announceEffects)
           pushSystem(w, `[공개] ${record.title}`, context.kind);
+      }
+      for (const refId of effect.contactIds ?? []) {
+        batch.disclosures.set(`CONTACT:${refId}`, { kind: "CONTACT", refId });
       }
       return;
     }
     case "RAISE_STORY_TIER":
-      await tx
-        .update(users)
-        .set({
-          storyTier: sql`GREATEST(${users.storyTier}, ${effect.tier})`,
-          updatedAt: new Date(),
-        })
-        .where(eq(users.id, userId));
+      batch.maxStoryTier =
+        batch.maxStoryTier === null
+          ? effect.tier
+          : Math.max(batch.maxStoryTier, effect.tier);
+      if (txState) {
+        txState.storyTier = Math.max(txState.storyTier, effect.tier);
+      }
       return;
+  }
+}
+
+async function flushEffectBatch(
+  tx: Tx,
+  userId: string,
+  questId: string,
+  batch: EffectBatch,
+) {
+  const now = new Date();
+
+  for (const op of batch.stashOps) {
+    if (op.kind === "CONSUME") {
+      const removed = await removeManyFromStash(
+        tx,
+        userId,
+        op.items.map((item) => ({
+          weaponMasterId: item.weaponId,
+          quantity: item.quantity,
+        })),
+      );
+      if (!removed) throw new InventoryError("전달할 물자가 부족합니다.", 409);
+    } else {
+      await ensureMissionItems(
+        tx,
+        op.items.map((item) => item.weaponId),
+      );
+      await mergeManyIntoStash(
+        tx,
+        userId,
+        op.items.map((item) => ({
+          weaponMasterId: item.weaponId,
+          quantity: item.quantity,
+        })),
+      );
+    }
+  }
+
+  if (batch.raidDeliveries.length > 0) {
+    await tx.insert(questDeliveries).values(
+      batch.raidDeliveries.map((delivery) => ({
+        userId,
+        questId,
+        raidId: delivery.raidId,
+        items: delivery.items,
+        credits: delivery.credits,
+      })),
+    );
+  }
+
+  const hasCreditChange =
+    batch.creditsDelta !== 0 || batch.minCreditsRequired > 0;
+  const hasTierChange = batch.maxStoryTier !== null;
+  if (hasCreditChange || hasTierChange) {
+    const setValues: Record<string, unknown> = { updatedAt: now };
+    if (hasCreditChange && batch.creditsDelta !== 0) {
+      setValues.credits =
+        batch.creditsDelta > 0
+          ? sql`${users.credits} + ${batch.creditsDelta}`
+          : sql`${users.credits} - ${-batch.creditsDelta}`;
+    }
+    if (hasTierChange) {
+      setValues.storyTier = sql`GREATEST(${users.storyTier}, ${batch.maxStoryTier})`;
+    }
+    if (batch.minCreditsRequired > 0) {
+      const [updated] = await tx
+        .update(users)
+        .set(setValues)
+        .where(
+          and(
+            eq(users.id, userId),
+            sql`${users.credits} >= ${batch.minCreditsRequired}`,
+          ),
+        )
+        .returning({ id: users.id });
+      if (!updated) throw new InventoryError("크레딧이 부족합니다.", 409);
+    } else {
+      await tx.update(users).set(setValues).where(eq(users.id, userId));
+    }
+  }
+
+  if (batch.flags.size > 0) {
+    const flagValues = [...batch.flags.entries()].map(([key, value]) => ({
+      userId,
+      key,
+      value,
+      sourceQuestId: questId,
+      setAt: now,
+    }));
+    await tx
+      .insert(storyFlags)
+      .values(flagValues)
+      .onConflictDoUpdate({
+        target: [storyFlags.userId, storyFlags.key],
+        set: {
+          value: sql`excluded.value`,
+          sourceQuestId: sql`excluded."sourceQuestId"`,
+          setAt: sql`excluded."setAt"`,
+        },
+      });
+  }
+
+  if (batch.lockQuestIds.size > 0) {
+    const lockIds = [...batch.lockQuestIds];
+    await tx
+      .update(questProgresses)
+      .set({ status: "LOCKED", updatedAt: now })
+      .where(
+        and(
+          eq(questProgresses.userId, userId),
+          lockIds.length === 1
+            ? eq(questProgresses.questId, lockIds[0]!)
+            : inArray(questProgresses.questId, lockIds),
+          eq(questProgresses.status, "OFFERED"),
+        ),
+      );
+  }
+
+  if (batch.disclosures.size > 0) {
+    await tx
+      .insert(storyDisclosures)
+      .values(
+        [...batch.disclosures.values()].map((row) => ({
+          ...row,
+          userId,
+          sourceQuestId: questId,
+        })),
+      )
+      .onConflictDoNothing();
   }
 }
 
@@ -496,6 +767,7 @@ async function pinChoices(
   userId: string,
   w: Working,
   context: PlayContext,
+  txState?: DialogueTxContext,
 ) {
   const node = getNode(w.def.dialogue, w.row.dialogueNodeId!);
   if (node.kind !== "CHOICE") {
@@ -505,7 +777,13 @@ async function pinChoices(
     }
     return false;
   }
-  const state = await loadDialogueState(tx, userId, context, w.def.id);
+  const state = await resolveDialogueState(
+    tx,
+    userId,
+    context,
+    txState,
+    w.def.id,
+  );
   const choices = presentChoices(node, state, w.def.objectives);
   const before = w.row.presentedChoices;
   const changed =
@@ -531,12 +809,21 @@ async function enterFrom(
   w: Working,
   startNodeId: string,
   context: PlayContext,
+  txState?: DialogueTxContext,
+  sharedBatch?: EffectBatch,
 ) {
-  const state = await loadDialogueState(tx, userId, context, w.def.id);
+  const state = await resolveDialogueState(
+    tx,
+    userId,
+    context,
+    txState,
+    w.def.id,
+  );
   const run = runToStop(w.def.dialogue, startNodeId, state);
+  const batch = sharedBatch ?? createEffectBatch();
   for (const step of run.steps) {
     if (step.kind === "LINE") pushLine(w, step.line, context.kind);
-    else await applyEffect(tx, userId, w, step.effect, context);
+    else queueEffect(w, step.effect, context, batch, txState);
   }
   w.row.dialogueNodeId = run.stopNodeId;
   w.dirty = true;
@@ -547,16 +834,19 @@ async function enterFrom(
     if (stop.outcome === "COMPLETE") {
       w.row.completedAt = new Date();
       // 공개 단계(기록·인물 표시)는 임무 완료로 올린다. 원고에 단계 효과를 따로 쓰지 않아도 된다.
-      await applyEffect(
-        tx,
-        userId,
+      queueEffect(
         w,
         { type: "RAISE_STORY_TIER", tier: w.def.grantsStoryTier },
         context,
+        batch,
+        txState,
       );
     }
   }
-  await pinChoices(tx, userId, w, context);
+  if (!sharedBatch) {
+    await flushEffectBatch(tx, userId, w.def.id, batch);
+  }
+  await pinChoices(tx, userId, w, context, txState);
 }
 
 async function persist(tx: Tx, userId: string, w: Working) {
@@ -662,11 +952,12 @@ async function continueIfReady(
   userId: string,
   w: Working,
   context: PlayContext,
+  txState?: DialogueTxContext,
 ) {
   const node = getNode(w.def.dialogue, w.row.dialogueNodeId!);
   if (node.kind !== "AWAIT_OBJECTIVE" || w.row.status !== "READY") return false;
   w.row.dialogueSeq += 1;
-  await enterFrom(tx, userId, w, node.next, context);
+  await enterFrom(tx, userId, w, node.next, context, txState);
   return true;
 }
 
@@ -679,19 +970,22 @@ export async function loadWorking(
   userId: string,
   def: MissionDefinition,
   context: PlayContext,
-  options: { create: boolean },
+  options: { create: boolean; deferPersist?: boolean },
+  txState?: DialogueTxContext,
 ): Promise<Working | null> {
-  let row = await tx.query.questProgresses.findFirst({
-    where: and(
-      eq(questProgresses.userId, userId),
-      eq(questProgresses.questId, def.id),
-    ),
-  });
+  let row = txState
+    ? txState.questRows.get(def.id)
+    : await tx.query.questProgresses.findFirst({
+        where: and(
+          eq(questProgresses.userId, userId),
+          eq(questProgresses.questId, def.id),
+        ),
+      });
   if (!row) {
     if (!options.create) return null;
-    const state = await loadDialogueState(tx, userId, context);
+    const state = await resolveDialogueState(tx, userId, context, txState);
     if (!isMissionUnlocked(def, state)) return null;
-    await tx
+    const [inserted] = await tx
       .insert(questProgresses)
       .values({
         userId,
@@ -701,18 +995,22 @@ export async function loadWorking(
         dialogueNodeId: def.dialogue.entry,
         dialogueSeq: 1,
       })
-      .onConflictDoNothing();
-    row = await tx.query.questProgresses.findFirst({
-      where: and(
-        eq(questProgresses.userId, userId),
-        eq(questProgresses.questId, def.id),
-      ),
-    });
+      .onConflictDoNothing()
+      .returning();
+    row =
+      inserted ??
+      (await tx.query.questProgresses.findFirst({
+        where: and(
+          eq(questProgresses.userId, userId),
+          eq(questProgresses.questId, def.id),
+        ),
+      }));
     if (!row) throw new InventoryError("Mission progress unavailable", 409);
+    if (txState) txState.questRows.set(def.id, row);
     if (row.transcript.length === 0 && row.dialogueSeq === 1) {
       const w: Working = { def, row, dirty: true };
-      await enterFrom(tx, userId, w, def.dialogue.entry, context);
-      await persist(tx, userId, w);
+      await enterFrom(tx, userId, w, def.dialogue.entry, context, txState);
+      if (!options.deferPersist) await persist(tx, userId, w);
       return w;
     }
   }
@@ -725,12 +1023,12 @@ export async function loadWorking(
     w.row.choiceHistory = [];
     w.row.dialogueSeq += 1;
     w.row.readSeq = w.row.dialogueSeq - 1;
-    await enterFrom(tx, userId, w, def.dialogue.entry, context);
+    await enterFrom(tx, userId, w, def.dialogue.entry, context, txState);
   }
   normalizeLegacy(w);
-  await continueIfReady(tx, userId, w, context);
-  await pinChoices(tx, userId, w, context);
-  await persist(tx, userId, w);
+  await continueIfReady(tx, userId, w, context, txState);
+  await pinChoices(tx, userId, w, context, txState);
+  if (!options.deferPersist) await persist(tx, userId, w);
   return w;
 }
 
@@ -780,7 +1078,15 @@ function requireDef(questId: string) {
 export async function getDialogueInTx(tx: Tx, userId: string, questId: string) {
   const def = requireDef(questId);
   const context = await currentPlayContext(tx, userId);
-  const w = await loadWorking(tx, userId, def, context, { create: true });
+  const txState = await loadDialogueTxContext(tx, userId);
+  const w = await loadWorking(
+    tx,
+    userId,
+    def,
+    context,
+    { create: true },
+    txState,
+  );
   if (!w) throw new InventoryError("Mission is not available yet", 409);
   return dialogueView(w, context);
 }
@@ -792,6 +1098,7 @@ async function performChoice(
   w: Working,
   choiceId: string,
   context: PlayContext,
+  txState?: DialogueTxContext,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const node = getNode(w.def.dialogue, w.row.dialogueNodeId!);
   if (node.kind !== "CHOICE")
@@ -806,13 +1113,19 @@ async function performChoice(
     return { ok: false, message: "거점에서 이어서 진행할 수 있습니다." };
   if (!presented.enabled)
     return { ok: false, message: "조건을 충족하지 않은 선택지입니다." };
-  const state = await loadDialogueState(tx, userId, context, w.def.id);
+  const state = await resolveDialogueState(
+    tx,
+    userId,
+    context,
+    txState,
+    w.def.id,
+  );
   const check = checkEffects(w.def, choice.effects ?? [], state);
   if (!check.ok) {
     // 확정 후 상태가 바뀌었다. 다시 확정해 최신 선택지를 돌려준다.
     w.row.dialogueSeq += 1;
     w.dirty = true;
-    await pinChoices(tx, userId, w, context);
+    await pinChoices(tx, userId, w, context, txState);
     return { ok: false, message: check.message ?? "선택지가 갱신되었습니다." };
   }
   w.row.dialogueSeq += 1;
@@ -838,23 +1151,33 @@ async function performChoice(
       { speaker: "player", text: choice.label, pace: "INSTANT" },
       context.kind,
     );
+  const batch = createEffectBatch();
   for (const effect of choice.effects ?? [])
-    await applyEffect(tx, userId, w, effect, context);
-  await enterFrom(tx, userId, w, choice.next, context);
+    queueEffect(w, effect, context, batch, txState);
+  await enterFrom(tx, userId, w, choice.next, context, txState, batch);
+  await flushEffectBatch(tx, userId, w.def.id, batch);
   return { ok: true };
 }
 
-export async function advanceDialogueInTx(
+export async function advanceDialogueWithStateInTx(
   tx: TransactionClient,
   userId: string,
   questId: string,
   input: AdvanceQuestDialogueRequest,
-): Promise<AdvanceResult> {
+): Promise<AdvanceResult & { txState: DialogueTxContext }> {
   const def = requireDef(questId);
-  await lockUser(tx, userId);
+  const lockedUser = await lockUserWithStoryState(tx, userId);
   const context = await currentPlayContext(tx, userId);
   await assertNoPendingBattle(tx, context);
-  const w = await loadWorking(tx, userId, def, context, { create: true });
+  const txState = await loadDialogueTxContext(tx, userId, lockedUser);
+  const w = await loadWorking(
+    tx,
+    userId,
+    def,
+    context,
+    { create: true, deferPersist: true },
+    txState,
+  );
   if (!w) throw new InventoryError("Mission is not available yet", 409);
   const fingerprint = JSON.stringify([
     questId,
@@ -867,22 +1190,35 @@ export async function advanceDialogueInTx(
         "Request id was already used for a different action",
         409,
       );
-    return { ok: true, dialogue: dialogueView(w, context) };
+    await persist(tx, userId, w);
+    return { ok: true, dialogue: dialogueView(w, context), txState };
   }
-  if (input.expectedSeq !== w.row.dialogueSeq)
+  if (input.expectedSeq !== w.row.dialogueSeq) {
+    await persist(tx, userId, w);
     return {
       ok: false,
       message: "대화가 갱신되었습니다.",
       dialogue: dialogueView(w, context),
+      txState,
     };
+  }
   if (!input.choiceId) {
+    await persist(tx, userId, w);
     return {
       ok: false,
       message: "지금은 이어서 진행할 수 없습니다.",
       dialogue: dialogueView(w, context),
+      txState,
     };
   }
-  const result = await performChoice(tx, userId, w, input.choiceId, context);
+  const result = await performChoice(
+    tx,
+    userId,
+    w,
+    input.choiceId,
+    context,
+    txState,
+  );
   if (result.ok) {
     w.row.lastRequestId = input.requestId;
     w.row.lastRequestFingerprint = fingerprint;
@@ -891,13 +1227,26 @@ export async function advanceDialogueInTx(
   }
   await persist(tx, userId, w);
   return result.ok
-    ? { ok: true, dialogue: dialogueView(w, context) }
+    ? { ok: true, dialogue: dialogueView(w, context), txState }
     : {
         ok: false,
         message:
           "message" in result ? result.message : "요청을 처리할 수 없습니다.",
         dialogue: dialogueView(w, context),
+        txState,
       };
+}
+
+export async function advanceDialogueInTx(
+  tx: TransactionClient,
+  userId: string,
+  questId: string,
+  input: AdvanceQuestDialogueRequest,
+): Promise<AdvanceResult> {
+  const result = await advanceDialogueWithStateInTx(tx, userId, questId, input);
+  return result.ok
+    ? { ok: true, dialogue: result.dialogue }
+    : { ok: false, message: result.message, dialogue: result.dialogue };
 }
 
 export async function markDialogueReadInTx(
@@ -927,6 +1276,7 @@ export async function performDefaultChoice(
   w: Working,
   context: PlayContext,
   predicate: (choice: DialogueChoice) => boolean,
+  txState?: DialogueTxContext,
 ) {
   const node = getNode(w.def.dialogue, w.row.dialogueNodeId!);
   if (node.kind !== "CHOICE") return false;
@@ -939,7 +1289,14 @@ export async function performDefaultChoice(
     (item) => enabled.has(item.id) && predicate(item),
   );
   if (!choice) return false;
-  const result = await performChoice(tx, userId, w, choice.id, context);
+  const result = await performChoice(
+    tx,
+    userId,
+    w,
+    choice.id,
+    context,
+    txState,
+  );
   if (!result.ok) {
     throw new InventoryError(
       "message" in result ? result.message : "요청을 처리할 수 없습니다.",
@@ -1065,14 +1422,19 @@ export async function finishMissionRaid(
     )
     .returning();
   const base: PlayContext = { kind: "BASE", raidId: null };
+  let txState: DialogueTxContext | undefined;
   if (status === "EXTRACTED") {
-    for (const row of moved) {
-      const def = getMissionDefinitionById(row.questId);
-      if (!def) continue;
-      const w: Working = { def, row, dirty: false };
-      normalizeLegacy(w);
-      await continueIfReady(tx, userId, w, base);
-      await persist(tx, userId, w);
+    if (moved.length > 0) {
+      txState = await loadDialogueTxContext(tx, userId);
+      for (const row of moved) {
+        txState.questRows.set(row.questId, row);
+        const def = getMissionDefinitionById(row.questId);
+        if (!def) continue;
+        const w: Working = { def, row, dirty: false };
+        normalizeLegacy(w);
+        await continueIfReady(tx, userId, w, base, txState);
+        await persist(tx, userId, w);
+      }
     }
   } else {
     for (const row of moved) {
@@ -1089,13 +1451,14 @@ export async function finishMissionRaid(
       await persist(tx, userId, w);
     }
   }
-  await settleQuestDeliveries(tx, userId, raidId);
+  await settleQuestDeliveries(tx, userId, raidId, txState);
 }
 
 export async function settleQuestDeliveries(
   tx: Tx,
   userId: string,
   raidId: string,
+  txState?: DialogueTxContext,
 ) {
   const deliveries = await tx
     .update(questDeliveries)
@@ -1110,18 +1473,48 @@ export async function settleQuestDeliveries(
     .returning();
   if (deliveries.length === 0) return;
   const questIds = [...new Set(deliveries.map((delivery) => delivery.questId))];
-  const rows = await tx.query.questProgresses.findMany({
-    where: and(
-      eq(questProgresses.userId, userId),
-      inArray(questProgresses.questId, questIds),
-    ),
-  });
+  const rowsByQuestId = txState
+    ? txState.questRows
+    : new Map(
+        (
+          await tx.query.questProgresses.findMany({
+            where: and(
+              eq(questProgresses.userId, userId),
+              inArray(questProgresses.questId, questIds),
+            ),
+          })
+        ).map((row) => [row.questId, row]),
+      );
+
+  const allItems: { weaponId: string; quantity: number }[] = [];
+  let totalCredits = 0;
   for (const delivery of deliveries) {
-    await grantNow(tx, userId, delivery.items, delivery.credits);
-    const row = rows.find((item) => item.questId === delivery.questId);
+    for (const item of delivery.items) {
+      if (item.quantity > 0) allItems.push(item);
+    }
+    if (delivery.credits > 0) totalCredits += delivery.credits;
+  }
+  await grantNow(tx, userId, allItems, totalCredits);
+  if (txState) {
+    for (const item of allItems) {
+      txState.stash.set(
+        item.weaponId,
+        (txState.stash.get(item.weaponId) ?? 0) + item.quantity,
+      );
+    }
+    txState.credits += totalCredits;
+  }
+
+  const workingByQuestId = new Map<string, Working>();
+  for (const delivery of deliveries) {
+    const row = rowsByQuestId.get(delivery.questId);
     const def = getMissionDefinitionById(delivery.questId);
     if (!row || !def) continue;
-    const w: Working = { def, row, dirty: false };
+    let w = workingByQuestId.get(delivery.questId);
+    if (!w) {
+      w = { def, row, dirty: false };
+      workingByQuestId.set(delivery.questId, w);
+    }
     w.row.dialogueSeq += 1;
     for (const item of delivery.items)
       pushSystem(
@@ -1131,6 +1524,8 @@ export async function settleQuestDeliveries(
       );
     if (delivery.credits > 0)
       pushSystem(w, `[지급] ${delivery.credits} CR`, "BASE");
+  }
+  for (const w of workingByQuestId.values()) {
     await persist(tx, userId, w);
   }
 }
