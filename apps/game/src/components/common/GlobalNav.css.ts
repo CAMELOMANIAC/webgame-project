@@ -96,13 +96,6 @@ export const navLabel = style({
   gap: "3px",
 });
 
-export const navIndex = style({
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  opacity: 0.65,
-  fontVariantNumeric: "tabular-nums",
-});
-
 export const navIcon = style({
   width: "16px",
   height: "16px",

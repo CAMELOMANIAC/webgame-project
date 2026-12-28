@@ -14,14 +14,6 @@ export const container = style({
   gap: "16px",
 });
 
-export const headerArea = style({
-  paddingBottom: "12px",
-  borderBottom: `1px solid ${vars.border.subtle}`,
-  display: "flex",
-  flexDirection: "column",
-  gap: "12px",
-});
-
 export const headerTop = style({
   position: "sticky",
   top: 0,
@@ -75,14 +67,6 @@ export const title = style({
   fontWeight: 700,
   letterSpacing: "-0.02em",
   color: vars.text.primary,
-});
-
-export const telemetryCode = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  color: vars.text.muted,
-  fontVariantNumeric: "tabular-nums",
-  letterSpacing: "0.06em",
 });
 
 export const stepIndicator = style({

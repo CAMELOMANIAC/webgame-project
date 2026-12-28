@@ -109,25 +109,6 @@ export const widgetLabel = style({
   whiteSpace: "nowrap",
 });
 
-export const metricDot = recipe({
-  base: {
-    width: "6px",
-    height: "6px",
-    borderRadius: "50%",
-    flexShrink: 0,
-  },
-  variants: {
-    tone: {
-      positive: { backgroundColor: vars.color.positive },
-      negative: { backgroundColor: vars.color.negative },
-      neutral: { backgroundColor: vars.text.muted },
-    },
-  },
-  defaultVariants: {
-    tone: "neutral",
-  },
-});
-
 export const capacityText = recipe({
   base: {
     fontFamily: vars.font.mono,

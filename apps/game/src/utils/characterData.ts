@@ -59,6 +59,49 @@ export interface CharacterData {
   raw: CharacterResponse;
 }
 
+export interface SerializedEquipmentSlot {
+  weaponMasterId: string;
+  slotIndex: number;
+}
+
+export interface SerializedInventorySlot {
+  weaponMasterId: string;
+  slotIndex: number;
+  quantity: number;
+}
+
+export interface SerializedLoadoutSlots {
+  equipment: SerializedEquipmentSlot[];
+  inventory: SerializedInventorySlot[];
+}
+
+export function serializeLoadoutSlots(
+  source: Pick<InventorySnapshot, "equipment" | "inventory">,
+): SerializedLoadoutSlots {
+  const equipment: SerializedEquipmentSlot[] = [];
+  for (const slot of source.equipment) {
+    if (slot.weaponMaster !== null) {
+      equipment.push({
+        weaponMasterId: slot.weaponMaster.id,
+        slotIndex: slot.slotIndex,
+      });
+    }
+  }
+
+  const inventory: SerializedInventorySlot[] = [];
+  for (const slot of source.inventory) {
+    if (slot.weaponMaster !== null && slot.quantity > 0) {
+      inventory.push({
+        weaponMasterId: slot.weaponMaster.id,
+        slotIndex: slot.slotIndex,
+        quantity: slot.quantity,
+      });
+    }
+  }
+
+  return { equipment, inventory };
+}
+
 async function resolveCharacterResponse(
   queryClient: QueryClient,
   userId: string | null | undefined,
