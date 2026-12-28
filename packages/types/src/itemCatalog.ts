@@ -105,7 +105,9 @@ function makeConsumable(input: {
     weight: input.weight,
     value: input.value,
     description: input.description,
-    iconKey: input.iconKey ?? (input.consumable.category === "FOOD" ? "FOOD" : "MEDICAL"),
+    iconKey:
+      input.iconKey ??
+      (input.consumable.category === "FOOD" ? "FOOD" : "MEDICAL"),
     tags,
     effect: {
       type: "CONSUMABLE",
@@ -254,7 +256,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 8,
     weight: 1,
     value: 15,
-    description: "장비 결속용 산업 테이프. 장착 시 즉석 방어로 보호막을 부여합니다.",
+    description:
+      "장비 결속용 산업 테이프. 장착 시 즉석 방어로 보호막을 부여합니다.",
     tags: ["ARMOR"],
     craftTags: ["BIND"],
     effect: { type: "SHIELD", shieldGain: 8 },
@@ -267,7 +270,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 7,
     weight: 1,
     value: 18,
-    description: "전도율이 높은 피복 배선. 전기 충격과 함께 다음 슬롯을 가속합니다.",
+    description:
+      "전도율이 높은 피복 배선. 전기 충격과 함께 다음 슬롯을 가속합니다.",
     tags: ["TECH"],
     craftTags: ["CONDUCT"],
     effect: { type: "SYNERGY", target: "NEXT", hasteTicks: 1 },
@@ -299,7 +303,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 8,
     weight: 1,
     value: 20,
-    description: "생체 안정 및 냉각용 전해질. 체력과 스태미나를 소량 회복합니다.",
+    description:
+      "생체 안정 및 냉각용 전해질. 체력과 스태미나를 소량 회복합니다.",
     iconKey: "HEAL",
     tags: ["BIO"],
     craftTags: ["CONDUCT"],
@@ -320,7 +325,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 7,
     weight: 1,
     value: 32,
-    description: "정밀 조준용 다중 코팅 렌즈. 다음 슬롯의 치명타 확률을 높입니다.",
+    description:
+      "정밀 조준용 다중 코팅 렌즈. 다음 슬롯의 치명타 확률을 높입니다.",
     iconKey: "TARGET",
     tags: ["RANGED", "TECH", "FIREARM"],
     craftTags: ["OPTIC"],
@@ -347,7 +353,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 7,
     weight: 2,
     value: 35,
-    description: "고밀도 휴대 전력 셀. 소모 없이 방전 타격과 함께 스태미나를 공급합니다.",
+    description:
+      "고밀도 휴대 전력 셀. 소모 없이 방전 타격과 함께 스태미나를 공급합니다.",
     tags: ["TECH"],
     craftTags: ["CONDUCT"],
     effect: { type: "SYNERGY", staminaRestore: 10 },
@@ -360,7 +367,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 9,
     weight: 2,
     value: 34,
-    description: "과열 억제용 세라믹 방열판. 임시 방패로 활용해 큰 보호막을 얻습니다.",
+    description:
+      "과열 억제용 세라믹 방열판. 임시 방패로 활용해 큰 보호막을 얻습니다.",
     tags: ["ARMOR", "TECH"],
     craftTags: ["GUARD"],
     effect: { type: "SHIELD", shieldGain: 14 },
@@ -374,7 +382,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 9,
     weight: 1,
     value: 42,
-    description: "응급 조직 재생을 돕는 생체 젤. 체력이 감소했을 때 꾸준히 회복합니다.",
+    description:
+      "응급 조직 재생을 돕는 생체 젤. 체력이 감소했을 때 꾸준히 회복합니다.",
     iconKey: "HEAL",
     tags: ["BIO"],
     craftTags: ["BIO"],
@@ -393,7 +402,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 7,
     weight: 1,
     value: 55,
-    description: "반사 속도를 끌어올리는 약물. 스태미나를 보충하고 다음 슬롯을 가속·강화합니다.",
+    description:
+      "반사 속도를 끌어올리는 약물. 스태미나를 보충하고 다음 슬롯을 가속·강화합니다.",
     iconKey: "HEAL",
     tags: ["BIO", "CHEM"],
     craftTags: ["PHARMA", "BIO"],
@@ -413,7 +423,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 8,
     weight: 1,
     value: 48,
-    description: "화학적 부식을 유지하는 특수 용액. 투척 피해 후 모든 [BLADE] 장비를 강화합니다.",
+    description:
+      "화학적 부식을 유지하는 특수 용액. 투척 피해 후 모든 [BLADE] 장비를 강화합니다.",
     tags: ["RANGED", "CHEM", "BIO"],
     craftTags: ["PHARMA", "BIO"],
     effect: {
@@ -431,7 +442,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 8,
     weight: 1,
     value: 60,
-    description: "미세 봉합 및 내구 보강 섬유. 절단 피해와 함께 체력 회복과 보호막을 부여합니다.",
+    description:
+      "미세 봉합 및 내구 보강 섬유. 절단 피해와 함께 체력 회복과 보호막을 부여합니다.",
     tags: ["BIO", "ARMOR", "BLADE"],
     craftTags: ["HIGH_STRENGTH", "BIND"],
     effect: {
@@ -464,7 +476,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 7,
     weight: 2,
     value: 85,
-    description: "자기 가속 코일 부품. 강한 충격과 함께 다음 슬롯의 위력을 높입니다.",
+    description:
+      "자기 가속 코일 부품. 강한 충격과 함께 다음 슬롯의 위력을 높입니다.",
     tags: ["TECH", "BLUNT"],
     craftTags: ["HIGH_OUTPUT", "CONDUCT"],
     effect: { type: "SYNERGY", target: "NEXT", damageBonus: 6 },
@@ -477,7 +490,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 8,
     weight: 2,
     value: 80,
-    description: "고출력 순환용 정제 연료. 투척 화염 피해와 함께 모든 [TECH] 슬롯을 강화합니다.",
+    description:
+      "고출력 순환용 정제 연료. 투척 화염 피해와 함께 모든 [TECH] 슬롯을 강화합니다.",
     tags: ["RANGED", "CHEM"],
     craftTags: ["HIGH_OUTPUT", "IGNITE"],
     effect: {
@@ -495,7 +509,8 @@ export const CRAFTING_MATERIALS: readonly CatalogWeaponMaster[] = [
     cooldownTicks: 8,
     weight: 3,
     value: 120,
-    description: "다중우주 잔류 에너지 차폐 코어. 보호막 전개와 양옆 슬롯 가속을 동시에 수행합니다.",
+    description:
+      "다중우주 잔류 에너지 차폐 코어. 보호막 전개와 양옆 슬롯 가속을 동시에 수행합니다.",
     tags: ["TECH", "ARMOR"],
     craftTags: ["HIGH_OUTPUT", "GUARD"],
     effect: {
@@ -513,8 +528,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-log-t1",
     name: "개조 전술 단검",
-    damage: 9,
-    staminaCost: 14,
+    damage: 14,
+    staminaCost: 13,
     cooldownTicks: 6,
     castTicks: 0,
     weight: 2,
@@ -527,8 +542,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-log-t2a",
     name: "초경량 연쇄 단검",
-    damage: 12,
-    staminaCost: 14,
+    damage: 13,
+    staminaCost: 13,
     cooldownTicks: 5,
     castTicks: 0,
     weight: 1,
@@ -553,7 +568,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 2,
     value: 440,
-    description: "모든 [BLADE] 슬롯을 강화하고 장착된 [BLADE] 수만큼 위력이 증가합니다.",
+    description:
+      "모든 [BLADE] 슬롯을 강화하고 장착된 [BLADE] 수만큼 위력이 증가합니다.",
     iconKey: "DAGGER",
     tags: ["MELEE", "BLADE"],
     effect: {
@@ -677,12 +693,13 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     id: "eq-pub-t2b",
     name: "진압용 방전 해머",
     damage: 22,
-    staminaCost: 20,
-    cooldownTicks: 5,
-    castTicks: 1,
+    staminaCost: 12,
+    cooldownTicks: 4,
+    castTicks: 0,
     weight: 4,
     value: 460,
-    description: "보호막([ARMOR]당 추가)과 스태미나를 확보하며 모든 [BLUNT] 무기의 치명타를 높입니다.",
+    description:
+      "보호막([ARMOR]당 추가)과 스태미나를 확보하며 모든 [BLUNT] 무기의 치명타를 높입니다.",
     iconKey: "AXE",
     tags: ["MELEE", "BLUNT", "ARMOR"],
     effect: {
@@ -690,7 +707,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       target: "TAG",
       targetTag: "BLUNT",
       critChanceBonus: 0.4,
-      staminaRestore: 10,
+      staminaRestore: 12,
       shieldGain: 14,
       perTag: { tag: "ARMOR", shieldGain: 4 },
     },
@@ -700,28 +717,34 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-inf-t1",
     name: "가속 릴레이 코일",
-    damage: 4,
-    staminaCost: 11,
+    damage: 7,
+    staminaCost: 10,
     cooldownTicks: 4,
     castTicks: 0,
     weight: 2,
     value: 200,
-    description: "양옆 슬롯의 재사용 대기를 줄이는 보조 코일.",
+    description:
+      "보호막을 전개하며 양옆 슬롯의 재사용 대기를 줄이는 보조 코일.",
     iconKey: "STAFF",
     tags: ["RANGED", "TECH"],
-    effect: { type: "SYNERGY", target: "ADJACENT", hasteTicks: 2 },
+    effect: {
+      type: "SYNERGY",
+      target: "ADJACENT",
+      hasteTicks: 2,
+      shieldGain: 4,
+    },
   }),
   makeEquipment({
     id: "eq-inf-t2a",
     name: "초전도 공명 코어",
-    damage: 6,
-    staminaCost: 11,
+    damage: 8,
+    staminaCost: 10,
     cooldownTicks: 4,
     castTicks: 0,
     weight: 2,
     value: 550,
     description:
-      "인접 양옆 장비를 가속·증폭하며, 인접 슬롯이 2회 발동할 때마다 자동 공명 방전(피해 10 + 인접 가속 1t)을 일으킵니다.",
+      "보호막을 전개하고 인접 양옆 장비를 가속·증폭하며, 인접 슬롯이 2회 발동할 때마다 자동 공명 방전(피해 10 + 인접 가속 1t)을 일으킵니다.",
     iconKey: "STAFF",
     tags: ["RANGED", "TECH", "ARMOR"],
     effect: {
@@ -729,6 +752,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       target: "ADJACENT",
       hasteTicks: 3,
       damageBonus: 8,
+      shieldGain: 6,
       shieldBonus: 8,
       reactive: {
         on: "ADJACENT_USE",
@@ -742,9 +766,9 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-inf-t2b",
     name: "양극 과부하 증폭기",
-    damage: 6,
-    staminaCost: 14,
-    cooldownTicks: 5,
+    damage: 13,
+    staminaCost: 12,
+    cooldownTicks: 4,
     castTicks: 0,
     weight: 3,
     value: 560,
@@ -767,8 +791,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     id: "eq-med-t1",
     name: "생체 자극 주입기",
     damage: 0,
-    staminaCost: 28,
-    cooldownTicks: 6,
+    staminaCost: 16,
+    cooldownTicks: 5,
     castTicks: 0,
     weight: 2,
     value: 240,
@@ -777,10 +801,10 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     tags: ["MELEE", "BIO"],
     effect: {
       type: "HEAL",
-      amount: 35,
-      hpThreshold: 0.7,
+      amount: 40,
+      hpThreshold: 0.75,
       oncePerBattle: false,
-      staminaRestore: 12,
+      staminaRestore: 16,
     },
   }),
   makeEquipment({
@@ -884,7 +908,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 4,
     value: 500,
-    description: "매 공격마다 모든 [BLADE] 무기를 가속·강화하고 보호막 보너스를 부여합니다.",
+    description:
+      "매 공격마다 모든 [BLADE] 무기를 가속·강화하고 보호막 보너스를 부여합니다.",
     iconKey: "SWORD",
     tags: ["MELEE", "BLADE", "ARMOR"],
     effect: {
@@ -905,7 +930,8 @@ export const CONSUMABLES: readonly CatalogWeaponMaster[] = [
     name: "전해질 이온 음료",
     weight: 1,
     value: 25,
-    description: "피로도를 25 회복하고 피로도가 남아 있는 동안 원거리 무기 쿨다운을 1틱 줄입니다.",
+    description:
+      "피로도를 25 회복하고 피로도가 남아 있는 동안 원거리 무기 쿨다운을 1틱 줄입니다.",
     consumable: {
       category: "FOOD",
       useMinutes: 0,
@@ -918,7 +944,8 @@ export const CONSUMABLES: readonly CatalogWeaponMaster[] = [
     name: "고열량 에너지 바",
     weight: 1,
     value: 30,
-    description: "피로도를 35 회복하고 피로도가 남아 있는 동안 근접 무기 공격력을 2 높입니다.",
+    description:
+      "피로도를 35 회복하고 피로도가 남아 있는 동안 근접 무기 공격력을 2 높입니다.",
     consumable: {
       category: "FOOD",
       useMinutes: 0,
@@ -931,7 +958,8 @@ export const CONSUMABLES: readonly CatalogWeaponMaster[] = [
     name: "따뜻한 전투식량",
     weight: 2,
     value: 45,
-    description: "피로도를 50 회복하고 피로도가 남아 있는 동안 최대 체력을 10 높입니다.",
+    description:
+      "피로도를 50 회복하고 피로도가 남아 있는 동안 최대 체력을 10 높입니다.",
     consumable: {
       category: "FOOD",
       useMinutes: 0,
@@ -944,7 +972,8 @@ export const CONSUMABLES: readonly CatalogWeaponMaster[] = [
     name: "고카페인 에스프레소 샷",
     weight: 1,
     value: 30,
-    description: "피로도를 20 회복하고 피로도가 남아 있는 동안 치명타 확률을 10% 높입니다.",
+    description:
+      "피로도를 20 회복하고 피로도가 남아 있는 동안 치명타 확률을 10% 높입니다.",
     consumable: {
       category: "FOOD",
       useMinutes: 0,
@@ -957,7 +986,8 @@ export const CONSUMABLES: readonly CatalogWeaponMaster[] = [
     name: "근신경 강화 영양 젤",
     weight: 1,
     value: 35,
-    description: "피로도를 30 회복하고 피로도가 남아 있는 동안 도검 태그 무기 공격력을 3 높입니다.",
+    description:
+      "피로도를 30 회복하고 피로도가 남아 있는 동안 도검 태그 무기 공격력을 3 높입니다.",
     tags: ["BLADE"],
     consumable: {
       category: "FOOD",
@@ -971,7 +1001,8 @@ export const CONSUMABLES: readonly CatalogWeaponMaster[] = [
     name: "압박 붕대",
     weight: 1,
     value: 25,
-    description: "10분을 소모해 체력을 25 회복합니다. 탐사 중 사용 시 조우 판정이 발생합니다.",
+    description:
+      "10분을 소모해 체력을 25 회복합니다. 탐사 중 사용 시 조우 판정이 발생합니다.",
     consumable: {
       category: "MEDICAL",
       useMinutes: 10,
@@ -983,7 +1014,8 @@ export const CONSUMABLES: readonly CatalogWeaponMaster[] = [
     name: "전술 지혈대",
     weight: 1,
     value: 45,
-    description: "10분을 소모해 체력을 45 회복합니다. 탐사 중 사용 시 조우 판정이 발생합니다.",
+    description:
+      "10분을 소모해 체력을 45 회복합니다. 탐사 중 사용 시 조우 판정이 발생합니다.",
     consumable: {
       category: "MEDICAL",
       useMinutes: 10,
@@ -995,7 +1027,8 @@ export const CONSUMABLES: readonly CatalogWeaponMaster[] = [
     name: "외상 응급 처치 키트",
     weight: 2,
     value: 75,
-    description: "10분을 소모해 체력을 70 회복합니다. 탐사 중 사용 시 조우 판정이 발생합니다.",
+    description:
+      "10분을 소모해 체력을 70 회복합니다. 탐사 중 사용 시 조우 판정이 발생합니다.",
     consumable: {
       category: "MEDICAL",
       useMinutes: 10,
@@ -1314,9 +1347,7 @@ export const ALL_CATALOG_ITEMS: readonly CatalogWeaponMaster[] = [
   ...CONSUMABLES,
 ];
 
-const CATALOG_BY_ID = new Map(
-  ALL_CATALOG_ITEMS.map((item) => [item.id, item]),
-);
+const CATALOG_BY_ID = new Map(ALL_CATALOG_ITEMS.map((item) => [item.id, item]));
 const CATALOG_BY_NAME = new Map<string, CatalogWeaponMaster>();
 for (const item of ALL_CATALOG_ITEMS) {
   CATALOG_BY_NAME.set(item.name, item);
@@ -1341,7 +1372,12 @@ export function getCatalogItemByName(
 
 export function getWeaponTags(
   item:
-    | { id?: string; name?: string; tags?: WeaponTag[]; effect?: WeaponEffect | null }
+    | {
+        id?: string;
+        name?: string;
+        tags?: WeaponTag[];
+        effect?: WeaponEffect | null;
+      }
     | null
     | undefined,
 ): WeaponTag[] {
@@ -1375,12 +1411,7 @@ export function getItemKind(
   return "EQUIPMENT";
 }
 
-export type ItemVisualTier =
-  | "MATERIAL"
-  | "CONSUMABLE"
-  | "T1"
-  | "T2"
-  | "UNIQUE";
+export type ItemVisualTier = "MATERIAL" | "CONSUMABLE" | "T1" | "T2" | "UNIQUE";
 
 const UNIQUE_ITEM_IDS = new Set(STANDALONE_EQUIPMENTS.map((item) => item.id));
 const CONSUMABLE_ITEM_IDS = new Set(CONSUMABLES.map((item) => item.id));
@@ -1531,7 +1562,8 @@ export function formatSynergySummary(
     if (c.hpRestore) parts.push(`HP +${c.hpRestore}`);
     if (c.fatigueRestore) parts.push(`FAT +${c.fatigueRestore}`);
     if (c.buff?.maxHpBonus) parts.push(`MAXHP +${c.buff.maxHpBonus}`);
-    if (c.buff?.meleeDamageBonus) parts.push(`MELEE +${c.buff.meleeDamageBonus}DMG`);
+    if (c.buff?.meleeDamageBonus)
+      parts.push(`MELEE +${c.buff.meleeDamageBonus}DMG`);
     if (c.buff?.rangedCooldownReductionTicks) {
       parts.push(`RANGED -${c.buff.rangedCooldownReductionTicks}t`);
     }
@@ -1539,7 +1571,9 @@ export function formatSynergySummary(
       parts.push(`CRIT +${Math.round(c.buff.critChanceBonus * 100)}%`);
     }
     if (c.buff?.tagDamageBonus) {
-      parts.push(`[${c.buff.tagDamageBonus.tag}] +${c.buff.tagDamageBonus.amount}DMG`);
+      parts.push(
+        `[${c.buff.tagDamageBonus.tag}] +${c.buff.tagDamageBonus.amount}DMG`,
+      );
     }
     if (c.useMinutes > 0) parts.push(`${c.useMinutes}m`);
     return parts.length > 0 ? parts.join(" · ") : null;
@@ -1560,7 +1594,8 @@ export function formatSynergySummary(
     }
   }
   if (effect.staminaRestore) parts.push(`ENG +${effect.staminaRestore}`);
-  if (effect.type === "HEAL" && effect.amount) parts.push(`HP +${effect.amount}`);
+  if (effect.type === "HEAL" && effect.amount)
+    parts.push(`HP +${effect.amount}`);
   if (effect.applyStatus) {
     parts.push(
       `${STATUS_LABELS[effect.applyStatus.status]} +${effect.applyStatus.stacks}`,
