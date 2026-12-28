@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   ENEMY_ARCHETYPES,
   GENE_CATALOG,
+  MAP_DISTRICTS,
   STORY_BUILDING_EVENTS,
 } from "@webgame/types";
 
@@ -97,6 +98,8 @@ assert.ok(
 );
 const sampleGene = GENE_CATALOG[0];
 assert.ok(sampleGene, "Expected at least one entry in GENE_CATALOG");
+const sampleDistrict = MAP_DISTRICTS[0];
+assert.ok(sampleDistrict, "Expected at least one entry in MAP_DISTRICTS");
 
 // 1. Entry chunk check
 const indexHtml = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
@@ -148,21 +151,24 @@ assert.ok(
   `Entry chunk (${entryChunkName}) must not include genes data (${sampleGene.id})`,
 );
 
-// 2. /base/staging chunk check
+// 2. /base/staging chunk check (Step 1 must not statically load Step 2/3 or map_graph)
 const allJsFiles = fs.readdirSync(assetsDir).filter((f) => f.endsWith(".js"));
 const stagingChunkName = allJsFiles.find((f) => /^staging-[^/]+\.js$/.test(f));
 assert.ok(stagingChunkName, "Could not find staging-*.js route chunk");
 
 const stagingGraph = collectStaticGraph(stagingChunkName);
 const stagingCombined = combinedCode(stagingGraph);
+const stagingDynamicImports = getDynamicImports(
+  stagingGraph.get(stagingChunkName),
+);
 
 assert.ok(
-  stagingCombined.includes(nodeFingerprint),
-  `/base/staging (${stagingChunkName}) should include map_graph.json nodes`,
+  !stagingCombined.includes(nodeFingerprint),
+  `/base/staging (${stagingChunkName}) must not statically include map_graph.json nodes`,
 );
 assert.ok(
-  stagingCombined.includes(edgeFingerprint),
-  `/base/staging (${stagingChunkName}) should include map_graph.json edges`,
+  !stagingCombined.includes(edgeFingerprint),
+  `/base/staging (${stagingChunkName}) must not statically include map_graph.json edges`,
 );
 assert.ok(
   countOccurrences(stagingCombined, "roadNodeId") < 10,
@@ -181,6 +187,94 @@ assert.ok(
   !stagingCombined.includes("THREE.WebGLRenderer") &&
     !stagingCombined.includes("PerspectiveCamera"),
   `/base/staging (${stagingChunkName}) must not statically import Three.js`,
+);
+assert.ok(
+  !stagingCombined.includes(sampleBuildingEvent.id) &&
+    !stagingCombined.includes(sampleBuildingEvent.title),
+  `/base/staging (${stagingChunkName}) must not statically include buildingEvents data`,
+);
+assert.ok(
+  !stagingCombined.includes(sampleEnemy.id) &&
+    !stagingCombined.includes(sampleEnemy.name),
+  `/base/staging (${stagingChunkName}) must not statically include enemyCatalog data`,
+);
+assert.ok(
+  !stagingCombined.includes(sampleDistrict.name),
+  `/base/staging (${stagingChunkName}) must not statically include MAP_DISTRICTS data`,
+);
+assert.ok(
+  stagingDynamicImports.some((dep) => dep.startsWith("StagingLoadoutStep-")),
+  `/base/staging (${stagingChunkName}) must dynamically import StagingLoadoutStep chunk`,
+);
+const stagingEntryStepChunkName = stagingDynamicImports.find((dep) =>
+  dep.startsWith("StagingEntryStep-"),
+);
+assert.ok(
+  stagingEntryStepChunkName,
+  `/base/staging (${stagingChunkName}) must dynamically import StagingEntryStep chunk`,
+);
+
+const stagingEntryStepGraph = collectStaticGraph(stagingEntryStepChunkName);
+const stagingEntryStepCombined = combinedCode(stagingEntryStepGraph);
+assert.ok(
+  stagingEntryStepCombined.includes(nodeFingerprint),
+  `StagingEntryStep (${stagingEntryStepChunkName}) should include map_graph.json nodes`,
+);
+assert.ok(
+  stagingEntryStepCombined.includes(edgeFingerprint),
+  `StagingEntryStep (${stagingEntryStepChunkName}) should include map_graph.json edges`,
+);
+
+// 2b. /base/market and ItemDetailModal lazy source checks
+const marketChunkName = allJsFiles.find((f) => /^market-[^/]+\.js$/.test(f));
+assert.ok(marketChunkName, "Could not find market-*.js route chunk");
+const marketGraph = collectStaticGraph(marketChunkName);
+const marketCombined = combinedCode(marketGraph);
+const marketDynamicImports = getDynamicImports(
+  marketGraph.get(marketChunkName),
+);
+
+assert.ok(
+  !marketCombined.includes(sampleBuildingEvent.id) &&
+    !marketCombined.includes(sampleBuildingEvent.title),
+  `/base/market (${marketChunkName}) must not statically include buildingEvents data`,
+);
+assert.ok(
+  !marketCombined.includes(sampleEnemy.id) &&
+    !marketCombined.includes(sampleEnemy.name),
+  `/base/market (${marketChunkName}) must not statically include enemyCatalog data`,
+);
+assert.ok(
+  !marketCombined.includes(sampleDistrict.name),
+  `/base/market (${marketChunkName}) must not statically include MAP_DISTRICTS data`,
+);
+assert.ok(
+  marketDynamicImports.some((dep) => dep.startsWith("ItemDetailModal-")),
+  `/base/market (${marketChunkName}) must dynamically import ItemDetailModal chunk`,
+);
+
+const itemDetailModalChunkName = allJsFiles.find((f) =>
+  /^ItemDetailModal-[^/]+\.js$/.test(f),
+);
+assert.ok(
+  itemDetailModalChunkName,
+  "Could not find ItemDetailModal-*.js chunk",
+);
+const itemDetailModalGraph = collectStaticGraph(itemDetailModalChunkName);
+const itemDetailModalCombined = combinedCode(itemDetailModalGraph);
+const itemDetailModalDynamicImports = getDynamicImports(
+  itemDetailModalGraph.get(itemDetailModalChunkName),
+);
+assert.ok(
+  !itemDetailModalCombined.includes(sampleBuildingEvent.id) &&
+    !itemDetailModalCombined.includes(sampleBuildingEvent.title),
+  `ItemDetailModal (${itemDetailModalChunkName}) must not statically include buildingEvents data`,
+);
+assert.ok(
+  itemDetailModalDynamicImports.some((dep) =>
+    dep.startsWith("resolveItemSource-"),
+  ),
+  `ItemDetailModal (${itemDetailModalChunkName}) must dynamically import resolveItemSource chunk`,
 );
 
 // 3. /field/result chunk check
@@ -303,10 +397,7 @@ for (const jsFile of allJsFiles) {
     !code.includes(waterFingerprint),
     `JS chunk (${jsFile}) must not inline map_graph.json water`,
   );
-  if (
-    code.includes("PerspectiveCamera") &&
-    code.length > fieldCoreChunkBytes
-  ) {
+  if (code.includes("PerspectiveCamera") && code.length > fieldCoreChunkBytes) {
     fieldCoreChunkName = jsFile;
     fieldCoreChunkBytes = code.length;
   }
