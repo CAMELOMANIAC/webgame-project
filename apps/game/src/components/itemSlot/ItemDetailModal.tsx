@@ -176,6 +176,10 @@ export default function ItemDetailModal({
   const synergySummary = mergedWeapon
     ? formatSynergySummary(mergedWeapon.effect)
     : null;
+  const descriptionText =
+    activeItem?.weaponData?.description?.trim() ||
+    catalog?.description?.trim() ||
+    null;
   const resolvedItemId = catalog?.id ?? activeItem?.masterId ?? activeItem?.id;
   const itemRecipe = resolveItemRecipe(resolvedItemId);
   const itemSource = itemRecipe ? null : resolveItemSource(resolvedItemId);
@@ -345,10 +349,15 @@ export default function ItemDetailModal({
             </div>
           )}
 
-          {synergySummary && (
+          {(synergySummary || descriptionText) && (
             <div className={styles.synergyBox}>
               <span className={styles.synergyLabel}>효과 / 시너지</span>
-              <span className={styles.synergyText}>{synergySummary}</span>
+              {synergySummary && (
+                <span className={styles.synergyText}>{synergySummary}</span>
+              )}
+              {descriptionText && (
+                <p className={styles.description}>{descriptionText}</p>
+              )}
             </div>
           )}
 

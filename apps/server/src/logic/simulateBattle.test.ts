@@ -4229,27 +4229,27 @@ test("formatSynergySummary가 PR #50 6종 프리미티브와 신규 FoodBuffEffe
   const culT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-cul-t2a")!.effect,
   );
-  assert.ok(culT2aSummary?.includes("2HIT(×1.25배)"));
+  assert.ok(culT2aSummary?.includes("2HIT→×1.25DMG"));
 
   const culT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-cul-t2b")!.effect,
   );
-  assert.ok(culT2bSummary?.includes("2HIT(+6DMG)"));
+  assert.ok(culT2bSummary?.includes("2HIT→+6DMG"));
 
   const logT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-log-t2b")!.effect,
   );
-  assert.ok(logT2bSummary?.includes("처형 HP≤60% 잃은HP×40%(최대 +14)"));
+  assert.ok(logT2bSummary?.includes("처형 HP≤60% 잃은HP 40%(최대 +14)"));
 
   const pubT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-pub-t2b")!.effect,
   );
-  assert.ok(pubT2bSummary?.includes("보호막비례 25%DMG(최대 +10)"));
+  assert.ok(pubT2bSummary?.includes("보호막 비례 25%DMG(최대 +10)"));
 
   const infT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-inf-t2a")!.effect,
   );
-  assert.ok(infT2aSummary?.includes("누적(+2DMG, 최대 5중첩/상한 +10)"));
+  assert.ok(infT2aSummary?.includes("누적 +2DMG(최대 5회, 상한 +10)"));
 
   const comT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-com-t2a")!.effect,
@@ -4260,7 +4260,7 @@ test("formatSynergySummary가 PR #50 6종 프리미티브와 신규 FoodBuffEffe
     getCatalogItemById("eq-reactive-plate")!.effect,
   );
   assert.ok(plateSummary?.includes("피격시 2회→10DMG/+8ENG"));
-  assert.ok(plateSummary?.includes("보호막비례 45%DMG(최대 +20)"));
+  assert.ok(plateSummary?.includes("보호막 비례 45%DMG(최대 +20)"));
 
   const rationSummary = formatSynergySummary(
     getCatalogItemById("food-combat-ration")!.effect,
@@ -4424,4 +4424,182 @@ test("아키타입 연계 FoodBuffEffect(시작 보호막·소환수 피해·상
   );
   assert.equal(legacy.initialState.players[0]?.maxHp, 110);
   assert.equal(legacy.initialState.players[0]?.shield, 0);
+});
+
+test("capturePlayers()가 물리 6슬롯과 유전자 가상 슬롯(virtualWeapons)을 분리 직렬화하고 30틱 유전자 이벤트의 이름을 모두 해석한다", () => {
+  const resolveItem = (id: string): WeaponData => {
+    const item = getCatalogItemById(id);
+    assert.ok(item, `Missing catalog item ${id}`);
+    return resolveCatalogWeaponData(item);
+  };
+
+  const log = simulateBattle(
+    [
+      player("gene-tester", "A", {
+        hp: 400,
+        maxHp: 400,
+        stamina: 200,
+        maxStamina: 200,
+        staminaRegen: 20,
+        geneIds: [
+          "gene-u-doyun-c",
+          "gene-u-doyun-r",
+          "gene-e-overclock",
+          "gene-e-aegis",
+        ],
+        weapons: [
+          resolveItem("hanlim-relief-carbine"),
+          resolveItem("wpn_primary"),
+          resolveItem("wpn_dagger"),
+          resolveItem("mat-ceramic"),
+          resolveItem("wpn_sniper"),
+          resolveItem("mat-titanium"),
+        ],
+      }),
+      player("dummy", "B", {
+        hp: 800,
+        maxHp: 800,
+        stamina: 200,
+        maxStamina: 200,
+        staminaRegen: 20,
+        weapons: [
+          weapon({
+            id: "dummy-hit",
+            damage: 14,
+            staminaCost: 0,
+            cooldownTicks: 3,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.1, maxTicks: 30 },
+  );
+
+  const captured = log.initialState.players.find((p) => p.id === "gene-tester");
+  assert.ok(captured, "Expected captured player state");
+  assert.equal(
+    captured.weapons.length,
+    6,
+    "Physical weapons length must remain 6",
+  );
+  assert.ok(
+    captured.virtualWeapons && captured.virtualWeapons.length > 0,
+    "Expected virtualWeapons metadata for equipped genes",
+  );
+  for (const vw of captured.virtualWeapons) {
+    assert.ok(
+      vw.slotIndex >= 6,
+      `virtual slotIndex ${vw.slotIndex} should be >= 6`,
+    );
+    assert.ok(vw.name.length > 0, "virtual weapon must have a non-empty name");
+    assert.ok(
+      vw.source === "GENE_ACTIVE" || vw.source === "GENE_REACTIVE",
+      `unexpected source ${vw.source}`,
+    );
+  }
+
+  const virtualBySlot = new Map(
+    captured.virtualWeapons.map((vw) => [vw.slotIndex, vw]),
+  );
+
+  const allEvents = log.timeline.flatMap((entry) => entry.events);
+  let virtualEventCount = 0;
+
+  for (const event of allEvents) {
+    let slotIndex: number | undefined;
+    let isGeneTesterEvent = false;
+    if (event.type === "SYNERGY" && event.actorId === "gene-tester") {
+      slotIndex = event.sourceSlotIndex;
+      isGeneTesterEvent = true;
+    } else if (
+      (event.type === "ATTACK" ||
+        event.type === "CAST_CANCEL" ||
+        event.type === "DETONATE" ||
+        event.type === "REACTIVE_PROC" ||
+        event.type === "COOLDOWN") &&
+      event.actorId === "gene-tester"
+    ) {
+      slotIndex = event.weaponIndex;
+      isGeneTesterEvent = true;
+    } else if (event.type === "SHIELD" && event.targetId === "gene-tester") {
+      slotIndex = event.weaponIndex;
+      isGeneTesterEvent = true;
+    }
+
+    if (isGeneTesterEvent && slotIndex !== undefined && slotIndex >= 6) {
+      virtualEventCount++;
+      const resolved = virtualBySlot.get(slotIndex);
+      assert.ok(
+        resolved && resolved.name.length > 0,
+        `Event ${event.type} at virtual slot ${slotIndex} failed to resolve gene name`,
+      );
+    }
+  }
+
+  assert.ok(
+    virtualEventCount > 0,
+    "Expected at least one virtual gene event in 30-tick probe",
+  );
+});
+
+test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonus, executeScaling, shieldDamageRatio, rampPerTrigger 6종을 모두 표시한다", () => {
+  const sniper = getCatalogItemById("wpn_sniper");
+  assert.ok(sniper);
+  assert.equal(formatSynergySummary(sniper.effect), "관통 100% · CRIT +35%");
+
+  const giantSlayer = getCatalogItemById("wpn_giant_slayer");
+  assert.ok(giantSlayer);
+  assert.equal(
+    formatSynergySummary(giantSlayer.effect),
+    "관통 50% · CRIT +20%",
+  );
+
+  assert.equal(
+    formatSynergySummary({
+      triggerEveryNHits: 3,
+      nthHitBonus: {
+        damageMultiplier: 1.5,
+        bonusDamage: 8,
+        applyStatus: { status: "CORROSION", stacks: 2 },
+        detonate: { damagePerStack: 4 },
+      },
+    }),
+    "3HIT→×1.5DMG/+8DMG/부식 +2/기폭 ×4",
+  );
+
+  assert.equal(
+    formatSynergySummary({
+      executeScaling: {
+        missingHpDamageMultiplier: 0.4,
+        hpThreshold: 0.5,
+        maxBonusDamage: 30,
+      },
+    }),
+    "처형 HP≤50% 잃은HP 40%(최대 +30)",
+  );
+
+  assert.equal(
+    formatSynergySummary({
+      shieldDamageRatio: 0.75,
+      shieldDamageMaxBonus: 25,
+    }),
+    "보호막 비례 75%DMG(최대 +25)",
+  );
+
+  assert.equal(
+    formatSynergySummary({
+      rampPerTrigger: {
+        damageBonus: 3,
+        shieldGain: 2,
+        maxStacks: 5,
+        maxBonus: 15,
+      },
+    }),
+    "누적 +3DMG/+2SHD(최대 5회, 상한 +15)",
+  );
 });

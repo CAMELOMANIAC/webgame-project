@@ -108,3 +108,72 @@ export const synergyPill = style({
   fontVariantNumeric: "tabular-nums",
   boxShadow: "0 2px 6px rgba(0, 0, 0, 0.7)",
 });
+
+export const previewRing = recipe({
+  base: {
+    position: "absolute",
+    inset: "-1px",
+    borderRadius: vars.radius.control,
+    pointerEvents: "none",
+    zIndex: 5,
+    transition: "border-color 0.12s ease, background-color 0.12s ease",
+  },
+  variants: {
+    role: {
+      focus: {
+        border: `1.5px solid ${vars.text.primary}`,
+        backgroundColor: "rgba(250, 250, 250, 0.05)",
+      },
+      target: {
+        border: `1.5px solid ${vars.text.primary}`,
+        backgroundColor: "rgba(250, 250, 250, 0.1)",
+        boxShadow: "inset 0 0 0 1px rgba(250, 250, 250, 0.25)",
+      },
+      source: {
+        border: `1px dashed ${vars.text.primary}`,
+        backgroundColor: "rgba(250, 250, 250, 0.06)",
+      },
+    },
+  },
+});
+
+export const previewBadgeWrap = style({
+  position: "absolute",
+  left: "50%",
+  top: "-7px",
+  transform: "translateX(-50%)",
+  zIndex: 11,
+  pointerEvents: "none",
+  whiteSpace: "nowrap",
+});
+
+export const previewBadge = recipe({
+  base: {
+    display: "inline-block",
+    padding: "1px 4px",
+    borderRadius: vars.radius.badge,
+    backgroundColor: "rgba(9, 9, 11, 0.95)",
+    fontFamily: vars.font.mono,
+    fontSize: vars.fontSize.micro,
+    fontWeight: 700,
+    lineHeight: 1.1,
+    fontVariantNumeric: "tabular-nums",
+    boxShadow: "0 2px 6px rgba(0, 0, 0, 0.7)",
+  },
+  variants: {
+    role: {
+      focus: {
+        border: `1px solid ${vars.text.primary}`,
+        color: vars.text.primary,
+      },
+      target: {
+        border: `1px solid ${vars.text.primary}`,
+        color: vars.color.positive,
+      },
+      source: {
+        border: `1px solid ${vars.border.strong}`,
+        color: vars.text.secondary,
+      },
+    },
+  },
+});

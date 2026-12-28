@@ -1774,6 +1774,9 @@ export function formatSynergySummary(
     return parts.length > 0 ? parts.join(" · ") : null;
   }
   if (effect.shieldGain) parts.push(`SHD +${effect.shieldGain}`);
+  if (effect.shieldPierce && effect.shieldPierce > 0) {
+    parts.push(`관통 ${Math.round(effect.shieldPierce * 100)}%`);
+  }
   if (effect.target) {
     const label =
       effect.target === "TAG" && effect.targetTag
@@ -1787,6 +1790,8 @@ export function formatSynergySummary(
     if (effect.grantModifier) {
       parts.push(`${label} ${formatSlotModifierLabel(effect.grantModifier)}`);
     }
+  } else if (effect.critChanceBonus) {
+    parts.push(`CRIT +${Math.round(effect.critChanceBonus * 100)}%`);
   }
   if (effect.staminaRestore) parts.push(`ENG +${effect.staminaRestore}`);
   if (effect.type === "HEAL" && effect.amount)
@@ -1807,6 +1812,36 @@ export function formatSynergySummary(
   }
   if (effect.detonate) {
     parts.push(`기폭 ×${effect.detonate.damagePerStack}`);
+  }
+  if (effect.executeScaling) {
+    const e = effect.executeScaling;
+    const pct = Math.round(e.missingHpDamageMultiplier * 100);
+    const thresholdPart =
+      e.hpThreshold !== undefined
+        ? `HP≤${Math.round(e.hpThreshold * 100)}% `
+        : "";
+    const maxPart = e.maxBonusDamage ? `(최대 +${e.maxBonusDamage})` : "";
+    parts.push(`처형 ${thresholdPart}잃은HP ${pct}%${maxPart}`);
+  }
+  if (effect.shieldDamageRatio && effect.shieldDamageRatio > 0) {
+    const pct = Math.round(effect.shieldDamageRatio * 100);
+    const maxPart = effect.shieldDamageMaxBonus
+      ? `(최대 +${effect.shieldDamageMaxBonus})`
+      : "";
+    parts.push(`보호막 비례 ${pct}%DMG${maxPart}`);
+  }
+  if (effect.rampPerTrigger) {
+    const r = effect.rampPerTrigger;
+    const rParts: string[] = [];
+    if (r.damageBonus) rParts.push(`+${r.damageBonus}DMG`);
+    if (r.shieldGain) rParts.push(`+${r.shieldGain}SHD`);
+    if (rParts.length > 0) {
+      const capParts: string[] = [];
+      if (r.maxStacks) capParts.push(`최대 ${r.maxStacks}회`);
+      if (r.maxBonus) capParts.push(`상한 +${r.maxBonus}`);
+      const capStr = capParts.length > 0 ? `(${capParts.join(", ")})` : "";
+      parts.push(`누적 ${rParts.join("/")}${capStr}`);
+    }
   }
   if (effect.reactive) {
     const r = effect.reactive;
@@ -1847,63 +1882,32 @@ export function formatSynergySummary(
       parts.push(`[${effect.perTag.tag}]×(${perTagParts.join("/")})`);
     }
   }
-  if (effect.executeScaling) {
-    const e = effect.executeScaling;
-    const pct = Math.round(e.missingHpDamageMultiplier * 100);
-    const thresholdPart =
-      e.hpThreshold !== undefined
-        ? `HP≤${Math.round(e.hpThreshold * 100)}% `
-        : "";
-    const maxPart = e.maxBonusDamage ? `(최대 +${e.maxBonusDamage})` : "";
-    parts.push(`처형 ${thresholdPart}잃은HP×${pct}%${maxPart}`);
-  }
-  if (effect.shieldDamageRatio && effect.shieldDamageRatio > 0) {
-    const pct = Math.round(effect.shieldDamageRatio * 100);
-    const maxPart = effect.shieldDamageMaxBonus
-      ? `(최대 +${effect.shieldDamageMaxBonus})`
-      : "";
-    parts.push(`보호막비례 ${pct}%DMG${maxPart}`);
-  }
-  if (effect.rampPerTrigger) {
-    const r = effect.rampPerTrigger;
-    const rampParts: string[] = [];
-    if (r.damageBonus) rampParts.push(`+${r.damageBonus}DMG`);
-    if (r.shieldGain) rampParts.push(`+${r.shieldGain}SHD`);
-    if (rampParts.length > 0) {
-      const capParts: string[] = [];
-      if (r.maxStacks) capParts.push(`최대 ${r.maxStacks}중첩`);
-      if (r.maxBonus) capParts.push(`상한 +${r.maxBonus}`);
-      parts.push(
-        `누적(${rampParts.join("/")}${capParts.length > 0 ? `, ${capParts.join("/")}` : ""})`,
-      );
-    }
-  }
-  const nthParts: string[] = [];
   if (effect.nthHitBonus) {
-    const n = effect.nthHitBonus;
-    if (n.damageMultiplier !== undefined) {
-      nthParts.push(`×${n.damageMultiplier}배`);
+    const b = effect.nthHitBonus;
+    const nthParts: string[] = [];
+    if (b.damageMultiplier && b.damageMultiplier > 1) {
+      nthParts.push(`×${Number(b.damageMultiplier.toFixed(2))}DMG`);
     }
-    if (n.bonusDamage) {
-      nthParts.push(`+${n.bonusDamage}DMG`);
-    }
-    if (n.applyStatus) {
+    if (b.bonusDamage) nthParts.push(`+${b.bonusDamage}DMG`);
+    if (b.applyStatus) {
       nthParts.push(
-        `${STATUS_LABELS[n.applyStatus.status]} +${n.applyStatus.stacks}`,
+        `${STATUS_LABELS[b.applyStatus.status]} +${b.applyStatus.stacks}`,
       );
     }
-    if (n.detonate) {
-      nthParts.push(`기폭 ×${n.detonate.damagePerStack}`);
+    if (b.detonate) {
+      nthParts.push(`기폭 ×${b.detonate.damagePerStack}`);
     }
-  }
-  if (effect.triggerEveryNHits && effect.triggerEveryNHits > 1) {
-    parts.push(
-      nthParts.length > 0
-        ? `${effect.triggerEveryNHits}HIT(${nthParts.join("/")})`
-        : `${effect.triggerEveryNHits}HIT`,
-    );
-  } else if (nthParts.length > 0) {
-    parts.push(`타격보너스(${nthParts.join("/")})`);
+    const hitPrefix =
+      effect.triggerEveryNHits && effect.triggerEveryNHits > 1
+        ? `${effect.triggerEveryNHits}HIT`
+        : "매타";
+    if (nthParts.length > 0) {
+      parts.push(`${hitPrefix}→${nthParts.join("/")}`);
+    } else if (effect.triggerEveryNHits && effect.triggerEveryNHits > 1) {
+      parts.push(`${effect.triggerEveryNHits}HIT`);
+    }
+  } else if (effect.triggerEveryNHits && effect.triggerEveryNHits > 1) {
+    parts.push(`${effect.triggerEveryNHits}HIT`);
   }
   return parts.length > 0 ? parts.join(" · ") : null;
 }
