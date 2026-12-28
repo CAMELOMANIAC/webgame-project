@@ -1,0 +1,342 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+import { eq, inArray, sql } from "drizzle-orm";
+import {
+  characterWeapons,
+  marketListings,
+  raidInventoryItems,
+  stashItems,
+  users,
+} from "../db";
+import { firstMission } from "../logic/story";
+import { integrationFixture } from "../testing/integrationFixture";
+import { pathToNode } from "../testing/mapRoute";
+import {
+  equipItem,
+  InventoryError,
+  moveStashItem,
+  syncSlots,
+} from "./inventory";
+import {
+  createMarketListing,
+  placeMarketBid,
+  settleExpiredAuctions,
+} from "./market";
+import {
+  advanceQuestDialogue,
+  getQuestDialogue,
+  markQuestDialogueRead,
+} from "./quests";
+import {
+  getPendingRaidBattle,
+  getRaidNavigationResult,
+  getRaidNoiseSignals,
+  getRaidPathRisks,
+  navigateRaid,
+  startRaid,
+} from "./raid";
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.finally(() => {
+      if (timer) clearTimeout(timer);
+    }),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`${label} timed out after ${ms}ms (blocked on lock)`)),
+        ms,
+      );
+    }),
+  ]);
+}
+
+test("실제 DB: 읽기 전용 레이드·퀘스트 엔드포인트는 User/Character FOR UPDATE 락이 잡혀 있어도 블로킹 없이 완료된다", async (t) => {
+  const { db, user, character } = await integrationFixture(t);
+  const { raid } = await startRaid(db, user.id, character.id);
+  // 퀘스트 대화 행을 초기 생성해 정상 읽기 상태로 만든다.
+  await getQuestDialogue(db, user.id, firstMission.id);
+
+  const route = pathToNode(firstMission.targetNodeId);
+  const shortPath = route.slice(0, Math.min(4, route.length));
+
+  let releaseLock!: () => void;
+  let lockAcquired!: () => void;
+  const locked = new Promise<void>((resolve) => {
+    lockAcquired = resolve;
+  });
+  const holdGate = new Promise<void>((resolve) => {
+    releaseLock = resolve;
+  });
+
+  // 별도 트랜잭션이 User와 Character 행에 배타적 FOR UPDATE 락을 점유한 상태를 유지한다.
+  const lockHolder = db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`,
+    );
+    await tx.execute(
+      sql`SELECT "id" FROM "Character" WHERE "id" = ${character.id} FOR UPDATE`,
+    );
+    lockAcquired();
+    await holdGate;
+  });
+
+  try {
+    await locked;
+
+    // 락이 유지되는 동안 5개 읽기 전용 엔드포인트가 모두 블로킹 없이 완료되어야 한다.
+    const [noise, risks, navLookup, pendingBattle, dialogue] = await withTimeout(
+      Promise.all([
+        getRaidNoiseSignals(db, user.id, character.id),
+        getRaidPathRisks(db, user.id, character.id, shortPath),
+        getRaidNavigationResult(db, user.id, character.id, {
+          raidId: raid.id,
+          expectedVersion: raid.version,
+          requestId: randomUUID(),
+        }),
+        getPendingRaidBattle(db, user.id, character.id),
+        getQuestDialogue(db, user.id, firstMission.id),
+      ]),
+      2500,
+      "Lock-free read-only endpoints",
+    );
+
+    assert.equal(noise.raidId, raid.id);
+    assert.equal(risks.raidId, raid.id);
+    assert.equal(navLookup.status, "NOT_PROCESSED");
+    assert.equal(pendingBattle.battleLog, null);
+    assert.equal(dialogue.questId, firstMission.id);
+  } finally {
+    releaseLock();
+    await lockHolder;
+  }
+});
+
+test("실제 DB: 동일 캐릭터의 동시 인벤토리 이동·장착·동기화 요청에서도 총 아이템 수량이 정확히 보존된다", async (t) => {
+  const { db, user, character, weapon, snapshot } = await integrationFixture(t, 100);
+  const initialStash = 5;
+  const initialBackpack = 2;
+  const expectedTotal = initialStash + initialBackpack;
+
+  await db.insert(stashItems).values({
+    userId: user.id,
+    weaponMasterId: weapon.id,
+    quantity: initialStash,
+  });
+  await db.insert(raidInventoryItems).values([
+    { characterId: character.id, weaponMasterId: weapon.id, slotIndex: 0, quantity: 1 },
+    { characterId: character.id, weaponMasterId: weapon.id, slotIndex: 1, quantity: 1 },
+  ]);
+
+  const ops = [
+    moveStashItem(db, character.id, {
+      direction: "to_backpack",
+      weaponMasterId: weapon.id,
+      slotIndex: 2,
+    }),
+    moveStashItem(db, character.id, {
+      direction: "to_backpack",
+      weaponMasterId: weapon.id,
+      slotIndex: 3,
+    }),
+    moveStashItem(db, character.id, {
+      direction: "to_stash",
+      weaponMasterId: weapon.id,
+      slotIndex: 0,
+    }),
+    moveStashItem(db, character.id, {
+      direction: "to_stash",
+      weaponMasterId: weapon.id,
+      slotIndex: 0,
+    }),
+    equipItem(db, character.id, {
+      slotIndex: 0,
+      weaponMasterId: weapon.id,
+    }),
+    syncSlots(db, character.id, {
+      equipment: [{ weaponMasterId: weapon.id, slotIndex: 0 }],
+      inventory: [{ weaponMasterId: weapon.id, slotIndex: 1, quantity: 1 }],
+    }),
+  ];
+
+  const settled = await Promise.allSettled(ops);
+  assert.ok(settled.some((r) => r.status === "fulfilled"));
+
+  const finalState = await snapshot();
+  const stashQty = finalState.stash
+    .filter((item) => item.weaponMasterId === weapon.id)
+    .reduce((sum, item) => sum + item.quantity, 0);
+  const backpackQty = finalState.inventory
+    .filter((item) => item.weaponMasterId === weapon.id)
+    .reduce((sum, item) => sum + item.quantity, 0);
+  const equippedQty = finalState.equipment.filter(
+    (item) => item.weaponMasterId === weapon.id,
+  ).length;
+
+  assert.equal(stashQty + backpackQty + equippedQty, expectedTotal);
+});
+
+test("실제 DB: 서로 다른 사용자의 동시 레이드·거래소·인벤토리·퀘스트 요청이 409 직렬화 오류 없이 커밋된다", async (t) => {
+  const f1 = await integrationFixture(t, 100);
+  const f2 = await integrationFixture(t, 100);
+  const f3 = await integrationFixture(t, 100);
+  const f4 = await integrationFixture(t, 100);
+
+  const { db } = f1;
+  await db.update(users).set({ credits: 50_000 }).where(
+    inArray(users.id, [f1.user.id, f2.user.id, f3.user.id, f4.user.id]),
+  );
+  await db.insert(stashItems).values([
+    { userId: f2.user.id, weaponMasterId: f2.weapon.id, quantity: 5 },
+    { userId: f3.user.id, weaponMasterId: f3.weapon.id, quantity: 5 },
+  ]);
+
+  const { raid } = await startRaid(db, f1.user.id, f1.character.id);
+  const listing = await createMarketListing(db, f2.user.id, {
+    weaponMasterId: f2.weapon.id,
+    quantity: 1,
+    startingBid: 100,
+  });
+
+  try {
+    const openedDialogue = await getQuestDialogue(db, f4.user.id, firstMission.id);
+    const firstChoiceId =
+      openedDialogue.pending.kind === "CHOICE"
+        ? openedDialogue.pending.choices[0]!.id
+        : undefined;
+
+    const route = pathToNode(firstMission.targetNodeId);
+    const twoHop = route.slice(0, Math.min(2, route.length));
+
+    const results = await Promise.allSettled([
+      // User 1: 레이드 읽기 + 이동
+      getRaidNoiseSignals(db, f1.user.id, f1.character.id),
+      getRaidPathRisks(db, f1.user.id, f1.character.id, route.slice(0, 4)),
+      getPendingRaidBattle(db, f1.user.id, f1.character.id),
+      navigateRaid(db, f1.user.id, f1.character.id, {
+        raidId: raid.id,
+        expectedVersion: raid.version,
+        requestId: randomUUID(),
+        path: twoHop,
+      }),
+      // User 3: 독립 유저 입찰 및 창고 이동
+      placeMarketBid(db, f3.user.id, listing.listing.id, { amount: 200 }),
+      moveStashItem(db, f3.character.id, {
+        direction: "to_backpack",
+        weaponMasterId: f3.weapon.id,
+        slotIndex: 0,
+      }),
+      // User 4: 퀘스트 대화 진행 및 읽음 처리
+      advanceQuestDialogue(db, f4.user.id, firstMission.id, {
+        requestId: randomUUID(),
+        expectedSeq: openedDialogue.seq,
+        choiceId: firstChoiceId,
+      }),
+      markQuestDialogueRead(db, f4.user.id, firstMission.id, openedDialogue.seq),
+    ]);
+
+    for (const res of results) {
+      if (res.status === "rejected") {
+        assert.fail(
+          `Cross-user operation should not fail with 409/error: ${String(res.reason)}`,
+        );
+      }
+    }
+  } finally {
+    await db.delete(marketListings).where(eq(marketListings.weaponMasterId, f2.weapon.id));
+  }
+});
+
+test("실제 DB: 동일 경매 매물에 대한 다중 입찰과 마감 정산이 데드락 없이 크레딧·아이템 보존 불변식을 지킨다", async (t) => {
+  const seller = await integrationFixture(t, 100);
+  const bidderA = await integrationFixture(t, 100);
+  const bidderB = await integrationFixture(t, 100);
+  const { db } = seller;
+
+  const initialCreditsPerUser = 10_000;
+  const totalInitialCredits = initialCreditsPerUser * 3;
+  await db.update(users).set({ credits: initialCreditsPerUser }).where(
+    inArray(users.id, [seller.user.id, bidderA.user.id, bidderB.user.id]),
+  );
+  await db.insert(stashItems).values({
+    userId: seller.user.id,
+    weaponMasterId: seller.weapon.id,
+    quantity: 1,
+  });
+
+  const created = await createMarketListing(db, seller.user.id, {
+    weaponMasterId: seller.weapon.id,
+    quantity: 1,
+    startingBid: 100,
+  });
+  const listingId = created.listing.id;
+
+  try {
+    // Bidder A와 Bidder B가 동시에 여러 금액으로 경합 입찰한다.
+    const bidResults = await Promise.allSettled([
+      placeMarketBid(db, bidderA.user.id, listingId, { amount: 200 }),
+      placeMarketBid(db, bidderB.user.id, listingId, { amount: 300 }),
+      placeMarketBid(db, bidderA.user.id, listingId, { amount: 500 }),
+      placeMarketBid(db, bidderB.user.id, listingId, { amount: 700 }),
+    ]);
+
+    // 최소 1건 이상 성공해야 하며, 실패 건은 모두 정상적인 도메인 오류(InventoryError)여야 한다.
+    assert.ok(bidResults.some((r) => r.status === "fulfilled"));
+    for (const r of bidResults) {
+      if (r.status === "rejected") {
+        assert.ok(
+          r.reason instanceof InventoryError,
+          `Unexpected non-domain error: ${String(r.reason)}`,
+        );
+      }
+    }
+
+    // 입찰 중 에스크로(currentBid) 포함 크레딧 총합 불변식 확인
+    const listingAfterBids = await db.query.marketListings.findFirst({
+      where: eq(marketListings.id, listingId),
+    });
+    assert.ok(listingAfterBids && listingAfterBids.currentBid !== null);
+    const usersAfterBids = await db.query.users.findMany({
+      where: inArray(users.id, [seller.user.id, bidderA.user.id, bidderB.user.id]),
+      columns: { id: true, credits: true },
+    });
+    const sumCreditsBeforeSettle =
+      usersAfterBids.reduce((sum, u) => sum + u.credits, 0) +
+      listingAfterBids.currentBid;
+    assert.equal(sumCreditsBeforeSettle, totalInitialCredits);
+
+    // 경매 마감 시각을 과거로 설정하고 동시 정산을 2회 호출해도 1회만 정산되고 총 크레딧과 아이템(1개)이 보존된다.
+    await db
+      .update(marketListings)
+      .set({ endsAt: new Date(Date.now() - 1000) })
+      .where(eq(marketListings.id, listingId));
+
+    const [s1, s2] = await Promise.all([
+      settleExpiredAuctions(db, new Date()),
+      settleExpiredAuctions(db, new Date()),
+    ]);
+    assert.equal(s1 + s2, 1);
+
+    const usersAfterSettle = await db.query.users.findMany({
+      where: inArray(users.id, [seller.user.id, bidderA.user.id, bidderB.user.id]),
+      columns: { id: true, credits: true },
+    });
+    assert.equal(
+      usersAfterSettle.reduce((sum, u) => sum + u.credits, 0),
+      totalInitialCredits,
+    );
+
+    const winnerStash = await db.query.stashItems.findMany({
+      where: eq(stashItems.weaponMasterId, seller.weapon.id),
+    });
+    assert.equal(
+      winnerStash.reduce((sum, row) => sum + row.quantity, 0),
+      1,
+    );
+  } finally {
+    await db.delete(marketListings).where(eq(marketListings.weaponMasterId, seller.weapon.id));
+    await db.delete(stashItems).where(eq(stashItems.weaponMasterId, seller.weapon.id));
+    await db.delete(characterWeapons).where(eq(characterWeapons.weaponMasterId, seller.weapon.id));
+  }
+});

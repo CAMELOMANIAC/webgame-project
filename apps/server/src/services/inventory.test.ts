@@ -7,6 +7,7 @@ import {
 import { buildApp } from "../app";
 import { createDatabase } from "../db";
 import {
+  computeRetryBackoffMs,
   countItems,
   equipItem,
   EquipItemSchema,
@@ -91,18 +92,60 @@ test("직렬화 충돌만 재시도하며 트랜잭션 격리 수준을 지정�
   t.after(() => database.$disconnect());
   const conflict = createSerializationError("40001");
   let attempts = 0;
+  const delays: number[] = [];
   const transaction = mock.fn(async (_action: unknown, options: unknown) => {
     attempts++;
-    assert.deepEqual(options, { isolationLevel: "serializable" });
+    assert.deepEqual(options, { isolationLevel: "read committed" });
     if (attempts < 3) throw conflict;
     return "ok";
   });
   Reflect.set(database, "transaction", transaction);
   assert.equal(
-    await withInventoryTransaction(database, async () => "unused"),
+    await withInventoryTransaction(database, async () => "unused", {
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      random: () => 0.5,
+    }),
     "ok",
   );
   assert.equal(transaction.mock.callCount(), 3);
+  assert.equal(delays.length, 2);
+  assert.ok(delays[0]! > 0 && delays[1]! >= delays[0]!);
+});
+
+test("데드락(40P01) 재시도는 상한이 있는 지터 지수 백오프를 적용한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+  const delays: number[] = [];
+  let attempts = 0;
+  Reflect.set(database, "transaction", async () => {
+    attempts++;
+    if (attempts < 5) {
+      throw createSerializationError("40P01");
+    }
+    return "recovered";
+  });
+
+  const result = await withInventoryTransaction(
+    database,
+    async () => "unused",
+    {
+      baseDelayMs: 20,
+      maxDelayMs: 60,
+      random: () => 1,
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+    },
+  );
+  assert.equal(result, "recovered");
+  assert.deepEqual(delays, [20, 40, 60, 60]);
+
+  const minJitter = computeRetryBackoffMs(0, 20, 60, () => 0);
+  const maxJitter = computeRetryBackoffMs(0, 20, 60, () => 1);
+  assert.equal(minJitter, 10);
+  assert.equal(maxJitter, 20);
 });
 
 test("일반 오류는 재시도하지 않으며 반복 충돌은 409 오류로 종료한다", async (t) => {
@@ -122,7 +165,10 @@ test("일반 오류는 재시도하지 않으며 반복 충돌은 409 오류로 
   });
   Reflect.set(database, "transaction", conflict);
   await assert.rejects(
-    () => withInventoryTransaction(database, async () => undefined),
+    () =>
+      withInventoryTransaction(database, async () => undefined, {
+        sleep: async () => undefined,
+      }),
     (error: unknown) =>
       error instanceof InventoryError && error.statusCode === 409,
   );
@@ -141,7 +187,9 @@ test("행 잠금의 PostgreSQL 직렬화 오류도 재시도한다", async (t) =
     return "ok";
   });
   assert.equal(
-    await withInventoryTransaction(database, async () => undefined),
+    await withInventoryTransaction(database, async () => undefined, {
+      sleep: async () => undefined,
+    }),
     "ok",
   );
   assert.equal(count, 2);
@@ -308,6 +356,7 @@ test("MATERIAL 아이템도 장착 슬롯 스왑과 서버 장착 API에서 정�
     "transaction",
     async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
+        execute: async () => [],
         query: {
           characters: {
             findFirst: async () => ({

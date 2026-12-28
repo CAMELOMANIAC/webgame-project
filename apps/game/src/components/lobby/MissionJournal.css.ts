@@ -522,12 +522,54 @@ export const recordBody = style({
   wordBreak: "keep-all",
 });
 
+export const emptyPanelBox = style([
+  panelBox,
+  {
+    gridColumn: "1 / -1",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "12px",
+    padding: "28px 16px",
+  },
+]);
+
 export const emptyState = style({
   margin: 0,
   padding: "28px 16px",
   textAlign: "center",
   fontSize: "13px",
   color: vars.text.muted,
+});
+
+export const emptyStateMessage = style({
+  margin: 0,
+  textAlign: "center",
+  fontSize: "13px",
+  color: vars.text.muted,
+});
+
+export const emptyActionButton = style({
+  padding: "8px 14px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.strong}`,
+  backgroundColor: vars.surface.low,
+  color: vars.text.primary,
+  fontSize: "12px",
+  fontWeight: 600,
+  cursor: "pointer",
+  transition: "background-color 0.15s ease, border-color 0.15s ease",
+  selectors: {
+    "&:hover": {
+      backgroundColor: vars.surface.high,
+      borderColor: vars.text.primary,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${vars.text.primary}`,
+      outlineOffset: "2px",
+    },
+  },
 });
 
 export const retryButton = style({

@@ -32,8 +32,14 @@ export function MissionJournal() {
 
   const [listTab, setListTab] = useState<"chats" | "active">("chats");
 
-  const missions = useMemo(() => journal.data?.missions ?? [], [journal.data?.missions]);
-  const contacts = useMemo(() => journal.data?.contacts ?? [], [journal.data?.contacts]);
+  const missions = useMemo(
+    () => journal.data?.missions ?? [],
+    [journal.data?.missions],
+  );
+  const contacts = useMemo(
+    () => journal.data?.contacts ?? [],
+    [journal.data?.contacts],
+  );
 
   const npcThreads = useMemo(
     () => buildNpcThreads(contacts, missions),
@@ -63,20 +69,31 @@ export function MissionJournal() {
       search: { questId: matched.id },
       replace: true,
     });
-  }, [contacts, inField, missions, navigate, selectedQuestId, setSelectedQuestId]);
+  }, [
+    contacts,
+    inField,
+    missions,
+    navigate,
+    selectedQuestId,
+    setSelectedQuestId,
+  ]);
 
   const resultPending = Object.values(pending).some(
     (entry) => entry.actorUserId === userId,
   );
 
-  const unreadContactCount = npcThreads.filter((thread) => thread.unread > 0).length;
+  const unreadContactCount = npcThreads.filter(
+    (thread) => thread.unread > 0,
+  ).length;
 
   const handleOpenNpc = (thread: NpcThreadSummary) => {
     setSelectedQuestId(null);
     void navigate({
       to: inField ? "/field/quest/$contactId" : "/base/quest/$contactId",
       params: { contactId: thread.contactId },
-      search: thread.primaryMission ? { questId: thread.primaryMission.id } : {},
+      search: thread.primaryMission
+        ? { questId: thread.primaryMission.id }
+        : {},
     });
   };
 
@@ -112,7 +129,11 @@ export function MissionJournal() {
         )}
 
         <div className={styles.toolbar}>
-          <div className={styles.tabGroup} role="tablist" aria-label="통신 보기 전환">
+          <div
+            className={styles.tabGroup}
+            role="tablist"
+            aria-label="통신 보기 전환"
+          >
             <span
               className={styles.toggleThumb({
                 position: listTab === "active" ? "right" : "left",
@@ -191,7 +212,10 @@ export function MissionJournal() {
                     </div>
                     {thread.unread > 0 && (
                       <div className={styles.npcRowBadges}>
-                        <span className={styles.unreadDot} aria-label="새 연락" />
+                        <span
+                          className={styles.unreadDot}
+                          aria-label="새 연락"
+                        />
                       </div>
                     )}
                   </div>
@@ -216,8 +240,17 @@ export function MissionJournal() {
         {!journal.isPending && !journal.isError && listTab === "active" && (
           <div className={styles.recordsGrid} aria-label="진행 중인 임무 목록">
             {activeMissions.length === 0 ? (
-              <div className={styles.panelBox}>
-                <p className={styles.emptyState}>진행 중인 임무가 없습니다.</p>
+              <div className={styles.emptyPanelBox}>
+                <p className={styles.emptyStateMessage}>
+                  진행 중인 임무가 없습니다.
+                </p>
+                <button
+                  type="button"
+                  className={styles.emptyActionButton}
+                  onClick={() => setListTab("chats")}
+                >
+                  통신 채널 보기
+                </button>
               </div>
             ) : (
               activeMissions.map((mission) => (

@@ -1,4 +1,17 @@
+import { keyframes, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
+
+import { itemSlotSize } from "@/components/itemSlot/ItemSlot.css";
+import { vars } from "@/styles/theme.css";
+
+const skeletonPulse = keyframes({
+  "0%, 100%": {
+    opacity: 0.45,
+  },
+  "50%": {
+    opacity: 0.85,
+  },
+});
 
 export const container = recipe({
   base: {
@@ -26,4 +39,13 @@ export const container = recipe({
   defaultVariants: {
     layout: "row",
   },
+});
+
+export const skeletonSlot = style({
+  width: itemSlotSize,
+  aspectRatio: "1 / 1",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.subtle}`,
+  backgroundColor: vars.surface.low,
+  animation: `${skeletonPulse} 1.4s ease-in-out infinite`,
 });

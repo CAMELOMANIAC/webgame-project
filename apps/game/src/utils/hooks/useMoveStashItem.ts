@@ -26,6 +26,7 @@ export const useMoveStashItem = () => {
 
   return useMutation({
     mutationKey: inventoryMutationKey(userId),
+    meta: { errorToastKey: "loadout-mutation-error" },
     mutationFn: async ({ characterId, ...move }: MoveItemVariables) =>
       readApiResponse<StashMoveResponse>(
         await apiFetch(
