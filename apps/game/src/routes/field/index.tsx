@@ -34,6 +34,7 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
+import { WebGLCanvasErrorBoundary } from "@/components/common/WebGLCanvasErrorBoundary";
 import { FieldBackground } from "@/components/field/FieldBackground";
 import { FieldCombatController } from "@/components/field/FieldCombatController";
 import { FieldHeader } from "@/components/field/FieldHeader";
@@ -642,11 +643,13 @@ function RouteComponent() {
         navigation={navigateRaid}
         triggerCombat={triggerCombat}
       />
-      <FieldBackground
-        isCombat={isCombat}
-        navigateRaid={navigateRaid}
-        triggerCombat={triggerCombat}
-      />
+      <WebGLCanvasErrorBoundary variant="map">
+        <FieldBackground
+          isCombat={isCombat}
+          navigateRaid={navigateRaid}
+          triggerCombat={triggerCombat}
+        />
+      </WebGLCanvasErrorBoundary>
       <AnimatePresence initial={false}>
         {showBackpack && (
           <motion.div

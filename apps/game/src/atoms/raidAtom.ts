@@ -139,3 +139,6 @@ export const dismissedBuildingKeysAtom = atom<Record<string, true>>({});
 
 // 레이드 시작 직후 첫 진입 시 1회성 초기 스캔 펄스를 발동할 레이드 ID
 export const pendingInitialScanRaidIdAtom = atom<string | null>(null);
+
+// 치명적 오류 복구 직후 활성 탐사 중 /base -> /field 무한 리다이렉트를 방지하기 위한 안전 복구 모드
+export const faultRecoveryModeAtom = atom<boolean>(false);
