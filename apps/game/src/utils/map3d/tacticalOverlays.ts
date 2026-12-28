@@ -587,6 +587,136 @@ export function createExitMarkers3D(): ExitMarkers3D {
   };
 }
 
+export interface CraftFacilityMarkerPoint {
+  x: number;
+  z: number;
+  height: number;
+  label: string;
+}
+
+export interface CraftFacilityMarkers3D {
+  group: Group;
+  setFacilities: (facilities: readonly CraftFacilityMarkerPoint[]) => void;
+  setVisible: (visible: boolean) => void;
+  dispose: () => void;
+}
+
+function createCraftFacilityLabelResource(label: string): {
+  texture: CanvasTexture;
+  material: SpriteMaterial;
+  aspect: number;
+} {
+  const width = 220;
+  const height = 44;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    // DESIGN.md: 모노크롬 옵시디언 배경 + 1px #85adff 긍정 시맨틱 보더/텍스트
+    ctx.fillStyle = "rgba(9, 9, 11, 0.92)";
+    ctx.fillRect(2, 2, width - 4, height - 4);
+    ctx.strokeStyle = "#85adff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(2, 2, width - 4, height - 4);
+
+    ctx.font =
+      '600 20px "JetBrains Mono", "Pretendard Variable", "Inter", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#85adff";
+    ctx.fillText(label, width / 2, height / 2 + 1);
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.minFilter = LinearFilter;
+  texture.magFilter = LinearFilter;
+
+  const material = new SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  return { texture, material, aspect: height / width };
+}
+
+export function createCraftFacilityMarkers3D(): CraftFacilityMarkers3D {
+  const group = new Group();
+  const ringGeo = new RingGeometry(6.2, 8.2, 24);
+  ringGeo.rotateX(-Math.PI / 2);
+
+  const { front, occluded } = createXRayMaterialPair({
+    color: 0x85adff,
+    baseOpacity: 0.95,
+    occludedOpacity: 0.4,
+  });
+
+  const labelCache = new Map<
+    string,
+    { texture: CanvasTexture; material: SpriteMaterial; aspect: number }
+  >();
+  let childItems: Group[] = [];
+
+  const clearChildren = () => {
+    for (const item of childItems) {
+      group.remove(item);
+    }
+    childItems = [];
+  };
+
+  const getLabelRes = (label: string) => {
+    let cached = labelCache.get(label);
+    if (!cached) {
+      cached = createCraftFacilityLabelResource(label);
+      labelCache.set(label, cached);
+    }
+    return cached;
+  };
+
+  const setFacilities = (facilities: readonly CraftFacilityMarkerPoint[]) => {
+    clearChildren();
+    for (const fac of facilities) {
+      const markerGroup = new Group();
+      markerGroup.position.set(fac.x, 0.3, fac.z);
+
+      const rf = new Mesh(ringGeo, front);
+      rf.renderOrder = XRAY_PASS1_ORDER;
+      const ro = new Mesh(ringGeo, occluded);
+      ro.renderOrder = XRAY_PASS2_ORDER;
+
+      const labelRes = getLabelRes(fac.label);
+      const spriteWidth = 28;
+      const labelSprite = new Sprite(labelRes.material);
+      labelSprite.scale.set(spriteWidth, spriteWidth * labelRes.aspect, 1);
+      labelSprite.position.set(0, Math.max(12, fac.height + 10), 0);
+      labelSprite.renderOrder = 27;
+
+      markerGroup.add(rf, ro, labelSprite);
+      group.add(markerGroup);
+      childItems.push(markerGroup);
+    }
+  };
+
+  return {
+    group,
+    setFacilities,
+    setVisible: (visible) => {
+      group.visible = visible;
+    },
+    dispose: () => {
+      clearChildren();
+      ringGeo.dispose();
+      front.dispose();
+      occluded.dispose();
+      for (const cached of labelCache.values()) {
+        cached.texture.dispose();
+        cached.material.dispose();
+      }
+      labelCache.clear();
+    },
+  };
+}
+
 export interface FogOfWarOverlay3D {
   mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
   setPosition: (x: number, z: number) => void;

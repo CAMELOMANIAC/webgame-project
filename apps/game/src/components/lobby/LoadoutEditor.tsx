@@ -38,6 +38,7 @@ import {
   animatingSlotIdsAtom,
   isCombatAtom,
   isNavigatingAtom,
+  pinnedRecipeIdAtom,
 } from "@/atoms/raidAtom";
 import BackpackSlot from "@/components/itemSlot/BackpackSlot";
 import Equipment from "@/components/itemSlot/Equipment";
@@ -77,6 +78,7 @@ import {
   moveStashToEquipmentDraft,
   unequipAllDraft,
 } from "@/utils/loadoutDraft";
+import { isItemPinnedForRecipe } from "@/utils/pinnedRecipe";
 import { getLocalizedErrorMessage } from "@/utils/request";
 
 import * as styles from "./LoadoutEditor.css";
@@ -193,6 +195,11 @@ function StashItemCard({
   disabled: boolean;
   onInspect: (item: StashItemResponse) => void;
 }) {
+  const pinnedRecipeId = useAtomValue(pinnedRecipeIdAtom);
+  const isPinnedIngredient = isItemPinnedForRecipe(
+    { id: item.weaponMasterId, name: item.weaponMaster.name },
+    pinnedRecipeId,
+  );
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `stash:${item.weaponMasterId}`,
     disabled,
@@ -202,7 +209,7 @@ function StashItemCard({
     <motion.button
       ref={setNodeRef}
       type="button"
-      className={`${slotStyles.slot({ state: "occupied" })} ${slotStyles.button} ${isDragging ? slotStyles.dragging : ""}`}
+      className={`${slotStyles.slot({ state: isPinnedIngredient ? "pinned" : "occupied" })} ${slotStyles.button} ${isDragging ? slotStyles.dragging : ""}`}
       onClick={() => onInspect(item)}
       {...attributes}
       {...listeners}
@@ -212,6 +219,7 @@ function StashItemCard({
         itemId={item.weaponMasterId}
         iconKey={item.weaponMaster.iconKey}
         quantity={item.quantity}
+        isPinnedIngredient={isPinnedIngredient}
       />
     </motion.button>
   );
