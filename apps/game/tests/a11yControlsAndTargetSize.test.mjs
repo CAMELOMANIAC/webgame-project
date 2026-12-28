@@ -115,18 +115,29 @@ describe("컨트롤 접근성 라벨 및 상태 속성 회귀 검증", () => {
     assert.match(source, /className=\{styles\.errorText\}\s+role="alert"/);
   });
 
-  test("market.tsx의 반복 액션 버튼이 아이템 이름을 포함한 aria-label을 노출한다", () => {
-    const source = readFileSync(
+  test("market.tsx와 MarketActionSheet.tsx의 반복 액션 버튼이 아이템 이름을 포함한 aria-label을 노출한다", () => {
+    const marketSource = readFileSync(
       resolve(gameRoot, "src/routes/base/market.tsx"),
       "utf8",
     );
-    assert.doesNotMatch(source, /aria-label="수량 감소"/);
-    assert.doesNotMatch(source, /aria-label="수량 증가"/);
-    assert.match(source, /aria-label=\{`\$\{item\.name\} 수량 감소`\}/);
-    assert.match(source, /aria-label=\{`\$\{item\.name\} 수량 증가`\}/);
-    assert.match(source, /aria-label=\{`\$\{item\.name\} 경매 등록`\}/);
-    assert.match(source, /aria-label=\{`\$\{listing\.name\} 입찰`\}/);
-    assert.match(source, /aria-label=\{`\$\{listing\.name\} 출품 취소`\}/);
+    const sheetSource = readFileSync(
+      resolve(gameRoot, "src/components/lobby/MarketActionSheet.tsx"),
+      "utf8",
+    );
+    assert.doesNotMatch(marketSource, /aria-label="수량 감소"/);
+    assert.doesNotMatch(marketSource, /aria-label="수량 증가"/);
+    assert.match(marketSource, /aria-label=\{`\$\{listing\.name\} 입찰`\}/);
+    assert.match(marketSource, /aria-label=\{`\$\{listing\.name\} 재입찰`\}/);
+    assert.match(
+      marketSource,
+      /aria-label=\{`\$\{listing\.name\} 출품 취소`\}/,
+    );
+    assert.match(marketSource, /aria-label=\{`\$\{item\.name\} 거래`\}/);
+    assert.doesNotMatch(sheetSource, /aria-label="수량 감소"/);
+    assert.doesNotMatch(sheetSource, /aria-label="수량 증가"/);
+    assert.match(sheetSource, /aria-label=\{`\$\{item\.name\} 수량 감소`\}/);
+    assert.match(sheetSource, /aria-label=\{`\$\{item\.name\} 수량 증가`\}/);
+    assert.match(sheetSource, /aria-label=\{`\$\{item\.name\} 경매 등록`\}/);
   });
 
   test("lab.tsx의 유전자 후보 적용 버튼이 candidate.name을 포함한 aria-label을 노출한다", () => {
