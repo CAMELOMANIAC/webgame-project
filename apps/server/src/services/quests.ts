@@ -11,8 +11,6 @@ import { eq } from "drizzle-orm";
 import {
   type Database,
   type DbOrTx,
-  type QuestProgress,
-  questProgresses,
   type RaidStatus,
   storyDisclosures,
   storyFlags,
@@ -43,11 +41,13 @@ import {
   finishMissionRaid as finishQuestRaid,
   getDialogueInTx,
   loadDialogueTxContext,
+  loadQuestProgressSummaries,
   loadWorking,
   markDialogueReadInTx,
   objectiveOf,
   performDefaultChoice,
   type PlayContext,
+  type QuestProgressSummary,
   toDialogueEntry,
 } from "./questDialogue";
 
@@ -59,7 +59,7 @@ export {
 
 function dialogueStateOf(
   def: MissionDefinition,
-  row: QuestProgress | undefined,
+  row: Pick<QuestProgressSummary, "dialogueNodeId" | "status"> | undefined,
 ): MissionDialogueState {
   if (!row) return "NEEDS_INPUT";
   if (!row.dialogueNodeId) {
@@ -90,24 +90,19 @@ function offerFirstLine(def: MissionDefinition) {
   return "lines" in entry ? (entry.lines[0]?.text ?? "") : "";
 }
 
-function lastMessagePreviewOf(def: MissionDefinition, row?: QuestProgress) {
-  if (row) {
-    for (let i = row.transcript.length - 1; i >= 0; i -= 1) {
-      const entry = row.transcript[i];
-      if (entry && entry.speaker.kind !== "SYSTEM") return entry.text;
-    }
-  }
-  return offerFirstLine(def);
+function lastMessagePreviewOf(
+  def: MissionDefinition,
+  row?: Pick<QuestProgressSummary, "lastMessagePreview">,
+) {
+  return row?.lastMessagePreview ?? offerFirstLine(def);
 }
 
 function toJournalMissionItem(
   def: MissionDefinition,
-  row?: QuestProgress,
+  row?: QuestProgressSummary,
 ): JournalMissionItem {
   const objective = objectiveOf(def, row);
-  const unread = row
-    ? row.transcript.filter((entry) => entry.seq > row.readSeq).length
-    : 1;
+  const unread = row ? row.unreadCount : 1;
   return {
     id: def.id,
     tier: def.tier,
@@ -139,7 +134,7 @@ export async function journalView(
   options?: JournalViewOptions,
 ): Promise<JournalView> {
   let storyTier: number;
-  let rows: QuestProgress[];
+  let rows: QuestProgressSummary[];
   let flags: ReadonlyMap<string, FlagValue>;
   let disclosureRows: (typeof storyDisclosures.$inferSelect)[];
   if (txState) {
@@ -151,26 +146,25 @@ export async function journalView(
       where: eq(storyDisclosures.userId, userId),
     });
   } else {
-    let resolvedStoryTier = options?.storyTier;
-    if (typeof resolvedStoryTier !== "number") {
-      const user = await db.query.users.findFirst({
-        where: eq(users.id, userId),
-        columns: { storyTier: true },
-      });
-      if (!user) throw new InventoryError("User not found", 404);
-      resolvedStoryTier = user.storyTier;
-    }
-    const [fetchedRows, flagRows, fetchedDisclosures] = await Promise.all([
-      db.query.questProgresses.findMany({
-        where: eq(questProgresses.userId, userId),
-      }),
-      db.query.storyFlags.findMany({ where: eq(storyFlags.userId, userId) }),
-      db.query.storyDisclosures.findMany({
-        where: eq(storyDisclosures.userId, userId),
-      }),
-    ]);
-    storyTier = resolvedStoryTier;
-    rows = fetchedRows;
+    const resolvedStoryTier = options?.storyTier;
+    const [user, questResult, flagRows, fetchedDisclosures] = await Promise.all(
+      [
+        typeof resolvedStoryTier === "number"
+          ? Promise.resolve({ storyTier: resolvedStoryTier })
+          : db.query.users.findFirst({
+              where: eq(users.id, userId),
+              columns: { storyTier: true },
+            }),
+        loadQuestProgressSummaries(db, userId),
+        db.query.storyFlags.findMany({ where: eq(storyFlags.userId, userId) }),
+        db.query.storyDisclosures.findMany({
+          where: eq(storyDisclosures.userId, userId),
+        }),
+      ],
+    );
+    if (!user) throw new InventoryError("User not found", 404);
+    storyTier = user.storyTier;
+    rows = questResult.summaries;
     flags = new Map(flagRows.map((row) => [row.key, row.value]));
     disclosureRows = fetchedDisclosures;
   }
@@ -225,9 +219,7 @@ export async function journalView(
   });
 
   const unreadMessages: JournalUnreadMessage[] = rows.flatMap((row) => {
-    const latest = [...row.transcript]
-      .reverse()
-      .find((entry) => entry.seq > row.readSeq && entry.speaker.kind === "NPC");
+    const latest = row.latestUnreadNpcEntry;
     if (!latest) return [];
     const view = toDialogueEntry(latest);
     return [
@@ -320,7 +312,7 @@ export async function markQuestDialogueRead(
 // 호환 래퍼(기존 수락·보고 API)
 
 function resolveMissionToAccept(
-  byQuestId: ReadonlyMap<string, QuestProgress>,
+  byQuestId: ReadonlyMap<string, Pick<QuestProgressSummary, "status">>,
   questId?: string,
 ) {
   if (questId) {
@@ -346,7 +338,7 @@ export async function acceptMission(
   }
   return withInventoryTransaction(db, async (tx) => {
     await requireUserAtBase(tx, userId);
-    const txState = await loadDialogueTxContext(tx, userId);
+    const txState = await loadDialogueTxContext(tx, userId, undefined, questId);
     const def = resolveMissionToAccept(txState.questRows, questId);
     const context: PlayContext = { kind: "BASE", raidId: null };
     const w = await loadWorking(
@@ -392,7 +384,7 @@ export async function acceptFirstMission(db: Database, userId: string) {
 }
 
 function resolveMissionToReport(
-  byQuestId: ReadonlyMap<string, QuestProgress>,
+  byQuestId: ReadonlyMap<string, Pick<QuestProgressSummary, "status">>,
   questId?: string,
 ) {
   if (questId) {
@@ -422,7 +414,7 @@ export async function reportMission(
   }
   return withInventoryTransaction(db, async (tx) => {
     await requireUserAtBase(tx, userId);
-    const txState = await loadDialogueTxContext(tx, userId);
+    const txState = await loadDialogueTxContext(tx, userId, undefined, questId);
     const def = resolveMissionToReport(txState.questRows, questId);
     const context: PlayContext = { kind: "BASE", raidId: null };
     const w = await loadWorking(
