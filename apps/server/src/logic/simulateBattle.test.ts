@@ -2657,13 +2657,13 @@ test("동일 스펙 미러전 5개 로드아웃(T0~T5)은 결정론적 전투에
 
 test("기본·제식 장비 4종과 방호 재료 3종의 formatSynergySummary가 새 전투 메커니즘을 표시한다", () => {
   const expected: ReadonlyArray<readonly [string, string]> = [
-    ["wpn_primary", "SHD +2 · NEXT +3DMG · 3HIT"],
+    ["wpn_primary", "보호막 +2 · NEXT +3 피해 · 3HIT"],
     ["wpn_dagger", "NEXT -1t · 3HIT"],
-    ["hanlim-relief-carbine", "NEXT +15%CRIT · 2HIT"],
-    ["hanlim-control-baton", "SHD +4 · 보호막파괴→자신 -1t/+6ENG"],
-    ["mat-tape", "SHD +6 · NEXT +3SHD"],
-    ["mat-ceramic", "SHD +9 · [ARMOR]×(+2SHD)"],
-    ["mat-titanium", "SHD +8 · 보호막파괴→+5ENG"],
+    ["hanlim-relief-carbine", "NEXT +15% 치명타 · 2HIT"],
+    ["hanlim-control-baton", "보호막 +4 · 보호막파괴→자신 -1t/+6 스태미나"],
+    ["mat-tape", "보호막 +6 · NEXT +3 보호막"],
+    ["mat-ceramic", "보호막 +9 · [ARMOR]×(+2 보호막)"],
+    ["mat-titanium", "보호막 +8 · 보호막파괴→+5 스태미나"],
   ];
 
   for (const [itemId, summary] of expected) {
@@ -4231,48 +4231,48 @@ test("formatSynergySummary가 PR #50 6종 프리미티브와 신규 FoodBuffEffe
   const culT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-cul-t2a")!.effect,
   );
-  assert.ok(culT2aSummary?.includes("2HIT→×1.25DMG"));
+  assert.ok(culT2aSummary?.includes("2HIT→×1.25 피해"));
 
   const culT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-cul-t2b")!.effect,
   );
-  assert.ok(culT2bSummary?.includes("2HIT→+6DMG"));
+  assert.ok(culT2bSummary?.includes("2HIT→+6 피해"));
 
   const logT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-log-t2b")!.effect,
   );
-  assert.ok(logT2bSummary?.includes("처형 HP≤60% 잃은HP 40%(최대 +14)"));
+  assert.ok(logT2bSummary?.includes("처형 체력≤60% 잃은체력 40%(최대 +14)"));
 
   const pubT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-pub-t2b")!.effect,
   );
-  assert.ok(pubT2bSummary?.includes("보호막 비례 25%DMG(최대 +10)"));
+  assert.ok(pubT2bSummary?.includes("보호막 비례 25% 피해(최대 +10)"));
 
   const infT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-inf-t2a")!.effect,
   );
-  assert.ok(infT2aSummary?.includes("누적 +2DMG(최대 5회, 상한 +10)"));
+  assert.ok(infT2aSummary?.includes("누적 +2 피해(최대 5회, 상한 +10)"));
 
   const comT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-com-t2a")!.effect,
   );
-  assert.ok(comT2aSummary?.includes("자신치명타→자신 -1t/+4ENG"));
+  assert.ok(comT2aSummary?.includes("자신치명타→자신 -1t/+4 스태미나"));
 
   const plateSummary = formatSynergySummary(
     getCatalogItemById("eq-reactive-plate")!.effect,
   );
-  assert.ok(plateSummary?.includes("피격시 2회→10DMG/+8ENG"));
-  assert.ok(plateSummary?.includes("보호막 비례 45%DMG(최대 +20)"));
+  assert.ok(plateSummary?.includes("피격시 2회→10 피해/+8 스태미나"));
+  assert.ok(plateSummary?.includes("보호막 비례 45% 피해(최대 +20)"));
 
   const rationSummary = formatSynergySummary(
     getCatalogItemById("food-combat-ration")!.effect,
   );
-  assert.ok(rationSummary?.includes("시작SHD +10"));
+  assert.ok(rationSummary?.includes("시작 보호막 +10"));
 
   const summonFoodSummary = formatSynergySummary(
     getCatalogItemById("food-summon-ration")!.effect,
   );
-  assert.ok(summonFoodSummary?.includes("소환DMG +2"));
+  assert.ok(summonFoodSummary?.includes("소환 피해 +2"));
 
   const statusFoodSummary = formatSynergySummary(
     getCatalogItemById("food-catalyst-tonic")!.effect,
@@ -4552,13 +4552,13 @@ test("capturePlayers()가 물리 6슬롯과 유전자 가상 슬롯(virtualWeapo
 test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonus, executeScaling, shieldDamageRatio, rampPerTrigger 6종을 모두 표시한다", () => {
   const sniper = getCatalogItemById("wpn_sniper");
   assert.ok(sniper);
-  assert.equal(formatSynergySummary(sniper.effect), "관통 100% · CRIT +35%");
+  assert.equal(formatSynergySummary(sniper.effect), "관통 100% · 치명타 +35%");
 
   const giantSlayer = getCatalogItemById("wpn_giant_slayer");
   assert.ok(giantSlayer);
   assert.equal(
     formatSynergySummary(giantSlayer.effect),
-    "관통 50% · CRIT +20%",
+    "관통 50% · 치명타 +20%",
   );
 
   assert.equal(
@@ -4571,7 +4571,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
         detonate: { damagePerStack: 4 },
       },
     }),
-    "3HIT→×1.5DMG/+8DMG/부식 +2/기폭 ×4",
+    "3HIT→×1.5 피해/+8 피해/부식 +2/기폭 ×4",
   );
 
   assert.equal(
@@ -4582,7 +4582,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
         maxBonusDamage: 30,
       },
     }),
-    "처형 HP≤50% 잃은HP 40%(최대 +30)",
+    "처형 체력≤50% 잃은체력 40%(최대 +30)",
   );
 
   assert.equal(
@@ -4590,7 +4590,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
       shieldDamageRatio: 0.75,
       shieldDamageMaxBonus: 25,
     }),
-    "보호막 비례 75%DMG(최대 +25)",
+    "보호막 비례 75% 피해(최대 +25)",
   );
 
   assert.equal(
@@ -4602,7 +4602,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
         maxBonus: 15,
       },
     }),
-    "누적 +3DMG/+2SHD(최대 5회, 상한 +15)",
+    "누적 +3 피해/+2 보호막(최대 5회, 상한 +15)",
   );
 });
 
