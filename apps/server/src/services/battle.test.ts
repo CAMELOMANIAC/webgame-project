@@ -303,3 +303,24 @@ test("deferLootToPending 옵션 시 전투 승리 보상을 가방에 바로 넣
     quantity: 1,
   });
 });
+
+test("PvE 동시 사망(DRAW) 정산은 finalPlayer.hp <= 0 기준으로 사망 손실을 처리하고 보상을 지급하지 않는다", async (t) => {
+  const { database, createItem, deleteItems, deleteEquipment } = fixture({
+    armed: true,
+    enemyArmed: true,
+    hp: 80,
+  });
+  t.after(() => database.$disconnect());
+
+  // 플레이어(hp 80, 무기 100dmg)와 적(hp 40, 무기 100dmg)이 1틱에 동시 치명타/화력으로 전멸
+  const result = await executeMonsterBattle(database, "character");
+  assert.equal(result.result.reason, "DRAW");
+  assert.equal(result.result.winnerTeamId, null);
+  assert.equal(result.finalState.players[0]?.hp, 0);
+  assert.equal(result.finalState.players[1]?.hp, 0);
+  assert.equal(result.playerDied, true);
+  assert.equal(result.rewardItemName, null);
+  assert.equal(createItem.mock.callCount(), 0);
+  assert.equal(deleteItems.mock.callCount(), 1);
+  assert.equal(deleteEquipment.mock.callCount(), 1);
+});
