@@ -8,7 +8,9 @@ import {
   type InstantSellInput,
   type InstantSellResponse,
   type MarketAuctionListing,
+  type MarketAuctionsResponse,
   type MarketStashEntry,
+  type MarketStashResponse,
   type MarketStateResponse,
   NPC_BASE_SUPPLY_ITEM_IDS,
   type PlaceMarketBidInput,
@@ -103,6 +105,17 @@ async function assertUserNotRaiding(tx: TransactionClient, userId: string) {
   }
 }
 
+interface FallbackWeaponMaster {
+  id: string;
+  name: string;
+  description: string | null;
+  weight: number;
+  value: number;
+  iconKey: string;
+  damage: number;
+  effect: unknown;
+}
+
 interface RawListingRow {
   id: string;
   sellerUserId: string | null;
@@ -118,40 +131,69 @@ interface RawListingRow {
   endsAt: Date;
   createdAt: Date;
   seller?: { nickname: string } | null;
-  weaponMaster: {
-    id: string;
-    name: string;
-    description: string | null;
-    weight: number;
-    value: number;
-    iconKey: string;
-    damage: number;
-    effect: unknown;
-  };
+  weaponMaster?: FallbackWeaponMaster | null;
+}
+
+async function loadFallbackWeaponMasters(
+  database: Database,
+  weaponMasterIds: Iterable<string>,
+): Promise<Map<string, FallbackWeaponMaster>> {
+  const missingIds: string[] = [];
+  const seen = new Set<string>();
+  for (const id of weaponMasterIds) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (!getCatalogItemById(id)) {
+      missingIds.push(id);
+    }
+  }
+  if (missingIds.length === 0) {
+    return new Map();
+  }
+  const rows = await database.query.weaponMasters.findMany({
+    where: inArray(weaponMasters.id, missingIds),
+    columns: {
+      id: true,
+      name: true,
+      description: true,
+      weight: true,
+      value: true,
+      iconKey: true,
+      damage: true,
+      effect: true,
+    },
+  });
+  return new Map(rows.map((row) => [row.id, row]));
 }
 
 function toAuctionListingView(
   row: RawListingRow,
   viewerUserId: string,
+  fallbackWeaponMasters?: ReadonlyMap<string, FallbackWeaponMaster>,
 ): MarketAuctionListing {
   const catalog = getCatalogItemById(row.weaponMasterId);
-  const effect = (row.weaponMaster.effect ?? null) as WeaponEffect | null;
+  const fallback =
+    row.weaponMaster ?? fallbackWeaponMasters?.get(row.weaponMasterId);
+  if (!catalog && !fallback) {
+    throw new InventoryError("아이템 정보를 찾을 수 없습니다.", 404);
+  }
+  const effect = (fallback?.effect ?? null) as WeaponEffect | null;
   const itemKind = catalog
     ? getItemKind({ effect: catalog.effect })
     : getItemKind({ effect: effect ?? undefined });
-  const value = catalog?.value ?? row.weaponMaster.value;
+  const value = catalog?.value ?? fallback!.value;
   const autoBuyMaxTotal = resolveNpcAutoBuyMaxUnitPrice(value) * row.quantity;
 
   return {
     id: row.id,
     weaponMasterId: row.weaponMasterId,
-    name: catalog?.name ?? row.weaponMaster.name,
-    description: catalog?.description ?? row.weaponMaster.description ?? "",
-    weight: catalog?.weight ?? row.weaponMaster.weight,
+    name: catalog?.name ?? fallback!.name,
+    description: catalog?.description ?? fallback?.description ?? "",
+    weight: catalog?.weight ?? fallback!.weight,
     value,
-    iconKey: catalog?.iconKey ?? row.weaponMaster.iconKey,
+    iconKey: catalog?.iconKey ?? fallback!.iconKey,
     itemKind,
-    damage: catalog?.damage ?? row.weaponMaster.damage,
+    damage: catalog?.damage ?? fallback!.damage,
     tags: catalog ? [...catalog.tags] : [...(effect?.tags ?? [])],
     quantity: row.quantity,
     startingBid: row.startingBid,
@@ -390,54 +432,45 @@ export async function ensureNpcBaseSupplyListings(
   });
 }
 
-export async function getMarketState(
+export async function getMarketAuctions(
   database: Database,
   userId: string,
-): Promise<MarketStateResponse> {
+): Promise<MarketAuctionsResponse> {
   const now = new Date();
 
-  const [user, activeRows, mySellerRows, myBidderRows, stashRows] =
-    await Promise.all([
-      database.query.users.findFirst({
-        where: eq(users.id, userId),
-        columns: { id: true, credits: true },
-      }),
-      database.query.marketListings.findMany({
-        where: and(
-          eq(marketListings.status, "ACTIVE"),
-          gt(marketListings.endsAt, now),
-        ),
-        with: {
-          weaponMaster: true,
-          seller: { columns: { nickname: true } },
-        },
-        orderBy: [asc(marketListings.endsAt), desc(marketListings.createdAt)],
-        limit: 120,
-      }),
-      database.query.marketListings.findMany({
-        where: eq(marketListings.sellerUserId, userId),
-        with: {
-          weaponMaster: true,
-          seller: { columns: { nickname: true } },
-        },
-        orderBy: [desc(marketListings.updatedAt)],
-        limit: 30,
-      }),
-      database.query.marketListings.findMany({
-        where: eq(marketListings.highestBidderUserId, userId),
-        with: {
-          weaponMaster: true,
-          seller: { columns: { nickname: true } },
-        },
-        orderBy: [desc(marketListings.updatedAt)],
-        limit: 30,
-      }),
-      database.query.stashItems.findMany({
-        where: eq(stashItems.userId, userId),
-        with: { weaponMaster: true },
-        orderBy: [asc(stashItems.id)],
-      }),
-    ]);
+  const [user, activeRows, mySellerRows, myBidderRows] = await Promise.all([
+    database.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { id: true, credits: true },
+    }),
+    database.query.marketListings.findMany({
+      where: and(
+        eq(marketListings.status, "ACTIVE"),
+        gt(marketListings.endsAt, now),
+      ),
+      with: {
+        seller: { columns: { nickname: true } },
+      },
+      orderBy: [asc(marketListings.endsAt), desc(marketListings.createdAt)],
+      limit: 120,
+    }),
+    database.query.marketListings.findMany({
+      where: eq(marketListings.sellerUserId, userId),
+      with: {
+        seller: { columns: { nickname: true } },
+      },
+      orderBy: [desc(marketListings.updatedAt)],
+      limit: 30,
+    }),
+    database.query.marketListings.findMany({
+      where: eq(marketListings.highestBidderUserId, userId),
+      with: {
+        seller: { columns: { nickname: true } },
+      },
+      orderBy: [desc(marketListings.updatedAt)],
+      limit: 30,
+    }),
+  ]);
 
   if (!user) {
     throw new InventoryError("User not found", 404);
@@ -456,43 +489,92 @@ export async function getMarketState(
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
     .slice(0, 30);
 
-  const stashMap = new Map<string, MarketStashEntry>();
-  for (const row of stashRows) {
-    if (row.quantity <= 0) continue;
-    const existing = stashMap.get(row.weaponMasterId);
-    if (existing) {
-      existing.quantity += row.quantity;
-      continue;
-    }
+  const fallbackWeaponMasters = await loadFallbackWeaponMasters(database, [
+    ...activeRows.map((row) => row.weaponMasterId),
+    ...myRows.map((row) => row.weaponMasterId),
+  ]);
+
+  return {
+    credits: user.credits,
+    serverTime: now.toISOString(),
+    listings: activeRows.map((row) =>
+      toAuctionListingView(row, userId, fallbackWeaponMasters),
+    ),
+    myListings: myRows.map((row) =>
+      toAuctionListingView(row, userId, fallbackWeaponMasters),
+    ),
+  };
+}
+
+export async function getMarketStash(
+  database: Database,
+  userId: string,
+): Promise<MarketStashResponse> {
+  const aggregatedRows = await database
+    .select({
+      weaponMasterId: stashItems.weaponMasterId,
+      quantity: sql<number>`CAST(COALESCE(SUM(${stashItems.quantity}), 0) AS INTEGER)`,
+    })
+    .from(stashItems)
+    .where(and(eq(stashItems.userId, userId), gt(stashItems.quantity, 0)))
+    .groupBy(stashItems.weaponMasterId);
+
+  const positiveRows = aggregatedRows
+    .map((row) => ({
+      weaponMasterId: row.weaponMasterId,
+      quantity: Number(row.quantity),
+    }))
+    .filter((row) => Number.isFinite(row.quantity) && row.quantity > 0);
+
+  const fallbackWeaponMasters = await loadFallbackWeaponMasters(
+    database,
+    positiveRows.map((row) => row.weaponMasterId),
+  );
+
+  const stash: MarketStashEntry[] = [];
+  for (const row of positiveRows) {
     const catalog = getCatalogItemById(row.weaponMasterId);
-    const effect = (row.weaponMaster.effect ?? null) as WeaponEffect | null;
+    const fallback = fallbackWeaponMasters.get(row.weaponMasterId);
+    if (!catalog && !fallback) {
+      throw new InventoryError("아이템 정보를 찾을 수 없습니다.", 404);
+    }
+    const effect = (fallback?.effect ?? null) as WeaponEffect | null;
     const itemKind = catalog
       ? getItemKind({ effect: catalog.effect })
       : getItemKind({ effect: effect ?? undefined });
-    const value = catalog?.value ?? row.weaponMaster.value;
-    stashMap.set(row.weaponMasterId, {
+    const value = catalog?.value ?? fallback!.value;
+    stash.push({
       weaponMasterId: row.weaponMasterId,
-      name: catalog?.name ?? row.weaponMaster.name,
-      description: catalog?.description ?? row.weaponMaster.description ?? "",
+      name: catalog?.name ?? fallback!.name,
+      description: catalog?.description ?? fallback?.description ?? "",
       quantity: row.quantity,
-      weight: catalog?.weight ?? row.weaponMaster.weight,
+      weight: catalog?.weight ?? fallback!.weight,
       value,
       instantSellPrice: resolveNpcInstantSellPrice(value),
       npcAutoBuyUnitPrice: resolveNpcAutoBuyMaxUnitPrice(value),
-      iconKey: catalog?.iconKey ?? row.weaponMaster.iconKey,
+      iconKey: catalog?.iconKey ?? fallback!.iconKey,
       itemKind,
       tags: catalog ? [...catalog.tags] : [...(effect?.tags ?? [])],
     });
   }
 
+  stash.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+
+  return { stash };
+}
+
+export async function getMarketState(
+  database: Database,
+  userId: string,
+): Promise<MarketStateResponse> {
+  const [auctions, { stash }] = await Promise.all([
+    getMarketAuctions(database, userId),
+    getMarketStash(database, userId),
+  ]);
+
   return {
-    credits: user.credits,
-    serverTime: now.toISOString(),
-    listings: activeRows.map((row) => toAuctionListingView(row, userId)),
-    myListings: myRows.map((row) => toAuctionListingView(row, userId)),
-    stash: [...stashMap.values()].sort((a, b) =>
-      a.name.localeCompare(b.name, "ko"),
-    ),
+    ...auctions,
+    stash,
   };
 }
 
