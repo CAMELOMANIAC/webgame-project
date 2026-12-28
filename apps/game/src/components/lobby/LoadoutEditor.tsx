@@ -13,6 +13,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   getCatalogItemById,
   getItemKind,
@@ -31,6 +32,7 @@ import {
   useState,
 } from "react";
 
+import { selectedUserIdAtom } from "@/atoms/authAtom";
 import {
   activeDragIdAtom,
   animatingSlotIdsAtom,
@@ -210,6 +212,8 @@ export function LoadoutEditor({
   onRecoveredToStash,
   onConsumableUsed,
 }: LoadoutEditorProps) {
+  const queryClient = useQueryClient();
+  const selectedUserId = useAtomValue(selectedUserIdAtom);
   const [localError, setLocalError] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const [stashCategory, setStashCategory] =
