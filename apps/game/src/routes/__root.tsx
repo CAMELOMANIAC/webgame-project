@@ -21,6 +21,7 @@ import {
 import DevelopmentAccountGate from "@/components/common/DevelopmentAccountGate";
 import GlobalNav from "@/components/common/GlobalNav";
 import { QuestMessageNotifier } from "@/components/common/QuestMessageNotifier";
+import { getToastTopInset } from "@/components/common/toast/toastTopInset";
 import { ToastViewport } from "@/components/common/toast/ToastViewport";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
@@ -78,41 +79,6 @@ function getDocumentTitle(
   return DEFAULT_DOCUMENT_TITLE;
 }
 
-function getToastTopInset(pathname: string, userId: string | null): string {
-  const path = pathname.replace(/\/$/, "");
-
-  if ((import.meta.env.DEV && path.startsWith("/dev/")) || !userId) {
-    return "calc(16px + env(safe-area-inset-top, 0px))";
-  }
-
-  // 계정 바(DevelopmentAccountGate) + 각 화면 상단 헤더·뒤로가기·위치 바 아래 안전 여백
-  if (
-    path === "/base/stash" ||
-    path === "/base/quarters" ||
-    path === "/base/lab" ||
-    path === "/base/market"
-  ) {
-    return "calc(168px + env(safe-area-inset-top, 0px))";
-  }
-  if (path === "/base/quest" || path === "/field/quest") {
-    return "calc(136px + env(safe-area-inset-top, 0px))";
-  }
-  if (path.startsWith("/base/quest/") || path.startsWith("/field/quest/")) {
-    return "calc(114px + env(safe-area-inset-top, 0px))";
-  }
-  if (path === "/base/staging") {
-    return "calc(112px + env(safe-area-inset-top, 0px))";
-  }
-  if (path === "/field") {
-    return "calc(124px + env(safe-area-inset-top, 0px))";
-  }
-  if (path === "/field/result") {
-    return "calc(48px + env(safe-area-inset-top, 0px))";
-  }
-
-  return "calc(116px + env(safe-area-inset-top, 0px))";
-}
-
 function SkipToMainLink() {
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -140,7 +106,11 @@ function RouteComponent() {
   }, [pathname, tab, userId]);
 
   const toastTopInsetStyle = {
-    "--toast-top-inset": getToastTopInset(pathname, userId),
+    "--toast-top-inset": getToastTopInset(
+      pathname,
+      userId,
+      import.meta.env.DEV,
+    ),
   } as CSSProperties;
 
   if (import.meta.env.DEV && pathname.startsWith("/dev/")) {

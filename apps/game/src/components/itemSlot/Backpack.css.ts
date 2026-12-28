@@ -32,6 +32,15 @@ export const title = style({
   margin: 0,
 });
 
+export const slotUsage = style({
+  fontFamily: vars.font.mono,
+  fontSize: "12px",
+  fontWeight: 500,
+  color: vars.text.secondary,
+  fontVariantNumeric: "tabular-nums",
+  lineHeight: 1,
+});
+
 export const statusBox = style({
   display: "flex",
   alignItems: "center",

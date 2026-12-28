@@ -15,7 +15,7 @@ export const journalContainer = style({
   containerName: journalContainerName,
   color: vars.text.primary,
   margin: "0 auto",
-  padding: "20px 16px 92px",
+  padding: "0 16px 92px",
 });
 
 export const chatPageRoot = style({
