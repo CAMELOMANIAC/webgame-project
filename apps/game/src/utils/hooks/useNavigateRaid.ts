@@ -13,6 +13,7 @@ import {
 } from "@/atoms/pendingNavigationAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
+import { applyRaidCharacterSnapshot } from "../characterData";
 import {
   ApiError,
   requestJsonWithTimeout,
@@ -20,7 +21,7 @@ import {
 } from "../request";
 import { raidActionInput } from "./raidSessionUtils";
 import { characterKey } from "./useCharacterCollection";
-import type { CharacterData } from "./useGetCharacter";
+import type { CharacterData, CharacterResponse } from "./useGetCharacter";
 
 export interface NavigateRaidParams
   extends
@@ -78,8 +79,10 @@ export const useNavigateRaid = () => {
       );
     },
     onSuccess: (result, params) => {
-      if (!result.encounterTriggered) {
+      if (result.journalChanged === true || result.raid.status !== "ACTIVE") {
         void queryClient.invalidateQueries({ queryKey: ["journal", userId] });
+      }
+      if (!result.encounterTriggered) {
         const key = pendingNavigationKey(userId, params.characterId);
         getDefaultStore().set(pendingNavigationAtom, (pending) => {
           if (pending[key]?.params.requestId !== params.requestId)
@@ -92,10 +95,10 @@ export const useNavigateRaid = () => {
       queryClient.setQueryData(
         characterKey(userId, params.characterId),
         (old: CharacterData | undefined) => {
-          if (old && !old.raw.isRaiding && result.raid.status === "ACTIVE")
-            return old;
+          if (!old) return old;
+          if (!old.raw.isRaiding && result.raid.status === "ACTIVE") return old;
           if (
-            old?.raw.activeRaid &&
+            old.raw.activeRaid &&
             (old.raw.activeRaid.id !== result.raid.id ||
               old.raw.activeRaid.version > result.raid.version)
           )
@@ -103,38 +106,55 @@ export const useNavigateRaid = () => {
           const preserveCombatField =
             Boolean(result.encounterTriggered && result.battleLog) &&
             result.raid.status !== "ACTIVE";
-          return old
-            ? {
-                ...old,
-                raw: {
-                  ...old.raw,
-                  activeRaid:
-                    result.raid.status === "ACTIVE"
-                      ? result.raid
-                      : preserveCombatField
-                        ? old.raw.activeRaid
-                        : null,
-                  activeRaidId:
-                    result.raid.status === "ACTIVE"
-                      ? result.raid.id
-                      : preserveCombatField
-                        ? old.raw.activeRaidId
-                        : null,
-                  isRaiding:
-                    result.raid.status === "ACTIVE"
-                      ? true
-                      : preserveCombatField
-                        ? old.raw.isRaiding
-                        : false,
-                  currentNodeId:
-                    result.raid.status === "ACTIVE"
-                      ? result.raid.currentNodeId
-                      : preserveCombatField
-                        ? result.raid.currentNodeId
-                        : 0,
-                },
-              }
-            : old;
+          const raidPatch: Partial<CharacterResponse> = {
+            activeRaid:
+              result.raid.status === "ACTIVE"
+                ? result.raid
+                : preserveCombatField
+                  ? old.raw.activeRaid
+                  : null,
+            activeRaidId:
+              result.raid.status === "ACTIVE"
+                ? result.raid.id
+                : preserveCombatField
+                  ? old.raw.activeRaidId
+                  : null,
+            isRaiding:
+              result.raid.status === "ACTIVE"
+                ? true
+                : preserveCombatField
+                  ? old.raw.isRaiding
+                  : false,
+            currentNodeId:
+              result.raid.status === "ACTIVE"
+                ? result.raid.currentNodeId
+                : preserveCombatField
+                  ? result.raid.currentNodeId
+                  : 0,
+            time:
+              result.raid.status === "ACTIVE"
+                ? result.raid.time
+                : preserveCombatField
+                  ? old.raw.time
+                  : 0,
+            ...(result.fatigue !== undefined
+              ? { fatigue: result.fatigue }
+              : {}),
+          };
+          if (result.characterSnapshot && !preserveCombatField) {
+            return applyRaidCharacterSnapshot(
+              old,
+              result.characterSnapshot,
+              raidPatch,
+            );
+          }
+          return {
+            ...old,
+            raw: {
+              ...old.raw,
+              ...raidPatch,
+            },
+          };
         },
       );
     },

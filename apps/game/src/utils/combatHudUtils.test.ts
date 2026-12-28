@@ -100,6 +100,70 @@ describe("combatHudUtils", () => {
     assert.equal(formatted.isGene, false);
   });
 
+  it("formats overload, system fallback, and stamina synergy entries with standardized Korean labels", () => {
+    const unitsById = new Map<string, UnitCombatProjection>();
+
+    const overloadFormatted = formatCombatLogEntry(
+      {
+        event: {
+          id: "evt-overload",
+          type: "DAMAGE",
+          timestamp: 42,
+          targetId: "player-1",
+          amount: 12,
+          remainingHp: 88,
+          isCritical: false,
+          isOverload: true,
+        },
+        damageAmount: null,
+        sequence: 2,
+      },
+      unitsById,
+    );
+    assert.equal(overloadFormatted.title, "과부하 피해");
+    assert.equal(overloadFormatted.actorName, "과부하 → player-1");
+
+    const systemFormatted = formatCombatLogEntry(
+      {
+        event: {
+          id: "evt-system",
+          type: "BATTLE_END",
+          timestamp: 45,
+          winnerTeamId: null,
+          reason: "DRAW",
+        },
+        damageAmount: null,
+        sequence: 3,
+      },
+      unitsById,
+    );
+    assert.equal(systemFormatted.actorName, "시스템");
+
+    const synergyFormatted = formatCombatLogEntry(
+      {
+        event: {
+          id: "evt-synergy",
+          type: "SYNERGY",
+          timestamp: 5,
+          actorId: "player-1",
+          sourceSlotIndex: 0,
+          targetSlotIndices: [1],
+          damageBonus: 4,
+          critChanceBonus: 0.1,
+          shieldBonus: 6,
+          staminaRestore: 6,
+        },
+        damageAmount: null,
+        sequence: 4,
+      },
+      unitsById,
+    );
+    assert.equal(
+      synergyFormatted.amountText,
+      "피해 +4 · 치명타 +10% · 보호막 +6 · 스태미나 +6",
+    );
+  });
+
   it("formats DEATH combat log entries with weapon, status, and overload causes", () => {
     const unitsById = new Map<string, UnitCombatProjection>([
       [

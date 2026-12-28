@@ -1,8 +1,10 @@
 import {
   type BattleEvent,
   type BattleLog,
+  COMBAT_LABELS,
   type PlayerState,
   REACTIVE_TRIGGER_LABELS,
+  STAT_LABELS,
   STATUS_LABELS,
 } from "@webgame/types";
 import {
@@ -328,15 +330,15 @@ export class CombatScene3DController {
             ? "critical"
             : "damage";
           if (absorbed > 0 && event.amount === 0) {
-            label = `SHD -${absorbed}`;
+            label = `${STAT_LABELS.shield} -${absorbed}`;
             tone = "shield";
           } else if (absorbed > 0) {
             label = event.isCritical
-              ? `CRIT! -${event.amount} (SHD -${absorbed})`
-              : `-${event.amount} (SHD -${absorbed})`;
+              ? `${COMBAT_LABELS.critAlert} -${event.amount} (${STAT_LABELS.shield} -${absorbed})`
+              : `-${event.amount} (${STAT_LABELS.shield} -${absorbed})`;
           } else {
             label = event.isCritical
-              ? `CRIT! -${event.amount}`
+              ? `${COMBAT_LABELS.critAlert} -${event.amount}`
               : `-${event.amount}`;
           }
           this.vfx.spawnPopup(pos, label, tone);
@@ -345,13 +347,21 @@ export class CombatScene3DController {
 
         case "SHIELD": {
           const pos = resolveVec(event.targetId);
-          this.vfx.spawnPopup(pos, `+${event.amount} SHD`, "shield");
+          this.vfx.spawnPopup(
+            pos,
+            `+${event.amount} ${STAT_LABELS.shield}`,
+            "shield",
+          );
           break;
         }
 
         case "HEAL": {
           const pos = resolveVec(event.targetId);
-          this.vfx.spawnPopup(pos, `+${event.amount} HP`, "heal");
+          this.vfx.spawnPopup(
+            pos,
+            `+${event.amount} ${STAT_LABELS.hp}`,
+            "heal",
+          );
           break;
         }
 
