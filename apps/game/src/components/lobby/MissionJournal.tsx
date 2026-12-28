@@ -118,15 +118,17 @@ export function MissionJournal() {
                 NEW {unreadContactCount}
               </span>
             )}
+            {resultPending && (
+              <Link
+                to="/field"
+                className={styles.pendingBadge}
+                aria-label="미확인 전투 결과 확인"
+              >
+                결과 확인 →
+              </Link>
+            )}
           </div>
         </header>
-
-        {resultPending && (
-          <Link to="/field" className={styles.pendingBanner}>
-            <span>미확인 전투 결과가 있습니다</span>
-            <span className={styles.pendingBannerAction}>확인 →</span>
-          </Link>
-        )}
 
         <div className={styles.toolbar}>
           <div

@@ -72,22 +72,36 @@ export const userButton = style({
   },
 });
 
-export const errorText = style({
-  padding: "12px",
-  borderRadius: vars.radius.control,
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  backgroundColor: vars.color.negativeBg,
-  color: vars.color.negative,
-  fontSize: "12px",
-  lineHeight: 1.5,
+export const retryWrap = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "16px 0",
 });
 
 export const retryButton = style({
-  padding: "12px 16px",
+  minHeight: vars.minTargetSize,
+  padding: "8px 14px",
+  border: "none",
   borderRadius: vars.radius.control,
-  backgroundColor: vars.color.ctaBg,
-  color: vars.color.ctaFg,
+  backgroundColor: "transparent",
+  color: vars.text.primary,
   fontSize: "13px",
   fontWeight: 600,
   cursor: "pointer",
+  transition: "color 0.15s ease, opacity 0.15s ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      textDecoration: "underline",
+      textUnderlineOffset: "3px",
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${vars.text.primary}`,
+      outlineOffset: "2px",
+    },
+    "&:disabled": {
+      color: vars.text.disabled,
+      cursor: "not-allowed",
+    },
+  },
 });

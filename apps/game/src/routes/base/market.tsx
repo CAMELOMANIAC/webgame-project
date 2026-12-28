@@ -87,10 +87,10 @@ function getBidValidationMessage(
   credits: number,
 ): string | null {
   if (!Number.isFinite(parsedBid) || parsedBid < minNextBid) {
-    return `최소 입찰가 ${minNextBid.toLocaleString()} CR`;
+    return "최소가 미달";
   }
   if (credits < parsedBid) {
-    return "보유 크레딧 부족";
+    return "크레딧 부족";
   }
   return null;
 }
@@ -714,39 +714,34 @@ function MarketScreen() {
                           낙찰 대기중
                         </span>
                       ) : (
-                        <div className={styles.bidActionGroup}>
-                          <div className={styles.bidControlRow}>
-                            <input
-                              type="number"
-                              min={listing.minNextBid}
-                              className={styles.numberInput}
-                              value={bidValue}
-                              onChange={(event) =>
-                                setBidInputs((prev) => ({
-                                  ...prev,
-                                  [listing.id]: event.target.value,
-                                }))
-                              }
-                              aria-label={`${listing.name} 입찰가`}
-                            />
-                            <button
-                              type="button"
-                              className={styles.primaryBtn}
-                              disabled={isBusy}
-                              onClick={() => handleBid(listing)}
-                              aria-label={`${listing.name} 입찰`}
-                            >
-                              입찰
-                            </button>
-                          </div>
-                          {bidValidationMessage && (
-                            <span
-                              className={styles.validationHint}
-                              role="status"
-                            >
-                              {bidValidationMessage}
-                            </span>
-                          )}
+                        <div className={styles.bidControlRow}>
+                          <input
+                            type="number"
+                            min={listing.minNextBid}
+                            className={
+                              bidValidationMessage
+                                ? `${styles.numberInput} ${styles.numberInputInvalid}`
+                                : styles.numberInput
+                            }
+                            aria-invalid={Boolean(bidValidationMessage)}
+                            value={bidValue}
+                            onChange={(event) =>
+                              setBidInputs((prev) => ({
+                                ...prev,
+                                [listing.id]: event.target.value,
+                              }))
+                            }
+                            aria-label={`${listing.name} 입찰가`}
+                          />
+                          <button
+                            type="button"
+                            className={styles.primaryBtn}
+                            disabled={isBusy || Boolean(bidValidationMessage)}
+                            onClick={() => handleBid(listing)}
+                            aria-label={`${listing.name} 입찰`}
+                          >
+                            {bidValidationMessage ?? "입찰"}
+                          </button>
                         </div>
                       )}
                     </div>
@@ -1092,39 +1087,36 @@ function MarketScreen() {
                           </button>
                         )}
                         {isOutbidActive && (
-                          <div className={styles.bidActionGroup}>
-                            <div className={styles.bidControlRow}>
-                              <input
-                                type="number"
-                                min={listing.minNextBid}
-                                className={styles.numberInput}
-                                value={rebidValue}
-                                onChange={(event) =>
-                                  setBidInputs((prev) => ({
-                                    ...prev,
-                                    [listing.id]: event.target.value,
-                                  }))
-                                }
-                                aria-label={`${listing.name} 재입찰가`}
-                              />
-                              <button
-                                type="button"
-                                className={styles.primaryBtn}
-                                disabled={isBusy}
-                                onClick={() => handleBid(listing)}
-                                aria-label={`${listing.name} 재입찰`}
-                              >
-                                재입찰
-                              </button>
-                            </div>
-                            {rebidValidationMessage && (
-                              <span
-                                className={styles.validationHint}
-                                role="status"
-                              >
-                                {rebidValidationMessage}
-                              </span>
-                            )}
+                          <div className={styles.bidControlRow}>
+                            <input
+                              type="number"
+                              min={listing.minNextBid}
+                              className={
+                                rebidValidationMessage
+                                  ? `${styles.numberInput} ${styles.numberInputInvalid}`
+                                  : styles.numberInput
+                              }
+                              aria-invalid={Boolean(rebidValidationMessage)}
+                              value={rebidValue}
+                              onChange={(event) =>
+                                setBidInputs((prev) => ({
+                                  ...prev,
+                                  [listing.id]: event.target.value,
+                                }))
+                              }
+                              aria-label={`${listing.name} 재입찰가`}
+                            />
+                            <button
+                              type="button"
+                              className={styles.primaryBtn}
+                              disabled={
+                                isBusy || Boolean(rebidValidationMessage)
+                              }
+                              onClick={() => handleBid(listing)}
+                              aria-label={`${listing.name} 재입찰`}
+                            >
+                              {rebidValidationMessage ?? "재입찰"}
+                            </button>
                           </div>
                         )}
                       </div>

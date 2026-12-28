@@ -5,7 +5,7 @@ import type {
   RaidNavigationResult,
 } from "@webgame/types";
 import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from "jotai";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import {
@@ -27,6 +27,7 @@ import { API_BASE_URL, apiFetch } from "@/utils/api";
 import { getBuildingCenter } from "@/utils/getBuildingCenter";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import type { useNavigateRaid } from "@/utils/hooks/useNavigateRaid";
+import { useToast } from "@/utils/hooks/useToast";
 import {
   getCachedMapBuildings,
   loadMapBuildings,
@@ -34,7 +35,8 @@ import {
 import { ApiError, requestJsonWithTimeout } from "@/utils/request";
 
 import { nodes as mapNodes } from "../../../../../packages/types/src/assets/map_graph.json";
-import * as styles from "./NavigationRecovery.css";
+
+const NAV_RECOVERY_TOAST_KEY = "navigation-recovery";
 
 interface Props {
   character: CharacterData | undefined;
@@ -214,56 +216,75 @@ export default function NavigationRecovery({
     userId,
   ]);
 
-  if (!canRecover || !params || lookup.isFetching || navigation.isPending)
-    return null;
-
+  const toast = useToast();
   const notProcessed = lookup.isSuccess && lookupStatus === "NOT_PROCESSED";
   const mutationError =
     navigation.variables?.requestId === requestId ? navigation.error : null;
-  const isRejected = (error: Error | null) =>
-    error instanceof ApiError && [400, 403, 404, 409].includes(error.status);
+  const isRejected = (err: Error | null) =>
+    err instanceof ApiError && [400, 403, 404, 409].includes(err.status);
   const error =
     lookup.error ??
     (notProcessed && isRejected(mutationError) ? mutationError : null);
   const rejected = isRejected(error);
   const retryMove = !error && notProcessed;
-  if (!error && !retryMove) return null;
+  const shouldShowToast =
+    canRecover &&
+    Boolean(params) &&
+    !lookup.isFetching &&
+    !navigation.isPending &&
+    Boolean(error || retryMove);
 
-  return (
-    <aside className={styles.recovery} role="alert">
-      <strong className={styles.title}>
-        {retryMove ? "처리된 이동 결과가 없습니다" : error?.message}
-      </strong>
-      <button
-        type="button"
-        className={styles.button}
-        onClick={() => {
-          if (rejected) {
-            void queryClient.invalidateQueries({
-              queryKey: ["character", userId],
-            });
-            setDirty(false);
-            setCoords(null);
-            setTarget(null);
-            setTargetBuilding(null);
-            clearRequest();
-            navigation.reset();
-          } else if (retryMove) {
-            navigation.mutate(params, {
-              onSuccess: applyResult,
-              onError: () => void lookup.refetch(),
-            });
-          } else {
-            void lookup.refetch();
-          }
-        }}
-      >
-        {rejected
-          ? "현재 서버 상태로 돌아가기"
-          : retryMove
-            ? "이동 다시 시도"
-            : "이동 결과 다시 확인"}
-      </button>
-    </aside>
-  );
+  const actionHandlerRef = useRef<() => void>(() => undefined);
+  actionHandlerRef.current = () => {
+    if (rejected) {
+      void queryClient.invalidateQueries({
+        queryKey: ["character", userId],
+      });
+      setDirty(false);
+      setCoords(null);
+      setTarget(null);
+      setTargetBuilding(null);
+      clearRequest();
+      navigation.reset();
+    } else if (retryMove && params) {
+      navigation.mutate(params, {
+        onSuccess: applyResult,
+        onError: () => void lookup.refetch(),
+      });
+    } else {
+      void lookup.refetch();
+    }
+  };
+
+  const toastMessage = rejected
+    ? "이동 요청 거부됨"
+    : retryMove
+      ? "미처리 이동 요청"
+      : "이동 결과 확인 실패";
+  const actionLabel = rejected
+    ? "상태 복구"
+    : retryMove
+      ? "다시 시도"
+      : "다시 확인";
+
+  useEffect(() => {
+    if (!shouldShowToast) {
+      toast.dismissByKey(NAV_RECOVERY_TOAST_KEY);
+      return;
+    }
+    toast.negative(toastMessage, {
+      dedupeKey: NAV_RECOVERY_TOAST_KEY,
+      persistent: true,
+      actionLabel,
+      onAction: () => actionHandlerRef.current(),
+    });
+  }, [actionLabel, shouldShowToast, toast, toastMessage]);
+
+  useEffect(() => {
+    return () => {
+      toast.dismissByKey(NAV_RECOVERY_TOAST_KEY);
+    };
+  }, [toast]);
+
+  return null;
 }

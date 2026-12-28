@@ -63,9 +63,29 @@ export const summaryCell = style({
   gap: "4px",
 });
 
+export const cellLabelRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "6px",
+});
+
 export const cellLabel = style({
   fontSize: "11px",
   color: vars.text.muted,
+});
+
+export const missionStatusTag = style({
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  fontWeight: 600,
+  lineHeight: 1.2,
+  padding: "1px 5px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.positive}`,
+  backgroundColor: vars.color.positiveBg,
+  color: vars.color.positive,
+  whiteSpace: "nowrap",
 });
 
 export const cellValue = recipe({
@@ -86,20 +106,6 @@ export const cellValue = recipe({
   defaultVariants: {
     tone: "default",
   },
-});
-
-export const missionBanner = style({
-  padding: "10px 12px",
-  backgroundColor: vars.surface.low,
-  border: `1px solid ${vars.border.positive}`,
-  borderRadius: vars.radius.control,
-  color: vars.color.positive,
-  fontSize: "12px",
-  fontWeight: 600,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
 });
 
 export const sectionBox = style({
@@ -145,11 +151,6 @@ export const loadingRow = style({
   fontSize: "12px",
   color: vars.text.muted,
   textAlign: "center",
-});
-
-export const recoveryContainer = style({
-  backgroundColor: vars.surface.low,
-  padding: "12px",
 });
 
 export const itemRow = style({

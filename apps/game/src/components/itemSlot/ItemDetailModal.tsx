@@ -32,11 +32,6 @@ export interface ItemDetailAction {
   onClick: () => void;
 }
 
-export interface ItemDetailNotice {
-  tone?: "default" | "negative";
-  text: string;
-}
-
 export interface InspectedItem {
   id: string;
   masterId?: string;
@@ -50,7 +45,6 @@ export interface InspectedItem {
     effect?: WeaponData["effect"] | null;
   };
   slotLabel?: string;
-  notice?: ItemDetailNotice;
   actions?: ItemDetailAction[];
 }
 
@@ -464,17 +458,6 @@ export default function ItemDetailModal({
                   </button>
                 ))}
               </div>
-            </div>
-          )}
-
-          {activeItem.notice && (
-            <div
-              role={activeItem.notice.tone === "negative" ? "alert" : "status"}
-              className={styles.noticeBox({
-                tone: activeItem.notice.tone ?? "default",
-              })}
-            >
-              {activeItem.notice.text}
             </div>
           )}
 

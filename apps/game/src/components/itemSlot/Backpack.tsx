@@ -4,7 +4,6 @@ import { memo } from "react";
 import { CgSpinner } from "react-icons/cg";
 
 import { animatingSlotIdsAtom } from "@/atoms/raidAtom";
-import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import BackpackSlot from "@/components/itemSlot/BackpackSlot";
 import SlotManager from "@/components/itemSlot/SlotManager";
 import { inheritMotionDiv } from "@/styles/theme.css";
@@ -80,13 +79,15 @@ const Backpack = memo(
               style={{ overflow: "hidden" }}
               key="backpackLoaderror"
             >
-              <div className={styles.recoveryWrap}>
-                <QueryRecoveryPanel
-                  title="가방 정보를 불러오지 못했습니다."
-                  description="네트워크 상태를 확인한 뒤 다시 불러오세요."
-                  isRetrying={isRetrying}
-                  onRetry={() => onRetry?.()}
-                />
+              <div className={styles.retryWrap}>
+                <button
+                  type="button"
+                  className={styles.retryButton}
+                  disabled={isRetrying}
+                  onClick={() => onRetry?.()}
+                >
+                  {isRetrying ? "불러오는 중..." : "다시 불러오기"}
+                </button>
               </div>
             </motion.div>
           )}
