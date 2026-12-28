@@ -73,8 +73,17 @@ pnpm --filter server story:generate      # docs/quest-story-dialogue.md 수정 �
 
 > `test:integration`은 `.env`를 읽지 않으며 `TEST_DATABASE_URL`이 로컬 주소와 `webgame_test_*` 이름을 가리킬 때만 실행된다.
 
-## Vercel 서버 배포
+## Vercel 배포 (태그 기반)
 
+- `apps/server/vercel.json`과 `apps/game/vercel.json` 모두 `"git": { "deploymentEnabled": false }`를 설정해 커밋별 자동 배포를 중단했다.
+- 배포는 [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml)이 **태그 푸시** 또는 **수동 실행(`workflow_dispatch`)** 으로만 수행한다.
+  - `v*` 태그: `production` 환경 배포
+  - `preview-*` 태그: `preview` 환경 배포 (Game의 Preview `VITE_API_BASE_URL`이 비어 있으면 같은 워크플로우에서 배포된 Server URL을 자동 주입)
+  - `workflow_dispatch`: `environment`(`preview` | `production`), `target`(`all` | `server` | `game`) 선택 실행
 - `apps/server/vercel.json`은 `pnpm --filter @webgame/types build && pnpm --filter server build`로 엄격한 TypeScript 사전 빌드를 수행하고, `apps/server/api/index.js`를 통해 컴파일된 `apps/server/dist/apps/server/src/app.js` 서버리스 핸들러를 서빙한다.
-- Vercel 프로젝트 대시보드에서 서버 프로젝트의 **Root Directory**를 `apps/server`로 설정하고 **Build Command**는 기본값(`vercel.json` 우선)을 유지한다.
+- Vercel 프로젝트 대시보드에서 **Root Directory**는 각각 `apps/server`, `apps/game`으로 설정하고 **Build Command**는 기본값(`vercel.json` 우선)을 유지한다.
+- 필수 GitHub Secrets (4종): `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_SERVER_PROJECT_ID`, `VERCEL_GAME_PROJECT_ID`.
+- Vercel 환경변수:
+  - Server (`Preview` / `Production`): `DATABASE_URL`, `DIRECT_URL`, `CORS_ALLOWED_ORIGINS` (고정 도메인 쉼표 구분), `CORS_ALLOWED_ORIGIN_PATTERNS` (선택, 프로젝트 범위로 제한된 HTTPS 단일 레이블 프리뷰 패턴. 예: `https://webgame-project-game-*-your-scope.vercel.app`)
+  - Game (`Preview` / `Production`): `VITE_API_BASE_URL` (Production 필수, Preview는 미설정 시 태그 배포 워크플로우가 방금 배포된 Server URL을 주입)
 - 로컬에서 `pnpm --filter @webgame/types build && pnpm --filter server build`가 통과하면 Vercel에서도 동일한 엄격 컴파일 산출물로 배포된다.
