@@ -17,6 +17,7 @@ import {
   type AttackEffectKind,
   resolveAttackEffect,
 } from "@/utils/attackEffect";
+import type { UnitCombatProjection } from "@/utils/combatProjection";
 import { yawToForwardXZ } from "@/utils/map3d/cameraController";
 
 import { CombatVfx3D } from "./combatVfx3d";
@@ -29,6 +30,7 @@ import type {
   CombatCameraOffsets,
   CombatForegroundSignalType,
   CombatUnitVisualAdapter,
+  CombatUnitVitals,
   TacticalPulseKind,
 } from "./types";
 import {
@@ -50,6 +52,7 @@ export interface CombatSceneSyncParams {
   anchor: CombatAnchor3D;
   processedEvents: readonly BattleEvent[];
   displayEvents: readonly BattleEvent[];
+  unitsById?: ReadonlyMap<string, UnitCombatProjection>;
   selectedUnitId: string | null;
   playbackSpeed: number;
 }
@@ -107,6 +110,7 @@ export class CombatScene3DController {
       anchor,
       processedEvents,
       displayEvents,
+      unitsById,
       selectedUnitId,
       playbackSpeed,
     } = params;
@@ -177,6 +181,23 @@ export class CombatScene3DController {
     for (const [unitId, slot] of formation.entries()) {
       const unit = this.unitById.get(unitId);
       if (!unit) continue;
+      const projected = unitsById?.get(unitId);
+      const vitals: CombatUnitVitals = projected
+        ? {
+            hp: projected.hp,
+            maxHp: projected.maxHp,
+            shield: projected.shield,
+            activeStatuses: projected.activeStatuses,
+            isCasting: projected.castingSlots.size > 0,
+          }
+        : {
+            hp: unit.hp,
+            maxHp: unit.maxHp,
+            shield: unit.shield ?? 0,
+            activeStatuses: [],
+            isCasting: false,
+          };
+
       let standee = this.standees.get(unitId);
       if (!standee) {
         const spawnX = slot.x + fwdX * 16;
@@ -187,6 +208,7 @@ export class CombatScene3DController {
             name: unit.name,
             team: slot.isAlly ? "ally" : "enemy",
             isSummon: slot.isSummon,
+            vitals,
           },
           { x: spawnX, y: slot.y, z: spawnZ },
           { x: slot.x, y: slot.y, z: slot.z },
@@ -196,6 +218,7 @@ export class CombatScene3DController {
         this.group.add(standee.group);
       } else {
         standee.setTargetPosition(slot.x, slot.y, slot.z);
+        standee.setVitals(vitals);
       }
       standee.setDead(false);
     }
@@ -513,9 +536,9 @@ export class CombatScene3DController {
     this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.ndc, camera);
 
-    const targets = Array.from(this.standees.values())
-      .map((s) => s.hitMesh)
-      .filter((m) => m.visible);
+    const targets = Array.from(this.standees.values()).flatMap((s) =>
+      s.getPickTargets(),
+    );
     const hits = this.raycaster.intersectObjects(targets, false);
     const hitId = hits[0]?.object.userData.combatantId;
     return typeof hitId === "string" ? hitId : null;

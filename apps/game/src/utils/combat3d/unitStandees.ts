@@ -1,3 +1,4 @@
+import { STATUS_LABELS, type StatusId } from "@webgame/types";
 import {
   CanvasTexture,
   Color,
@@ -6,6 +7,7 @@ import {
   LinearFilter,
   Mesh,
   MeshBasicMaterial,
+  type Object3D,
   PlaneGeometry,
   RingGeometry,
   Sprite,
@@ -14,7 +16,17 @@ import {
 
 import { rawColors } from "@/styles/tokens";
 
-import type { CombatUnitDescriptor, CombatUnitVisualAdapter } from "./types";
+import {
+  buildNameplateSignature,
+  MAX_NAMEPLATE_STATUS_BADGES,
+} from "./nameplateSignature";
+import type {
+  CombatUnitDescriptor,
+  CombatUnitVisualAdapter,
+  CombatUnitVitals,
+} from "./types";
+
+export { buildNameplateSignature };
 
 const cachedTextures: {
   enemySilhouette?: CanvasTexture;
@@ -216,40 +228,224 @@ export const defaultCombatUnitVisualAdapter: CombatUnitVisualAdapter = {
   },
 };
 
+const DEFAULT_UNIT_VITALS: CombatUnitVitals = {
+  hp: 1,
+  maxHp: 1,
+  shield: 0,
+  activeStatuses: [],
+  isCasting: false,
+};
+
+const STATUS_BADGE_THEME: Record<
+  StatusId,
+  { bg: string; border: string; text: string }
+> = {
+  OVERHEAT: {
+    bg: "rgba(245, 158, 11, 0.18)",
+    border: "rgba(251, 191, 36, 0.55)",
+    text: "#fcd34d",
+  },
+  CORROSION: {
+    bg: "rgba(16, 185, 129, 0.18)",
+    border: "rgba(52, 211, 153, 0.52)",
+    text: "#6ee7b7",
+  },
+  JAM: {
+    bg: "rgba(255, 113, 98, 0.16)",
+    border: "rgba(255, 113, 98, 0.52)",
+    text: "#ff9b90",
+  },
+};
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
 function createNameplateTexture(
   name: string,
   isAlly: boolean,
+  vitals: CombatUnitVitals,
   isSelected: boolean,
-): { texture: CanvasTexture; aspect: number } {
-  const font = '600 22px "Pretendard Variable", "Inter", sans-serif';
-  const measureCanvas = document.createElement("canvas");
-  const measureCtx = measureCanvas.getContext("2d");
-  let textW = name.length * 20;
-  if (measureCtx) {
-    measureCtx.font = font;
-    textW = measureCtx.measureText(name).width;
-  }
-  const padX = 16;
-  const h = 40;
-  const w = Math.max(88, Math.ceil(textW + padX * 2));
+): {
+  texture: CanvasTexture;
+  aspect: number;
+  worldHeight: number;
+  offsetY: number;
+} {
+  const visibleStatuses = vitals.activeStatuses.slice(
+    0,
+    MAX_NAMEPLATE_STATUS_BADGES,
+  );
+  const hasFooterRow = visibleStatuses.length > 0 || vitals.isCasting;
+
+  const w = 228;
+  const h = hasFooterRow ? 92 : 62;
+  const padX = 12;
   const [canvas, ctx] = createCanvas(w, h);
 
-  ctx.fillStyle = "rgba(9, 9, 11, 0.92)";
-  ctx.fillRect(0, 0, w, h);
+  // Obsidian tactical card background
+  drawRoundedRect(ctx, 2, 2, w - 4, h - 4, 10);
+  ctx.fillStyle = "rgba(13, 14, 18, 0.96)";
+  ctx.fill();
 
   ctx.strokeStyle = isSelected
-    ? "rgba(250, 250, 250, 0.72)"
-    : "rgba(255, 255, 255, 0.16)";
+    ? "rgba(250, 250, 250, 0.9)"
+    : "rgba(255, 255, 255, 0.24)";
   ctx.lineWidth = isSelected ? 3 : 2;
-  ctx.strokeRect(1, 1, w - 2, h - 2);
+  ctx.stroke();
 
-  ctx.font = font;
-  ctx.textAlign = "center";
+  // Row 1: Unit name (left) + tabular HP numeric readout (right)
+  const hpText = `${Math.max(0, vitals.hp)}/${Math.max(0, vitals.maxHp)}`;
+  const hpFont = '700 15px "JetBrains Mono", "Fira Code", monospace';
+  ctx.font = hpFont;
+  const hpTextW = ctx.measureText(hpText).width;
+
+  const nameFont = '700 18px "Pretendard Variable", "Inter", sans-serif';
+  ctx.font = nameFont;
+  ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   ctx.fillStyle = isAlly ? rawColors.positive : rawColors.negative;
-  ctx.fillText(name, w / 2, h / 2 + 1);
 
-  return { texture: finalizeTexture(canvas), aspect: w / h };
+  const maxNameW = Math.max(56, w - padX * 2 - hpTextW - 8);
+  let displayName = name;
+  if (ctx.measureText(displayName).width > maxNameW) {
+    while (
+      displayName.length > 1 &&
+      ctx.measureText(`${displayName}…`).width > maxNameW
+    ) {
+      displayName = displayName.slice(0, -1);
+    }
+    displayName = `${displayName}…`;
+  }
+  ctx.fillText(displayName, padX, 22);
+
+  ctx.font = hpFont;
+  ctx.textAlign = "right";
+  ctx.fillStyle = rawColors.textPrimary;
+  ctx.fillText(hpText, w - padX, 22);
+
+  // Row 2: HP bar + Shield overlay bar
+  const barX = padX;
+  const barY = 39;
+  const barW = w - padX * 2;
+  const barH = 11;
+
+  drawRoundedRect(ctx, barX, barY, barW, barH, 6);
+  ctx.fillStyle = "#07080a";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const safeMaxHp = Math.max(1, vitals.maxHp);
+  const clampedHp = Math.max(0, Math.min(safeMaxHp, vitals.hp));
+  const clampedShield = Math.max(0, vitals.shield);
+  const totalPool = Math.max(safeMaxHp, clampedHp + clampedShield);
+  const hpFillW = (clampedHp / totalPool) * barW;
+  const shieldFillW = (clampedShield / totalPool) * barW;
+
+  ctx.save();
+  drawRoundedRect(ctx, barX + 1, barY + 1, barW - 2, barH - 2, 5);
+  ctx.clip();
+
+  if (hpFillW > 0) {
+    ctx.fillStyle = isAlly ? rawColors.positive : rawColors.negative;
+    ctx.fillRect(barX, barY, hpFillW, barH);
+  }
+
+  if (shieldFillW > 0) {
+    const shieldW = Math.max(4, shieldFillW);
+    const shieldStartX = Math.min(barX + barW - shieldW, barX + hpFillW);
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(shieldStartX, barY, shieldW, barH);
+  }
+  ctx.restore();
+
+  // Row 3: Abbreviated status badges + Casting highlight
+  if (hasFooterRow) {
+    const chipY = 60;
+    const chipH = 22;
+    const chipGap = 6;
+    let cursorX = padX;
+
+    const chipFont = '600 13px "Pretendard Variable", "Inter", sans-serif';
+    ctx.font = chipFont;
+    ctx.textBaseline = "middle";
+
+    // Reserve space for casting badge on the right when casting
+    const castLabel = "시전 중";
+    const castBadgeW = vitals.isCasting
+      ? Math.max(66, Math.ceil(ctx.measureText(castLabel).width + 18))
+      : 0;
+    const maxStatusRightX = vitals.isCasting
+      ? w - padX - castBadgeW - chipGap
+      : w - padX;
+
+    for (const [statusId, count] of visibleStatuses) {
+      const label = `${STATUS_LABELS[statusId]} ${count}`;
+      const badgeW = Math.ceil(ctx.measureText(label).width + 14);
+      if (cursorX + badgeW > maxStatusRightX && cursorX > padX) {
+        break;
+      }
+      const theme = STATUS_BADGE_THEME[statusId];
+      drawRoundedRect(ctx, cursorX, chipY, badgeW, chipH, 5);
+      ctx.fillStyle = theme.bg;
+      ctx.fill();
+      ctx.strokeStyle = theme.border;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = theme.text;
+      ctx.fillText(label, cursorX + badgeW / 2, chipY + chipH / 2 + 0.5);
+      cursorX += badgeW + chipGap;
+    }
+
+    if (vitals.isCasting) {
+      const castX = w - padX - castBadgeW;
+      ctx.save();
+      ctx.shadowColor = "rgba(133, 173, 255, 0.45)";
+      ctx.shadowBlur = 8;
+      drawRoundedRect(ctx, castX, chipY, castBadgeW, chipH, 5);
+      ctx.fillStyle = "rgba(59, 130, 246, 0.24)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(133, 173, 255, 0.72)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#dbeafe";
+      ctx.fillText(castLabel, castX + castBadgeW / 2, chipY + chipH / 2 + 0.5);
+    }
+  }
+
+  const worldHeight = hasFooterRow ? 7.0 : 4.9;
+  const offsetY = hasFooterRow ? -4.8 : -3.7;
+  return {
+    texture: finalizeTexture(canvas),
+    aspect: w / h,
+    worldHeight,
+    offsetY,
+  };
 }
 
 export function disposeSharedStandeeTextures(): void {
@@ -284,8 +480,10 @@ export class CombatStandee3D {
   private readonly reticleSprite: Sprite;
 
   private nameplateTexture: CanvasTexture;
+  private nameplateSignature: string;
+  private vitals: CombatUnitVitals;
   private readonly nameplateMat: SpriteMaterial;
-  private readonly nameplateSprite: Sprite;
+  public readonly nameplateSprite: Sprite;
 
   private readonly hitGeo: PlaneGeometry;
   private readonly hitMat: MeshBasicMaterial;
@@ -370,6 +568,7 @@ export class CombatStandee3D {
       transparent: true,
       depthTest: false,
       depthWrite: false,
+      fog: false,
     });
     this.reticleSprite = new Sprite(this.reticleMat);
     this.reticleSprite.scale.set(
@@ -383,18 +582,30 @@ export class CombatStandee3D {
     this.group.add(this.reticleSprite);
 
     // Nameplate sprite
-    const np = createNameplateTexture(this.unitName, this.isAlly, false);
+    this.vitals = descriptor.vitals ?? DEFAULT_UNIT_VITALS;
+    this.nameplateSignature = buildNameplateSignature(this.vitals, false);
+    const np = createNameplateTexture(
+      this.unitName,
+      this.isAlly,
+      this.vitals,
+      false,
+    );
     this.nameplateTexture = np.texture;
     this.nameplateMat = new SpriteMaterial({
       map: this.nameplateTexture,
       transparent: true,
       depthTest: false,
       depthWrite: false,
+      fog: false,
     });
     this.nameplateSprite = new Sprite(this.nameplateMat);
-    const npH = 4.2;
-    this.nameplateSprite.scale.set(npH * np.aspect, npH, 1);
-    this.nameplateSprite.position.set(0, -3.4, 0);
+    this.nameplateSprite.scale.set(
+      np.worldHeight * np.aspect,
+      np.worldHeight,
+      1,
+    );
+    this.nameplateSprite.position.set(0, np.offsetY, 0);
+    this.nameplateSprite.userData.combatantId = descriptor.id;
     this.nameplateSprite.renderOrder = 32;
     this.group.add(this.nameplateSprite);
 
@@ -436,18 +647,45 @@ export class CombatStandee3D {
     };
   }
 
+  private refreshNameplateIfChanged(): void {
+    const nextSignature = buildNameplateSignature(this.vitals, this.isSelected);
+    if (nextSignature === this.nameplateSignature) return;
+    this.nameplateSignature = nextSignature;
+
+    const prevTex = this.nameplateTexture;
+    const next = createNameplateTexture(
+      this.unitName,
+      this.isAlly,
+      this.vitals,
+      this.isSelected,
+    );
+    this.nameplateTexture = next.texture;
+    this.nameplateMat.map = this.nameplateTexture;
+    this.nameplateMat.needsUpdate = true;
+    this.nameplateSprite.scale.set(
+      next.worldHeight * next.aspect,
+      next.worldHeight,
+      1,
+    );
+    this.nameplateSprite.position.y = next.offsetY;
+    prevTex.dispose();
+  }
+
+  public setVitals(vitals: CombatUnitVitals): void {
+    this.vitals = vitals;
+    this.refreshNameplateIfChanged();
+  }
+
   public setSelected(selected: boolean): void {
     if (this.isSelected === selected) return;
     this.isSelected = selected;
     this.reticleSprite.visible = selected && !this.isDead;
-    const prevTex = this.nameplateTexture;
-    const next = createNameplateTexture(this.unitName, this.isAlly, selected);
-    this.nameplateTexture = next.texture;
-    this.nameplateMat.map = this.nameplateTexture;
-    this.nameplateMat.needsUpdate = true;
-    const npH = 4.2;
-    this.nameplateSprite.scale.set(npH * next.aspect, npH, 1);
-    prevTex.dispose();
+    this.refreshNameplateIfChanged();
+  }
+
+  public getPickTargets(): Object3D[] {
+    if (this.isDead) return [];
+    return [this.hitMesh, this.nameplateSprite];
   }
 
   public triggerKnockback(dirX: number, dirZ: number, strength = 6.5): void {
