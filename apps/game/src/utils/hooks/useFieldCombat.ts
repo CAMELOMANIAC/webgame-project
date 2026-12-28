@@ -60,6 +60,8 @@ import { openBattleTimeline } from "@/utils/retreatBattle";
 import { nodes as mapNodes } from "../../../../../packages/types/src/assets/map_graph.json";
 import { characterKey } from "./useCharacterCollection";
 
+const VICTORY_TRANSITION_MS = 1_100;
+
 export function useStartFieldCombat() {
   const { setBattleLog } = useBattleData();
   const setTime = useSetAtom(currentTimeAtom);
@@ -143,12 +145,21 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [combatSummaryOpen, setCombatSummaryOpen] = useState(false);
+  const [isVictoryTransition, setIsVictoryTransition] = useState(false);
   const [retreatPrefixTimeline, setRetreatPrefixTimeline] = useState<
     BattleLogEntry[]
   >([]);
   const pendingEventsRef = useRef<BattleEvent[]>([]);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const victoryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSessionIdRef = useRef(combatSessionId);
+
+  const clearVictoryTimer = useCallback(() => {
+    if (victoryTimerRef.current) {
+      clearTimeout(victoryTimerRef.current);
+      victoryTimerRef.current = null;
+    }
+  }, []);
   const queryClient = useQueryClient();
   const userId = characterData?.raw.userId;
   const characterId = characterData?.raw.id;
@@ -167,6 +178,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
+    clearVictoryTimer();
     pendingEventsRef.current = [];
     queuedDecisionRef.current = null;
     setRetreatWindow(undefined);
@@ -176,8 +188,15 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     setRetreatClosedState(null);
     setIsProcessing(false);
     setCombatSummaryOpen(false);
+    setIsVictoryTransition(false);
     setRetreatPrefixTimeline([]);
-  }, [combatSessionId]);
+  }, [combatSessionId, clearVictoryTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearVictoryTimer();
+    };
+  }, [clearVictoryTimer]);
 
   const decision = useMutation({
     meta: { errorToastKey: "combat-retreat-decision-error" },
@@ -410,127 +429,152 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
       ),
   });
 
+  const finalizeCombat = useCallback(
+    (log: BattleLog) => {
+      clearVictoryTimer();
+
+      const initialPlayer = log.initialState.players[0];
+      const finalPlayer = log.finalState.players.find(
+        (player) => player.id === initialPlayer?.id,
+      );
+      const playerDied = finalPlayer !== undefined && finalPlayer.hp <= 0;
+
+      if (playerDied && userId) {
+        beginRaidOutro();
+        setRaidResults((results) => ({ ...results, [userId]: "DEAD" }));
+      }
+
+      const raid = characterData?.raw.activeRaid;
+      const noiseQuery = {
+        queryKey: raidNoiseKey(userId, characterId, raid?.id),
+        exact: true,
+      };
+      if (raid) void queryClient.resetQueries(noiseQuery);
+      setCombatSummaryOpen(false);
+      setIsVictoryTransition(false);
+      setRetreatPrefixTimeline([]);
+      setIsCombat(false);
+      if (characterData)
+        setPendingNavigation((pending) => {
+          const remaining = { ...pending };
+          delete remaining[pendingNavigationKey(userId, characterData.raw.id)];
+          return remaining;
+        });
+
+      // 서버가 확정한 전투 결과를 사용하고, 화면에서 최종 수치를 재계산하지 않는다.
+      if (finalPlayer && !playerDied) {
+        queryClient.setQueryData(
+          characterKey(userId, characterData?.raw.id),
+          (old: CharacterData | undefined) => {
+            if (!old) return old;
+            return {
+              ...old,
+              raw: {
+                ...old.raw,
+                hp: finalPlayer.hp,
+                stamina: old.raw.maxStamina,
+              },
+            };
+          },
+        );
+      }
+
+      // 전투 관련 전역 상태 초기화 (선택한 재생 배속은 유지)
+      clearCombatPlaybackState();
+
+      // 캐릭터 정보 및 창고 정보 갱신
+      void queryClient
+        .invalidateQueries({ queryKey: ["character", userId] })
+        .then(() => {
+          // 복구한 전투는 재생이 끝난 뒤에야 클라이언트의 탐사 버전이 갱신될 수 있다.
+          const updatedRaid = queryClient.getQueryData<CharacterData>(
+            characterKey(userId, characterId),
+          )?.raw.activeRaid;
+          if (
+            !playerDied &&
+            raid &&
+            updatedRaid?.id === raid.id &&
+            updatedRaid.version !== raid.version
+          ) {
+            void queryClient.resetQueries(noiseQuery);
+          }
+        });
+      queryClient.invalidateQueries({ queryKey: ["characters", userId] });
+      queryClient.invalidateQueries({ queryKey: ["stash", userId] });
+      queryClient.invalidateQueries({ queryKey: ["journal", userId] });
+
+      if (playerDied) {
+        queryClient.setQueryData(
+          characterKey(userId, characterData?.raw.id),
+          (old: CharacterData | undefined) => {
+            if (!old) return old;
+            return {
+              ...old,
+              raw: {
+                ...old.raw,
+                isRaiding: false,
+                activeRaid: null,
+                activeRaidId: null,
+                hp: old.raw.maxHp,
+                stamina: old.raw.maxStamina,
+                fatigue: old.raw.maxFatigue,
+              },
+            };
+          },
+        );
+
+        // 클라이언트 탐사 상태 강제 초기화
+        setCurrentNodeId(0);
+        setIsNavigating(false);
+        setTargetNodeId(null);
+        setTargetBuildingId(null);
+        setShortestPath([]);
+        setPlayerCoords(null);
+      } else {
+        navigate({ to: "/field" }); // 맵으로 복구
+      }
+    },
+    [
+      characterData,
+      characterId,
+      clearCombatPlaybackState,
+      clearVictoryTimer,
+      navigate,
+      queryClient,
+      setCurrentNodeId,
+      setIsCombat,
+      setIsNavigating,
+      setPendingNavigation,
+      setPlayerCoords,
+      setRaidResults,
+      setShortestPath,
+      setTargetBuildingId,
+      setTargetNodeId,
+      userId,
+    ],
+  );
+
   const dismissCombatSummary = useCallback(() => {
     if (!combatSummaryOpen || !battleLog) return;
+    finalizeCombat(battleLog);
+  }, [battleLog, combatSummaryOpen, finalizeCombat]);
 
-    const initialPlayer = battleLog.initialState.players[0];
-    const finalPlayer = battleLog.finalState.players.find(
-      (player) => player.id === initialPlayer?.id,
-    );
-    const playerDied = finalPlayer !== undefined && finalPlayer.hp <= 0;
+  const skipVictoryTransition = useCallback(() => {
+    if (!isVictoryTransition || !battleLog) return;
+    finalizeCombat(battleLog);
+  }, [battleLog, finalizeCombat, isVictoryTransition]);
 
-    if (playerDied && userId) {
-      beginRaidOutro();
-      setRaidResults((results) => ({ ...results, [userId]: "DEAD" }));
-    }
-
-    const raid = characterData?.raw.activeRaid;
-    const noiseQuery = {
-      queryKey: raidNoiseKey(userId, characterId, raid?.id),
-      exact: true,
+  useEffect(() => {
+    if (!isVictoryTransition || !battleLog) return;
+    clearVictoryTimer();
+    victoryTimerRef.current = setTimeout(() => {
+      victoryTimerRef.current = null;
+      finalizeCombat(battleLog);
+    }, VICTORY_TRANSITION_MS);
+    return () => {
+      clearVictoryTimer();
     };
-    if (raid) void queryClient.resetQueries(noiseQuery);
-    setCombatSummaryOpen(false);
-    setRetreatPrefixTimeline([]);
-    setIsCombat(false);
-    if (characterData)
-      setPendingNavigation((pending) => {
-        const remaining = { ...pending };
-        delete remaining[pendingNavigationKey(userId, characterData.raw.id)];
-        return remaining;
-      });
-
-    // 서버가 확정한 전투 결과를 사용하고, 화면에서 최종 수치를 재계산하지 않는다.
-    if (finalPlayer && !playerDied) {
-      queryClient.setQueryData(
-        characterKey(userId, characterData?.raw.id),
-        (old: CharacterData | undefined) => {
-          if (!old) return old;
-          return {
-            ...old,
-            raw: {
-              ...old.raw,
-              hp: finalPlayer.hp,
-              stamina: old.raw.maxStamina,
-            },
-          };
-        },
-      );
-    }
-
-    // 전투 관련 전역 상태 초기화 (선택한 재생 배속은 유지)
-    clearCombatPlaybackState();
-
-    // 캐릭터 정보 및 창고 정보 갱신
-    void queryClient
-      .invalidateQueries({ queryKey: ["character", userId] })
-      .then(() => {
-        // 복구한 전투는 재생이 끝난 뒤에야 클라이언트의 탐사 버전이 갱신될 수 있다.
-        const updatedRaid = queryClient.getQueryData<CharacterData>(
-          characterKey(userId, characterId),
-        )?.raw.activeRaid;
-        if (
-          !playerDied &&
-          raid &&
-          updatedRaid?.id === raid.id &&
-          updatedRaid.version !== raid.version
-        ) {
-          void queryClient.resetQueries(noiseQuery);
-        }
-      });
-    queryClient.invalidateQueries({ queryKey: ["characters", userId] });
-    queryClient.invalidateQueries({ queryKey: ["stash", userId] });
-    queryClient.invalidateQueries({ queryKey: ["journal", userId] });
-
-    if (playerDied) {
-      queryClient.setQueryData(
-        characterKey(userId, characterData?.raw.id),
-        (old: CharacterData | undefined) => {
-          if (!old) return old;
-          return {
-            ...old,
-            raw: {
-              ...old.raw,
-              isRaiding: false,
-              activeRaid: null,
-              activeRaidId: null,
-              hp: old.raw.maxHp,
-              stamina: old.raw.maxStamina,
-              fatigue: old.raw.maxFatigue,
-            },
-          };
-        },
-      );
-
-      // 클라이언트 탐사 상태 강제 초기화
-      setCurrentNodeId(0);
-      setIsNavigating(false);
-      setTargetNodeId(null);
-      setTargetBuildingId(null);
-      setShortestPath([]);
-      setPlayerCoords(null);
-    } else {
-      navigate({ to: "/field" }); // 맵으로 복구
-    }
-  }, [
-    battleLog,
-    characterData,
-    characterId,
-    clearCombatPlaybackState,
-    combatSummaryOpen,
-    navigate,
-    queryClient,
-    setCurrentNodeId,
-    setIsCombat,
-    setIsNavigating,
-    setPendingNavigation,
-    setPlayerCoords,
-    setRaidResults,
-    setShortestPath,
-    setTargetBuildingId,
-    setTargetNodeId,
-    userId,
-  ]);
+  }, [battleLog, clearVictoryTimer, finalizeCombat, isVictoryTransition]);
 
   // 전투 타이머 로직: 재생 배율에 맞춰 다음 틱으로 넘어가려 시도
   useEffect(() => {
@@ -539,13 +583,23 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
       !battleLog ||
       isProcessing ||
       waitingForRetreat ||
-      combatSummaryOpen
+      combatSummaryOpen ||
+      isVictoryTransition
     )
       return;
 
     const maxTimestamp = timelineIndex.maxTimestamp;
     if (time > maxTimestamp) {
-      setCombatSummaryOpen(true);
+      const initialPlayer = battleLog.initialState.players[0];
+      const finalPlayer = battleLog.finalState.players.find(
+        (player) => player.id === initialPlayer?.id,
+      );
+      const playerDied = finalPlayer !== undefined && finalPlayer.hp <= 0;
+      if (playerDied) {
+        setCombatSummaryOpen(true);
+      } else {
+        setIsVictoryTransition(true);
+      }
       return;
     }
 
@@ -570,6 +624,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     isCombat,
     battleLog,
     combatSummaryOpen,
+    isVictoryTransition,
     setTime,
     time,
     playbackSpeed,
@@ -728,6 +783,8 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
     isCombatSummaryOpen: combatSummaryOpen,
     summaryBattleLog,
     dismissCombatSummary,
+    isVictoryTransition,
+    skipVictoryTransition,
     navigateRaid,
     triggerCombat,
     retreatGauge,

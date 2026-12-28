@@ -51,9 +51,9 @@ export function CombatForegroundOverlay({
   const effectiveSpotlight = isRetreatSpotlight ?? projectedSpotlight;
 
   const [measuredBottom, setMeasuredBottom] = useState(bottomOffsetPx);
-  const [motionState, setMotionState] = useState<"idle" | "lunge" | "hit">(
-    "idle",
-  );
+  const [motionState, setMotionState] = useState<
+    "idle" | "lunge" | "hit" | "death"
+  >("idle");
   const [showHitFlash, setShowHitFlash] = useState(false);
   const lastSeqRef = useRef<number | null>(null);
   const stateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,22 +88,62 @@ export function CombatForegroundOverlay({
   }, [isCombat, occluders, bottomOffsetPx]);
 
   useEffect(() => {
-    if (!isCombat || !signal || signal.seq === lastSeqRef.current) return;
-    lastSeqRef.current = signal.seq;
-
-    if (signal.type === "LUNGE") {
-      setMotionState("lunge");
-      if (stateTimerRef.current) clearTimeout(stateTimerRef.current);
-      stateTimerRef.current = setTimeout(() => setMotionState("idle"), 240);
-    } else if (signal.type === "HIT") {
-      setMotionState("hit");
-      setShowHitFlash(true);
+    if (!isCombat) {
       if (stateTimerRef.current) clearTimeout(stateTimerRef.current);
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-      stateTimerRef.current = setTimeout(() => setMotionState("idle"), 220);
-      flashTimerRef.current = setTimeout(() => setShowHitFlash(false), 160);
+      stateTimerRef.current = null;
+      flashTimerRef.current = null;
+      setMotionState("idle");
+      setShowHitFlash(false);
+      lastSeqRef.current = signal?.seq ?? null;
+      return;
     }
-  }, [isCombat, signal]);
+
+    if (!signal || signal.seq === lastSeqRef.current) return;
+    lastSeqRef.current = signal.seq;
+
+    if (signal.type === "DEATH") {
+      if (stateTimerRef.current) clearTimeout(stateTimerRef.current);
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      stateTimerRef.current = null;
+      flashTimerRef.current = null;
+      setMotionState("death");
+      if (reduceMotion) {
+        setShowHitFlash(false);
+      } else {
+        setShowHitFlash(true);
+        flashTimerRef.current = setTimeout(() => setShowHitFlash(false), 240);
+      }
+      return;
+    }
+
+    if (signal.type === "LUNGE") {
+      setMotionState((prev) => (prev === "death" ? prev : "lunge"));
+      if (stateTimerRef.current) clearTimeout(stateTimerRef.current);
+      stateTimerRef.current = setTimeout(
+        () => setMotionState((prev) => (prev === "death" ? prev : "idle")),
+        240,
+      );
+    } else if (signal.type === "HIT") {
+      setMotionState((prev) => (prev === "death" ? prev : "hit"));
+      if (!reduceMotion) {
+        setShowHitFlash(true);
+        if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = setTimeout(() => setShowHitFlash(false), 160);
+      }
+      if (stateTimerRef.current) clearTimeout(stateTimerRef.current);
+      stateTimerRef.current = setTimeout(
+        () => setMotionState((prev) => (prev === "death" ? prev : "idle")),
+        220,
+      );
+    }
+  }, [isCombat, signal, reduceMotion]);
+
+  useEffect(() => {
+    if (isCombat && effectiveHp > 0 && motionState === "death") {
+      setMotionState("idle");
+    }
+  }, [isCombat, effectiveHp, motionState]);
 
   useEffect(() => {
     return () => {
@@ -114,7 +154,7 @@ export function CombatForegroundOverlay({
 
   const hpRatio =
     effectiveMaxHp > 0 ? Math.max(0, effectiveHp / effectiveMaxHp) : 1;
-  const isDead = isCombat && effectiveHp <= 0;
+  const isDead = isCombat && (effectiveHp <= 0 || motionState === "death");
 
   let vignetteOpacity = 0;
   if (isCombat) {
@@ -128,11 +168,13 @@ export function CombatForegroundOverlay({
 
   const animatePose = reduceMotion
     ? { x: 0, y: 0, rotate: 0, scale: 1 }
-    : motionState === "lunge"
-      ? { x: 12, y: -18, rotate: 2, scale: 1.05 }
-      : motionState === "hit"
-        ? { x: -8, y: 12, rotate: -4, scale: 0.97 }
-        : { x: 0, y: 0, rotate: 0, scale: 1 };
+    : isDead
+      ? { x: -12, y: 26, rotate: -14, scale: 0.92 }
+      : motionState === "lunge"
+        ? { x: 12, y: -18, rotate: 2, scale: 1.05 }
+        : motionState === "hit"
+          ? { x: -8, y: 12, rotate: -4, scale: 0.97 }
+          : { x: 0, y: 0, rotate: 0, scale: 1 };
 
   const actorClassName = [
     styles.billboardActor,
@@ -153,6 +195,7 @@ export function CombatForegroundOverlay({
         className={styles.dangerVignette}
         style={{ opacity: Number(vignetteOpacity.toFixed(2)) }}
       />
+      <div className={styles.deathVignette({ active: isDead })} />
       <div className={styles.hitFlash({ visible: isCombat && showHitFlash })} />
 
       {isCombat && (

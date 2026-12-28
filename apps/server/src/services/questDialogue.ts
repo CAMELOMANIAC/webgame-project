@@ -62,6 +62,16 @@ export interface PlayContext {
   raidId: string | null;
 }
 
+export interface QuestTranscriptSummary {
+  unreadCount: number;
+  lastMessagePreview: string | null;
+  latestUnreadNpcEntry: StoredDialogueEntry | null;
+}
+
+/** transcript 본문을 제외하고 저널 요약 필드만 포함한 퀘스트 진행 요약 행. */
+export type QuestProgressSummary = Omit<QuestProgress, "transcript"> &
+  QuestTranscriptSummary;
+
 /** 단일 트랜잭션 내에서 공유되는 계정 대화 상태 스냅샷. 트랜잭션 외부로 캐시하지 않는다. */
 export interface DialogueTxContext {
   userId: string;
@@ -69,7 +79,10 @@ export interface DialogueTxContext {
   credits: number;
   storyTier: number;
   flags: Map<string, FlagValue>;
-  questRows: Map<string, QuestProgress>;
+  /** 모든 퀘스트의 메타데이터 + 저널 요약(transcript 제외). */
+  questRows: Map<string, QuestProgressSummary>;
+  /** 전체 transcript가 로드된 대상 퀘스트 행. */
+  fullQuestRows: Map<string, QuestProgress>;
   stash: Map<string, number>;
 }
 
@@ -78,6 +91,199 @@ interface Working {
   def: MissionDefinition;
   row: QuestProgress;
   dirty: boolean;
+}
+
+export function summarizeQuestTranscript(
+  row: Pick<QuestProgress, "transcript" | "dialogueSeq" | "readSeq">,
+): QuestTranscriptSummary {
+  const checkUnread = row.dialogueSeq > row.readSeq;
+  let unreadCount = 0;
+  let lastMessagePreview: string | null = null;
+  let latestUnreadNpcEntry: StoredDialogueEntry | null = null;
+
+  for (let i = row.transcript.length - 1; i >= 0; i -= 1) {
+    const entry = row.transcript[i];
+    if (!entry) continue;
+    if (lastMessagePreview === null && entry.speaker.kind !== "SYSTEM") {
+      lastMessagePreview = entry.text;
+    }
+    if (checkUnread && entry.seq > row.readSeq) {
+      unreadCount += 1;
+      if (latestUnreadNpcEntry === null && entry.speaker.kind === "NPC") {
+        latestUnreadNpcEntry = entry;
+      }
+    }
+  }
+
+  return {
+    unreadCount,
+    lastMessagePreview,
+    latestUnreadNpcEntry,
+  };
+}
+
+export function toQuestProgressSummary(
+  row: QuestProgress,
+): QuestProgressSummary {
+  return {
+    userId: row.userId,
+    questId: row.questId,
+    definitionVersion: row.definitionVersion,
+    status: row.status,
+    recoveredRaidId: row.recoveredRaidId,
+    acceptedAt: row.acceptedAt,
+    updatedAt: row.updatedAt,
+    completedAt: row.completedAt,
+    objectiveId: row.objectiveId,
+    dialogueNodeId: row.dialogueNodeId,
+    dialogueSeq: row.dialogueSeq,
+    readSeq: row.readSeq,
+    choiceHistory: row.choiceHistory,
+    presentedChoices: row.presentedChoices,
+    outcome: row.outcome,
+    lastRequestId: row.lastRequestId,
+    lastRequestFingerprint: row.lastRequestFingerprint,
+    ...summarizeQuestTranscript(row),
+  };
+}
+
+function syncTxStateQuestRow(
+  txState: DialogueTxContext | undefined,
+  row: QuestProgress,
+) {
+  if (!txState) return;
+  txState.fullQuestRows.set(row.questId, row);
+  txState.questRows.set(row.questId, toQuestProgressSummary(row));
+}
+
+const QUEST_SUMMARY_SELECT_BASE = {
+  userId: questProgresses.userId,
+  questId: questProgresses.questId,
+  definitionVersion: questProgresses.definitionVersion,
+  status: questProgresses.status,
+  recoveredRaidId: questProgresses.recoveredRaidId,
+  acceptedAt: questProgresses.acceptedAt,
+  updatedAt: questProgresses.updatedAt,
+  completedAt: questProgresses.completedAt,
+  objectiveId: questProgresses.objectiveId,
+  dialogueNodeId: questProgresses.dialogueNodeId,
+  dialogueSeq: questProgresses.dialogueSeq,
+  readSeq: questProgresses.readSeq,
+  choiceHistory: questProgresses.choiceHistory,
+  presentedChoices: questProgresses.presentedChoices,
+  outcome: questProgresses.outcome,
+  lastRequestId: questProgresses.lastRequestId,
+  lastRequestFingerprint: questProgresses.lastRequestFingerprint,
+  unreadCount: sql<number>`CASE
+    WHEN ${questProgresses.dialogueSeq} <= ${questProgresses.readSeq} THEN 0
+    ELSE COALESCE((
+      SELECT COUNT(*)::int
+      FROM jsonb_array_elements(${questProgresses.transcript}) AS elem
+      WHERE (elem->>'seq')::int > ${questProgresses.readSeq}
+    ), 0)
+  END`,
+  lastMessagePreview: sql<string | null>`(
+    SELECT elem->>'text'
+    FROM jsonb_array_elements(${questProgresses.transcript}) WITH ORDINALITY AS t(elem, ord)
+    WHERE elem->'speaker'->>'kind' IS DISTINCT FROM 'SYSTEM'
+    ORDER BY ord DESC
+    LIMIT 1
+  )`,
+  latestUnreadNpcEntry: sql<StoredDialogueEntry | null>`CASE
+    WHEN ${questProgresses.dialogueSeq} <= ${questProgresses.readSeq} THEN NULL::jsonb
+    ELSE (
+      SELECT elem
+      FROM jsonb_array_elements(${questProgresses.transcript}) WITH ORDINALITY AS t(elem, ord)
+      WHERE (elem->>'seq')::int > ${questProgresses.readSeq}
+        AND elem->'speaker'->>'kind' = 'NPC'
+      ORDER BY ord DESC
+      LIMIT 1
+    )
+  END`,
+};
+
+export async function loadQuestProgressSummaries(
+  tx: Tx,
+  userId: string,
+  targetQuestId?: string,
+): Promise<{
+  summaries: QuestProgressSummary[];
+  fullRows: QuestProgress[];
+}> {
+  if (targetQuestId) {
+    const rawRows = await tx
+      .select({
+        ...QUEST_SUMMARY_SELECT_BASE,
+        transcript: sql<StoredDialogueEntry[] | null>`CASE
+          WHEN ${questProgresses.questId} = ${targetQuestId} THEN ${questProgresses.transcript}
+          ELSE NULL::jsonb
+        END`,
+      })
+      .from(questProgresses)
+      .where(eq(questProgresses.userId, userId));
+    const summaries: QuestProgressSummary[] = [];
+    const fullRows: QuestProgress[] = [];
+    for (const raw of rawRows) {
+      const summary: QuestProgressSummary = {
+        userId: raw.userId,
+        questId: raw.questId,
+        definitionVersion: raw.definitionVersion,
+        status: raw.status,
+        recoveredRaidId: raw.recoveredRaidId,
+        acceptedAt: raw.acceptedAt,
+        updatedAt: raw.updatedAt,
+        completedAt: raw.completedAt,
+        objectiveId: raw.objectiveId,
+        dialogueNodeId: raw.dialogueNodeId,
+        dialogueSeq: raw.dialogueSeq,
+        readSeq: raw.readSeq,
+        choiceHistory: raw.choiceHistory,
+        presentedChoices: raw.presentedChoices,
+        outcome: raw.outcome,
+        lastRequestId: raw.lastRequestId,
+        lastRequestFingerprint: raw.lastRequestFingerprint,
+        unreadCount: Number(raw.unreadCount),
+        lastMessagePreview: raw.lastMessagePreview,
+        latestUnreadNpcEntry: raw.latestUnreadNpcEntry,
+      };
+      summaries.push(summary);
+      if (raw.questId === targetQuestId && raw.transcript !== null) {
+        fullRows.push({
+          userId: raw.userId,
+          questId: raw.questId,
+          definitionVersion: raw.definitionVersion,
+          status: raw.status,
+          recoveredRaidId: raw.recoveredRaidId,
+          acceptedAt: raw.acceptedAt,
+          updatedAt: raw.updatedAt,
+          completedAt: raw.completedAt,
+          objectiveId: raw.objectiveId,
+          dialogueNodeId: raw.dialogueNodeId,
+          dialogueSeq: raw.dialogueSeq,
+          readSeq: raw.readSeq,
+          transcript: raw.transcript,
+          choiceHistory: raw.choiceHistory,
+          presentedChoices: raw.presentedChoices,
+          outcome: raw.outcome,
+          lastRequestId: raw.lastRequestId,
+          lastRequestFingerprint: raw.lastRequestFingerprint,
+        });
+      }
+    }
+    return { summaries, fullRows };
+  }
+
+  const rawRows = await tx
+    .select(QUEST_SUMMARY_SELECT_BASE)
+    .from(questProgresses)
+    .where(eq(questProgresses.userId, userId));
+  return {
+    summaries: rawRows.map((raw) => ({
+      ...raw,
+      unreadCount: Number(raw.unreadCount),
+    })),
+    fullRows: [],
+  };
 }
 
 export async function ensureMissionItems(tx: Tx, itemIds: readonly string[]) {
@@ -145,12 +351,11 @@ export async function loadDialogueTxContext(
   tx: Tx,
   userId: string,
   prefetchedUser?: { id: string; credits: number; storyTier: number } | null,
+  targetQuestId?: string,
 ): Promise<DialogueTxContext> {
-  const [flagRows, questRows, stashRows, fetchedUser] = await Promise.all([
+  const [flagRows, questResult, stashRows, fetchedUser] = await Promise.all([
     tx.query.storyFlags.findMany({ where: eq(storyFlags.userId, userId) }),
-    tx.query.questProgresses.findMany({
-      where: eq(questProgresses.userId, userId),
-    }),
+    loadQuestProgressSummaries(tx, userId, targetQuestId),
     tx.query.stashItems.findMany({ where: eq(stashItems.userId, userId) }),
     prefetchedUser === undefined
       ? tx.query.users.findFirst({
@@ -174,7 +379,10 @@ export async function loadDialogueTxContext(
     credits: user?.credits ?? 0,
     storyTier: user?.storyTier ?? 0,
     flags: new Map(flagRows.map((row) => [row.key, row.value])),
-    questRows: new Map(questRows.map((row) => [row.questId, row])),
+    questRows: new Map(questResult.summaries.map((row) => [row.questId, row])),
+    fullQuestRows: new Map(
+      questResult.fullRows.map((row) => [row.questId, row]),
+    ),
     stash,
   };
 }
@@ -193,7 +401,8 @@ export function toDialogueState(
       choices: ReadonlySet<string>;
     }
   >();
-  for (const row of txState.questRows.values()) {
+  for (const summary of txState.questRows.values()) {
+    const row = txState.fullQuestRows.get(summary.questId) ?? summary;
     if (
       row.questId !== excludeQuestId &&
       (row.status === "ACTIVE" || row.status === "RECOVERED")
@@ -573,6 +782,10 @@ function queueEffect(
         if (targetRow && targetRow.status === "OFFERED") {
           targetRow.status = "LOCKED";
         }
+        const fullTargetRow = txState.fullQuestRows.get(effect.questId);
+        if (fullTargetRow && fullTargetRow.status === "OFFERED") {
+          fullTargetRow.status = "LOCKED";
+        }
       }
       return;
     }
@@ -849,7 +1062,12 @@ async function enterFrom(
   await pinChoices(tx, userId, w, context, txState);
 }
 
-async function persist(tx: Tx, userId: string, w: Working) {
+async function persist(
+  tx: Tx,
+  userId: string,
+  w: Working,
+  txState?: DialogueTxContext,
+) {
   if (!w.dirty) return;
   const { row } = w;
   await tx
@@ -878,6 +1096,7 @@ async function persist(tx: Tx, userId: string, w: Working) {
       ),
     );
   w.dirty = false;
+  syncTxStateQuestRow(txState, row);
 }
 
 function firstNodeOfKind(
@@ -973,14 +1192,26 @@ export async function loadWorking(
   options: { create: boolean; deferPersist?: boolean },
   txState?: DialogueTxContext,
 ): Promise<Working | null> {
-  let row = txState
-    ? txState.questRows.get(def.id)
-    : await tx.query.questProgresses.findFirst({
+  let row: QuestProgress | undefined;
+  if (txState) {
+    row = txState.fullQuestRows.get(def.id);
+    if (!row && txState.questRows.has(def.id)) {
+      row = await tx.query.questProgresses.findFirst({
         where: and(
           eq(questProgresses.userId, userId),
           eq(questProgresses.questId, def.id),
         ),
       });
+      if (row) syncTxStateQuestRow(txState, row);
+    }
+  } else {
+    row = await tx.query.questProgresses.findFirst({
+      where: and(
+        eq(questProgresses.userId, userId),
+        eq(questProgresses.questId, def.id),
+      ),
+    });
+  }
   if (!row) {
     if (!options.create) return null;
     const state = await resolveDialogueState(tx, userId, context, txState);
@@ -1006,11 +1237,12 @@ export async function loadWorking(
         ),
       }));
     if (!row) throw new InventoryError("Mission progress unavailable", 409);
-    if (txState) txState.questRows.set(def.id, row);
+    syncTxStateQuestRow(txState, row);
     if (row.transcript.length === 0 && row.dialogueSeq === 1) {
       const w: Working = { def, row, dirty: true };
       await enterFrom(tx, userId, w, def.dialogue.entry, context, txState);
-      if (!options.deferPersist) await persist(tx, userId, w);
+      if (!options.deferPersist) await persist(tx, userId, w, txState);
+      else syncTxStateQuestRow(txState, w.row);
       return w;
     }
   }
@@ -1028,7 +1260,8 @@ export async function loadWorking(
   normalizeLegacy(w);
   await continueIfReady(tx, userId, w, context, txState);
   await pinChoices(tx, userId, w, context, txState);
-  if (!options.deferPersist) await persist(tx, userId, w);
+  if (!options.deferPersist) await persist(tx, userId, w, txState);
+  else if (w.dirty) syncTxStateQuestRow(txState, w.row);
   return w;
 }
 
@@ -1078,7 +1311,7 @@ function requireDef(questId: string) {
 export async function getDialogueInTx(tx: Tx, userId: string, questId: string) {
   const def = requireDef(questId);
   const context = await currentPlayContext(tx, userId);
-  const txState = await loadDialogueTxContext(tx, userId);
+  const txState = await loadDialogueTxContext(tx, userId, undefined, questId);
   const w = await loadWorking(
     tx,
     userId,
@@ -1169,7 +1402,7 @@ export async function advanceDialogueWithStateInTx(
   const lockedUser = await lockUserWithStoryState(tx, userId);
   const context = await currentPlayContext(tx, userId);
   await assertNoPendingBattle(tx, context);
-  const txState = await loadDialogueTxContext(tx, userId, lockedUser);
+  const txState = await loadDialogueTxContext(tx, userId, lockedUser, questId);
   const w = await loadWorking(
     tx,
     userId,
@@ -1190,11 +1423,11 @@ export async function advanceDialogueWithStateInTx(
         "Request id was already used for a different action",
         409,
       );
-    await persist(tx, userId, w);
+    await persist(tx, userId, w, txState);
     return { ok: true, dialogue: dialogueView(w, context), txState };
   }
   if (input.expectedSeq !== w.row.dialogueSeq) {
-    await persist(tx, userId, w);
+    await persist(tx, userId, w, txState);
     return {
       ok: false,
       message: "대화가 갱신되었습니다.",
@@ -1203,7 +1436,7 @@ export async function advanceDialogueWithStateInTx(
     };
   }
   if (!input.choiceId) {
-    await persist(tx, userId, w);
+    await persist(tx, userId, w, txState);
     return {
       ok: false,
       message: "지금은 이어서 진행할 수 없습니다.",
@@ -1225,7 +1458,7 @@ export async function advanceDialogueWithStateInTx(
     w.row.readSeq = Math.max(w.row.readSeq, w.row.dialogueSeq);
     w.dirty = true;
   }
-  await persist(tx, userId, w);
+  await persist(tx, userId, w, txState);
   return result.ok
     ? { ok: true, dialogue: dialogueView(w, context), txState }
     : {
@@ -1303,7 +1536,7 @@ export async function performDefaultChoice(
       409,
     );
   }
-  await persist(tx, userId, w);
+  await persist(tx, userId, w, txState);
   return true;
 }
 
@@ -1427,13 +1660,13 @@ export async function finishMissionRaid(
     if (moved.length > 0) {
       txState = await loadDialogueTxContext(tx, userId);
       for (const row of moved) {
-        txState.questRows.set(row.questId, row);
+        syncTxStateQuestRow(txState, row);
         const def = getMissionDefinitionById(row.questId);
         if (!def) continue;
         const w: Working = { def, row, dirty: false };
         normalizeLegacy(w);
         await continueIfReady(tx, userId, w, base, txState);
-        await persist(tx, userId, w);
+        await persist(tx, userId, w, txState);
       }
     }
   } else {
@@ -1473,18 +1706,39 @@ export async function settleQuestDeliveries(
     .returning();
   if (deliveries.length === 0) return;
   const questIds = [...new Set(deliveries.map((delivery) => delivery.questId))];
-  const rowsByQuestId = txState
-    ? txState.questRows
-    : new Map(
-        (
-          await tx.query.questProgresses.findMany({
-            where: and(
-              eq(questProgresses.userId, userId),
-              inArray(questProgresses.questId, questIds),
-            ),
-          })
-        ).map((row) => [row.questId, row]),
-      );
+  let rowsByQuestId: Map<string, QuestProgress>;
+  if (txState) {
+    const missingQuestIds = questIds.filter(
+      (id) => !txState.fullQuestRows.has(id) && txState.questRows.has(id),
+    );
+    if (missingQuestIds.length > 0) {
+      const fetched = await tx.query.questProgresses.findMany({
+        where: and(
+          eq(questProgresses.userId, userId),
+          missingQuestIds.length === 1
+            ? eq(questProgresses.questId, missingQuestIds[0]!)
+            : inArray(questProgresses.questId, missingQuestIds),
+        ),
+      });
+      for (const fetchedRow of fetched) {
+        syncTxStateQuestRow(txState, fetchedRow);
+      }
+    }
+    rowsByQuestId = txState.fullQuestRows;
+  } else {
+    rowsByQuestId = new Map(
+      (
+        await tx.query.questProgresses.findMany({
+          where: and(
+            eq(questProgresses.userId, userId),
+            questIds.length === 1
+              ? eq(questProgresses.questId, questIds[0]!)
+              : inArray(questProgresses.questId, questIds),
+          ),
+        })
+      ).map((row) => [row.questId, row]),
+    );
+  }
 
   const allItems: { weaponId: string; quantity: number }[] = [];
   let totalCredits = 0;
@@ -1526,7 +1780,7 @@ export async function settleQuestDeliveries(
       pushSystem(w, `[지급] ${delivery.credits} CR`, "BASE");
   }
   for (const w of workingByQuestId.values()) {
-    await persist(tx, userId, w);
+    await persist(tx, userId, w, txState);
   }
 }
 

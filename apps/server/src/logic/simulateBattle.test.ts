@@ -4554,7 +4554,7 @@ test("capturePlayers()가 물리 6슬롯과 유전자 가상 슬롯(virtualWeapo
 test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonus, executeScaling, shieldDamageRatio, rampPerTrigger 6종을 모두 표시한다", () => {
   const sniper = getCatalogItemById("wpn_sniper");
   assert.ok(sniper);
-  assert.equal(formatSynergySummary(sniper.effect), "관통 100% · 치명타 +35%");
+  assert.equal(formatSynergySummary(sniper.effect), "관통 50% · 치명타 +20%");
 
   const giantSlayer = getCatalogItemById("wpn_giant_slayer");
   assert.ok(giantSlayer);
@@ -5438,4 +5438,212 @@ test("getWeaponTags는 새 배열 복사 없이 기존 읽기 전용 태그 참�
   if (firstAttack?.type === "ATTACK") {
     assert.equal(firstAttack.targetId, "enemy-first");
   }
+});
+
+test("COM·CUL·INF 2차 분기는 다중 슬롯 교대 시드 H2H에서 일방 독점 없이 전용 시너지 조합에서 각 하위 분기가 경쟁력을 확보한다", () => {
+  const createSeededRng = (seed: number): (() => number) => {
+    let state = seed >>> 0;
+    return () => {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+  };
+
+  const buildBranchCombatant = (
+    id: string,
+    teamId: string,
+    weaponIds: readonly string[],
+  ): BattleCombatant => {
+    const weapons: BattleCombatant["weapons"] = [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ];
+    weaponIds.forEach((weaponId, index) => {
+      const item = getCatalogItemById(weaponId);
+      assert.ok(item, `Unknown catalog item: ${weaponId}`);
+      weapons[index] = {
+        ...item,
+        tags: [...item.tags],
+        effect: { ...item.effect },
+      };
+    });
+
+    return player(id, teamId, {
+      hp: 100,
+      maxHp: 100,
+      stamina: 100,
+      maxStamina: 100,
+      staminaRegen: 10,
+      weapons,
+    });
+  };
+
+  const runAlternatingH2H = (
+    aIds: readonly string[],
+    bIds: readonly string[],
+    runs = 20,
+  ) => {
+    let aWins = 0;
+    let bWins = 0;
+    for (let i = 0; i < runs; i++) {
+      const swap = i % 2 === 1;
+      const combatantA = buildBranchCombatant("branchA", "A", aIds);
+      const combatantB = buildBranchCombatant("branchB", "B", bIds);
+      const log = simulateBattle(
+        swap ? [combatantB, combatantA] : [combatantA, combatantB],
+        { random: createSeededRng(202610 + i) },
+      );
+      if (log.result.winnerTeamId === "A") aWins++;
+      else if (log.result.winnerTeamId === "B") bWins++;
+    }
+    return { aWinRate: aWins / runs, bWinRate: bWins / runs };
+  };
+
+  // 1. COMMERCIAL: eq-com-t2a (FIREARM 특화) vs eq-com-t2b (혼합 원거리 치명타)
+  const com3Slot = runAlternatingH2H(
+    ["eq-com-t2a", "wpn_primary", "mat-tape"],
+    ["eq-com-t2b", "wpn_primary", "mat-tape"],
+  );
+  const com4Melee = runAlternatingH2H(
+    ["eq-com-t2a", "eq-cul-t1", "wpn_primary", "wpn_dagger"],
+    ["eq-com-t2b", "eq-cul-t1", "wpn_primary", "wpn_dagger"],
+  );
+  const com4Ranged = runAlternatingH2H(
+    ["eq-com-t2a", "eq-com-t1", "hanlim-relief-carbine", "mat-lens"],
+    ["eq-com-t2b", "eq-com-t1", "hanlim-relief-carbine", "mat-lens"],
+  );
+  const comPureFirearm = runAlternatingH2H(
+    ["eq-com-t2a", "eq-com-t1", "hanlim-relief-carbine", "wpn_sniper"],
+    ["eq-com-t2b", "eq-com-t1", "hanlim-relief-carbine", "wpn_sniper"],
+  );
+  const comMixedRanged = runAlternatingH2H(
+    ["eq-com-t2a", "eq-inf-t1", "eq-arc-emitter", "mat-lens"],
+    ["eq-com-t2b", "eq-inf-t1", "eq-arc-emitter", "mat-lens"],
+  );
+  const comAll = [
+    com3Slot,
+    com4Melee,
+    com4Ranged,
+    comPureFirearm,
+    comMixedRanged,
+  ];
+  assert.ok(
+    !comAll.every((r) => r.aWinRate >= 0.7),
+    "eq-com-t2a가 모든 다중 슬롯 맥락을 70% 이상으로 독점해서는 안 됩니다.",
+  );
+  assert.ok(
+    !comAll.every((r) => r.bWinRate >= 0.7),
+    "eq-com-t2b가 모든 다중 슬롯 맥락을 70% 이상으로 독점해서는 안 됩니다.",
+  );
+  assert.ok(
+    comPureFirearm.aWinRate >= 0.5 &&
+      comPureFirearm.aWinRate >= comPureFirearm.bWinRate,
+    `순수 FIREARM 조합에서 eq-com-t2a가 우세해야 합니다 (t2a=${(comPureFirearm.aWinRate * 100).toFixed(1)}%, t2b=${(comPureFirearm.bWinRate * 100).toFixed(1)}%)`,
+  );
+  assert.ok(
+    comMixedRanged.bWinRate >= 0.5 &&
+      comMixedRanged.bWinRate >= comMixedRanged.aWinRate,
+    `혼합 원거리 치명타 조합에서 eq-com-t2b가 우세해야 합니다 (t2a=${(comMixedRanged.aWinRate * 100).toFixed(1)}%, t2b=${(comMixedRanged.bWinRate * 100).toFixed(1)}%)`,
+  );
+
+  // 2. CULTURAL: eq-cul-t2a (인접 상태이상 기폭) vs eq-cul-t2b (ALL_MELEE 근접 조합)
+  const cul3Slot = runAlternatingH2H(
+    ["eq-cul-t2a", "wpn_primary", "mat-tape"],
+    ["eq-cul-t2b", "wpn_primary", "mat-tape"],
+  );
+  const cul4Melee = runAlternatingH2H(
+    ["eq-cul-t2a", "eq-cul-t1", "wpn_primary", "wpn_dagger"],
+    ["eq-cul-t2b", "eq-cul-t1", "wpn_primary", "wpn_dagger"],
+  );
+  const cul4Ranged = runAlternatingH2H(
+    ["eq-cul-t2a", "eq-com-t1", "hanlim-relief-carbine", "mat-lens"],
+    ["eq-cul-t2b", "eq-com-t1", "hanlim-relief-carbine", "mat-lens"],
+  );
+  const culDedicatedMelee = runAlternatingH2H(
+    ["eq-cul-t2a", "eq-log-t1", "eq-pub-t1", "wpn_dagger"],
+    ["eq-cul-t2b", "eq-log-t1", "eq-pub-t1", "wpn_dagger"],
+  );
+  const culAdjDetonate = runAlternatingH2H(
+    ["eq-pub-t1", "eq-cul-t2a", "eq-chem-canister", "mat-lighter"],
+    ["eq-pub-t1", "eq-cul-t2b", "eq-chem-canister", "mat-lighter"],
+  );
+  const culAll = [
+    cul3Slot,
+    cul4Melee,
+    cul4Ranged,
+    culDedicatedMelee,
+    culAdjDetonate,
+  ];
+  assert.ok(
+    !culAll.every((r) => r.aWinRate >= 0.7),
+    "eq-cul-t2a가 모든 다중 슬롯 맥락을 70% 이상으로 독점해서는 안 됩니다.",
+  );
+  assert.ok(
+    !culAll.every((r) => r.bWinRate >= 0.7),
+    "eq-cul-t2b가 모든 다중 슬롯 맥락을 70% 이상으로 독점해서는 안 됩니다.",
+  );
+  assert.ok(
+    cul4Melee.bWinRate >= 0.5 && cul4Melee.bWinRate >= cul4Melee.aWinRate,
+    `4근접 ALL_MELEE 조합에서 eq-cul-t2b가 우세해야 합니다 (t2a=${(cul4Melee.aWinRate * 100).toFixed(1)}%, t2b=${(cul4Melee.bWinRate * 100).toFixed(1)}%)`,
+  );
+  assert.ok(
+    culDedicatedMelee.bWinRate >= 0.5 &&
+      culDedicatedMelee.bWinRate >= culDedicatedMelee.aWinRate,
+    `전용 4근접 조합에서 eq-cul-t2b가 우세해야 합니다 (t2a=${(culDedicatedMelee.aWinRate * 100).toFixed(1)}%, t2b=${(culDedicatedMelee.bWinRate * 100).toFixed(1)}%)`,
+  );
+  assert.ok(
+    culAdjDetonate.aWinRate >= 0.5 &&
+      culAdjDetonate.aWinRate >= culAdjDetonate.bWinRate,
+    `인접 상태이상 기폭 조합에서 eq-cul-t2a가 우세해야 합니다 (t2a=${(culAdjDetonate.aWinRate * 100).toFixed(1)}%, t2b=${(culAdjDetonate.bWinRate * 100).toFixed(1)}%)`,
+  );
+
+  // 3. INFRA: eq-inf-t2a (인접 발동 연쇄) vs eq-inf-t2b (드론 소환 중심)
+  const inf3Slot = runAlternatingH2H(
+    ["wpn_primary", "eq-inf-t2a", "mat-tape"],
+    ["wpn_primary", "eq-inf-t2b", "mat-tape"],
+  );
+  const inf4Melee = runAlternatingH2H(
+    ["eq-cul-t1", "eq-inf-t2a", "wpn_primary", "wpn_dagger"],
+    ["eq-cul-t1", "eq-inf-t2b", "wpn_primary", "wpn_dagger"],
+  );
+  const inf4Ranged = runAlternatingH2H(
+    ["eq-com-t1", "eq-inf-t2a", "hanlim-relief-carbine", "mat-lens"],
+    ["eq-com-t1", "eq-inf-t2b", "hanlim-relief-carbine", "mat-lens"],
+  );
+  const infSummonFocused = runAlternatingH2H(
+    ["eq-summon-turret", "eq-inf-t2a", "eq-summon-drone", "mat-battery"],
+    ["eq-summon-turret", "eq-inf-t2b", "eq-summon-drone", "mat-battery"],
+  );
+  const infAdjChain = runAlternatingH2H(
+    ["wpn_dagger", "eq-inf-t2a", "eq-log-t1", "mat-relay"],
+    ["wpn_dagger", "eq-inf-t2b", "eq-log-t1", "mat-relay"],
+  );
+  const infAll = [
+    inf3Slot,
+    inf4Melee,
+    inf4Ranged,
+    infSummonFocused,
+    infAdjChain,
+  ];
+  assert.ok(
+    !infAll.every((r) => r.aWinRate >= 0.7),
+    "eq-inf-t2a가 모든 다중 슬롯 맥락을 70% 이상으로 독점해서는 안 됩니다.",
+  );
+  assert.ok(
+    !infAll.every((r) => r.bWinRate >= 0.7),
+    "eq-inf-t2b가 모든 다중 슬롯 맥락을 70% 이상으로 독점해서는 안 됩니다.",
+  );
+  assert.ok(
+    infSummonFocused.bWinRate >= 0.5 &&
+      infSummonFocused.bWinRate >= infSummonFocused.aWinRate,
+    `드론 소환 중심 조합에서 eq-inf-t2b가 우세해야 합니다 (t2a=${(infSummonFocused.aWinRate * 100).toFixed(1)}%, t2b=${(infSummonFocused.bWinRate * 100).toFixed(1)}%)`,
+  );
+  assert.ok(
+    infAdjChain.aWinRate >= infAdjChain.bWinRate,
+    `인접 발동 연쇄 조합에서 eq-inf-t2a가 대등 이상이어야 합니다 (t2a=${(infAdjChain.aWinRate * 100).toFixed(1)}%, t2b=${(infAdjChain.bWinRate * 100).toFixed(1)}%)`,
+  );
 });

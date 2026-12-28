@@ -1,42 +1,25 @@
-import {
-  type BattleEvent,
-  getCatalogItemById,
-  getCatalogItemByName,
-  STATUS_LABELS,
-} from "@webgame/types";
 import { useAtom, useAtomValue } from "jotai";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RiArrowDownSLine } from "react-icons/ri";
 
-import { selectedCombatantIdAtom } from "@/atoms/battleLayoutAtom";
 import {
-  combatRecentCombatantIdsAtom,
   combatRecentLogEntriesAtom,
-  combatUnitOrderAtom,
   combatUnitsByIdAtom,
 } from "@/atoms/combatProjectionAtom";
-import {
-  battlePlaybackSpeedAtom,
-  currentTimeAtom,
-  displayEventsAtom,
-} from "@/atoms/globalAtom";
+import { battlePlaybackSpeedAtom, currentTimeAtom } from "@/atoms/globalAtom";
 import {
   formatCombatLogEntry,
   getNextPlaybackSpeed,
   getPlaybackSpeedAriaLabel,
   getPlaybackSpeedMeta,
 } from "@/utils/combatHudUtils";
-import { resolveAutoFocusedUnitId } from "@/utils/combatProjection";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
-import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
-import { COMBAT_LABELS, STAT_LABELS } from "@/utils/uiCopy";
+import { COMBAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./CombatLog.css";
 
 const OVERLOAD_START_TICK = 40;
-
-type OpenOverlayPanel = "loadout" | "log" | null;
 
 interface CombatLogProps {
   characterId?: string;
@@ -45,76 +28,16 @@ interface CombatLogProps {
 const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
   const reduceMotion = useReducedMotion();
   const widgetRef = useRef<HTMLDivElement | null>(null);
-  const unitOrder = useAtomValue(combatUnitOrderAtom);
   const unitsById = useAtomValue(combatUnitsByIdAtom);
   const logEntries = useAtomValue(combatRecentLogEntriesAtom);
-  const recentCombatantIds = useAtomValue(combatRecentCombatantIdsAtom);
-  const displayEvents = useAtomValue(displayEventsAtom);
   const currentTime = useAtomValue(currentTimeAtom);
   const [playbackSpeed, setPlaybackSpeed] = useAtom(battlePlaybackSpeedAtom);
-  const selectedCombatantId = useAtomValue(selectedCombatantIdAtom);
-  const [openPanel, setOpenPanel] = useState<OpenOverlayPanel>(null);
-  const { onInspectSlot } = useSlotInteraction();
+  const [isLogOpen, setIsLogOpen] = useState(false);
   const { data: characterData } = useGetCharacter();
   const characterId = characterIdProp ?? characterData?.raw.id;
   const selfPlayer = characterId
     ? unitsById.get(characterId)?.combatant
     : undefined;
-
-  const autoFocusedUnitId = useMemo(
-    () =>
-      resolveAutoFocusedUnitId(
-        { unitOrder, unitsById, recentCombatantIds },
-        characterId,
-        { fallbackToDead: true },
-      ),
-    [unitOrder, unitsById, recentCombatantIds, characterId],
-  );
-
-  const activeUnit = useMemo(() => {
-    const pinnedUnit =
-      selectedCombatantId && selectedCombatantId !== characterId
-        ? unitsById.get(selectedCombatantId)
-        : undefined;
-    const targetUnit =
-      pinnedUnit && !pinnedUnit.isDead
-        ? pinnedUnit
-        : autoFocusedUnitId
-          ? unitsById.get(autoFocusedUnitId)
-          : undefined;
-
-    if (!targetUnit) return null;
-
-    const activeAttackSlot = displayEvents.find(
-      (e): e is BattleEvent & { type: "ATTACK" } =>
-        e.type === "ATTACK" && e.actorId === targetUnit.id,
-    )?.weaponIndex;
-
-    const isAlly = Boolean(
-      selfPlayer && targetUnit.teamId === selfPlayer.teamId,
-    );
-
-    return {
-      id: targetUnit.id,
-      name: targetUnit.name,
-      hp: targetUnit.hp,
-      maxHp: targetUnit.maxHp,
-      shield: targetUnit.shield,
-      activeStatuses: targetUnit.activeStatuses,
-      isDead: targetUnit.isDead,
-      isAlly,
-      equippedWeapons: targetUnit.equippedWeapons,
-      activeAttackSlot,
-      castingSlots: targetUnit.castingSlots,
-    };
-  }, [
-    selectedCombatantId,
-    characterId,
-    unitsById,
-    autoFocusedUnitId,
-    displayEvents,
-    selfPlayer,
-  ]);
 
   const formattedEntries = useMemo(
     () =>
@@ -132,12 +55,9 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
   );
 
   const latestEntry = formattedEntries[0] ?? null;
-  const weaponCount = activeUnit?.equippedWeapons.length ?? 0;
-  const effectiveOpenPanel: OpenOverlayPanel =
-    openPanel === "loadout" && weaponCount === 0 ? null : openPanel;
 
   useEffect(() => {
-    if (!effectiveOpenPanel) return;
+    if (!isLogOpen) return;
 
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target;
@@ -146,13 +66,13 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
         target instanceof Node &&
         !widgetRef.current.contains(target)
       ) {
-        setOpenPanel(null);
+        setIsLogOpen(false);
       }
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setOpenPanel(null);
+        setIsLogOpen(false);
       }
     };
 
@@ -162,7 +82,7 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [effectiveOpenPanel]);
+  }, [isLogOpen]);
 
   const isOverload = currentTime >= OVERLOAD_START_TICK;
   const speedMeta = getPlaybackSpeedMeta(playbackSpeed);
@@ -172,12 +92,8 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
     setPlaybackSpeed(getNextPlaybackSpeed(playbackSpeed));
   };
 
-  const handleToggleLoadout = () => {
-    setOpenPanel((prev) => (prev === "loadout" ? null : "loadout"));
-  };
-
   const handleToggleLog = () => {
-    setOpenPanel((prev) => (prev === "log" ? null : "log"));
+    setIsLogOpen((prev) => !prev);
   };
 
   const overlayTransition = {
@@ -188,40 +104,7 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
   return (
     <div ref={widgetRef} className={styles.combatWidget}>
       <div className={styles.topRow}>
-        <div className={styles.enemyColumn}>
-          {activeUnit ? (
-            <>
-              <div className={styles.enemyNameRow}>
-                <span className={styles.enemyName}>{activeUnit.name}</span>
-                {activeUnit.activeStatuses.length > 0 && (
-                  <div className={styles.statusList}>
-                    {activeUnit.activeStatuses.map(([statusId, count]) => (
-                      <span key={statusId} className={styles.enemyStatusChip}>
-                        {STATUS_LABELS[statusId]} {count}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className={styles.enemyVitalsRow}>
-                {activeUnit.shield > 0 && (
-                  <span className={styles.enemyShieldText}>
-                    {STAT_LABELS.shield} +{activeUnit.shield}
-                  </span>
-                )}
-                <span
-                  className={styles.enemyHpText({
-                    tone: activeUnit.isAlly ? "ally" : "enemy",
-                  })}
-                >
-                  {STAT_LABELS.hp} {activeUnit.hp}/{activeUnit.maxHp}
-                </span>
-              </div>
-            </>
-          ) : (
-            <span className={styles.enemyFallback}>교전 대기</span>
-          )}
-        </div>
+        <span className={styles.panelTitle}>전투 로그</span>
 
         <div className={styles.controlsGroup}>
           <button
@@ -237,31 +120,14 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
               ? `${COMBAT_LABELS.overload} · T${String(currentTime).padStart(2, "0")}`
               : `T${String(currentTime).padStart(2, "0")}`}
           </span>
-          {activeUnit && weaponCount > 0 && (
-            <button
-              type="button"
-              className={styles.loadoutToggleButton({
-                open: effectiveOpenPanel === "loadout",
-              })}
-              aria-expanded={effectiveOpenPanel === "loadout"}
-              aria-label={`${activeUnit.name} 무장 ${weaponCount}개 ${effectiveOpenPanel === "loadout" ? "닫기" : "열기"}`}
-              onClick={handleToggleLoadout}
-            >
-              무장 {weaponCount}
-            </button>
-          )}
         </div>
       </div>
 
       <button
         type="button"
         className={styles.tickerButton}
-        aria-expanded={effectiveOpenPanel === "log"}
-        aria-label={
-          effectiveOpenPanel === "log"
-            ? "최근 전투 로그 접기"
-            : "최근 전투 로그 펼치기"
-        }
+        aria-expanded={isLogOpen}
+        aria-label={isLogOpen ? "최근 전투 로그 접기" : "최근 전투 로그 펼치기"}
         onClick={handleToggleLog}
       >
         <div className={styles.tickerSummary}>
@@ -294,78 +160,12 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
         <RiArrowDownSLine
           size={16}
           aria-hidden="true"
-          className={styles.tickerChevron({
-            open: effectiveOpenPanel === "log",
-          })}
+          className={styles.tickerChevron({ open: isLogOpen })}
         />
       </button>
 
       <AnimatePresence initial={false}>
-        {effectiveOpenPanel === "loadout" && activeUnit && (
-          <motion.div
-            key="loadout-popover"
-            role="region"
-            aria-label={`${activeUnit.name} 장착 무장`}
-            className={styles.overlaySheet}
-            initial={{ opacity: 0, y: reduceMotion ? 0 : -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: reduceMotion ? 0 : -4 }}
-            transition={overlayTransition}
-          >
-            <div className={styles.overlayHeader}>
-              <span className={styles.overlayTitle}>
-                {activeUnit.name} 무장 ({weaponCount})
-              </span>
-              <button
-                type="button"
-                className={styles.overlayCloseButton}
-                onClick={() => setOpenPanel(null)}
-              >
-                닫기
-              </button>
-            </div>
-            <div className={styles.enemyLoadoutGrid}>
-              {activeUnit.equippedWeapons.map(({ slotIndex, weapon }) => {
-                const state =
-                  activeUnit.activeAttackSlot === slotIndex
-                    ? "attacking"
-                    : activeUnit.castingSlots.has(slotIndex)
-                      ? "casting"
-                      : "idle";
-                const catalogItem =
-                  getCatalogItemById(weapon.id) ??
-                  getCatalogItemByName(weapon.name);
-                return (
-                  <button
-                    key={`${activeUnit.id}-slot-${slotIndex}`}
-                    type="button"
-                    className={styles.enemyWeaponChip({ state })}
-                    onClick={() =>
-                      onInspectSlot?.({
-                        source: "combatant",
-                        index: slotIndex,
-                        ownerName: activeUnit.name,
-                        weaponData: weapon,
-                        item: {
-                          id: `${activeUnit.id}-slot-${slotIndex}`,
-                          masterId: catalogItem?.id ?? weapon.id,
-                          name: weapon.name,
-                          iconKey: catalogItem?.iconKey,
-                          weight: weapon.weight ?? catalogItem?.weight ?? 0,
-                          value: catalogItem?.value ?? 0,
-                        },
-                      })
-                    }
-                  >
-                    <span>{weapon.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </motion.div>
-        )}
-
-        {effectiveOpenPanel === "log" && (
+        {isLogOpen && (
           <motion.div
             key="log-sheet"
             role="region"
@@ -383,7 +183,7 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
               <button
                 type="button"
                 className={styles.overlayCloseButton}
-                onClick={() => setOpenPanel(null)}
+                onClick={() => setIsLogOpen(false)}
               >
                 닫기
               </button>

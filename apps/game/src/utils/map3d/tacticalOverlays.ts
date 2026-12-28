@@ -718,19 +718,21 @@ export function createCraftFacilityMarkers3D(): CraftFacilityMarkers3D {
 }
 
 export interface FogOfWarOverlay3D {
-  mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  mesh: Mesh<RingGeometry, MeshBasicMaterial>;
   setPosition: (x: number, z: number) => void;
   setVisible: (visible: boolean) => void;
   dispose: () => void;
 }
 
 export function createFogOfWarOverlay3D(): FogOfWarOverlay3D {
-  const texSize = 1024;
+  const texSize = 256;
   const half = texSize / 2;
   const worldRadius = 2000;
   // 스캔 반경(BUILDING_SCAN_RADIUS=140) 내부의 건물이 50% 암막에 묻히지 않도록 안개 경계를 정렬
   const gradEndWorldRadius = Math.round(BUILDING_SCAN_RADIUS * 1.75); // 245
   const gradEndTexRadius = gradEndWorldRadius * (half / worldRadius);
+  // 완전 투명 중앙 시야 영역(0.34 * 245 ≈ 83) 내부를 비워 중앙 알파 블렌드 오버드로우를 제거
+  const innerRadius = Math.floor(gradEndWorldRadius * 0.32);
 
   const canvas = document.createElement("canvas");
   canvas.width = texSize;
@@ -758,7 +760,7 @@ export function createFogOfWarOverlay3D(): FogOfWarOverlay3D {
   texture.minFilter = LinearFilter;
   texture.magFilter = LinearFilter;
 
-  const geo = new PlaneGeometry(worldRadius * 2, worldRadius * 2);
+  const geo = new RingGeometry(innerRadius, worldRadius, 64);
   geo.rotateX(-Math.PI / 2);
 
   const mat = new MeshBasicMaterial({
