@@ -77,6 +77,18 @@ export const slot = recipe({
           },
         },
       ],
+      pinned: [
+        cornerBrackets({ tone: "default" }),
+        {
+          border: `1px solid ${vars.border.positive}`,
+          ...occupiedSlotSurface,
+          selectors: {
+            "&:hover": {
+              borderColor: vars.text.primary,
+            },
+          },
+        },
+      ],
     },
   },
   defaultVariants: {
@@ -84,27 +96,11 @@ export const slot = recipe({
   },
 });
 
-export const itemNameLabel = style({
-  position: "absolute",
-  bottom: "1px",
-  zIndex: 1,
-  fontSize: vars.fontSize.micro,
-  fontWeight: 500,
-  lineHeight: 1.1,
-  color: vars.text.secondary,
-  maxWidth: "92%",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  textShadow: "0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.95)",
-  pointerEvents: "none",
-});
-
 export const quantityBadge = style({
   position: "absolute",
   top: "2px",
   right: "3px",
-  zIndex: 1,
+  zIndex: 2,
   fontFamily: vars.font.mono,
   fontSize: vars.fontSize.micro,
   lineHeight: 1,
@@ -112,6 +108,55 @@ export const quantityBadge = style({
   fontVariantNumeric: "tabular-nums",
   textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",
   pointerEvents: "none",
+});
+
+export const craftTagBadge = style({
+  position: "absolute",
+  top: "2px",
+  left: "2px",
+  zIndex: 2,
+  maxWidth: "calc(100% - 16px)",
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 500,
+  lineHeight: 1.1,
+  letterSpacing: "-0.04em",
+  padding: "0 2px",
+  borderRadius: "2px",
+  border: `1px solid ${vars.border.subtle}`,
+  backgroundColor: "rgba(9, 9, 11, 0.88)",
+  color: vars.text.secondary,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  pointerEvents: "none",
+});
+
+export const pinnedIngredientDot = recipe({
+  base: {
+    position: "absolute",
+    right: "3px",
+    zIndex: 2,
+    width: "6px",
+    height: "6px",
+    borderRadius: "2px",
+    backgroundColor: vars.color.positive,
+    border: `1px solid ${vars.surface.base}`,
+    pointerEvents: "none",
+  },
+  variants: {
+    belowQuantity: {
+      true: {
+        top: "14px",
+      },
+      false: {
+        top: "3px",
+      },
+    },
+  },
+  defaultVariants: {
+    belowQuantity: false,
+  },
 });
 
 export const dragging = style({ opacity: 0.25, cursor: "grabbing" });

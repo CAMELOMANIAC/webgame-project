@@ -4,8 +4,9 @@ import { describe, test } from "node:test";
 import {
   formatFaultPath,
   formatFaultTimestamp,
-  isWebglError,
+  isWebGLError,
   resolveSystemFaultInfo,
+  WebGLInitError,
 } from "./systemFault.ts";
 
 describe("resolveSystemFaultInfo", () => {
@@ -34,13 +35,15 @@ describe("resolveSystemFaultInfo", () => {
     assert.equal(info.title, "예기치 않은 시스템 오류가 발생했습니다");
   });
 
-  test("WebGL·캔버스 컨텍스트·GPU 오류는 ERR-WEBGL로 분류한다", () => {
-    const runtimeWebglInfo = resolveSystemFaultInfo(
+  test("WebGLInitError 또는 WebGL·캔버스 컨텍스트·GPU 오류는 ERR-WEBGL과 3D 그래픽 안내 문구로 분류한다", () => {
+    const webglInfo = resolveSystemFaultInfo(
       "runtime-error",
-      new Error("WebGL context unavailable"),
+      new WebGLInitError("WebGL context unavailable"),
     );
-    assert.equal(runtimeWebglInfo.code, "ERR-WEBGL");
-    assert.equal(runtimeWebglInfo.title, "전투 그래픽 초기화에 실패했습니다");
+    assert.equal(webglInfo.code, "ERR-WEBGL");
+    assert.equal(webglInfo.title, "3D 그래픽 초기화에 실패했습니다");
+    assert.equal(/pixi|전투 그래픽/i.test(webglInfo.title), false);
+    assert.equal(/pixi|전투 캔버스/i.test(webglInfo.description), false);
 
     const routeWebglInfo = resolveSystemFaultInfo(
       "route-error",
@@ -60,11 +63,12 @@ describe("resolveSystemFaultInfo", () => {
     );
     assert.equal(canvasContextInfo.code, "ERR-WEBGL");
 
-    assert.equal(isWebglError("Failed to create WebGL context"), true);
-    assert.equal(isWebglError("GPU device lost"), true);
-    assert.equal(isWebglError("canvas context unavailable"), true);
-    assert.equal(isWebglError(new Error("Network timeout")), false);
-    assert.equal(isWebglError("Unexpected failure"), false);
+    assert.equal(isWebGLError("Failed to create WebGL context"), true);
+    assert.equal(isWebGLError("GPU device lost"), true);
+    assert.equal(isWebGLError("GPU canvas context unavailable"), true);
+    assert.equal(isWebGLError("canvas context unavailable"), true);
+    assert.equal(isWebGLError(new Error("Network timeout")), false);
+    assert.equal(isWebGLError("Unexpected failure"), false);
   });
 });
 

@@ -2,9 +2,15 @@ import "./main.css";
 import "./styles/global.css";
 
 import { createHashHistory, createRouter } from "@tanstack/react-router";
+import { getDefaultStore } from "jotai";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import {
+  faultRecoveryModeAtom,
+  isCombatAtom,
+  isNavigatingAtom,
+} from "@/atoms/raidAtom";
 import { SystemFaultScreen } from "@/components/common/SystemFaultScreen";
 
 import App from "./app";
@@ -26,6 +32,10 @@ const router = createRouter({
       kind="route-error"
       error={error}
       onReturnBase={() => {
+        const store = getDefaultStore();
+        store.set(faultRecoveryModeAtom, true);
+        store.set(isCombatAtom, false);
+        store.set(isNavigatingAtom, false);
         reset();
         void router.navigate({ to: "/base", replace: true });
       }}

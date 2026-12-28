@@ -34,6 +34,7 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
+import { WebGLCanvasErrorBoundary } from "@/components/common/WebGLCanvasErrorBoundary";
 import { FieldBackground } from "@/components/field/FieldBackground";
 import { FieldCombatController } from "@/components/field/FieldCombatController";
 import { FieldHeader } from "@/components/field/FieldHeader";
@@ -380,10 +381,10 @@ function RouteComponent() {
       }
 
       actions.push({
-        label: `적재 한도 초과 (+${formatWeight(deficitWeight)}kg)`,
-        tone: "default",
+        label: `적재 불가 · +${formatWeight(deficitWeight)}kg 초과`,
+        tone: "danger",
         disabled: true,
-        onClick: () => undefined,
+        onClick: () => {},
       });
 
       if (!showBackpack) {
@@ -397,9 +398,19 @@ function RouteComponent() {
             void navigate({ to: "/field", search: { tab: "backpack" } });
           },
         });
+      } else {
+        actions.push({
+          label: "닫기",
+          tone: "primary",
+          disabled: isModalActionPending,
+          onClick: () => {
+            setModalActionError(null);
+            setInspectedTarget(null);
+          },
+        });
       }
 
-      return { ...baseItem, actions };
+      return { ...baseItem, overweight: true, actions };
     }
 
     if (!isCombat && !isNavigating && characterData) {
@@ -642,11 +653,13 @@ function RouteComponent() {
         navigation={navigateRaid}
         triggerCombat={triggerCombat}
       />
-      <FieldBackground
-        isCombat={isCombat}
-        navigateRaid={navigateRaid}
-        triggerCombat={triggerCombat}
-      />
+      <WebGLCanvasErrorBoundary variant="map">
+        <FieldBackground
+          isCombat={isCombat}
+          navigateRaid={navigateRaid}
+          triggerCombat={triggerCombat}
+        />
+      </WebGLCanvasErrorBoundary>
       <AnimatePresence initial={false}>
         {showBackpack && (
           <motion.div

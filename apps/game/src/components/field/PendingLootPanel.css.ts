@@ -29,8 +29,8 @@ export const container = recipe({
       ],
       docked: {
         flexShrink: 0,
-        padding: "10px 14px",
-        gap: "8px",
+        padding: "8px 12px",
+        gap: "6px",
         backgroundColor: vars.surface.low,
         borderTop: `1px solid ${vars.border.subtle}`,
         borderBottom: `1px solid ${vars.border.strong}`,
@@ -47,7 +47,8 @@ export const header = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "8px",
-  flexWrap: "wrap",
+  flexWrap: "nowrap",
+  minWidth: 0,
 });
 
 export const titleGroup = style({
@@ -55,6 +56,26 @@ export const titleGroup = style({
   alignItems: "center",
   gap: "6px",
   minWidth: 0,
+});
+
+export const headerToggleBtn = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  minHeight: vars.minTargetSize,
+  minWidth: 0,
+  padding: "2px 4px 2px 0",
+  border: 0,
+  borderRadius: vars.radius.badge,
+  background: "transparent",
+  color: vars.text.primary,
+  cursor: "pointer",
+  selectors: {
+    "&:focus-visible": {
+      outline: `1px solid ${vars.text.primary}`,
+      outlineOffset: "2px",
+    },
+  },
 });
 
 export const titleMarker = style({
@@ -66,10 +87,19 @@ export const titleMarker = style({
 
 export const title = style({
   margin: 0,
-  fontSize: "14px",
+  fontSize: vars.fontSize.subhead,
   fontWeight: 700,
   color: vars.text.primary,
   letterSpacing: "-0.02em",
+  whiteSpace: "nowrap",
+});
+
+export const toggleMeta = style({
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 600,
+  color: vars.text.secondary,
+  fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
 });
 
@@ -78,6 +108,7 @@ export const headerMeta = style({
   alignItems: "center",
   gap: "8px",
   marginLeft: "auto",
+  flexShrink: 0,
 });
 
 export const weightSummary = style({
@@ -109,7 +140,7 @@ export const weightValue = recipe({
 });
 
 export const backpackShortcutBtn = style({
-  height: "24px",
+  height: vars.minTargetSize,
   padding: "0 8px",
   borderRadius: vars.radius.badge,
   border: `1px solid ${vars.border.strong}`,
@@ -129,35 +160,64 @@ export const backpackShortcutBtn = style({
   },
 });
 
-export const slotStrip = style({
-  display: "flex",
-  alignItems: "flex-start",
-  flexWrap: "nowrap",
-  gap: "8px",
-  overflowX: "auto",
-  overflowY: "hidden",
-  padding: "2px 0",
-  scrollbarWidth: "thin",
+export const slotStrip = recipe({
+  base: {
+    display: "flex",
+    alignItems: "flex-start",
+    flexWrap: "nowrap",
+    overflowX: "auto",
+    overflowY: "hidden",
+    padding: "2px 0",
+    scrollbarWidth: "thin",
+  },
+  variants: {
+    variant: {
+      card: {
+        gap: "8px",
+      },
+      docked: {
+        gap: "6px",
+      },
+    },
+  },
+  defaultVariants: {
+    variant: "card",
+  },
 });
 
-export const slotButton = style({
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  gap: "4px",
-  padding: 0,
-  border: 0,
-  background: "transparent",
-  flexShrink: 0,
-  width: "60px",
-  cursor: "pointer",
-  userSelect: "none",
-  selectors: {
-    "&:focus-visible": {
-      outline: `1px solid ${vars.text.primary}`,
-      outlineOffset: "2px",
-      borderRadius: vars.radius.control,
+export const slotButton = recipe({
+  base: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "4px",
+    padding: 0,
+    border: 0,
+    background: "transparent",
+    flexShrink: 0,
+    cursor: "pointer",
+    userSelect: "none",
+    selectors: {
+      "&:focus-visible": {
+        outline: `1px solid ${vars.text.primary}`,
+        outlineOffset: "2px",
+        borderRadius: vars.radius.control,
+      },
     },
+  },
+  variants: {
+    variant: {
+      card: {
+        width: "60px",
+      },
+      docked: {
+        width: "48px",
+        gap: 0,
+      },
+    },
+  },
+  defaultVariants: {
+    variant: "card",
   },
 });
 
@@ -167,20 +227,28 @@ export const slotBox = recipe({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    width: "60px",
-    height: "60px",
     borderRadius: vars.radius.control,
     overflow: "hidden",
     transition: "border-color 0.15s ease, background-color 0.15s ease",
   },
   variants: {
+    variant: {
+      card: {
+        width: "60px",
+        height: "60px",
+      },
+      docked: {
+        width: "48px",
+        height: "48px",
+      },
+    },
     blocked: {
       false: {
         border: `1px solid ${vars.border.strong}`,
         backgroundColor: vars.surface.high,
         boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.04)",
         selectors: {
-          [`${slotButton}:hover &`]: {
+          "button:hover &": {
             borderColor: vars.text.primary,
           },
         },
@@ -189,55 +257,60 @@ export const slotBox = recipe({
         border: `1px solid ${vars.border.negative}`,
         backgroundColor: vars.color.negativeBg,
         selectors: {
-          [`${slotButton}:hover &`]: {
+          "button:hover &": {
             borderColor: vars.color.negative,
           },
         },
       },
     },
+    pinned: {
+      true: {},
+      false: {},
+    },
   },
+  compoundVariants: [
+    {
+      variants: { blocked: false, pinned: true },
+      style: {
+        border: `1px solid ${vars.border.positive}`,
+        backgroundColor: vars.surface.high,
+        selectors: {
+          "button:hover &": {
+            borderColor: vars.text.primary,
+          },
+        },
+      },
+    },
+  ],
   defaultVariants: {
+    variant: "card",
     blocked: false,
+    pinned: false,
   },
 });
 
-export const slotIconWrap = style({
-  position: "relative",
-  zIndex: 1,
-  width: "34px",
-  height: "34px",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  marginTop: "6px",
-});
-
-export const lootSlotWeight = recipe({
+export const slotIconWrap = recipe({
   base: {
-    position: "absolute",
-    top: "3px",
-    left: "4px",
-    zIndex: 2,
-    fontFamily: vars.font.mono,
-    fontSize: vars.fontSize.micro,
-    fontWeight: 500,
-    lineHeight: 1,
-    fontVariantNumeric: "tabular-nums",
-    textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",
-    pointerEvents: "none",
+    position: "relative",
+    zIndex: 1,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
   },
   variants: {
-    overweight: {
-      false: {
-        color: vars.text.secondary,
+    variant: {
+      card: {
+        width: "34px",
+        height: "34px",
       },
-      true: {
-        color: vars.color.negative,
+      docked: {
+        width: "28px",
+        height: "28px",
       },
     },
   },
   defaultVariants: {
-    overweight: false,
+    variant: "card",
   },
 });
 
@@ -256,19 +329,69 @@ export const lootSlotQty = style({
   pointerEvents: "none",
 });
 
-export const lootSlotDeficit = style({
+export const lootSlotBottomBadge = recipe({
+  base: {
+    position: "absolute",
+    bottom: "3px",
+    right: "4px",
+    zIndex: 2,
+    fontFamily: vars.font.mono,
+    fontSize: vars.fontSize.micro,
+    fontWeight: 600,
+    lineHeight: 1,
+    fontVariantNumeric: "tabular-nums",
+    textShadow: "0 1px 2px rgba(0, 0, 0, 0.95)",
+    pointerEvents: "none",
+  },
+  variants: {
+    overweight: {
+      false: {
+        color: vars.text.secondary,
+      },
+      true: {
+        color: vars.color.negative,
+      },
+    },
+  },
+  defaultVariants: {
+    overweight: false,
+  },
+});
+
+export const lootSlotPinnedBadge = style({
   position: "absolute",
   bottom: "3px",
-  right: "4px",
+  left: "4px",
   zIndex: 2,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "3px",
+  padding: "1px 4px",
+  borderRadius: "2px",
+  border: `1px solid ${vars.border.positive}`,
+  backgroundColor: "rgba(9, 9, 11, 0.9)",
+  color: vars.color.positive,
   fontFamily: vars.font.mono,
   fontSize: vars.fontSize.micro,
   fontWeight: 600,
   lineHeight: 1,
-  color: vars.color.negative,
-  fontVariantNumeric: "tabular-nums",
-  textShadow: "0 1px 2px rgba(0, 0, 0, 0.95)",
   pointerEvents: "none",
+});
+
+export const slotCraftTag = style({
+  maxWidth: "100%",
+  padding: "1px 4px",
+  borderRadius: "2px",
+  border: `1px solid ${vars.border.subtle}`,
+  backgroundColor: vars.surface.mid,
+  color: vars.text.secondary,
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 500,
+  lineHeight: 1.1,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
 });
 
 export const slotName = recipe({
@@ -297,40 +420,74 @@ export const slotName = recipe({
   },
 });
 
-export const actionRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  paddingTop: "8px",
-  borderTop: `1px solid ${vars.border.subtle}`,
+export const actionRow = recipe({
+  base: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "8px",
+    borderTop: `1px solid ${vars.border.subtle}`,
+  },
+  variants: {
+    variant: {
+      card: {
+        paddingTop: "8px",
+      },
+      docked: {
+        paddingTop: "6px",
+      },
+    },
+  },
+  defaultVariants: {
+    variant: "card",
+  },
 });
 
-export const claimAllBtn = style({
-  height: "36px",
-  padding: "0 14px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  border: 0,
-  borderRadius: vars.radius.control,
-  backgroundColor: vars.color.ctaBg,
-  color: vars.color.ctaFg,
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.ui,
-  fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "background-color 0.15s ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      backgroundColor: vars.color.ctaHover,
+export const claimAllBtn = recipe({
+  base: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    border: 0,
+    borderRadius: vars.radius.control,
+    backgroundColor: vars.color.ctaBg,
+    color: vars.color.ctaFg,
+    fontFamily: vars.font.mono,
+    fontSize: vars.fontSize.ui,
+    fontWeight: 600,
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    transition: "background-color 0.15s ease",
+    selectors: {
+      "&:hover:not(:disabled)": {
+        backgroundColor: vars.color.ctaHover,
+      },
+      "&:disabled": {
+        opacity: 0.4,
+        cursor: "default",
+      },
     },
-    "&:disabled": {
-      opacity: 0.4,
-      cursor: "default",
+  },
+  variants: {
+    size: {
+      card: {
+        height: "36px",
+        padding: "0 14px",
+      },
+      docked: {
+        height: "30px",
+        padding: "0 12px",
+      },
+      compact: {
+        height: "26px",
+        padding: "0 10px",
+        fontSize: vars.fontSize.micro,
+      },
     },
+  },
+  defaultVariants: {
+    size: "card",
   },
 });
 
@@ -341,80 +498,125 @@ export const abandonGroup = style({
   marginLeft: "auto",
 });
 
-export const abandonTriggerBtn = style({
-  height: "36px",
-  padding: "0 12px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.strong}`,
-  backgroundColor: vars.surface.mid,
-  color: vars.text.secondary,
-  fontSize: vars.fontSize.ui,
-  fontWeight: 600,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "border-color 0.15s ease, color 0.15s ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: vars.text.primary,
-      color: vars.text.primary,
+export const abandonTriggerBtn = recipe({
+  base: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: vars.radius.control,
+    border: `1px solid ${vars.border.strong}`,
+    backgroundColor: vars.surface.mid,
+    color: vars.text.secondary,
+    fontSize: vars.fontSize.ui,
+    fontWeight: 600,
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    transition: "border-color 0.15s ease, color 0.15s ease",
+    selectors: {
+      "&:hover:not(:disabled)": {
+        borderColor: vars.text.primary,
+        color: vars.text.primary,
+      },
+      "&:disabled": {
+        opacity: 0.4,
+        cursor: "default",
+      },
     },
-    "&:disabled": {
-      opacity: 0.4,
-      cursor: "default",
+  },
+  variants: {
+    variant: {
+      card: {
+        height: "36px",
+        padding: "0 12px",
+      },
+      docked: {
+        height: "30px",
+        padding: "0 10px",
+      },
     },
+  },
+  defaultVariants: {
+    variant: "card",
   },
 });
 
-export const abandonConfirmBtn = style({
-  height: "36px",
-  padding: "0 12px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.negative}`,
-  backgroundColor: vars.color.negativeBg,
-  color: vars.color.negative,
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.ui,
-  fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "border-color 0.15s ease, opacity 0.15s ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: vars.color.negative,
+export const abandonConfirmBtn = recipe({
+  base: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: vars.radius.control,
+    border: `1px solid ${vars.border.negative}`,
+    backgroundColor: vars.color.negativeBg,
+    color: vars.color.negative,
+    fontFamily: vars.font.mono,
+    fontSize: vars.fontSize.ui,
+    fontWeight: 600,
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    transition: "border-color 0.15s ease, opacity 0.15s ease",
+    selectors: {
+      "&:hover:not(:disabled)": {
+        borderColor: vars.color.negative,
+      },
+      "&:disabled": {
+        opacity: 0.4,
+        cursor: "default",
+      },
     },
-    "&:disabled": {
-      opacity: 0.4,
-      cursor: "default",
+  },
+  variants: {
+    variant: {
+      card: {
+        height: "36px",
+        padding: "0 12px",
+      },
+      docked: {
+        height: "30px",
+        padding: "0 10px",
+      },
     },
+  },
+  defaultVariants: {
+    variant: "card",
   },
 });
 
-export const abandonCancelBtn = style({
-  height: "36px",
-  padding: "0 10px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.subtle}`,
-  backgroundColor: vars.surface.mid,
-  color: vars.text.secondary,
-  fontSize: vars.fontSize.ui,
-  fontWeight: 600,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "border-color 0.15s ease, color 0.15s ease",
-  selectors: {
-    "&:hover": {
-      borderColor: vars.text.primary,
-      color: vars.text.primary,
+export const abandonCancelBtn = recipe({
+  base: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: vars.radius.control,
+    border: `1px solid ${vars.border.subtle}`,
+    backgroundColor: vars.surface.mid,
+    color: vars.text.secondary,
+    fontSize: vars.fontSize.ui,
+    fontWeight: 600,
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    transition: "border-color 0.15s ease, color 0.15s ease",
+    selectors: {
+      "&:hover": {
+        borderColor: vars.text.primary,
+        color: vars.text.primary,
+      },
     },
+  },
+  variants: {
+    variant: {
+      card: {
+        height: "36px",
+        padding: "0 10px",
+      },
+      docked: {
+        height: "30px",
+        padding: "0 8px",
+      },
+    },
+  },
+  defaultVariants: {
+    variant: "card",
   },
 });

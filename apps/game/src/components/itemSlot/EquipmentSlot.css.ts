@@ -26,14 +26,15 @@ export const cooldownText = style({
 
 export const castBar = style({
   position: "absolute",
-  bottom: "3px",
-  left: "5px",
-  right: "5px",
+  bottom: "2px",
+  left: "3px",
+  right: "3px",
   height: "3px",
   backgroundColor: vars.border.grid,
   borderRadius: "1px",
   overflow: "hidden",
   zIndex: 3,
+  pointerEvents: "none",
 });
 
 export const castProgress = style({
@@ -46,10 +47,10 @@ export const castBadge = style({
   top: "2px",
   right: "2px",
   zIndex: 4,
-  padding: "0 2px",
+  padding: "1px 3px",
   borderRadius: vars.radius.badge,
-  backgroundColor: "rgba(9, 9, 11, 0.9)",
-  border: `1px solid ${vars.color.positive}`,
+  backgroundColor: vars.surface.base,
+  border: `1px solid ${vars.border.positive}`,
   fontFamily: vars.font.mono,
   fontSize: vars.fontSize.micro,
   fontWeight: 700,
