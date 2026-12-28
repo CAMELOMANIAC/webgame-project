@@ -62,6 +62,8 @@ export interface GenePassiveEffect {
   };
   /** 소환수가 1기 이상 생존해 있는 동안 근접 공격 추가 피해 */
   summonAliveMeleeBonus?: number;
+  /** 소환수가 1기 이상 생존해 있는 동안 원거리 공격 추가 피해 */
+  summonAliveRangedBonus?: number;
 }
 
 export interface GeneActiveEffect {
@@ -133,16 +135,33 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     name: "폐활량 증폭",
     grade: "COMMON",
     pool: "COMMON",
-    summary: "최대 스태미나 +10",
+    summary: "[반응] 최대 스태미나 +10 · 장비 3회 사용마다 스태미나 +5",
     stats: { maxStamina: 10 },
+    passive: {
+      reactive: {
+        on: "EQUIPPED_USE",
+        every: 3,
+        staminaRestore: 5,
+      },
+    },
   },
   {
     id: "gene-c-regen",
     name: "대사 촉진",
     grade: "COMMON",
     pool: "COMMON",
-    summary: "스태미나 회복 +1",
+    summary:
+      "[반응] 스태미나 회복 +1 · 부식 2회 부여마다 스태미나 +4 · 부식 +1",
     stats: { staminaRegen: 1 },
+    passive: {
+      reactive: {
+        on: "STATUS_APPLY",
+        triggerStatuses: ["CORROSION"],
+        every: 2,
+        staminaRestore: 4,
+        applyStatus: { status: "CORROSION", stacks: 1 },
+      },
+    },
   },
   {
     id: "gene-c-fatigue",
@@ -165,56 +184,107 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     name: "근접 반사",
     grade: "COMMON",
     pool: "COMMON",
-    summary: "근접 무기 피해 +2",
-    passive: { meleeDamageBonus: 2 },
+    summary: "근접 무기 피해 +2 · 근접 장착당 근접 +1 · 소환수 생존 시 근접 +2",
+    passive: {
+      meleeDamageBonus: 2,
+      perEquippedTag: { tag: "MELEE", meleeDamageBonus: 1 },
+      summonAliveMeleeBonus: 2,
+    },
   },
   {
     id: "gene-c-ranged",
     name: "안구 초점",
     grade: "COMMON",
     pool: "COMMON",
-    summary: "원거리 무기 피해 +2",
-    passive: { rangedDamageBonus: 2 },
+    summary:
+      "원거리 무기 피해 +2 · 원거리 장착당 원거리 +1 · 소환수 생존 시 원거리 +2",
+    passive: {
+      rangedDamageBonus: 2,
+      perEquippedTag: { tag: "RANGED", rangedDamageBonus: 1 },
+      summonAliveRangedBonus: 2,
+    },
   },
   {
     id: "gene-c-crit",
     name: "급소 인지",
     grade: "COMMON",
     pool: "COMMON",
-    summary: "치명타 확률 +3%",
-    passive: { critChanceBonus: 0.03 },
+    summary:
+      "[반응] 치명타 확률 +3% · 치명타 2회마다 부식/과열 스택 기폭(스택당 2)",
+    passive: {
+      critChanceBonus: 0.03,
+      reactive: {
+        on: "ALLY_CRIT",
+        every: 2,
+        detonate: { statuses: ["CORROSION", "OVERHEAT"], damagePerStack: 2 },
+      },
+    },
   },
   {
     id: "gene-c-shield",
     name: "피하 완충",
     grade: "COMMON",
     pool: "COMMON",
-    summary: "전투 시작 시 보호막 +6",
-    passive: { startingShield: 6 },
+    summary: "[반응] 전투 시작 시 보호막 +6 · 피격 3회마다 보호막 +4",
+    passive: {
+      startingShield: 6,
+      reactive: {
+        on: "ON_HIT_TAKEN",
+        every: 3,
+        shieldGain: 4,
+      },
+    },
   },
   {
     id: "gene-c-blade",
     name: "도검 숙련",
     grade: "COMMON",
     pool: "COMMON",
-    summary: "도검 장비 효율 +5%",
-    passive: { tagBonus: { tag: "BLADE", pct: 5 } },
+    summary: "[반응] 도검 장비 효율 +5% · 도검 2회 사용마다 부식 +1",
+    passive: {
+      tagBonus: { tag: "BLADE", pct: 5 },
+      reactive: {
+        on: "EQUIPPED_USE",
+        triggerTag: "BLADE",
+        every: 2,
+        applyStatus: { status: "CORROSION", stacks: 1 },
+      },
+    },
   },
   {
     id: "gene-c-firearm",
     name: "화기 숙련",
     grade: "COMMON",
     pool: "COMMON",
-    summary: "화기 장비 효율 +5%",
-    passive: { tagBonus: { tag: "FIREARM", pct: 5 } },
+    summary: "[반응] 화기 장비 효율 +5% · 화기 2회 사용마다 과열 +1",
+    passive: {
+      tagBonus: { tag: "FIREARM", pct: 5 },
+      reactive: {
+        on: "EQUIPPED_USE",
+        triggerTag: "FIREARM",
+        every: 2,
+        applyStatus: { status: "OVERHEAT", stacks: 1 },
+      },
+    },
   },
   {
     id: "gene-c-tech",
     name: "기계 친화",
     grade: "COMMON",
     pool: "COMMON",
-    summary: "기계 장비 효율 +5%",
-    passive: { tagBonus: { tag: "TECH", pct: 5 } },
+    summary:
+      "[반응] 기계 장비 효율 +5% · 소환수 파괴 시 보호막 +5 · 기계 가속 -1t",
+    passive: {
+      tagBonus: { tag: "TECH", pct: 5 },
+      reactive: {
+        on: "SUMMON_DEATH",
+        every: 1,
+        shieldGain: 5,
+        hasteTarget: "TAG",
+        targetTag: "TECH",
+        hasteTicks: 1,
+      },
+    },
   },
 
   // ── 공통 유전자 풀: RARE (6종) ──
@@ -223,16 +293,43 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     name: "고밀도 심폐",
     grade: "RARE",
     pool: "COMMON",
-    summary: "최대 체력 +14 · 최대 피로도 +10",
+    summary:
+      "[반응] 최대 체력 +14 · 최대 피로도 +10 · 부식/과열 3회 부여마다 스택 기폭(스택당 3) · 체력 +6",
     stats: { maxHp: 14, maxFatigue: 10 },
+    passive: {
+      reactive: {
+        on: "STATUS_APPLY",
+        triggerStatuses: ["CORROSION", "OVERHEAT"],
+        every: 3,
+        detonate: { statuses: ["CORROSION", "OVERHEAT"], damagePerStack: 3 },
+        healAmount: 6,
+      },
+    },
   },
   {
     id: "gene-r-pack",
     name: "근골격 확장",
     grade: "RARE",
     pool: "COMMON",
-    summary: "최대 중량 +12kg · 최대 스태미나 +8",
+    summary:
+      "[반응] 최대 중량 +12kg · 최대 스태미나 +8 · 적재율 60% 이상 시 시작 보호막 +10 · 근접/원거리 +3 · 소환수 파괴 시 스태미나 +10 · 기계 가속 -2t",
     stats: { maxWeight: 12, maxStamina: 8 },
+    passive: {
+      weightRatioBonus: {
+        minWeightRatio: 0.6,
+        startingShield: 10,
+        meleeDamageBonus: 3,
+        rangedDamageBonus: 3,
+      },
+      reactive: {
+        on: "SUMMON_DEATH",
+        every: 1,
+        staminaRestore: 10,
+        hasteTarget: "TAG",
+        targetTag: "TECH",
+        hasteTicks: 2,
+      },
+    },
   },
   {
     id: "gene-r-barrier",
@@ -240,15 +337,18 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "RARE",
     pool: "COMMON",
     summary:
-      "[반응] 전투 시작 보호막 +14 · 방호 효율 +8% · 피격 2회마다 반격 4 · 보호막 +4",
+      "[반응] 시작 보호막 +14 · 방호 효율 +8% · 방호 장착당 시작 보호막 +6 · 보호막 파괴 시 과열 +2 · 방호 가속 -2t",
     passive: {
       startingShield: 14,
       tagBonus: { tag: "ARMOR", pct: 8 },
+      perEquippedTag: { tag: "ARMOR", startingShield: 6 },
       reactive: {
-        on: "ON_HIT_TAKEN",
-        every: 2,
-        damage: 4,
-        shieldGain: 4,
+        on: "SHIELD_BREAK",
+        every: 1,
+        applyStatus: { status: "OVERHEAT", stacks: 2 },
+        hasteTarget: "TAG",
+        targetTag: "ARMOR",
+        hasteTicks: 2,
       },
     },
   },
@@ -906,6 +1006,7 @@ export function aggregateGenePassives(
   critChanceBonus: number;
   startingShield: number;
   summonAliveMeleeBonus: number;
+  summonAliveRangedBonus: number;
   tagBonusPct: Partial<Record<WeaponTag, number>>;
 } {
   const agg = {
@@ -914,6 +1015,7 @@ export function aggregateGenePassives(
     critChanceBonus: 0,
     startingShield: 0,
     summonAliveMeleeBonus: 0,
+    summonAliveRangedBonus: 0,
     tagBonusPct: {} as Partial<Record<WeaponTag, number>>,
   };
   if (!geneIds) return agg;
@@ -933,6 +1035,9 @@ export function aggregateGenePassives(
     if (p.startingShield) agg.startingShield += p.startingShield;
     if (p.summonAliveMeleeBonus) {
       agg.summonAliveMeleeBonus += p.summonAliveMeleeBonus;
+    }
+    if (p.summonAliveRangedBonus) {
+      agg.summonAliveRangedBonus += p.summonAliveRangedBonus;
     }
     if (p.tagBonus) {
       agg.tagBonusPct[p.tagBonus.tag] =

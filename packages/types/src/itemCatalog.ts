@@ -570,9 +570,9 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
   makeEquipment({
     id: "eq-log-t1",
     name: "개조 전술 단검",
-    damage: 11,
-    staminaCost: 12,
-    cooldownTicks: 5,
+    damage: 9,
+    staminaCost: 10,
+    cooldownTicks: 4,
     castTicks: 0,
     weight: 2,
     value: 190,
@@ -712,7 +712,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     name: "고압 충격봉",
     damage: 9,
     staminaCost: 12,
-    cooldownTicks: 5,
+    cooldownTicks: 4,
     castTicks: 0,
     weight: 2,
     value: 180,
@@ -874,7 +874,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 240,
     description:
-      "체력이 80% 이하일 때 체력과 스태미나를 함께 회복하는 지속형 주입기.",
+      "체력이 80% 이하일 때 체력과 스태미나를 함께 회복하고 다른 장착 슬롯을 가속·강화하는 지속형 주입기.",
     iconKey: "HEAL",
     tags: ["MELEE", "BIO"],
     effect: {
@@ -883,6 +883,9 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hpThreshold: 0.8,
       oncePerBattle: false,
       staminaRestore: 12,
+      target: "ALL_OTHER",
+      hasteTicks: 1,
+      damageBonus: 3,
     },
   }),
   makeEquipment({
@@ -895,7 +898,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     weight: 2,
     value: 520,
     description:
-      "체력이 85% 이하일 때 회복([BIO]당 추가)·보호막·스태미나를 보충하고 모든 장착 슬롯을 가속하며, 보호막이 파괴되면 긴급 자가 가속(2틱)과 보호막(+6)을 즉시 복구합니다.",
+      "체력이 85% 이하일 때 회복([BIO]당 추가)·보호막·스태미나를 보충하고 모든 장착 슬롯을 가속·강화하며, 보호막이 파괴되면 긴급 자가 가속(1틱)과 보호막(+3)을 복구합니다.",
     iconKey: "HEAL",
     tags: ["MELEE", "BIO", "ARMOR"],
     effect: {
@@ -907,10 +910,12 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       shieldGain: 8,
       target: "ALL_OTHER",
       hasteTicks: 2,
+      damageBonus: 6,
+      critChanceBonus: 0.15,
       reactive: {
         on: "SHIELD_BREAK",
-        selfHasteTicks: 2,
-        shieldGain: 6,
+        selfHasteTicks: 1,
+        shieldGain: 3,
       },
       perTag: {
         tag: "BIO",
@@ -986,7 +991,8 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
     castTicks: 0,
     weight: 4,
     value: 225,
-    description: "2회 타격마다 보호막을 얻고 다음 슬롯을 강화합니다.",
+    description:
+      "2회 타격마다 추가 피해(+2)와 보호막을 얻고 다음 슬롯을 강화합니다.",
     iconKey: "SWORD",
     tags: ["MELEE", "BLADE", "ARMOR"],
     effect: {
@@ -995,19 +1001,20 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       damageBonus: 8,
       shieldGain: 8,
       triggerEveryNHits: 2,
+      nthHitBonus: { bonusDamage: 2 },
     },
   }),
   makeEquipment({
     id: "eq-cul-t2a",
     name: "파동 공명검",
-    damage: 18,
+    damage: 17,
     staminaCost: 17,
     cooldownTicks: 5,
     castTicks: 0,
     weight: 4,
     value: 540,
     description:
-      "2회 타격마다 1.3배 위력으로 공격하며 적의 상태이상(부식·과열·재밍)을 기폭(스택당 6 피해)하고, 보호막(+12)을 얻으며 양옆 슬롯을 가속·강화합니다.",
+      "2회 타격마다 1.25배 위력으로 공격하며 적의 상태이상(부식·과열·재밍)을 기폭(스택당 6 피해)하고, 보호막(+12)을 얻으며 양옆 슬롯을 가속·강화합니다.",
     iconKey: "SWORD",
     tags: ["MELEE", "BLADE", "TECH"],
     effect: {
@@ -1017,7 +1024,7 @@ export const CRAFTED_EQUIPMENTS: readonly CatalogWeaponMaster[] = [
       hasteTicks: 2,
       shieldGain: 12,
       triggerEveryNHits: 2,
-      nthHitBonus: { damageMultiplier: 1.3 },
+      nthHitBonus: { damageMultiplier: 1.25 },
       detonate: {
         statuses: ["CORROSION", "OVERHEAT", "JAM"],
         damagePerStack: 6,
