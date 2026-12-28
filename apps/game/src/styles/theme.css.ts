@@ -5,14 +5,9 @@ import {
 } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import {
-  rawColors,
-  rawFontSizePx,
-  rawFontSizes,
-  rawFontWeights,
-} from "./tokens";
+import { rawColors, rawFontSizes, rawFontWeights } from "./tokens";
 
-export { rawColors, rawFontSizePx, rawFontSizes, rawFontWeights };
+export { rawColors, rawFontSizes, rawFontWeights };
 
 export const appShellContainerName = createContainer();
 
@@ -76,8 +71,6 @@ export const vars = createGlobalTheme(":root", {
 });
 
 export const negativeMutedColor = rawColors.negativeMuted;
-
-export type TacticalTone = "default" | "negative" | "none";
 
 export const cornerBrackets = recipe({
   base: {

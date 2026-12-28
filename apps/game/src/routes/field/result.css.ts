@@ -29,14 +29,6 @@ export const headerBlock = style({
   gap: "6px",
 });
 
-export const eyebrow = style({
-  margin: 0,
-  color: vars.text.muted,
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  letterSpacing: "0.08em",
-});
-
 export const title = recipe({
   base: {
     margin: 0,
@@ -51,13 +43,6 @@ export const title = recipe({
       negative: { color: vars.color.negative },
     },
   },
-});
-
-export const description = style({
-  margin: 0,
-  color: vars.text.secondary,
-  fontSize: "13px",
-  lineHeight: 1.5,
 });
 
 export const summaryGrid = style({

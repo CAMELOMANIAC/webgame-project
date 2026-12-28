@@ -84,20 +84,6 @@ export const slot = recipe({
   },
 });
 
-export const slotIndex = style({
-  position: "absolute",
-  top: "2px",
-  left: "3px",
-  zIndex: 1,
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  lineHeight: 1,
-  color: vars.text.muted,
-  fontVariantNumeric: "tabular-nums",
-  textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",
-  pointerEvents: "none",
-});
-
 export const itemNameLabel = style({
   position: "absolute",
   bottom: "1px",
