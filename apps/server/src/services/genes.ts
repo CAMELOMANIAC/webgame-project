@@ -11,42 +11,50 @@ import {
   rollInitialCharacterGenes,
   validateGeneGradeCaps,
 } from "@webgame/types";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import {
   characters,
   type Database,
-  stashItems,
   type TransactionClient,
   users,
 } from "../db";
 import { requireUserAtBase } from "./characters";
-import { InventoryError, withInventoryTransaction } from "./inventory";
+import {
+  InventoryError,
+  removeFromStash,
+  withInventoryTransaction,
+} from "./inventory";
 import { lockCharacter } from "./locks";
 
-async function consumeStashMaterial(
+async function persistCharacterGeneStats(
   tx: TransactionClient,
-  userId: string,
-  weaponMasterId: string,
-  qty: number,
-  label: string,
+  character: {
+    id: string;
+    hp: number;
+    stamina: number;
+    fatigue: number;
+  },
+  geneProfile: CharacterGeneProfile,
 ) {
-  const row = await tx.query.stashItems.findFirst({
-    where: and(
-      eq(stashItems.userId, userId),
-      eq(stashItems.weaponMasterId, weaponMasterId),
-    ),
-  });
-  if (!row || row.quantity < qty) {
-    throw new InventoryError(`창고에 ${label}이(가) 부족합니다.`, 400);
-  }
-  if (row.quantity === qty) {
-    await tx.delete(stashItems).where(eq(stashItems.id, row.id));
-  } else {
-    await tx
-      .update(stashItems)
-      .set({ quantity: row.quantity - qty })
-      .where(eq(stashItems.id, row.id));
-  }
+  const stats = computeCharacterStatsFromGenes(
+    BASE_CHARACTER_STATS,
+    geneProfile.slots,
+  );
+  await tx
+    .update(characters)
+    .set({
+      geneProfile,
+      maxHp: stats.maxHp,
+      hp: Math.min(character.hp, stats.maxHp),
+      maxStamina: stats.maxStamina,
+      stamina: Math.min(character.stamina, stats.maxStamina),
+      staminaRegen: stats.staminaRegen,
+      maxFatigue: stats.maxFatigue,
+      fatigue: Math.min(character.fatigue, stats.maxFatigue),
+      maxWeight: stats.maxWeight,
+    })
+    .where(eq(characters.id, character.id));
+  return stats;
 }
 
 export async function ensureCharacterGeneProfile(
@@ -67,24 +75,7 @@ export async function ensureCharacterGeneProfile(
   }
   const definitionId = character.variant?.definitionId ?? "legacy-survivor";
   const initialProfile = rollInitialCharacterGenes(definitionId);
-  const stats = computeCharacterStatsFromGenes(
-    BASE_CHARACTER_STATS,
-    initialProfile.slots,
-  );
-  await tx
-    .update(characters)
-    .set({
-      geneProfile: initialProfile,
-      maxHp: stats.maxHp,
-      hp: Math.min(character.hp, stats.maxHp),
-      maxStamina: stats.maxStamina,
-      stamina: Math.min(character.stamina, stats.maxStamina),
-      staminaRegen: stats.staminaRegen,
-      maxFatigue: stats.maxFatigue,
-      fatigue: Math.min(character.fatigue, stats.maxFatigue),
-      maxWeight: stats.maxWeight,
-    })
-    .where(eq(characters.id, characterId));
+  await persistCharacterGeneStats(tx, character, initialProfile);
   return initialProfile;
 }
 
@@ -95,7 +86,11 @@ export async function rerollCharacterGeneSlot(
   slotIndex: number,
   ampouleItemId?: string | null,
 ) {
-  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= GENE_SLOT_COUNT) {
+  if (
+    !Number.isInteger(slotIndex) ||
+    slotIndex < 0 ||
+    slotIndex >= GENE_SLOT_COUNT
+  ) {
     throw new InventoryError("유효하지 않은 유전자 슬롯입니다.", 400);
   }
   const ampouleOwnerDefinitionId = ampouleItemId
@@ -137,15 +132,25 @@ export async function rerollCharacterGeneSlot(
       );
     }
 
-    await consumeStashMaterial(
+    const removedMaterial = await removeFromStash(
       tx,
       userId,
       GENE_REROLL_MATERIAL_ID,
       GENE_REROLL_MATERIAL_QTY,
-      "멸균 생체 젤",
     );
+    if (!removedMaterial) {
+      throw new InventoryError("창고에 멸균 생체 젤이(가) 부족합니다.", 400);
+    }
     if (ampouleItemId) {
-      await consumeStashMaterial(tx, userId, ampouleItemId, 1, "유전자 앰플");
+      const removedAmpoule = await removeFromStash(
+        tx,
+        userId,
+        ampouleItemId,
+        1,
+      );
+      if (!removedAmpoule) {
+        throw new InventoryError("창고에 유전자 앰플이(가) 부족합니다.", 400);
+      }
     }
 
     const nextCredits = user.credits - GENE_REROLL_CREDIT_COST;
@@ -224,25 +229,11 @@ export async function commitCharacterGeneReroll(
       slots: nextSlots,
       pendingReroll: null,
     };
-    const nextStats = computeCharacterStatsFromGenes(
-      BASE_CHARACTER_STATS,
-      nextSlots,
+    const nextStats = await persistCharacterGeneStats(
+      tx,
+      character,
+      nextProfile,
     );
-
-    await tx
-      .update(characters)
-      .set({
-        geneProfile: nextProfile,
-        maxHp: nextStats.maxHp,
-        hp: Math.min(character.hp, nextStats.maxHp),
-        maxStamina: nextStats.maxStamina,
-        stamina: Math.min(character.stamina, nextStats.maxStamina),
-        staminaRegen: nextStats.staminaRegen,
-        maxFatigue: nextStats.maxFatigue,
-        fatigue: Math.min(character.fatigue, nextStats.maxFatigue),
-        maxWeight: nextStats.maxWeight,
-      })
-      .where(eq(characters.id, characterId));
 
     return {
       geneProfile: nextProfile,
