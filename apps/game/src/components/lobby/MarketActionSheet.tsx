@@ -1,6 +1,7 @@
 import {
   type MarketAuctionListing,
   type MarketStashEntry,
+  STAT_LABELS,
 } from "@webgame/types";
 import { useEffect, useId, useRef, useState } from "react";
 import { RiCloseLine } from "react-icons/ri";
@@ -427,7 +428,7 @@ export default function MarketActionSheet({
         </div>
 
         <div className={styles.fieldRow}>
-          <span className={styles.fieldLabel}>수량</span>
+          <span className={styles.fieldLabel}>{STAT_LABELS.quantity}</span>
           <div className={styles.qtyStepper}>
             <button
               type="button"
