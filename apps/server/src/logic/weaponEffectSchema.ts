@@ -79,6 +79,7 @@ const BaseSummonSchema = z.object({
   strategy: z.enum(["WEAKEST", "STRONGEST", "RANDOM"]).optional(),
   shieldOnSummon: z.number().int().nonnegative().optional(),
   respawnOnlyWhenEmpty: z.boolean().optional(),
+  aggroWeight: z.number().finite().positive().optional(),
 });
 
 const BaseWeaponEffectSchema = z.object({

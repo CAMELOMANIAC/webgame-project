@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { BattleCombatant, WeaponData } from "@webgame/types";
+import {
+  type BattleCombatant,
+  type BattleEvent,
+  getCatalogItemById,
+  type WeaponData,
+} from "@webgame/types";
 import {
   MAX_ACTIVE_SUMMONS_PER_SUMMONER,
   MAX_TOTAL_COMBATANTS,
@@ -229,32 +234,49 @@ test("중복 참가자 ID와 잘못된 최대 틱을 거부한다", () => {
 test("퇴각 게이지는 실제 피해로 차며 생존한 첫 충족 시점만 보관한다", () => {
   for (const multiplier of [1, 2]) {
     const checkpoints: number[] = [];
-    const log = simulateBattle([
-      player("p", "A"),
-      player("e", "B", { weapons: [weapon({ damage: 20, cooldownTicks: 1 }), null, null, null, null, null] }),
-    ], {
-      ...options,
-      retreat: {
-        playerId: "p",
-        multiplier,
-        onReady: (_eventId, state) => checkpoints.push(state[0]!.hp),
+    const log = simulateBattle(
+      [
+        player("p", "A"),
+        player("e", "B", {
+          weapons: [
+            weapon({ damage: 20, cooldownTicks: 1 }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      {
+        ...options,
+        retreat: {
+          playerId: "p",
+          multiplier,
+          onReady: (_eventId, state) => checkpoints.push(state[0]!.hp),
+        },
       },
-    });
+    );
     assert.deepEqual(checkpoints, [100 - 40 / multiplier]);
     assert.equal(log.finalState.players[0]?.hp, 0);
   }
-  const lethal = simulateBattle([
-    player("p", "A", { hp: 10 }),
-    player("e", "B", { weapons: [weapon({ damage: 100 }), null, null, null, null, null] }),
-  ], {
-    ...options,
-    retreat: {
-      playerId: "p",
-      multiplier: 2,
-      onReady: () => assert.fail("A dead player cannot retreat"),
+  const lethal = simulateBattle(
+    [
+      player("p", "A", { hp: 10 }),
+      player("e", "B", {
+        weapons: [weapon({ damage: 100 }), null, null, null, null, null],
+      }),
+    ],
+    {
+      ...options,
+      retreat: {
+        playerId: "p",
+        multiplier: 2,
+        onReady: () => assert.fail("A dead player cannot retreat"),
+      },
     },
-  });
-    assert.equal(lethal.finalState.players[0]?.hp, 0);
+  );
+  assert.equal(lethal.finalState.players[0]?.hp, 0);
 });
 
 test("슬롯 시너지는 NEXT/EDGES/ALL_MELEE 가속·강화·스태미나 회복과 N회 주기 발동을 적용한다", () => {
@@ -616,8 +638,19 @@ test("음식 버프는 피로도가 0보다 클 때만 최대 체력·피해·�
         fatigue: 30,
         activeFoodBuff: buff,
         weapons: [
-          weapon({ damage: 10, tags: ["MELEE", "BLADE"], staminaCost: 0, cooldownTicks: 2 }),
-          weapon({ id: "r", damage: 5, tags: ["RANGED"], staminaCost: 0, cooldownTicks: 3 }),
+          weapon({
+            damage: 10,
+            tags: ["MELEE", "BLADE"],
+            staminaCost: 0,
+            cooldownTicks: 2,
+          }),
+          weapon({
+            id: "r",
+            damage: 5,
+            tags: ["RANGED"],
+            staminaCost: 0,
+            cooldownTicks: 3,
+          }),
           null,
           null,
           null,
@@ -633,8 +666,12 @@ test("음식 버프는 피로도가 0보다 클 때만 최대 체력·피해·�
   assert.equal(buffed.initialState.players[0]?.weapons[0]?.damage, 15);
   assert.equal(buffed.initialState.players[0]?.weapons[1]?.cooldownTicks, 2);
   const firstDamage = buffed.timeline[0]?.events.find(
-    (event): event is Extract<import("@webgame/types").BattleEvent, { type: "DAMAGE" }> =>
-      event.type === "DAMAGE" && event.targetId === "e",
+    (
+      event,
+    ): event is Extract<
+      import("@webgame/types").BattleEvent,
+      { type: "DAMAGE" }
+    > => event.type === "DAMAGE" && event.targetId === "e",
   );
   assert.ok(firstDamage);
   assert.equal(firstDamage.isCritical, true);
@@ -648,7 +685,12 @@ test("음식 버프는 피로도가 0보다 클 때만 최대 체력·피해·�
         fatigue: 0,
         activeFoodBuff: buff,
         weapons: [
-          weapon({ damage: 10, tags: ["MELEE", "BLADE"], staminaCost: 0, cooldownTicks: 2 }),
+          weapon({
+            damage: 10,
+            tags: ["MELEE", "BLADE"],
+            staminaCost: 0,
+            cooldownTicks: 2,
+          }),
           null,
           null,
           null,
@@ -819,6 +861,7 @@ test("정예 소환수 재사용 시 살아있으면 체력·보호막을 보충
                 maxActive: 1,
                 shieldOnSummon: 10,
                 healOnReactivate: 20,
+                aggroWeight: 1.35,
               },
             },
           }),
@@ -887,6 +930,7 @@ test("정예 소환수 재사용 시 살아있으면 체력·보호막을 보충
                 count: 2,
                 maxActive: 2,
                 respawnOnlyWhenEmpty: true,
+                aggroWeight: 2,
               },
             },
           }),
@@ -980,8 +1024,20 @@ test("무기 시전 중에도 다른 슬롯의 아이템을 정상적으로 사�
         maxStamina: 100,
         staminaRegen: 10,
         weapons: [
-          weapon({ id: "slow-cast", damage: 40, castTicks: 3, staminaCost: 10, cooldownTicks: 5 }),
-          weapon({ id: "fast-blade", damage: 10, castTicks: 0, staminaCost: 5, cooldownTicks: 1 }),
+          weapon({
+            id: "slow-cast",
+            damage: 40,
+            castTicks: 3,
+            staminaCost: 10,
+            cooldownTicks: 5,
+          }),
+          weapon({
+            id: "fast-blade",
+            damage: 10,
+            castTicks: 0,
+            staminaCost: 5,
+            cooldownTicks: 1,
+          }),
           null,
           null,
           null,
@@ -994,8 +1050,12 @@ test("무기 시전 중에도 다른 슬롯의 아이템을 정상적으로 사�
   );
 
   const events = log.timeline.flatMap((entry) => entry.events);
-  const castStart = events.find((e) => e.type === "CAST_START" && e.weaponIndex === 0);
-  const castComplete = events.find((e) => e.type === "CAST_COMPLETE" && e.weaponIndex === 0);
+  const castStart = events.find(
+    (e) => e.type === "CAST_START" && e.weaponIndex === 0,
+  );
+  const castComplete = events.find(
+    (e) => e.type === "CAST_COMPLETE" && e.weaponIndex === 0,
+  );
   assert.ok(castStart);
   assert.ok(castComplete);
 
@@ -1101,8 +1161,14 @@ test("SlotModifier ECHO는 대상 슬롯의 다음 공격에 추가 타격(isEch
     (e) => e.type === "ATTACK" && e.weaponIndex === 1,
   );
   assert.equal(slot1Attacks.length, 2);
-  assert.equal(slot1Attacks[0]?.type === "ATTACK" && slot1Attacks[0].isEcho, undefined);
-  assert.equal(slot1Attacks[1]?.type === "ATTACK" && slot1Attacks[1].isEcho, true);
+  assert.equal(
+    slot1Attacks[0]?.type === "ATTACK" && slot1Attacks[0].isEcho,
+    undefined,
+  );
+  assert.equal(
+    slot1Attacks[1]?.type === "ATTACK" && slot1Attacks[1].isEcho,
+    true,
+  );
   // 5 (slot0) + 20 (slot1) + 12 (echo 60%) = 37
   assert.equal(log.finalState.players[1]?.hp, 163);
 });
@@ -1416,7 +1482,10 @@ test("DETONATE는 대상의 부식·과열 스택을 모두 소모해 폭발 피
             staminaCost: 0,
             cooldownTicks: 10,
             effect: {
-              detonate: { statuses: ["CORROSION", "OVERHEAT"], damagePerStack: 5 },
+              detonate: {
+                statuses: ["CORROSION", "OVERHEAT"],
+                damagePerStack: 5,
+              },
             },
           }),
           null,
@@ -1561,6 +1630,7 @@ test("반응형 트리거 SUMMON_DEATH는 소환수 파괴 시 소환 슬롯 쿨
                 cooldownTicks: 5,
                 count: 1,
                 maxActive: 1,
+                aggroWeight: 2,
               },
             },
           }),
@@ -1694,6 +1764,348 @@ test("다수의 전투원이 여러 소환 무기를 장착해도 전역 소환�
   assert.equal(summonEvents.length, MAX_TOTAL_COMBATANTS - combatants.length);
 });
 
+test("풀 HP 상태의 저체력 소환수(개미떼·드론)는 본체보다 높은 기본 타깃 점수를 받지 않는다", () => {
+  const swarmItem = getCatalogItemById("eq-summon-swarm");
+  const droneItem = getCatalogItemById("eq-summon-drone");
+  assert.ok(swarmItem && droneItem);
 
+  const log = simulateBattle(
+    [
+      player("summoner", "A", {
+        hp: 100,
+        maxHp: 100,
+        stamina: 100,
+        maxStamina: 100,
+        weapons: [
+          { ...swarmItem, cooldownTicks: 20, staminaCost: 0 },
+          { ...droneItem, cooldownTicks: 20, staminaCost: 0 },
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("attacker", "B", {
+        hp: 200,
+        maxHp: 200,
+        weapons: [
+          weapon({
+            damage: 15,
+            staminaCost: 0,
+            cooldownTicks: 2,
+            castTicks: 1,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.5, maxTicks: 4 },
+  );
 
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const summonEvents = events.filter((e) => e.type === "SUMMON");
+  assert.equal(summonEvents.length, 4);
 
+  const attackerDamages = events.filter(
+    (e): e is Extract<BattleEvent, { type: "DAMAGE" }> =>
+      e.type === "DAMAGE" &&
+      (e.targetId === "summoner" || e.targetId.startsWith("summoner:summon:")),
+  );
+  assert.ok(attackerDamages.length >= 1);
+  // 동일 난수(0.5) 기준 풀 HP 군체(HP 12) 및 드론(HP 18) 대신 본체(HP 100)를 우선 타깃한다
+  assert.equal(attackerDamages[0]?.targetId, "summoner");
+});
+
+test("저체력 마무리 보너스는 절대값 20 미만이 아니라 최대 HP 25% 이하 비율 기준으로 발동한다", () => {
+  const log = simulateBattle(
+    [
+      player("attacker", "A", {
+        weapons: [
+          weapon({
+            damage: 10,
+            staminaCost: 0,
+            cooldownTicks: 10,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      // 절대 HP는 15(< 20)이지만 최대 HP 대비 100%이므로 마무리 보너스 대상이 아님
+      player("small-full", "B", { hp: 15, maxHp: 15 }),
+      // 절대 HP는 25(>= 20)이지만 최대 HP 100 대비 25% 이하이므로 마무리 보너스(+50) 대상
+      player("large-low", "B", { hp: 25, maxHp: 100 }),
+    ],
+    { random: () => 0.5, maxTicks: 1 },
+  );
+
+  const firstDamage = log.timeline
+    .flatMap((entry) => entry.events)
+    .find((e) => e.type === "DAMAGE");
+  assert.ok(firstDamage);
+  assert.equal(firstDamage.targetId, "large-low");
+});
+
+test("방어 포탑(eq-summon-turret)은 일반 소환수 및 풀 HP 본체보다 높은 어그로 우선순위를 유지한다", () => {
+  const turretItem = getCatalogItemById("eq-summon-turret");
+  const swarmItem = getCatalogItemById("eq-summon-swarm");
+  assert.ok(turretItem && swarmItem);
+
+  const log = simulateBattle(
+    [
+      player("defender", "A", {
+        hp: 100,
+        maxHp: 100,
+        stamina: 100,
+        maxStamina: 100,
+        weapons: [
+          { ...turretItem, castTicks: 0, cooldownTicks: 20, staminaCost: 0 },
+          { ...swarmItem, castTicks: 0, cooldownTicks: 20, staminaCost: 0 },
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("attacker", "B", {
+        hp: 200,
+        maxHp: 200,
+        weapons: [
+          weapon({
+            damage: 20,
+            staminaCost: 0,
+            cooldownTicks: 2,
+            castTicks: 1,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.5, maxTicks: 3 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const turretSummon = events.find(
+    (e) =>
+      e.type === "SUMMON" && e.combatant.id.includes("summon-heavy-turret"),
+  );
+  assert.ok(turretSummon && turretSummon.type === "SUMMON");
+
+  const firstAttackerHit = events.find(
+    (e): e is Extract<BattleEvent, { type: "DAMAGE" }> =>
+      e.type === "DAMAGE" &&
+      (e.targetId === "defender" || e.targetId.startsWith("defender:summon:")),
+  );
+  assert.ok(firstAttackerHit);
+  assert.equal(firstAttackerHit.targetId, turretSummon.combatant.id);
+});
+
+test("RANDOM 타깃 전략은 어그로 가중치에 비례해 대상을 선택한다", () => {
+  const turretItem = getCatalogItemById("eq-summon-turret");
+  const droneItem = getCatalogItemById("eq-summon-drone");
+  assert.ok(turretItem && droneItem);
+
+  let state = 42;
+  const rng = () => {
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+
+  let turretHits = 0;
+  let droneHits = 0;
+  for (let i = 0; i < 60; i++) {
+    const log = simulateBattle(
+      [
+        player("defender", "A", {
+          hp: 500,
+          maxHp: 500,
+          stamina: 100,
+          maxStamina: 100,
+          weapons: [
+            { ...turretItem, castTicks: 0, cooldownTicks: 50, staminaCost: 0 },
+            { ...droneItem, castTicks: 0, cooldownTicks: 50, staminaCost: 0 },
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+        player("attacker", "B", {
+          hp: 500,
+          maxHp: 500,
+          weapons: [
+            weapon({
+              damage: 1,
+              staminaCost: 0,
+              cooldownTicks: 1,
+              castTicks: 1,
+              strategy: "RANDOM",
+            }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      { random: rng, maxTicks: 10 },
+    );
+
+    for (const entry of log.timeline) {
+      for (const ev of entry.events) {
+        if (ev.type === "DAMAGE") {
+          if (ev.targetId.includes("summon-heavy-turret")) turretHits++;
+          if (ev.targetId.includes("summon-recon-drone")) droneHits++;
+        }
+      }
+    }
+  }
+
+  assert.ok(
+    turretHits > droneHits,
+    `Expected turret hits (${turretHits}) > drone hits (${droneHits}) under RANDOM strategy`,
+  );
+});
+
+test("maxHp가 0 이하인 비정상 전투원 입력에서도 0 나눗셈 없이 안전하게 타깃팅한다", () => {
+  const log = simulateBattle(
+    [
+      player("attacker", "A", {
+        weapons: [
+          weapon({ damage: 10, staminaCost: 0, cooldownTicks: 2 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("corrupt", "B", { hp: 10, maxHp: 0 }),
+    ],
+    { random: () => 0.5, maxTicks: 5 },
+  );
+
+  assert.equal(log.result.winnerTeamId, "A");
+  assert.equal(log.finalState.players[1]?.hp, 0);
+});
+
+test("폭딜 빌드(eq-com-t2a) 대 소환수 빌드(개미떼+드론) 30회 시뮬레이션에서 소환수 피격 편향과 오버킬 낭비가 크게 감소한다", () => {
+  const loadWeapons = (ids: string[]) => {
+    const slots: BattleCombatant["weapons"] = [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ];
+    ids.forEach((id, idx) => {
+      const item = getCatalogItemById(id);
+      assert.ok(item, `Missing catalog item ${id}`);
+      slots[idx] = { ...item };
+    });
+    return slots;
+  };
+
+  let totalHits = 0;
+  let summonHits = 0;
+  let totalOverkill = 0;
+  const runs = 30;
+
+  for (let i = 0; i < runs; i++) {
+    let seed = (5000 + i) >>> 0;
+    const rng = () => {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const log = simulateBattle(
+      [
+        player("com", "A", {
+          hp: 100,
+          maxHp: 100,
+          staminaRegen: 10,
+          weapons: loadWeapons([
+            "eq-com-t2a",
+            "eq-com-t1",
+            "mat-lens",
+            "mat-battery",
+            "mat-ceramic",
+          ]),
+        }),
+        player("sum", "B", {
+          hp: 100,
+          maxHp: 100,
+          staminaRegen: 10,
+          weapons: loadWeapons([
+            "eq-summon-swarm",
+            "eq-summon-drone",
+            "mat-nanosuture",
+            "mat-wire",
+            "mat-tape",
+          ]),
+        }),
+      ],
+      { random: rng },
+    );
+
+    const hpByUnit = new Map<string, { hp: number; shield: number }>();
+    for (const p of log.initialState.players) {
+      hpByUnit.set(p.id, { hp: p.hp, shield: p.shield ?? 0 });
+    }
+    for (const entry of log.timeline) {
+      for (const ev of entry.events) {
+        if (ev.type === "SUMMON") {
+          hpByUnit.set(ev.combatant.id, {
+            hp: ev.combatant.hp,
+            shield: ev.combatant.shield ?? 0,
+          });
+        } else if (ev.type === "HEAL") {
+          const u = hpByUnit.get(ev.targetId);
+          if (u) u.hp = ev.remainingHp;
+        } else if (ev.type === "SHIELD") {
+          const u = hpByUnit.get(ev.targetId);
+          if (u) u.shield = ev.currentShield;
+        } else if (ev.type === "DAMAGE") {
+          const u = hpByUnit.get(ev.targetId);
+          if (ev.targetId === "sum" || ev.targetId.startsWith("sum:summon:")) {
+            totalHits++;
+            if (ev.targetId.includes(":summon:")) summonHits++;
+            if (u) {
+              const effBefore = u.hp + u.shield;
+              if (ev.amount > effBefore) {
+                totalOverkill += ev.amount - effBefore;
+              }
+            }
+          }
+          if (u) {
+            u.hp = ev.remainingHp;
+            u.shield = ev.remainingShield ?? 0;
+          }
+        }
+      }
+    }
+  }
+
+  const summonHitRatio = summonHits / totalHits;
+  const avgOverkillPerBattle = totalOverkill / runs;
+  assert.ok(totalHits > 0);
+  assert.ok(
+    summonHitRatio < 0.4,
+    `Expected summonHitRatio < 0.40 (was 0.871), got ${summonHitRatio.toFixed(3)}`,
+  );
+  assert.ok(
+    avgOverkillPerBattle < 100,
+    `Expected avgOverkillPerBattle < 100 (was 132.7), got ${avgOverkillPerBattle.toFixed(1)}`,
+  );
+});
