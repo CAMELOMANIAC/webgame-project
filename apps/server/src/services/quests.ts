@@ -123,10 +123,15 @@ function toJournalMissionItem(
   };
 }
 
+export interface JournalViewOptions {
+  storyTier?: number;
+}
+
 export async function journalView(
   db: DbOrTx,
   userId: string,
   txState?: DialogueTxContext,
+  options?: JournalViewOptions,
 ): Promise<JournalView> {
   let storyTier: number;
   let rows: QuestProgressSummary[];
@@ -141,12 +146,15 @@ export async function journalView(
       where: eq(storyDisclosures.userId, userId),
     });
   } else {
+    const resolvedStoryTier = options?.storyTier;
     const [user, questResult, flagRows, fetchedDisclosures] = await Promise.all(
       [
-        db.query.users.findFirst({
-          where: eq(users.id, userId),
-          columns: { storyTier: true },
-        }),
+        typeof resolvedStoryTier === "number"
+          ? Promise.resolve({ storyTier: resolvedStoryTier })
+          : db.query.users.findFirst({
+              where: eq(users.id, userId),
+              columns: { storyTier: true },
+            }),
         loadQuestProgressSummaries(db, userId),
         db.query.storyFlags.findMany({ where: eq(storyFlags.userId, userId) }),
         db.query.storyDisclosures.findMany({

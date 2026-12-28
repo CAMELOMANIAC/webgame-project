@@ -129,6 +129,10 @@ export function registerGameRoutes(
   fastify.get("/user/:userId/credits", async (request, reply) => {
     try {
       const { userId } = request.params as { userId: string };
+      const actorUser = request.actorContext?.user;
+      if (actorUser?.id === userId && typeof actorUser.credits === "number") {
+        return { credits: actorUser.credits } satisfies UserCreditsResponse;
+      }
       const user = await database.query.users.findFirst({
         where: eq(users.id, userId),
         columns: { credits: true },
