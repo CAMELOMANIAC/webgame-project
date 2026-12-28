@@ -92,6 +92,7 @@ interface SimCombatant extends Omit<BattleCombatant, "weapons"> {
   shield: number;
   statuses: Partial<Record<StatusId, number>>;
   weapons: Array<SimWeapon | null>;
+  equippedSlotCount: number;
   geneCritChanceBonus?: number;
   isSummon?: boolean;
   summonerId?: string;
@@ -118,7 +119,7 @@ function capturePlayers(players: SimCombatant[]): PlayerState[] {
     time: player.time,
     ...(player.isSummon ? { isSummon: true } : {}),
     ...(player.summonerId ? { summonerId: player.summonerId } : {}),
-    weapons: player.weapons.slice(0, 6).map((weapon) =>
+    weapons: player.weapons.slice(0, player.equippedSlotCount).map((weapon) =>
       weapon
         ? {
             id: weapon.id,
@@ -249,12 +250,23 @@ function resolveSynergyTargets(
   sourceSlotIndex: number,
   rule: SynergyTargetRule,
   targetTag?: WeaponTag,
+  slotCount: number = weapons.length,
 ): number[] {
-  const len = weapons.length;
+  const len = Math.max(0, Math.min(slotCount, weapons.length));
   if (len === 0) return [];
 
   const isTargetable = (idx: number) =>
-    idx !== sourceSlotIndex && Boolean(weapons[idx]);
+    idx >= 0 && idx < len && idx !== sourceSlotIndex && Boolean(weapons[idx]);
+
+  const equippedWeapons = weapons.slice(0, len);
+  const isPositionalRule =
+    rule === "NEXT" ||
+    rule === "PREV" ||
+    rule === "ADJACENT" ||
+    rule === "EDGES";
+  if (isPositionalRule && (sourceSlotIndex < 0 || sourceSlotIndex >= len)) {
+    return [];
+  }
 
   let candidates: number[];
   switch (rule) {
@@ -274,21 +286,21 @@ function resolveSynergyTargets(
       candidates = [0, len - 1];
       break;
     case "ALL_MELEE":
-      candidates = weapons
+      candidates = equippedWeapons
         .map((w, idx) => (w && getWeaponTags(w).includes("MELEE") ? idx : -1))
         .filter((idx) => idx >= 0);
       break;
     case "ALL_RANGED":
-      candidates = weapons
+      candidates = equippedWeapons
         .map((w, idx) => (w && getWeaponTags(w).includes("RANGED") ? idx : -1))
         .filter((idx) => idx >= 0);
       break;
     case "ALL_OTHER":
-      candidates = weapons.map((_, idx) => idx);
+      candidates = equippedWeapons.map((_, idx) => idx);
       break;
     case "TAG":
       candidates = targetTag
-        ? weapons
+        ? equippedWeapons
             .map((w, idx) =>
               w && getWeaponTags(w).includes(targetTag) ? idx : -1,
             )
@@ -464,6 +476,7 @@ export function simulateBattle(
       statuses: {},
       geneCritChanceBonus: genePassives.critChanceBonus,
       weapons: [...equippedWeapons, ...geneActiveWeapons],
+      equippedSlotCount: equippedWeapons.length,
       currentWeaponIndex: player.currentWeaponIndex ?? 0,
     };
   });
@@ -649,9 +662,13 @@ export function simulateBattle(
         if (trigger === "ADJACENT_USE") {
           if (
             context?.sourceSlotIndex === undefined ||
-            !resolveSynergyTargets(owner.weapons, idx, "ADJACENT").includes(
-              context.sourceSlotIndex,
-            )
+            !resolveSynergyTargets(
+              owner.weapons,
+              idx,
+              "ADJACENT",
+              undefined,
+              owner.equippedSlotCount,
+            ).includes(context.sourceSlotIndex)
           ) {
             continue;
           }
@@ -709,6 +726,8 @@ export function simulateBattle(
               owner.weapons,
               idx,
               reactive.hasteTarget,
+              undefined,
+              owner.equippedSlotCount,
             );
             for (const targetIdx of targets) {
               const targetWeapon = owner.weapons[targetIdx];
@@ -776,13 +795,15 @@ export function simulateBattle(
       const effectTriggered = weapon.activationCount % triggerEvery === 0;
       const perTagRule = eff?.perTag;
       const perTagCount = perTagRule
-        ? actor.weapons.reduce(
-            (count, w) =>
-              w && getWeaponTags(w).includes(perTagRule.tag)
-                ? count + 1
-                : count,
-            0,
-          )
+        ? actor.weapons
+            .slice(0, actor.equippedSlotCount)
+            .reduce(
+              (count, w) =>
+                w && getWeaponTags(w).includes(perTagRule.tag)
+                  ? count + 1
+                  : count,
+              0,
+            )
         : 0;
       const perTagDamage = (perTagRule?.damageBonus ?? 0) * perTagCount;
       const perTagShield = (perTagRule?.shieldGain ?? 0) * perTagCount;
@@ -1035,6 +1056,7 @@ export function simulateBattle(
               weaponIndex,
               eff.target,
               eff.targetTag,
+              actor.equippedSlotCount,
             )
           : [];
         if (targetSlotIndices.length > 0) {
@@ -1145,6 +1167,29 @@ export function simulateBattle(
           const summonShield = Math.floor(
             (summonDef.shieldOnSummon ?? 0) * sustainMultiplier,
           );
+          const summonWeapons: Array<SimWeapon | null> = [
+            {
+              id: `${summonDef.id}-attack`,
+              name: summonDef.name,
+              damage: summonDef.damage,
+              staminaCost: 0,
+              cooldownTicks: summonDef.cooldownTicks,
+              castTicks: 0,
+              weight: 0,
+              value: 0,
+              strategy: summonDef.strategy,
+              tags: summonDef.tags,
+              currentCooldown: 0,
+              castingTicksRemaining: 0,
+              isTriggered: false,
+              activationCount: 0,
+              reactiveCounter: 0,
+              pendingDamageBonus: 0,
+              pendingCritBonus: 0,
+              pendingShieldBonus: 0,
+              pendingModifiers: [],
+            },
+          ];
           const summonUnit: SimCombatant = {
             id: summonId,
             displayName: summonDef.name,
@@ -1164,29 +1209,8 @@ export function simulateBattle(
             summonerId: actor.id,
             summonMasterId: summonDef.id,
             aggroWeight: summonDef.aggroWeight,
-            weapons: [
-              {
-                id: `${summonDef.id}-attack`,
-                name: summonDef.name,
-                damage: summonDef.damage,
-                staminaCost: 0,
-                cooldownTicks: summonDef.cooldownTicks,
-                castTicks: 0,
-                weight: 0,
-                value: 0,
-                strategy: summonDef.strategy,
-                tags: summonDef.tags,
-                currentCooldown: 0,
-                castingTicksRemaining: 0,
-                isTriggered: false,
-                activationCount: 0,
-                reactiveCounter: 0,
-                pendingDamageBonus: 0,
-                pendingCritBonus: 0,
-                pendingShieldBonus: 0,
-                pendingModifiers: [],
-              },
-            ],
+            weapons: summonWeapons,
+            equippedSlotCount: summonWeapons.length,
           };
           pendingSummons.push(summonUnit);
           emit({
@@ -1255,7 +1279,11 @@ export function simulateBattle(
         timestamp: currentTick,
       });
 
-      if (actor.hp > 0 && aliveTeams(simPlayers).size > 1) {
+      if (
+        weaponIndex < actor.equippedSlotCount &&
+        actor.hp > 0 &&
+        aliveTeams(simPlayers).size > 1
+      ) {
         dispatchReactive(actor, "ADJACENT_USE", {
           sourceSlotIndex: weaponIndex,
         });

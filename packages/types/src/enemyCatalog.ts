@@ -773,7 +773,7 @@ export const ENEMY_ARCHETYPES: readonly EnemyArchetype[] = [
     districtKinds: ["INFRA", "COMMERCIAL"],
     buildingCategories: ["INFRA", "COMMERCIAL"],
     isPatrolEligible: true,
-    hp: 235,
+    hp: 255,
     stamina: 75,
     staminaRegen: 6,
     weaponIds: [

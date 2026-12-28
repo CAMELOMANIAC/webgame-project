@@ -1764,6 +1764,335 @@ test("다수의 전투원이 여러 소환 무기를 장착해도 전역 소환�
   assert.equal(summonEvents.length, MAX_TOTAL_COMBATANTS - combatants.length);
 });
 
+test("액티브 유전자 장착 시 EDGES/NEXT/PREV/ADJACENT 시너지는 장비 슬롯 0~5에만 적용되고 유전자 스킬은 정상 발동한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 300,
+        maxHp: 300,
+        stamina: 200,
+        maxStamina: 200,
+        geneIds: ["gene-r-static", "gene-e-aegis"],
+        weapons: [
+          weapon({
+            id: "slot-0-prev",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { type: "SYNERGY", target: "PREV", damageBonus: 3 },
+          }),
+          weapon({
+            id: "slot-1-edges",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { type: "SYNERGY", target: "EDGES", damageBonus: 4 },
+          }),
+          weapon({
+            id: "slot-2-adj",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { type: "SYNERGY", target: "ADJACENT", damageBonus: 2 },
+          }),
+          weapon({
+            id: "slot-3-plain",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+          }),
+          weapon({
+            id: "slot-4-adj",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { type: "SYNERGY", target: "ADJACENT", damageBonus: 2 },
+          }),
+          weapon({
+            id: "slot-5-next",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { type: "SYNERGY", target: "NEXT", damageBonus: 6 },
+          }),
+        ],
+      }),
+      player("e", "B", { hp: 500, maxHp: 500 }),
+    ],
+    { random: () => 0.9, maxTicks: 10 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const synergiesBySlot = new Map<number, number[]>();
+  for (const event of events) {
+    if (event.type === "SYNERGY" && event.actorId === "p") {
+      synergiesBySlot.set(event.sourceSlotIndex, event.targetSlotIndices);
+    }
+  }
+
+  assert.deepEqual(synergiesBySlot.get(0), [5]);
+  assert.deepEqual(synergiesBySlot.get(1), [0, 5]);
+  assert.deepEqual(synergiesBySlot.get(2), [1, 3]);
+  assert.deepEqual(synergiesBySlot.get(4), [3, 5]);
+  assert.deepEqual(synergiesBySlot.get(5), [0]);
+
+  // 액티브 유전자 2종(인덱스 6, 7)은 정상적으로 자동 발동한다
+  const attacks = events.filter(
+    (
+      e,
+    ): e is Extract<import("@webgame/types").BattleEvent, { type: "ATTACK" }> =>
+      e.type === "ATTACK" && e.actorId === "p",
+  );
+  assert.ok(attacks.some((e) => e.weaponIndex === 6));
+  assert.ok(attacks.some((e) => e.weaponIndex === 7));
+  assert.equal(log.initialState.players[0]?.weapons.length, 6);
+  assert.equal(log.finalState.players[0]?.weapons.length, 6);
+});
+
+test("액티브 유전자 장착 시 ALL_MELEE/ALL_RANGED/ALL_OTHER/TAG 시너지와 perTag 집계에서 유전자 슬롯을 제외한다", () => {
+  const log = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 300,
+        maxHp: 300,
+        stamina: 200,
+        maxStamina: 200,
+        // gene-r-static: ["RANGED", "TECH"], gene-u-haerin-r: ["MELEE", "BLUNT", "TECH"]
+        geneIds: ["gene-r-static", "gene-u-haerin-r"],
+        weapons: [
+          weapon({
+            id: "slot-0-all-melee",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            tags: ["RANGED"],
+            effect: {
+              type: "SYNERGY",
+              tags: ["RANGED"],
+              target: "ALL_MELEE",
+              damageBonus: 4,
+            },
+          }),
+          weapon({
+            id: "slot-1-all-ranged",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            tags: ["MELEE"],
+            effect: {
+              type: "SYNERGY",
+              tags: ["MELEE"],
+              target: "ALL_RANGED",
+              damageBonus: 4,
+            },
+          }),
+          weapon({
+            id: "slot-2-all-other",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            tags: ["TECH"],
+            effect: {
+              type: "SYNERGY",
+              tags: ["TECH"],
+              target: "ALL_OTHER",
+              hasteTicks: 1,
+            },
+          }),
+          weapon({
+            id: "slot-3-tag-pertag",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            tags: ["TECH"],
+            effect: {
+              type: "SYNERGY",
+              tags: ["TECH"],
+              target: "TAG",
+              targetTag: "TECH",
+              damageBonus: 3,
+              perTag: { tag: "TECH", damageBonus: 10 },
+            },
+          }),
+          null,
+          null,
+        ],
+      }),
+      player("e", "B", { hp: 500, maxHp: 500 }),
+    ],
+    { random: () => 0.9, maxTicks: 8 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const synergiesBySlot = new Map<number, number[]>();
+  for (const event of events) {
+    if (event.type === "SYNERGY" && event.actorId === "p") {
+      synergiesBySlot.set(event.sourceSlotIndex, event.targetSlotIndices);
+    }
+  }
+
+  assert.deepEqual(synergiesBySlot.get(0), [1]);
+  assert.deepEqual(synergiesBySlot.get(1), [0]);
+  assert.deepEqual(synergiesBySlot.get(2), [0, 1, 3]);
+  assert.deepEqual(synergiesBySlot.get(3), [2]);
+
+  // 슬롯 3 공격 피해: 기본 5 + perTag(장비 TECH 2개 * 10 = 20) = 25 (유전자 TECH 2개 미포함)
+  const slot3AttackIdx = events.findIndex(
+    (e) => e.type === "ATTACK" && e.actorId === "p" && e.weaponIndex === 3,
+  );
+  assert.ok(slot3AttackIdx >= 0);
+  const slot3Damage = events[slot3AttackIdx + 1];
+  assert.ok(slot3Damage && slot3Damage.type === "DAMAGE");
+  assert.equal(slot3Damage.amount, 25);
+
+  // 액티브 유전자 2종(인덱스 6, 7)은 정상적으로 자동 발동한다
+  const attacks = events.filter(
+    (
+      e,
+    ): e is Extract<import("@webgame/types").BattleEvent, { type: "ATTACK" }> =>
+      e.type === "ATTACK" && e.actorId === "p",
+  );
+  assert.ok(attacks.some((e) => e.weaponIndex === 6));
+  assert.ok(attacks.some((e) => e.weaponIndex === 7));
+});
+
+test("액티브 유전자 발동은 ADJACENT_USE를 트리거하지 않으며 리액티브 가속도 장비 슬롯만 대상으로 삼는다", () => {
+  // 유전자(인덱스 6)만 발동할 때 슬롯 0·5의 ADJACENT_USE가 반응하지 않아야 한다
+  const geneOnlyLog = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 200,
+        maxHp: 200,
+        geneIds: ["gene-r-static"],
+        weapons: [
+          weapon({
+            id: "slot-0-reactive",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: {
+              reactive: { on: "ADJACENT_USE", every: 1, damage: 15 },
+            },
+          }),
+          null,
+          null,
+          null,
+          null,
+          weapon({
+            id: "slot-5-reactive",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: {
+              reactive: { on: "ADJACENT_USE", every: 1, damage: 15 },
+            },
+          }),
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.9, maxTicks: 5 },
+  );
+
+  const geneOnlyEvents = geneOnlyLog.timeline.flatMap((entry) => entry.events);
+  assert.ok(
+    geneOnlyEvents.some(
+      (e) => e.type === "ATTACK" && e.actorId === "p" && e.weaponIndex === 6,
+    ),
+  );
+  assert.ok(
+    !geneOnlyEvents.some(
+      (e) => e.type === "REACTIVE_PROC" && e.trigger === "ADJACENT_USE",
+    ),
+  );
+
+  // 슬롯 0 발동 시 인접한 슬롯 5의 ADJACENT_USE는 정상 반응하고 hasteTarget(EDGES)은 [0]만 가속한다
+  const equipTriggerLog = simulateBattle(
+    [
+      player("p", "A", {
+        hp: 200,
+        maxHp: 200,
+        geneIds: ["gene-r-static"],
+        weapons: [
+          weapon({
+            id: "slot-0-attacker",
+            damage: 5,
+            staminaCost: 0,
+            cooldownTicks: 10,
+          }),
+          null,
+          null,
+          null,
+          null,
+          weapon({
+            id: "slot-5-reactive",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: {
+              reactive: {
+                on: "ADJACENT_USE",
+                every: 1,
+                hasteTarget: "EDGES",
+                hasteTicks: 2,
+              },
+            },
+          }),
+        ],
+      }),
+      player("e", "B", { hp: 200, maxHp: 200 }),
+    ],
+    { random: () => 0.9, maxTicks: 3 },
+  );
+
+  const equipEvents = equipTriggerLog.timeline.flatMap((entry) => entry.events);
+  const reactiveSynergy = equipEvents.find(
+    (
+      e,
+    ): e is Extract<
+      import("@webgame/types").BattleEvent,
+      { type: "SYNERGY" }
+    > => e.type === "SYNERGY" && e.sourceSlotIndex === 5,
+  );
+  assert.ok(reactiveSynergy);
+  assert.deepEqual(reactiveSynergy.targetSlotIndices, [0]);
+});
+
+test("장비 슬롯이 모두 비어 있고 액티브 유전자만 존재해도 안전하게 시뮬레이션된다", () => {
+  const emptyCases: BattleCombatant["weapons"][] = [
+    [null, null, null, null, null, null],
+    [] as unknown as BattleCombatant["weapons"],
+  ];
+  for (const emptyWeapons of emptyCases) {
+    const log = simulateBattle(
+      [
+        player("p", "A", {
+          hp: 200,
+          maxHp: 200,
+          geneIds: ["gene-r-static"],
+          weapons: emptyWeapons,
+        }),
+        player("e", "B", { hp: 200, maxHp: 200 }),
+      ],
+      { random: () => 0.9, maxTicks: 3 },
+    );
+
+    const events = log.timeline.flatMap((entry) => entry.events);
+    assert.ok(
+      events.some(
+        (e) =>
+          e.type === "ATTACK" &&
+          e.actorId === "p" &&
+          e.weaponIndex === emptyWeapons.length,
+      ),
+    );
+    assert.equal(
+      log.initialState.players[0]?.weapons.length,
+      emptyWeapons.length,
+    );
+  }
+});
+
 test("풀 HP 상태의 저체력 소환수(개미떼·드론)는 본체보다 높은 기본 타깃 점수를 받지 않는다", () => {
   const swarmItem = getCatalogItemById("eq-summon-swarm");
   const droneItem = getCatalogItemById("eq-summon-drone");
