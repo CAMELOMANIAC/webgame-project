@@ -34,7 +34,6 @@ import {
 } from "three";
 
 import { searchRTreeIndex } from "../rtreeCulling.ts";
-
 import {
   type BuildingGeometryInput,
   type BuildingsGeometryBuffers,
@@ -59,7 +58,7 @@ import {
   NORMAL_HEIGHT_SCALE,
   SPECIAL_HEIGHT_SCALE,
   type WaterGeometryBuffers,
-} from "./geometryBufferBuilders";
+} from "./geometryBufferBuilders.ts";
 
 export {
   getBuildingExtrudedHeight,
