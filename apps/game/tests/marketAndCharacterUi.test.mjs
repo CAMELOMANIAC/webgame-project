@@ -91,7 +91,9 @@ before(async () => {
   marketListingMod = await viteServer.ssrLoadModule(
     "/src/utils/marketListing.ts",
   );
-  marketCssMod = await viteServer.ssrLoadModule("/src/routes/base/market.css.ts");
+  marketCssMod = await viteServer.ssrLoadModule(
+    "/src/routes/base/market.css.ts",
+  );
   survivorPortraitsMod = await viteServer.ssrLoadModule(
     "/src/assets/survivorPortraits.ts",
   );
@@ -256,5 +258,27 @@ describe("생존자 변형별 초상화 해석기 및 CharacterCard 회귀 검�
     assert.match(cssSource, /loadoutText[\s\S]*?wordBreak:\s*"keep-all"/);
     assert.match(cssSource, /loadoutText[\s\S]*?overflowWrap:\s*"break-word"/);
     assert.match(cssSource, /loadoutWeaponName[\s\S]*?whiteSpace:\s*"nowrap"/);
+  });
+
+  test("CharacterCard는 0-HP 생존자일 때 회복 사유, 카운트다운, /base/stash 링크를 렌더링한다", () => {
+    const nowIso = new Date().toISOString();
+    const zeroHpHtml = renderToStaticMarkup(
+      React.createElement(characterCardMod.CharacterCard, {
+        character: makeCharacter({
+          hp: 0,
+          maxHp: 100,
+          returnedAt: nowIso,
+          serverTime: nowIso,
+        }),
+        onRaidAction: () => {},
+        onHealAction: () => {},
+        disabled: true,
+      }),
+    );
+
+    assert.ok(zeroHpHtml.includes("체력 0 · 출격 불가"));
+    assert.ok(zeroHpHtml.includes("출격 가능(1 HP)까지"));
+    assert.ok(zeroHpHtml.includes('href="#/base/stash"'));
+    assert.ok(zeroHpHtml.includes("거점 창고에서 회복"));
   });
 });

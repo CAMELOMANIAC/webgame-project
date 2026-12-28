@@ -1,15 +1,11 @@
 import { useDraggable, useDroppable } from "@dnd-kit/core";
-import {
-  canFillCraftSlot,
-  getCatalogItemById,
-  getRecipeChainForTarget,
-  type Item,
-} from "@webgame/types";
+import type { Item } from "@webgame/types";
 import { useAtomValue } from "jotai";
 
 import { isCombatAtom, pinnedRecipeIdAtom } from "@/atoms/raidAtom";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
 import { formatSlotAriaLabel } from "@/utils/itemSlotLabel";
+import { isItemPinnedForRecipe } from "@/utils/pinnedRecipe";
 
 import * as styles from "./ItemSlot.css";
 import ItemSlotContent from "./ItemSlotContent";
@@ -25,26 +21,12 @@ const BackpackSlot = ({ item, index }: BackpackProps) => {
   const { onInspectSlot, isClickSuppressed } = useSlotInteraction();
   const isEmpty = item?.id.toString().includes("empty");
 
-  const isPinnedIngredient = (() => {
-    if (isEmpty || !pinnedRecipeId) return false;
-    const chain = getRecipeChainForTarget(pinnedRecipeId);
-    for (const recipe of chain) {
-      if (
-        recipe.materialSlots.some((tag) =>
-          canFillCraftSlot({ name: item.name }, tag),
-        )
-      ) {
-        return true;
-      }
-      if (
-        getCatalogItemById(recipe.baseEquipmentId)?.name === item.name ||
-        recipe.compatibleBaseNames.includes(item.name)
-      ) {
-        return true;
-      }
-    }
-    return false;
-  })();
+  const isPinnedIngredient =
+    !isEmpty &&
+    isItemPinnedForRecipe(
+      { id: item.masterId, name: item.name },
+      pinnedRecipeId,
+    );
 
   const { setNodeRef: setDropRef, isOver } = useDroppable({
     id: item?.id,
@@ -66,8 +48,13 @@ const BackpackSlot = ({ item, index }: BackpackProps) => {
     setDragRef(node);
   };
 
-  const slotState =
-    isOver || isPinnedIngredient ? "casting" : isEmpty ? "empty" : "occupied";
+  const slotState = isOver
+    ? "casting"
+    : isEmpty
+      ? "empty"
+      : isPinnedIngredient
+        ? "pinned"
+        : "occupied";
 
   return (
     <div
@@ -89,6 +76,7 @@ const BackpackSlot = ({ item, index }: BackpackProps) => {
           itemId={item.masterId}
           iconKey={item.iconKey}
           quantity={item.quantity}
+          isPinnedIngredient={isPinnedIngredient}
         />
       )}
     </div>

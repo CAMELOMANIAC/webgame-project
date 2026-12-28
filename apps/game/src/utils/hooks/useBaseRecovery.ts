@@ -1,4 +1,5 @@
 import {
+  BASE_RECOVERY_RULES,
   type BaseRecoveryResult,
   calculateLiveBaseRecovery,
 } from "@webgame/types";
@@ -8,6 +9,62 @@ import {
   SHARED_SECOND_CLOCK_INTERVAL_MS,
   useSharedSecondClock,
 } from "@/utils/sharedClock";
+
+export function formatRecoveryCountdown(ms: number | null): string {
+  if (ms === null || !Number.isFinite(ms)) return "--:--";
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+export interface ZeroHpRecoveryInfo {
+  isZeroHp: boolean;
+  isRecovering: boolean;
+  deployableInMs: number | null;
+  fullHpInMs: number | null;
+}
+
+export function calculateZeroHpRecoveryInfo(
+  character: { isRaiding: boolean; maxHp: number } | null | undefined,
+  recovery: BaseRecoveryResult,
+): ZeroHpRecoveryInfo {
+  if (!character || character.isRaiding || recovery.hp > 0) {
+    return {
+      isZeroHp: false,
+      isRecovering: recovery.isRecovering,
+      deployableInMs: null,
+      fullHpInMs: null,
+    };
+  }
+
+  if (!recovery.isRecovering) {
+    return {
+      isZeroHp: true,
+      isRecovering: false,
+      deployableInMs: null,
+      fullHpInMs: null,
+    };
+  }
+
+  const nextTickMs = recovery.nextTickInMs ?? BASE_RECOVERY_RULES.intervalMs;
+  const remainingHpToFull = Math.max(0, character.maxHp - recovery.hp);
+  const ticksToFull = Math.ceil(
+    remainingHpToFull / BASE_RECOVERY_RULES.hpPerInterval,
+  );
+  const fullHpInMs =
+    ticksToFull > 0
+      ? nextTickMs +
+        Math.max(0, ticksToFull - 1) * BASE_RECOVERY_RULES.intervalMs
+      : 0;
+
+  return {
+    isZeroHp: true,
+    isRecovering: true,
+    deployableInMs: nextTickMs,
+    fullHpInMs,
+  };
+}
 
 export interface RecoverableCharacter {
   hp: number;

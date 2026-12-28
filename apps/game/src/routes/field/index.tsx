@@ -34,6 +34,7 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
+import { WebGLCanvasErrorBoundary } from "@/components/common/WebGLCanvasErrorBoundary";
 import { FieldBackground } from "@/components/field/FieldBackground";
 import { FieldCombatController } from "@/components/field/FieldCombatController";
 import { FieldHeader } from "@/components/field/FieldHeader";
@@ -67,6 +68,7 @@ import {
   resolveInspectedSlotDetails,
   type SlotInspectTarget,
 } from "@/utils/hooks/useSlotInteraction";
+import { useToast } from "@/utils/hooks/useToast";
 import { CONSUMABLE_EQUIP_ERROR_MESSAGE } from "@/utils/loadoutDraft";
 import { triggerMapGeometryPreload } from "@/utils/mapGeometryLoader";
 import { calculatePendingLootMetrics, formatWeight } from "@/utils/pendingLoot";
@@ -153,7 +155,6 @@ function RouteComponent() {
     useState<FieldModalActionType | null>(null);
   const [modalActionError, setModalActionError] =
     useState<FieldModalActionError | null>(null);
-  useResultToast(modalActionError?.message ?? null, () => {});
   const isModalActionPending =
     pendingModalAction !== null ||
     modalLootAction.isPending ||
@@ -312,6 +313,7 @@ function RouteComponent() {
     return defaultLabel;
   };
 
+  const toast = useToast();
   const inspectedItem: InspectedItem | null = (() => {
     if (!inspectedTarget) return null;
     const { baseItem, rawSlotIndex, firstEmptyEquipId, firstEmptyBackpackId } =
@@ -359,14 +361,16 @@ function RouteComponent() {
                     setInspectedTarget(null);
                   },
                   onError: (error) => {
+                    const message = getLocalizedErrorMessage(
+                      error,
+                      MODAL_ACTION_FALLBACK_ERROR,
+                    );
                     setPendingModalAction(null);
                     setModalActionError({
                       action: "CLAIM_ITEM",
-                      message: getLocalizedErrorMessage(
-                        error,
-                        MODAL_ACTION_FALLBACK_ERROR,
-                      ),
+                      message,
                     });
+                    toast.negative(message);
                   },
                 },
               );
@@ -466,14 +470,16 @@ function RouteComponent() {
                     setInspectedTarget(null);
                   },
                   onError: (error) => {
+                    const message = getLocalizedErrorMessage(
+                      error,
+                      MODAL_ACTION_FALLBACK_ERROR,
+                    );
                     setPendingModalAction(null);
                     setModalActionError({
                       action: discardActionType,
-                      message: getLocalizedErrorMessage(
-                        error,
-                        MODAL_ACTION_FALLBACK_ERROR,
-                      ),
+                      message,
                     });
+                    toast.negative(message);
                   },
                 },
               );
@@ -499,7 +505,7 @@ function RouteComponent() {
 
       if (inspectedTarget.source === "equipment") {
         actions.push({
-          label: "가방으로 해제",
+          label: firstEmptyBackpackId ? "가방으로 해제" : "가방 가득 참",
           disabled: isModalActionPending || !firstEmptyBackpackId,
           onClick: () => {
             if (isModalActionPending) return;
@@ -560,14 +566,16 @@ function RouteComponent() {
                     setInspectedTarget(null);
                   },
                   onError: (error) => {
+                    const message = getLocalizedErrorMessage(
+                      error,
+                      MODAL_ACTION_FALLBACK_ERROR,
+                    );
                     setPendingModalAction(null);
                     setModalActionError({
                       action: "USE_CONSUMABLE",
-                      message: getLocalizedErrorMessage(
-                        error,
-                        MODAL_ACTION_FALLBACK_ERROR,
-                      ),
+                      message,
                     });
+                    toast.negative(message);
                   },
                 },
               );
@@ -575,7 +583,7 @@ function RouteComponent() {
           });
         } else if (!isConsumable) {
           actions.push({
-            label: "장착",
+            label: firstEmptyEquipId ? "장착" : "장비 슬롯 가득 참",
             tone: "primary",
             disabled: isModalActionPending || !firstEmptyEquipId,
             onClick: () => {
@@ -636,7 +644,7 @@ function RouteComponent() {
         showBackpack
           ? { paddingBottom: 0 }
           : isCombat
-            ? { paddingBottom: 12 }
+            ? { paddingBottom: 8 }
             : undefined
       }
     >
@@ -645,11 +653,13 @@ function RouteComponent() {
         navigation={navigateRaid}
         triggerCombat={triggerCombat}
       />
-      <FieldBackground
-        isCombat={isCombat}
-        navigateRaid={navigateRaid}
-        triggerCombat={triggerCombat}
-      />
+      <WebGLCanvasErrorBoundary variant="map">
+        <FieldBackground
+          isCombat={isCombat}
+          navigateRaid={navigateRaid}
+          triggerCombat={triggerCombat}
+        />
+      </WebGLCanvasErrorBoundary>
       <AnimatePresence initial={false}>
         {showBackpack && (
           <motion.div

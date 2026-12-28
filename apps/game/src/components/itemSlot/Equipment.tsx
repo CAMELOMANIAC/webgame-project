@@ -225,7 +225,7 @@ const Equipment = memo(
       };
     }, []);
 
-    const baseClass = styles.container({ layout });
+    const baseClass = styles.container({ layout, combat: isCombat });
     const containerClass = className ? `${baseClass} ${className}` : baseClass;
 
     if (isLoading) {

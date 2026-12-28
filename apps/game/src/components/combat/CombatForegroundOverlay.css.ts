@@ -73,9 +73,9 @@ export const hitFlash = recipe({
 
 export const billboardActor = style({
   position: "absolute",
-  left: "6px",
-  width: "168px",
-  height: "210px",
+  left: "4px",
+  width: "104px",
+  height: "130px",
   transformOrigin: "bottom center",
   pointerEvents: "none",
   filter: `brightness(0.9) contrast(1.06) drop-shadow(0 -2px 10px rgba(133, 173, 255, 0.2))`,

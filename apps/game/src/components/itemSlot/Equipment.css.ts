@@ -57,9 +57,25 @@ export const container = recipe({
         flexShrink: 0,
       },
     },
+    combat: {
+      false: {},
+      true: {},
+    },
   },
+  compoundVariants: [
+    {
+      variants: {
+        layout: "row",
+        combat: true,
+      },
+      style: {
+        padding: "6px 12px 8px",
+      },
+    },
+  ],
   defaultVariants: {
     layout: "row",
+    combat: false,
   },
 });
 

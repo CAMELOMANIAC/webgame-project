@@ -1,8 +1,10 @@
 import {
+  type FoodBuffEffect,
   isConsumableWeaponEffect,
   type RecoveredStashDelta,
 } from "@webgame/types";
 
+import type { UseBaseConsumableInput } from "@/utils/hooks/useConsumable";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import type { StashItemResponse } from "@/utils/hooks/useGetStash";
 import { buildCharacterDataFromRaw } from "@/utils/hooks/useInventoryDrag";
@@ -391,4 +393,163 @@ export function mergeRecoveredIntoStash(
     }
   }
   return nextStash;
+}
+
+export interface ConsumableStatusPatch {
+  hp: number;
+  fatigue: number;
+  activeFoodBuff: FoodBuffEffect | null;
+}
+
+/**
+ * 지연 커밋(스테이징) 중 소모품을 사용할 때, 실제 서버 DB에 해당 아이템이
+ * 존재하는 위치(창고 또는 가방 슬롯)를 찾아 서버 요청 페이로드를 결정한다.
+ */
+export function resolveServerConsumableRequest(params: {
+  characterId: string;
+  uiSource: "stash" | "backpack";
+  weaponMasterId: string;
+  uiSlotIndex?: number;
+  serverCharacter: CharacterData | undefined;
+  serverStash: StashItemResponse[] | undefined;
+}): UseBaseConsumableInput {
+  const {
+    characterId,
+    uiSource,
+    weaponMasterId,
+    uiSlotIndex,
+    serverCharacter,
+    serverStash,
+  } = params;
+
+  const hasInServerStash = Boolean(
+    serverStash?.some(
+      (item) => item.weaponMasterId === weaponMasterId && item.quantity > 0,
+    ),
+  );
+  const serverInventory = serverCharacter?.raw.inventory ?? [];
+  const exactBackpackMatch =
+    uiSlotIndex !== undefined
+      ? serverInventory.find(
+          (slot) =>
+            slot.slotIndex === uiSlotIndex &&
+            slot.weaponMaster?.id === weaponMasterId &&
+            slot.quantity > 0,
+        )
+      : undefined;
+  const anyBackpackMatch =
+    exactBackpackMatch ??
+    serverInventory.find(
+      (slot) => slot.weaponMaster?.id === weaponMasterId && slot.quantity > 0,
+    );
+
+  if (uiSource === "stash") {
+    if (hasInServerStash) {
+      return { characterId, source: "stash", weaponMasterId };
+    }
+    if (anyBackpackMatch) {
+      return {
+        characterId,
+        source: "backpack",
+        slotIndex: anyBackpackMatch.slotIndex,
+      };
+    }
+    return { characterId, source: "stash", weaponMasterId };
+  }
+
+  if (exactBackpackMatch) {
+    return {
+      characterId,
+      source: "backpack",
+      slotIndex: exactBackpackMatch.slotIndex,
+    };
+  }
+  if (anyBackpackMatch) {
+    return {
+      characterId,
+      source: "backpack",
+      slotIndex: anyBackpackMatch.slotIndex,
+    };
+  }
+  if (hasInServerStash) {
+    return { characterId, source: "stash", weaponMasterId };
+  }
+  return {
+    characterId,
+    source: "backpack",
+    slotIndex: uiSlotIndex ?? 0,
+  };
+}
+
+/**
+ * 소모품 사용 성공 응답을 로컬 로드아웃(또는 스테이징 초안)에 반영한다.
+ * 클릭한 위치(창고 또는 가방 슬롯)의 수량을 1 차감하고 회복된 HP·피로도·버프를 동기화한다.
+ */
+export function applyConsumableUseToDraft(
+  characterData: CharacterData,
+  stash: StashItemResponse[],
+  params: {
+    source: "stash" | "backpack";
+    weaponMasterId: string;
+    slotIndex?: number;
+    result: ConsumableStatusPatch;
+  },
+): {
+  characterData: CharacterData;
+  stash: StashItemResponse[];
+} {
+  const { newRaw, nextStash } = cloneDraft(characterData, stash);
+  const { source, weaponMasterId, slotIndex, result } = params;
+
+  if (source === "stash") {
+    const stashIdx = nextStash.findIndex(
+      (entry) => entry.weaponMasterId === weaponMasterId && entry.quantity > 0,
+    );
+    if (stashIdx !== -1) {
+      const existing = nextStash[stashIdx]!;
+      if (existing.quantity > 1) {
+        nextStash[stashIdx] = { ...existing, quantity: existing.quantity - 1 };
+      } else {
+        nextStash.splice(stashIdx, 1);
+      }
+    }
+  } else {
+    const targetIdx =
+      slotIndex !== undefined
+        ? newRaw.inventory.findIndex(
+            (slot) =>
+              slot.slotIndex === slotIndex &&
+              slot.weaponMaster?.id === weaponMasterId &&
+              slot.quantity > 0,
+          )
+        : newRaw.inventory.findIndex(
+            (slot) =>
+              slot.weaponMaster?.id === weaponMasterId && slot.quantity > 0,
+          );
+    if (targetIdx !== -1) {
+      const targetSlot = newRaw.inventory[targetIdx]!;
+      if (targetSlot.quantity > 1) {
+        newRaw.inventory[targetIdx] = {
+          ...targetSlot,
+          quantity: targetSlot.quantity - 1,
+        };
+      } else {
+        newRaw.inventory[targetIdx] = {
+          id: `empty-inv-${targetSlot.slotIndex}`,
+          slotIndex: targetSlot.slotIndex,
+          weaponMaster: null,
+          quantity: 0,
+        };
+      }
+    }
+  }
+
+  newRaw.hp = result.hp;
+  newRaw.fatigue = result.fatigue;
+  newRaw.activeFoodBuff = result.activeFoodBuff;
+
+  return {
+    characterData: buildCharacterDataFromRaw(characterData, newRaw),
+    stash: nextStash,
+  };
 }
