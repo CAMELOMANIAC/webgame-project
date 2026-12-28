@@ -106,9 +106,10 @@ export default function ItemSlotContent({
         />
       )}
       <ItemSlotIcon itemId={itemId} name={name} iconKey={iconKey} size={38} />
-      <span className={styles.itemNameLabel}>{name}</span>
       {quantity > 1 && (
-        <span className={styles.quantityBadge}>×{quantity}</span>
+        <span className={styles.quantityBadge} aria-hidden="true">
+          ×{quantity}
+        </span>
       )}
     </>
   );
