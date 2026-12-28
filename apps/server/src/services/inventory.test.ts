@@ -216,11 +216,23 @@ test("잘못된 아이템 요청은 DB 접근 전에 API에서 거부한다", as
     throw new Error("DB must not be accessed");
   });
   Reflect.set(database, "transaction", transaction);
-  Reflect.set(database.query.users, "findFirst", async () => ({
-    id: "test-user",
-  }));
-  Reflect.set(database.query.characters, "findFirst", async () => ({
-    userId: "test-user",
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      leftJoin: () => ({
+        where: () => ({
+          limit: async () => [
+            {
+              userId: "test-user",
+              storyTier: 0,
+              credits: 0,
+              selectedCharacterId: "c",
+              characterId: "c",
+              characterOwnerUserId: "test-user",
+            },
+          ],
+        }),
+      }),
+    }),
   }));
   const requests = [
     {
@@ -310,11 +322,24 @@ test("일괄 장비 해제 API는 소유권을 검증하고 탐사 중 409 오�
   const app = buildApp({ database, logger: false });
   t.after(() => app.close());
 
-  Reflect.set(database.query.users, "findFirst", async () => ({
-    id: "test-user",
-  }));
-  Reflect.set(database.query.characters, "findFirst", async () => ({
-    userId: "other-user",
+  let ownerUserId = "other-user";
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      leftJoin: () => ({
+        where: () => ({
+          limit: async () => [
+            {
+              userId: "test-user",
+              storyTier: 0,
+              credits: 0,
+              selectedCharacterId: "c",
+              characterId: "c",
+              characterOwnerUserId: ownerUserId,
+            },
+          ],
+        }),
+      }),
+    }),
   }));
 
   for (const url of [
@@ -329,9 +354,7 @@ test("일괄 장비 해제 API는 소유권을 검증하고 탐사 중 409 오�
     assert.equal(forbidden.statusCode, 403);
   }
 
-  Reflect.set(database.query.characters, "findFirst", async () => ({
-    userId: "test-user",
-  }));
+  ownerUserId = "test-user";
   Reflect.set(database, "transaction", async () => {
     throw new InventoryError("Stash is unavailable during a raid", 409);
   });
@@ -1436,11 +1459,24 @@ test("POST /character/:characterId/loadout/sync 라우트는 소유권(403)과 �
   const app = buildApp({ database, logger: false });
   t.after(() => app.close());
 
-  Reflect.set(database.query.users, "findFirst", async () => ({
-    id: "test-user",
-  }));
-  Reflect.set(database.query.characters, "findFirst", async () => ({
-    userId: "other-user",
+  let ownerUserId = "other-user";
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      leftJoin: () => ({
+        where: () => ({
+          limit: async () => [
+            {
+              userId: "test-user",
+              storyTier: 0,
+              credits: 0,
+              selectedCharacterId: "c",
+              characterId: "c",
+              characterOwnerUserId: ownerUserId,
+            },
+          ],
+        }),
+      }),
+    }),
   }));
 
   const forbidden = await app.inject({
@@ -1451,9 +1487,7 @@ test("POST /character/:characterId/loadout/sync 라우트는 소유권(403)과 �
   });
   assert.equal(forbidden.statusCode, 403);
 
-  Reflect.set(database.query.characters, "findFirst", async () => ({
-    userId: "test-user",
-  }));
+  ownerUserId = "test-user";
   Reflect.set(database, "transaction", async () => {
     throw new InventoryError("Stash is unavailable during a raid", 409);
   });
@@ -1465,4 +1499,143 @@ test("POST /character/:characterId/loadout/sync 라우트는 소유권(403)과 �
     payload: { equipment: [], inventory: [] },
   });
   assert.equal(conflict.statusCode, 409);
+});
+
+test("moveStashItem·unequipAllEquipment·unequipOtherCharactersEquipment는 라우트에서 전달된 actorUserId로 resolveCharacterOwnerId 사전 조회를 생략한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      leftJoin: () => ({
+        where: () => ({
+          limit: async () => [
+            {
+              userId: "u1",
+              storyTier: 0,
+              credits: 0,
+              selectedCharacterId: "c1",
+              characterId: "c1",
+              characterOwnerUserId: "u1",
+            },
+          ],
+        }),
+      }),
+    }),
+  }));
+
+  let events: string[] = [];
+  let characterFindFirstCalls = 0;
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        execute: async () => {
+          events.push("lock");
+          return [];
+        },
+        query: {
+          characters: {
+            findFirst: async () => {
+              characterFindFirstCalls += 1;
+              events.push("characters.findFirst");
+              return {
+                id: "c1",
+                userId: "u1",
+                isRaiding: false,
+                activeRaid: null,
+              };
+            },
+            findMany: async () => [],
+          },
+          characterWeapons: {
+            findMany: async () => [],
+          },
+          raidInventoryItems: {
+            findFirst: async () => null,
+            findMany: async () => [],
+          },
+          stashItems: {
+            findMany: async () => [
+              {
+                id: "s1",
+                userId: "u1",
+                weaponMasterId: "wpn-1",
+                quantity: 1,
+                weaponMaster: { id: "wpn-1", weight: 1, value: 1 },
+              },
+            ],
+          },
+        },
+        insert: () => ({
+          values: async () => undefined,
+        }),
+        delete: () => ({
+          where: async () => undefined,
+        }),
+        update: () => ({
+          set: () => ({
+            where: async () => undefined,
+          }),
+        }),
+      }),
+  );
+
+  const app = buildApp({ database, logger: false });
+  t.after(() => app.close());
+  const headers = { "x-dev-user-id": "u1" };
+
+  // 1) POST /character/:characterId/inventory/move
+  events = [];
+  characterFindFirstCalls = 0;
+  const moveRes = await app.inject({
+    method: "POST",
+    url: "/character/c1/inventory/move",
+    headers,
+    payload: {
+      direction: "to_backpack",
+      weaponMasterId: "wpn-1",
+      slotIndex: 0,
+    },
+  });
+  assert.equal(moveRes.statusCode, 200);
+  assert.equal(characterFindFirstCalls, 1);
+  assert.deepEqual(events, ["lock", "lock", "characters.findFirst"]);
+
+  // 2) POST /character/:characterId/equipment/unequip-all
+  events = [];
+  characterFindFirstCalls = 0;
+  const unequipAllRes = await app.inject({
+    method: "POST",
+    url: "/character/c1/equipment/unequip-all",
+    headers,
+  });
+  assert.equal(unequipAllRes.statusCode, 200);
+  assert.equal(characterFindFirstCalls, 1);
+  assert.deepEqual(events, ["lock", "lock", "characters.findFirst"]);
+
+  // 3) POST /character/:characterId/equipment/unequip-others
+  events = [];
+  characterFindFirstCalls = 0;
+  const unequipOthersRes = await app.inject({
+    method: "POST",
+    url: "/character/c1/equipment/unequip-others",
+    headers,
+  });
+  assert.equal(unequipOthersRes.statusCode, 200);
+  assert.equal(characterFindFirstCalls, 1);
+  assert.deepEqual(events, ["lock", "lock", "characters.findFirst"]);
+
+  // 4) actorUserId 없이 직접 호출하면 resolveCharacterOwnerId 폴백이 유지된다
+  events = [];
+  characterFindFirstCalls = 0;
+  await unequipOtherCharactersEquipment(database, "c1");
+  assert.equal(characterFindFirstCalls, 2);
+  assert.deepEqual(events, [
+    "characters.findFirst",
+    "lock",
+    "lock",
+    "characters.findFirst",
+  ]);
 });

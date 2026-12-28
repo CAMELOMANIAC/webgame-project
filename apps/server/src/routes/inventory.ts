@@ -99,11 +99,13 @@ export function registerInventoryRoutes(
     "/character/:characterId/inventory/move",
     async (request, reply) => {
       try {
+        const actorUserId = requireActorUserId(request);
         const { characterId } = request.params as { characterId: string };
         return await moveStashItem(
           database,
           characterId,
           MoveItemSchema.parse(request.body),
+          actorUserId,
         );
       } catch (error) {
         fastify.log.error(error);
@@ -115,8 +117,9 @@ export function registerInventoryRoutes(
     "/character/:characterId/equipment/unequip-all",
     async (request, reply) => {
       try {
+        const actorUserId = requireActorUserId(request);
         const { characterId } = request.params as { characterId: string };
-        return await unequipAllEquipment(database, characterId);
+        return await unequipAllEquipment(database, characterId, actorUserId);
       } catch (error) {
         fastify.log.error(error);
         return sendInventoryError(reply, error);
@@ -127,8 +130,13 @@ export function registerInventoryRoutes(
     "/character/:characterId/equipment/unequip-others",
     async (request, reply) => {
       try {
+        const actorUserId = requireActorUserId(request);
         const { characterId } = request.params as { characterId: string };
-        return await unequipOtherCharactersEquipment(database, characterId);
+        return await unequipOtherCharactersEquipment(
+          database,
+          characterId,
+          actorUserId,
+        );
       } catch (error) {
         fastify.log.error(error);
         return sendInventoryError(reply, error);
