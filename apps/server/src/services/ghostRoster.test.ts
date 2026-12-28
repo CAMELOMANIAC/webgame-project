@@ -93,8 +93,7 @@ function buildWalkPath(startNodeId: number, hopCount: number): number[] {
   for (let hop = 0; hop < hopCount; hop++) {
     const neighbors = adjacency.get(current) ?? [];
     assert.ok(neighbors.length > 0, `Node ${current} has no neighbors`);
-    const next =
-      neighbors.find((n) => n !== prev) ?? neighbors[0]!;
+    const next = neighbors.find((n) => n !== prev) ?? neighbors[0]!;
     path.push(next);
     prev = current;
     current = next;
@@ -111,14 +110,62 @@ function findFarNodeId(fromNodeId: number, minDistance: number): number {
 }
 
 interface QueryLog {
-  kind: "tracked-routes" | "candidates" | "snapshot-by-id";
+  kind:
+    | "tracked-routes"
+    | "candidate-ids"
+    | "candidate-steps"
+    | "snapshot-by-id";
   sql?: string;
+  orderBySql?: string;
+  limit?: number;
+  rowsReturned?: number;
+  raidIdsCount?: number;
   params?: unknown[];
+}
+
+function parseParamDate(value: unknown): Date {
+  return value instanceof Date ? value : new Date(String(value));
+}
+
+function parseNotInList(
+  sqlText: string,
+  params: unknown[],
+  columnName: string,
+): Set<string> {
+  const result = new Set<string>();
+  const pattern = new RegExp(
+    `"GhostSnapshot"\\."${columnName}"\\s+not in\\s*\\(([^)]+)\\)`,
+    "i",
+  );
+  const match = sqlText.match(pattern);
+  if (!match) return result;
+  for (const p of match[1]!.matchAll(/\$(\d+)/g)) {
+    result.add(String(params[Number(p[1]!) - 1]));
+  }
+  return result;
+}
+
+function parseInList(
+  sqlText: string,
+  params: unknown[],
+  columnName: string,
+): Set<string> | null {
+  const pattern = new RegExp(
+    `"GhostSnapshot"\\."${columnName}"\\s+in\\s*\\(([^)]+)\\)`,
+    "i",
+  );
+  const match = sqlText.match(pattern);
+  if (!match) return null;
+  const result = new Set<string>();
+  for (const p of match[1]!.matchAll(/\$(\d+)/g)) {
+    result.add(String(params[Number(p[1]!) - 1]));
+  }
+  return result;
 }
 
 /**
  * Drizzle `DbOrTx` 인터페이스의 고스트 스냅샷 조회 경로를 인메모리로 에뮬레이션하며
- * 실행된 쿼리 횟수와 SQL 구조를 기록한다.
+ * 실행된 쿼리 횟수, SQL 구조, LIMIT 상한, 반환 행 수를 기록한다.
  */
 function createInMemoryGhostDb(options: {
   snapshots: GhostSnapshot[];
@@ -147,33 +194,28 @@ function createInMemoryGhostDb(options: {
     row.createdAt.getTime() >= oldest.getTime() &&
     row.createdAt.getTime() <= options.now.getTime();
 
-  interface SelectDistinctSubquery {
-    __kind: "candidateRaidIds";
-    where: unknown;
-  }
-
   const db = {
     transaction() {
       transactionCalls++;
-      throw new Error("getRaidPathRisks must not open a serializable transaction");
+      throw new Error(
+        "getRaidPathRisks must not open a serializable transaction",
+      );
     },
     execute() {
       executeCalls++;
       throw new Error("Read-only path risk query must not run FOR UPDATE");
     },
     selectDistinct() {
-      return {
-        from() {
-          return {
-            where(whereClause: unknown): SelectDistinctSubquery {
-              return { __kind: "candidateRaidIds", where: whereClause };
-            },
-          };
-        },
-      };
+      throw new Error(
+        "Unbounded selectDistinct candidate subquery must not be used; use two-stage bounded candidate loading",
+      );
     },
     select(fields: Record<string, unknown>) {
-      const isCandidateQuery = "characterId" in fields;
+      const hasCharacterId = "characterId" in fields;
+      const hasNodeId = "nodeId" in fields;
+      const isCandidateLeadQuery = hasCharacterId && !hasNodeId;
+      const isCandidateStepsQuery = hasCharacterId && hasNodeId;
+
       return {
         from() {
           return {
@@ -181,56 +223,159 @@ function createInMemoryGhostDb(options: {
               const compiled = pgDialect.sqlToQuery(
                 whereClause as Parameters<typeof pgDialect.sqlToQuery>[0],
               );
+
+              const executeCandidateLead = (
+                orderByClauses: unknown[],
+                limitCount?: number,
+              ) => {
+                const orderBySql = orderByClauses
+                  .map(
+                    (clause) =>
+                      pgDialect.sqlToQuery(
+                        clause as Parameters<typeof pgDialect.sqlToQuery>[0],
+                      ).sql,
+                  )
+                  .join(", ");
+
+                const timeMatches = [
+                  ...compiled.sql.matchAll(
+                    /"GhostSnapshot"\."time"\s*(>=|<=)\s*\$(\d+)/g,
+                  ),
+                ];
+                let minTime = 0;
+                let maxTime = Infinity;
+                for (const m of timeMatches) {
+                  const op = m[1]!;
+                  const val = Number(compiled.params[Number(m[2]!) - 1]);
+                  if (op === ">=") minTime = val;
+                  if (op === "<=") maxTime = val;
+                }
+
+                const excludedCharacterIds = parseNotInList(
+                  compiled.sql,
+                  compiled.params,
+                  "characterId",
+                );
+                const excludedRaidIds = parseNotInList(
+                  compiled.sql,
+                  compiled.params,
+                  "raidId",
+                );
+
+                // Parse keyset cursor:
+                // ("createdAt" < $a or ("createdAt" = $b and "characterId" > $c) or ("createdAt" = $d and "characterId" = $e and "id" > $f))
+                const cursorMatch = compiled.sql.match(
+                  /"GhostSnapshot"\."createdAt"\s*<\s*\$(\d+)\s+or\s+\("GhostSnapshot"\."createdAt"\s*=\s*\$(\d+)\s+and\s+"GhostSnapshot"\."characterId"\s*>\s*\$(\d+)\)(?:\s+or\s+\("GhostSnapshot"\."createdAt"\s*=\s*\$(\d+)\s+and\s+"GhostSnapshot"\."characterId"\s*=\s*\$(\d+)\s+and\s+"GhostSnapshot"\."id"\s*>\s*\$(\d+)\))?/i,
+                );
+                const cursor = cursorMatch
+                  ? {
+                      createdAt: parseParamDate(
+                        compiled.params[Number(cursorMatch[1]!) - 1],
+                      ),
+                      characterId: String(
+                        compiled.params[Number(cursorMatch[3]!) - 1],
+                      ),
+                      id: cursorMatch[6]
+                        ? String(compiled.params[Number(cursorMatch[6]!) - 1])
+                        : undefined,
+                    }
+                  : null;
+
+                let matching = options.snapshots
+                  .filter((row) => {
+                    if (!isEligible(row) || !row.raidId || !row.characterId) {
+                      return false;
+                    }
+                    if (excludedCharacterIds.has(row.characterId)) return false;
+                    if (excludedRaidIds.has(row.raidId)) return false;
+                    if (row.time < minTime || row.time > maxTime) return false;
+                    if (cursor) {
+                      const rowTime = row.createdAt.getTime();
+                      const cursorTime = cursor.createdAt.getTime();
+                      if (rowTime > cursorTime) return false;
+                      if (rowTime === cursorTime) {
+                        if (row.characterId < cursor.characterId) return false;
+                        if (row.characterId === cursor.characterId) {
+                          if (!cursor.id || row.id <= cursor.id) return false;
+                        }
+                      }
+                    }
+                    return true;
+                  })
+                  .sort(
+                    (a, b) =>
+                      b.createdAt.getTime() - a.createdAt.getTime() ||
+                      (a.characterId! < b.characterId!
+                        ? -1
+                        : a.characterId! > b.characterId!
+                          ? 1
+                          : 0) ||
+                      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+                  );
+
+                if (limitCount !== undefined) {
+                  matching = matching.slice(0, limitCount);
+                }
+
+                const result = matching.map((row) => ({
+                  id: row.id,
+                  raidId: row.raidId,
+                  characterId: row.characterId,
+                  createdAt: row.createdAt,
+                }));
+
+                queries.push({
+                  kind: "candidate-ids",
+                  sql: compiled.sql,
+                  orderBySql,
+                  limit: limitCount,
+                  rowsReturned: result.length,
+                  params: compiled.params,
+                });
+
+                return result;
+              };
+
               return {
-                orderBy() {
+                orderBy(...orderByClauses: unknown[]) {
+                  if (isCandidateLeadQuery) {
+                    return {
+                      limit(limitCount: number) {
+                        return Promise.resolve().then(() =>
+                          executeCandidateLead(orderByClauses, limitCount),
+                        );
+                      },
+                      then(
+                        onFulfilled?: (value: unknown) => unknown,
+                        onRejected?: (reason: unknown) => unknown,
+                      ) {
+                        return Promise.resolve()
+                          .then(() =>
+                            executeCandidateLead(orderByClauses, undefined),
+                          )
+                          .then(onFulfilled, onRejected);
+                      },
+                    };
+                  }
+
                   return Promise.resolve().then(() => {
-                    if (isCandidateQuery) {
-                      queries.push({
-                        kind: "candidates",
-                        sql: compiled.sql,
-                        params: compiled.params,
-                      });
-                      // Extract time range bounds from compiled subquery parameters:
-                      // eligible params appear twice; subquery also contains minWindowTime and maxEndWindowTime.
-                      // Parse the inner subquery params directly from the SQL string.
-                      const timeMatches = [
-                        ...compiled.sql.matchAll(
-                          /"GhostSnapshot"\."time"\s*(>=|<=)\s*\$(\d+)/g,
-                        ),
-                      ];
-                      let minTime = 0;
-                      let maxTime = Infinity;
-                      for (const m of timeMatches) {
-                        const op = m[1]!;
-                        const paramIdx = Number(m[2]!) - 1;
-                        const val = Number(compiled.params[paramIdx]);
-                        if (op === ">=") minTime = val;
-                        if (op === "<=") maxTime = val;
-                      }
-                      const notInMatch = compiled.sql.match(
-                        /"GhostSnapshot"\."characterId"\s+not in\s*\(([^)]+)\)/i,
+                    if (isCandidateStepsQuery) {
+                      const raidIds = parseInList(
+                        compiled.sql,
+                        compiled.params,
+                        "raidId",
                       );
-                      const excludedIds = new Set<string>();
-                      if (notInMatch) {
-                        for (const p of notInMatch[1]!.matchAll(/\$(\d+)/g)) {
-                          excludedIds.add(String(compiled.params[Number(p[1]!) - 1]));
-                        }
-                      }
-                      const matchingRaidIds = new Set<string>();
-                      for (const row of options.snapshots) {
-                        if (!isEligible(row) || !row.raidId || !row.characterId) continue;
-                        if (excludedIds.has(row.characterId)) continue;
-                        if (row.time >= minTime && row.time <= maxTime) {
-                          matchingRaidIds.add(row.raidId);
-                        }
-                      }
-                      return options.snapshots
+                      assert.ok(
+                        raidIds !== null,
+                        "Stage 2 candidate-steps query must filter by an explicit bounded raidId IN (...) list",
+                      );
+                      const result = options.snapshots
                         .filter(
                           (row) =>
                             isEligible(row) &&
                             row.raidId !== null &&
                             row.characterId !== null &&
-                            matchingRaidIds.has(row.raidId),
+                            raidIds.has(row.raidId),
                         )
                         .sort(
                           (a, b) =>
@@ -245,13 +390,16 @@ function createInMemoryGhostDb(options: {
                           time: row.time,
                           createdAt: row.createdAt,
                         }));
+                      queries.push({
+                        kind: "candidate-steps",
+                        sql: compiled.sql,
+                        params: compiled.params,
+                        raidIdsCount: raidIds.size,
+                        rowsReturned: result.length,
+                      });
+                      return result;
                     }
 
-                    queries.push({
-                      kind: "tracked-routes",
-                      sql: compiled.sql,
-                      params: compiled.params,
-                    });
                     // Parse per-track (raidId = $a and createdAt <= $b and time <= $c) clauses
                     const trackPattern =
                       /"GhostSnapshot"\."raidId"\s*=\s*\$(\d+)\s+and\s+"GhostSnapshot"\."createdAt"\s*<=\s*\$(\d+)\s+and\s+"GhostSnapshot"\."time"\s*<=\s*\$(\d+)/g;
@@ -262,13 +410,15 @@ function createInMemoryGhostDb(options: {
                     }[] = [];
                     for (const m of compiled.sql.matchAll(trackPattern)) {
                       const raidId = String(compiled.params[Number(m[1]!) - 1]);
-                      const rawDate = compiled.params[Number(m[2]!) - 1];
-                      const recordedThrough =
-                        rawDate instanceof Date ? rawDate : new Date(String(rawDate));
-                      const lastTime = Number(compiled.params[Number(m[3]!) - 1]);
+                      const recordedThrough = parseParamDate(
+                        compiled.params[Number(m[2]!) - 1],
+                      );
+                      const lastTime = Number(
+                        compiled.params[Number(m[3]!) - 1],
+                      );
                       trackBounds.push({ raidId, recordedThrough, lastTime });
                     }
-                    return options.snapshots
+                    const result = options.snapshots
                       .filter(
                         (row) =>
                           isEligible(row) &&
@@ -276,7 +426,8 @@ function createInMemoryGhostDb(options: {
                           trackBounds.some(
                             (b) =>
                               row.raidId === b.raidId &&
-                              row.createdAt.getTime() <= b.recordedThrough.getTime() &&
+                              row.createdAt.getTime() <=
+                                b.recordedThrough.getTime() &&
                               row.time <= b.lastTime,
                           ),
                       )
@@ -291,6 +442,13 @@ function createInMemoryGhostDb(options: {
                         nodeId: row.nodeId,
                         time: row.time,
                       }));
+                    queries.push({
+                      kind: "tracked-routes",
+                      sql: compiled.sql,
+                      params: compiled.params,
+                      rowsReturned: result.length,
+                    });
+                    return result;
                   });
                 },
               };
@@ -446,7 +604,11 @@ function createReferenceTracker(
     const matching = snapshots.filter((s) => {
       if (!isEligible(s) || !s.raidId || !s.characterId) return false;
       if (excluded.has(s.characterId)) return false;
-      if (initial ? s.time !== 0 : s.time < minWindowTime || s.time > maxWindowTime) {
+      if (
+        initial
+          ? s.time !== 0
+          : s.time < minWindowTime || s.time > maxWindowTime
+      ) {
         return false;
       }
       if (nearbyNodes.includes(s.nodeId)) return false;
@@ -667,7 +829,11 @@ test("200홉 경로 미리보기(getRaidPathRisks)는 필터 탈락 스냅샷이
     1,
   );
   assert.equal(
-    harness.queries.filter((q) => q.kind === "candidates").length,
+    harness.queries.filter((q) => q.kind === "candidate-ids").length,
+    1,
+  );
+  assert.equal(
+    harness.queries.filter((q) => q.kind === "candidate-steps").length,
     1,
   );
 });
@@ -734,7 +900,10 @@ test("2,000홉 navigate 루프에서는 조우가 없을 때 match와 noiseSigna
   );
   await tracker.preload(visits[0]!.time);
   const queriesAfterPreload = noEncounterHarness.queries.length;
-  assert.ok(queriesAfterPreload <= 2, `사전 로드 쿼리는 2회 이하여야 함 (실제: ${queriesAfterPreload})`);
+  assert.ok(
+    queriesAfterPreload <= 3,
+    `사전 로드 쿼리는 3회 이하여야 함 (실제: ${queriesAfterPreload})`,
+  );
 
   for (let i = 1; i < path.length; i++) {
     const visit = visits[i - 1]!;
@@ -819,7 +988,7 @@ test("2,000홉 navigate 루프에서는 조우가 없을 때 match와 noiseSigna
     preloadCount + 1,
     "실제 GHOST 조우가 발생할 때만 toGhostMatch용 스냅샷 조회 1회가 추가되어야 한다",
   );
-  assert.ok(encounterHarness.queries.length <= 3);
+  assert.ok(encounterHarness.queries.length <= 4);
 });
 
 test("로스터가 가득 차 있고 만료되는 트랙이 없으면 후보 사전 로드 쿼리를 실행하지 않는다", async () => {
@@ -1031,7 +1200,11 @@ test("회귀 테스트: 배치 사전 로드 구현은 영입 우선순위, 만�
   await optTracker.initialize(0);
   refTracker.initialize(0);
   await optTracker.preload(visits[0]!.time);
-  assert.deepEqual(optRoster, refRoster, "초기 영입 로스터가 기준 구현과 일치해야 한다");
+  assert.deepEqual(
+    optRoster,
+    refRoster,
+    "초기 영입 로스터가 기준 구현과 일치해야 한다",
+  );
 
   for (let i = 1; i < path.length; i++) {
     const visit = visits[i - 1]!;
@@ -1047,12 +1220,24 @@ test("회귀 테스트: 배치 사전 로드 구현은 영입 우선순위, 만�
       visit.time,
       visit.nodeId === gameRules.startNodeId,
     );
-    assert.deepEqual(optMatch, refMatch, `홉 ${i}의 match 결과가 기준 구현과 일치해야 한다`);
-    assert.deepEqual(optRoster, refRoster, `홉 ${i}의 로스터 상태가 기준 구현과 일치해야 한다`);
+    assert.deepEqual(
+      optMatch,
+      refMatch,
+      `홉 ${i}의 match 결과가 기준 구현과 일치해야 한다`,
+    );
+    assert.deepEqual(
+      optRoster,
+      refRoster,
+      `홉 ${i}의 로스터 상태가 기준 구현과 일치해야 한다`,
+    );
 
     const optNoise = await optTracker.noiseSignalsAt(visit.nodeId, visit.time);
     const refNoise = refTracker.noiseSignalsAt(visit.nodeId, visit.time);
-    assert.deepEqual(optNoise, refNoise, `홉 ${i}의 noiseSignalsAt 결과가 기준 구현과 일치해야 한다`);
+    assert.deepEqual(
+      optNoise,
+      refNoise,
+      `홉 ${i}의 noiseSignalsAt 결과가 기준 구현과 일치해야 한다`,
+    );
   }
 
   // 2) getRaidPathRisks 구간 위험도 동등성 검증
@@ -1106,10 +1291,300 @@ test("회귀 테스트: 배치 사전 로드 구현은 영입 우선순위, 만�
     refRiskTracker.advance(visit.nodeId, visit.time);
     const hopAreas = refRiskTracker.noiseSignalsAt(visit.nodeId, visit.time);
     expectedRisks.push(
-      classifyPathSegmentRisk(fromNode.x, fromNode.y, toNode.x, toNode.y, hopAreas),
+      classifyPathSegmentRisk(
+        fromNode.x,
+        fromNode.y,
+        toNode.x,
+        toNode.y,
+        hopAreas,
+      ),
     );
   }
 
   assert.deepEqual(optRisks.segmentRisks, expectedRisks);
   assert.ok(riskHarness.queries.length <= 2);
+});
+
+test("회귀 테스트: 600개 대규모 7일 레이드 데이터셋에서 2단계 제한 조회는 LIMIT 상한만 로드하고 기준 구현과 100% 일치한다", async () => {
+  const now = new Date("2026-12-27T12:00:00.000Z");
+  const currentRaidId = "raid-player-scale";
+  const path = buildWalkPath(0, 15);
+  const visits = pathTravelVisits(path, 0, 100);
+  const lastTravelTime = visits.at(-1)!.time;
+  const farNodeA = findFarNodeId(0, 300);
+  const farNodeB = findFarNodeId(farNodeA, 200);
+
+  const raidCount = 600;
+  const stepsPerRaid = 6;
+  const snapshots: GhostSnapshot[] = [];
+  for (let r = 0; r < raidCount; r++) {
+    const raidId = `raid-scale-${String(r).padStart(4, "0")}`;
+    const characterId = `char-scale-${String(r).padStart(4, "0")}`;
+    const baseCreatedAt = new Date(now.getTime() - (r + 1) * 60_000);
+    for (let s = 0; s < stepsPerRaid; s++) {
+      snapshots.push(
+        makeSnapshot({
+          id: `snap-scale-${r}-${s}`,
+          raidId,
+          characterId,
+          nodeId: String(s % 2 === 0 ? farNodeA : farNodeB),
+          time: s * 30,
+          createdAt: new Date(baseCreatedAt.getTime() + s * 100),
+        }),
+      );
+    }
+  }
+
+  const optRoster: GhostRoster = { tracks: [], defeatedCharacterIds: [] };
+  const refRoster: GhostRoster = { tracks: [], defeatedCharacterIds: [] };
+  const harness = createInMemoryGhostDb({ snapshots, currentRaidId, now });
+  const optTracker = createGhostTracker(
+    harness.db,
+    optRoster,
+    "user-player",
+    lastTravelTime,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+  const refTracker = createReferenceTracker(
+    snapshots,
+    refRoster,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+
+  await optTracker.initialize(0);
+  refTracker.initialize(0);
+  await optTracker.preload(visits[0]!.time);
+  assert.deepEqual(optRoster, refRoster);
+
+  for (let i = 1; i < path.length; i++) {
+    const visit = visits[i - 1]!;
+    const optMatch = await optTracker.match(
+      path[i - 1]!,
+      visit.nodeId,
+      visit.time,
+      visit.nodeId === gameRules.startNodeId,
+    );
+    const refMatch = refTracker.match(
+      path[i - 1]!,
+      visit.nodeId,
+      visit.time,
+      visit.nodeId === gameRules.startNodeId,
+    );
+    assert.deepEqual(optMatch, refMatch);
+    assert.deepEqual(optRoster, refRoster);
+
+    const optNoise = await optTracker.noiseSignalsAt(visit.nodeId, visit.time);
+    const refNoise = refTracker.noiseSignalsAt(visit.nodeId, visit.time);
+    assert.deepEqual(optNoise, refNoise);
+  }
+
+  const stage1Queries = harness.queries.filter(
+    (q) => q.kind === "candidate-ids",
+  );
+  const stage2Queries = harness.queries.filter(
+    (q) => q.kind === "candidate-steps",
+  );
+  assert.ok(
+    stage1Queries.length >= 1,
+    "1단계 후보 제한 조회가 실행되어야 한다",
+  );
+  assert.equal(stage2Queries.length, stage1Queries.length);
+
+  const maxBatchLimit = gameRules.ghost.trackedCount * 8;
+  for (const q of stage1Queries) {
+    assert.ok(
+      q.limit !== undefined && q.limit <= maxBatchLimit,
+      `1단계 후보 조회는 명시적 LIMIT(<=${maxBatchLimit})을 사용해야 함 (실제: ${q.limit})`,
+    );
+    assert.ok(
+      q.orderBySql?.includes('"GhostSnapshot"."createdAt" desc'),
+      `1단계 후보 조회는 createdAt DESC 최신순 정렬을 포함해야 함 (실제: ${q.orderBySql})`,
+    );
+    assert.ok((q.rowsReturned ?? 0) <= maxBatchLimit);
+  }
+
+  const totalStage2Rows = stage2Queries.reduce(
+    (sum, q) => sum + (q.rowsReturned ?? 0),
+    0,
+  );
+  const totalStage2Raids = stage2Queries.reduce(
+    (sum, q) => sum + (q.raidIdsCount ?? 0),
+    0,
+  );
+  assert.ok(
+    totalStage2Raids < raidCount / 5,
+    `2단계 경로 로드 대상 raidId 수는 전체(${raidCount}) 대비 소수로 제한되어야 함 (실제: ${totalStage2Raids})`,
+  );
+  assert.ok(
+    totalStage2Rows < snapshots.length / 5,
+    `2단계 반환 행 수는 전체 스냅샷(${snapshots.length}) 대비 상수 상한 내여야 함 (실제: ${totalStage2Rows})`,
+  );
+
+  // getRaidPathRisks도 동일한 600개 데이터셋에서 기준 구현과 완전히 일치하고 제한 조회만 수행한다.
+  const raidSession = {
+    id: currentRaidId,
+    characterId: "char-player",
+    status: "ACTIVE",
+    version: 0,
+    entryNodeId: 0,
+    currentNodeId: 0,
+    time: 0,
+    currentBuildingId: null,
+    pendingRetreat: null,
+    encounterTravel: null,
+    ghostRoster: null,
+    startedAt: now,
+    mapVersion: seopoMapVersion,
+    endedAt: null,
+  } satisfies RaidSession;
+  const riskHarness = createInMemoryGhostDb({
+    snapshots,
+    currentRaidId,
+    now,
+    characterRecord: {
+      id: "char-player",
+      userId: "user-player",
+      fatigue: 100,
+      activeRaid: raidSession,
+    },
+  });
+  const optRisks = await getRaidPathRisks(
+    riskHarness.db,
+    "user-player",
+    "char-player",
+    path,
+  );
+  const refRiskRoster: GhostRoster = { tracks: [], defeatedCharacterIds: [] };
+  const refRiskTracker = createReferenceTracker(
+    snapshots,
+    refRiskRoster,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+  refRiskTracker.initialize(0);
+  const expectedRisks = [];
+  for (let i = 1; i < path.length; i++) {
+    const fromNode = mapData.nodes[path[i - 1]!]!;
+    const toNode = mapData.nodes[path[i]!]!;
+    const visit = visits[i - 1]!;
+    refRiskTracker.advance(visit.nodeId, visit.time);
+    const hopAreas = refRiskTracker.noiseSignalsAt(visit.nodeId, visit.time);
+    expectedRisks.push(
+      classifyPathSegmentRisk(
+        fromNode.x,
+        fromNode.y,
+        toNode.x,
+        toNode.y,
+        hopAreas,
+      ),
+    );
+  }
+  assert.deepEqual(optRisks.segmentRisks, expectedRisks);
+  assert.equal(riskHarness.transactionCalls, 0);
+  assert.equal(riskHarness.executeCalls, 0);
+});
+
+test("회귀 테스트: 상위 후보가 nearbySet·lastTime 필터로 대거 탈락하면 키셋 커서로 다음 배치를 이어 조회해 기준 구현과 일치한다", async () => {
+  const now = new Date("2026-12-27T12:00:00.000Z");
+  const currentRaidId = "raid-player-keyset";
+  const farNode = findFarNodeId(0, 300);
+  const snapshots: GhostSnapshot[] = [];
+
+  // 최신 40개: 플레이어 시작 위치(node 0) 바로 위라 nearbySet 필터에서 전원 탈락
+  for (let i = 0; i < 40; i++) {
+    const createdAt = new Date(now.getTime() - (i + 1) * 10_000);
+    snapshots.push(
+      makeSnapshot({
+        id: `snap-near-${i}-0`,
+        raidId: `raid-near-${i}`,
+        characterId: `char-near-${i}`,
+        nodeId: "0",
+        time: 0,
+        createdAt,
+      }),
+      makeSnapshot({
+        id: `snap-near-${i}-1`,
+        raidId: `raid-near-${i}`,
+        characterId: `char-near-${i}`,
+        nodeId: String(farNode),
+        time: 40,
+        createdAt,
+      }),
+    );
+  }
+
+  // 그다음 30개: t=0 단독 스냅샷이라 lastTime <= 0 조건에서 전원 탈락
+  for (let i = 0; i < 30; i++) {
+    const createdAt = new Date(now.getTime() - (50 + i) * 10_000);
+    snapshots.push(
+      makeSnapshot({
+        id: `snap-short-${i}-0`,
+        raidId: `raid-short-${i}`,
+        characterId: `char-short-${i}`,
+        nodeId: String(farNode),
+        time: 0,
+        createdAt,
+      }),
+    );
+  }
+
+  // 그다음 10개: 원거리 유효 후보 (2페이지 이후에 위치)
+  for (let i = 0; i < 10; i++) {
+    const createdAt = new Date(now.getTime() - (100 + i) * 10_000);
+    snapshots.push(
+      makeSnapshot({
+        id: `snap-valid-${i}-0`,
+        raidId: `raid-valid-${i}`,
+        characterId: `char-valid-${i}`,
+        nodeId: String(farNode),
+        time: 0,
+        createdAt,
+      }),
+      makeSnapshot({
+        id: `snap-valid-${i}-1`,
+        raidId: `raid-valid-${i}`,
+        characterId: `char-valid-${i}`,
+        nodeId: String(farNode),
+        time: 60,
+        createdAt,
+      }),
+    );
+  }
+
+  const optRoster: GhostRoster = { tracks: [], defeatedCharacterIds: [] };
+  const refRoster: GhostRoster = { tracks: [], defeatedCharacterIds: [] };
+  const harness = createInMemoryGhostDb({ snapshots, currentRaidId, now });
+  const optTracker = createGhostTracker(
+    harness.db,
+    optRoster,
+    "user-player",
+    0,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+  const refTracker = createReferenceTracker(
+    snapshots,
+    refRoster,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+
+  await optTracker.initialize(0);
+  refTracker.initialize(0);
+
+  assert.equal(optRoster.tracks.length, gameRules.ghost.trackedCount);
+  assert.deepEqual(
+    optRoster,
+    refRoster,
+    "키셋 페이지네이션 보충 결과가 기준 구현과 정확히 일치해야 한다",
+  );
+  const stage1Queries = harness.queries.filter(
+    (q) => q.kind === "candidate-ids",
+  );
+  assert.ok(
+    stage1Queries.length >= 2,
+    `첫 배치 탈락 후 키셋 커서 기반 추가 페이지 조회가 실행되어야 함 (실제: ${stage1Queries.length}회)`,
+  );
 });
