@@ -6,14 +6,13 @@ import {
 import { recipe } from "@vanilla-extract/recipes";
 
 import {
-  pixiColors,
   rawColors,
   rawFontSizePx,
   rawFontSizes,
   rawFontWeights,
 } from "./tokens";
 
-export { pixiColors, rawColors, rawFontSizePx, rawFontSizes, rawFontWeights };
+export { rawColors, rawFontSizePx, rawFontSizes, rawFontWeights };
 
 export const appShellContainerName = createContainer();
 

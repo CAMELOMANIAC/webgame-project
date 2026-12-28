@@ -1,0 +1,165 @@
+import type { MapPoint } from "@webgame/types";
+import type RBush from "rbush";
+
+import type { Building3D } from "@/utils/map3d/geometryBuilders";
+import { type RTreeBBoxItem, searchRTreeIndex } from "@/utils/rtreeCulling";
+
+function isPointInPolygon(
+  x: number,
+  z: number,
+  poly: readonly MapPoint[],
+): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i]!.x;
+    const zi = poly[i]!.y;
+    const xj = poly[j]!.x;
+    const zj = poly[j]!.y;
+
+    const intersect =
+      zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function orientation(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number,
+): number {
+  const val = (bz - az) * (cx - bx) - (bx - ax) * (cz - bz);
+  if (Math.abs(val) < 1e-9) return 0;
+  return val > 0 ? 1 : 2;
+}
+
+function onSegment(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number,
+): boolean {
+  return (
+    bx <= Math.max(ax, cx) + 1e-6 &&
+    bx >= Math.min(ax, cx) - 1e-6 &&
+    bz <= Math.max(az, cz) + 1e-6 &&
+    bz >= Math.min(az, cz) - 1e-6
+  );
+}
+
+function segmentsIntersect(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number,
+  dx: number,
+  dz: number,
+): boolean {
+  const o1 = orientation(ax, az, bx, bz, cx, cz);
+  const o2 = orientation(ax, az, bx, bz, dx, dz);
+  const o3 = orientation(cx, cz, dx, dz, ax, az);
+  const o4 = orientation(cx, cz, dx, dz, bx, bz);
+
+  if (o1 !== o2 && o3 !== o4) return true;
+  if (o1 === 0 && onSegment(ax, az, cx, cz, bx, bz)) return true;
+  if (o2 === 0 && onSegment(ax, az, dx, dz, bx, bz)) return true;
+  if (o3 === 0 && onSegment(cx, cz, ax, az, dx, dz)) return true;
+  if (o4 === 0 && onSegment(cx, cz, bx, bz, dx, dz)) return true;
+  return false;
+}
+
+function segmentIntersectsPolygon(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  poly: readonly MapPoint[],
+): boolean {
+  for (let i = 0; i < poly.length; i++) {
+    const p1 = poly[i]!;
+    const p2 = poly[(i + 1) % poly.length]!;
+    if (segmentsIntersect(ax, az, bx, bz, p1.x, p1.y, p2.x, p2.y)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 카메라와 교전 유닛/초점 사이를 가리는 건물 및 실내 조우 건물을 탐색한다.
+ */
+export function findOccludingBuildingIds(
+  cameraPos: { x: number; z: number },
+  focusPoints: readonly { x: number; z: number }[],
+  buildingsRTree: RBush<RTreeBBoxItem<Building3D>>,
+  currentBuildingId: number | null,
+): Set<number> {
+  const result = new Set<number>();
+  if (currentBuildingId !== null) {
+    result.add(currentBuildingId);
+  }
+  if (focusPoints.length === 0) return result;
+
+  let minX = cameraPos.x;
+  let maxX = cameraPos.x;
+  let minY = cameraPos.z;
+  let maxY = cameraPos.z;
+
+  for (const pt of focusPoints) {
+    if (pt.x < minX) minX = pt.x;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.z < minY) minY = pt.z;
+    if (pt.z > maxY) maxY = pt.z;
+  }
+
+  const margin = 45;
+  const { results: candidates } = searchRTreeIndex(buildingsRTree, {
+    minX: minX - margin,
+    minY: minY - margin,
+    maxX: maxX + margin,
+    maxY: maxY + margin,
+  });
+
+  for (const b of candidates) {
+    if (b.coordinates.length < 3 || result.has(b.id)) continue;
+    let occluded = false;
+    for (const pt of focusPoints) {
+      if (
+        isPointInPolygon(pt.x, pt.z, b.coordinates) ||
+        segmentIntersectsPolygon(
+          cameraPos.x,
+          cameraPos.z,
+          pt.x,
+          pt.z,
+          b.coordinates,
+        )
+      ) {
+        occluded = true;
+        break;
+      }
+    }
+    if (occluded) {
+      result.add(b.id);
+    }
+  }
+
+  return result;
+}
+
+export function areSetsEqual(
+  a: ReadonlySet<number>,
+  b: ReadonlySet<number>,
+): boolean {
+  if (a.size !== b.size) return false;
+  for (const val of a) {
+    if (!b.has(val)) return false;
+  }
+  return true;
+}
