@@ -2,14 +2,13 @@ import { createGlobalTheme, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
 import {
-  pixiColors,
   rawColors,
   rawFontSizePx,
   rawFontSizes,
   rawFontWeights,
 } from "./tokens";
 
-export { pixiColors, rawColors, rawFontSizePx, rawFontSizes, rawFontWeights };
+export { rawColors, rawFontSizePx, rawFontSizes, rawFontWeights };
 
 export const vars = createGlobalTheme(":root", {
   font: {

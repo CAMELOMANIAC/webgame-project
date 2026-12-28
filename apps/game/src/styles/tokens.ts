@@ -23,13 +23,6 @@ export const rawColors = {
   ctaFg: "#09090b",
 } as const;
 
-export const pixiColors = {
-  textPrimary: 0xfafafa,
-  positive: 0x85adff,
-  negative: 0xff7162,
-  surfaceBase: 0x09090b,
-} as const;
-
 export const rawFontSizes = {
   micro: "11px",
   ui: "12px",
