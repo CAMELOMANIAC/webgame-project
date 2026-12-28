@@ -262,6 +262,37 @@ export function extractRaidExploration(
   };
 }
 
+export function resolveRaidExplorationView(
+  raid: Pick<RaidSession, "id" | "entryNodeId" | "currentNodeId"> & {
+    status: string;
+    currentBuildingId?: number | null;
+    encounterTravel?: RaidSession["encounterTravel"] | null;
+  },
+): RaidExplorationState | undefined {
+  const extracted = extractRaidExploration(raid.encounterTravel);
+  if (
+    raid.status !== "ACTIVE" ||
+    (raid.encounterTravel?.discoveredBuildingIds !== undefined &&
+      raid.encounterTravel?.scannedNodeIds !== undefined)
+  ) {
+    return extracted;
+  }
+  const legacyDiscovered = resolveLegacyDiscoveredBuildingIds(raid);
+  const legacyScannedNodes = raid.encounterTravel?.scannedNodeIds ?? [
+    raid.currentNodeId,
+  ];
+  return {
+    lootedBuildingIds: [],
+    usedCraftBuildingIds: [],
+    buildingEvents: {},
+    ...extracted,
+    ...(legacyDiscovered.length > 0
+      ? { discoveredBuildingIds: legacyDiscovered }
+      : {}),
+    scannedNodeIds: legacyScannedNodes,
+  };
+}
+
 function view(raid: RaidSession): RaidView {
   const exploration = extractRaidExploration(raid.encounterTravel);
   return {
@@ -365,32 +396,9 @@ export async function startRaid(
         character.activeRaid.time,
       );
       const activeView = view(character.activeRaid);
-      if (
-        character.activeRaid.encounterTravel?.discoveredBuildingIds ===
-          undefined ||
-        character.activeRaid.encounterTravel?.scannedNodeIds === undefined
-      ) {
-        const legacyDiscovered = resolveLegacyDiscoveredBuildingIds(
-          character.activeRaid,
-        );
-        const legacyScannedNodes = character.activeRaid.encounterTravel
-          ?.scannedNodeIds ?? [character.activeRaid.currentNodeId];
-        activeView.exploration = {
-          lootedBuildingIds: activeView.exploration?.lootedBuildingIds ?? [],
-          usedCraftBuildingIds:
-            activeView.exploration?.usedCraftBuildingIds ?? [],
-          buildingEvents: activeView.exploration?.buildingEvents ?? {},
-          ...(activeView.exploration?.completedEventIds
-            ? { completedEventIds: activeView.exploration.completedEventIds }
-            : {}),
-          ...(activeView.exploration?.pendingLoot
-            ? { pendingLoot: activeView.exploration.pendingLoot }
-            : {}),
-          ...(legacyDiscovered.length > 0
-            ? { discoveredBuildingIds: legacyDiscovered }
-            : {}),
-          scannedNodeIds: legacyScannedNodes,
-        };
+      const exploration = resolveRaidExplorationView(character.activeRaid);
+      if (exploration) {
+        activeView.exploration = exploration;
       }
       return {
         status: "success",
