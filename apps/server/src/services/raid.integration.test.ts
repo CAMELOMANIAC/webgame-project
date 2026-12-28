@@ -21,6 +21,7 @@ import {
   users,
   weaponMasters,
 } from "../db";
+import { patrolsForRaid } from "../logic/ghostPatrols";
 import type { PendingRetreat } from "../logic/retreat";
 import { gameRules } from "../logic/rules";
 import { integrationFixture } from "../testing/integrationFixture";
@@ -516,6 +517,18 @@ test("실제 DB: 건물 진입 시 확정된 이벤트는 건물 안에서 장�
     undefined,
     entryNodeId,
   );
+  await db
+    .update(raidSessions)
+    .set({
+      ghostRoster: {
+        tracks: [],
+        defeatedCharacterIds: [],
+        defeatedPatrolIds: patrolsForRaid(raid.id, raid.currentNodeId).map(
+          (patrol) => patrol.id,
+        ),
+      },
+    })
+    .where(eq(raidSessions.id, raid.id));
   const discoveredIds = new Set(raid.exploration?.discoveredBuildingIds ?? []);
   const discoveredBuilding = (
     mapData.buildings as unknown as MapBuilding[]
@@ -602,6 +615,18 @@ test("실제 DB: 탐색 불가 일반 건물도 진입 가능하며 탐색 불�
     undefined,
     entryNodeId,
   );
+  await db
+    .update(raidSessions)
+    .set({
+      ghostRoster: {
+        tracks: [],
+        defeatedCharacterIds: [],
+        defeatedPatrolIds: patrolsForRaid(raid.id, raid.currentNodeId).map(
+          (patrol) => patrol.id,
+        ),
+      },
+    })
+    .where(eq(raidSessions.id, raid.id));
   assert.ok((scannedBuildingIds ?? []).length >= 2);
   let latestRaid = raid;
   const discoveredIds = new Set(raid.exploration?.discoveredBuildingIds ?? []);
@@ -632,7 +657,10 @@ test("실제 DB: 탐색 불가 일반 건물도 진입 가능하며 탐색 불�
   }
 
   const targetBuilding = (mapData.buildings as unknown as MapBuilding[]).find(
-    (b) => discoveredIds.has(b.id) && !b.category,
+    (b) =>
+      discoveredIds.has(b.id) &&
+      !b.category &&
+      !isBuildingLockedDown(b, latestRaid.time, latestRaid.id),
   );
   assert.ok(targetBuilding);
   if (targetBuilding.roadNodeId !== latestRaid.currentNodeId) {
