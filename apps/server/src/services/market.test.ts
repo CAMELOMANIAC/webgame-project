@@ -3,12 +3,20 @@ import { test } from "node:test";
 import {
   getCatalogItemById,
   NPC_BASE_SUPPLY_ITEM_IDS,
+  resolveNpcAutoBuyMaxUnitPrice,
   resolveNpcInstantSellPrice,
   resolveNpcUndercutTriggerUnitPrice,
 } from "@webgame/types";
 import { createDatabase, marketListings, stashItems, users } from "../db";
 import { InventoryError } from "./inventory";
-import { createMarketListing, instantSellMarketItem } from "./market";
+import {
+  cancelMarketListing,
+  createMarketListing,
+  getMarketState,
+  instantSellMarketItem,
+  placeMarketBid,
+  settleExpiredAuctions,
+} from "./market";
 
 interface MockStashRow {
   id: string;
@@ -499,4 +507,318 @@ test("instantSellMarketItem은 카탈로그에 없는 아이템의 value와 name
     "weaponMasters.findFirst",
     "users.update",
   ]);
+});
+
+test("getMarketState는 정산·NPC 보충 쓰기 없이 4개 읽기 쿼리를 병렬 실행한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  let transactionCalls = 0;
+  Reflect.set(database, "transaction", async () => {
+    transactionCalls += 1;
+    throw new Error("getMarketState must not open a transaction");
+  });
+
+  let inFlight = 0;
+  let maxConcurrent = 0;
+  let marketFindManyCalls = 0;
+  let activeWhereCaptured: unknown;
+
+  const trackParallel = async <T>(fn: () => T): Promise<T> => {
+    inFlight += 1;
+    maxConcurrent = Math.max(maxConcurrent, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    inFlight -= 1;
+    return fn();
+  };
+
+  Reflect.set(database.query.users, "findFirst", async () =>
+    trackParallel(() => ({ id: "user-1", credits: 1234 })),
+  );
+  Reflect.set(
+    database.query.marketListings,
+    "findMany",
+    async (args?: { where?: unknown; limit?: number }) =>
+      trackParallel(() => {
+        marketFindManyCalls += 1;
+        if (args?.limit === 120) {
+          activeWhereCaptured = args.where;
+        }
+        return [];
+      }),
+  );
+  Reflect.set(database.query.stashItems, "findMany", async () =>
+    trackParallel(() => []),
+  );
+
+  const state = await getMarketState(database, "user-1");
+
+  assert.equal(state.credits, 1234);
+  assert.equal(transactionCalls, 0);
+  assert.equal(marketFindManyCalls, 2);
+  assert.equal(
+    maxConcurrent,
+    4,
+    "4개 독립 읽기 쿼리가 Promise.all로 동시 실행되어야 한다",
+  );
+  assert.ok(activeWhereCaptured, "활성 매물 조회 where 조건이 존재해야 한다");
+});
+
+test("createMarketListing·placeMarketBid·cancelMarketListing은 동기 정산을 호출하지 않으며 cancelMarketListing은 만료 매물을 409로 거부한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  let expiredScanCalls = 0;
+  Reflect.set(database.query.marketListings, "findFirst", async () => {
+    expiredScanCalls += 1;
+    return { id: "expired-1" };
+  });
+  Reflect.set(database.query.marketListings, "findMany", async () => {
+    expiredScanCalls += 1;
+    return [{ id: "expired-1" }];
+  });
+
+  const past = new Date(Date.now() - 10_000);
+  const expiredListing = {
+    id: "listing-expired",
+    sellerUserId: "user-1",
+    isNpcSeller: false,
+    weaponMasterId: NPC_BASE_SUPPLY_ITEM_IDS[0]!,
+    quantity: 1,
+    startingBid: 100,
+    currentBid: null,
+    highestBidderUserId: null,
+    bidCount: 0,
+    status: "ACTIVE" as const,
+    settledByNpc: false,
+    endsAt: past,
+    createdAt: new Date(Date.now() - 60_000),
+    seller: { nickname: "판매자" },
+    weaponMaster: {
+      id: NPC_BASE_SUPPLY_ITEM_IDS[0]!,
+      name: "단검",
+      description: "",
+      weight: 1,
+      value: 100,
+      iconKey: "WEAPON",
+      damage: 10,
+      effect: null,
+    },
+  };
+
+  let activeUserId = "user-1";
+  const mockTx = {
+    execute: async () => [{ id: activeUserId, credits: 1000 }],
+    query: {
+      marketListings: {
+        findFirst: async () => expiredListing,
+      },
+    },
+    update: () => {
+      throw new Error("만료 매물은 수정되지 않아야 한다");
+    },
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+  );
+
+  await assert.rejects(
+    () => cancelMarketListing(database, "user-1", expiredListing.id),
+    (error: unknown) =>
+      error instanceof InventoryError &&
+      error.statusCode === 409 &&
+      error.code === "MARKET_LISTING_CLOSED",
+  );
+
+  activeUserId = "user-2";
+  await assert.rejects(
+    () =>
+      placeMarketBid(database, "user-2", expiredListing.id, { amount: 150 }),
+    (error: unknown) =>
+      error instanceof InventoryError &&
+      error.statusCode === 409 &&
+      error.code === "MARKET_LISTING_CLOSED",
+  );
+
+  assert.equal(
+    expiredScanCalls,
+    0,
+    "HTTP 경로에서 settleExpiredAuctions가 호출되지 않아야 한다",
+  );
+});
+
+test("settleExpiredAuctions는 FOR UPDATE SKIP LOCKED로 선점하며 4가지 정산 분기를 모두 유지한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
+  const item = getCatalogItemById(itemId)!;
+  const autoBuyMax = resolveNpcAutoBuyMaxUnitPrice(item.value);
+  const now = new Date();
+  const past = new Date(now.getTime() - 5_000);
+
+  const listings = [
+    // 1. 최고 입찰자 존재 -> 낙찰자 창고 지급 + 판매자 크레딧 정산
+    {
+      id: "listing-bidder",
+      sellerUserId: "seller-1",
+      isNpcSeller: false,
+      weaponMasterId: itemId,
+      quantity: 1,
+      startingBid: 50,
+      currentBid: 200,
+      highestBidderUserId: "bidder-1",
+      bidCount: 1,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: past,
+      createdAt: past,
+      weaponMaster: { value: item.value },
+    },
+    // 2. 무입찰 + 유저 매물 + 시작가 <= 기준가 -> NPC 자동 매입
+    {
+      id: "listing-npc-autobuy",
+      sellerUserId: "seller-2",
+      isNpcSeller: false,
+      weaponMasterId: itemId,
+      quantity: 1,
+      startingBid: autoBuyMax,
+      currentBid: null,
+      highestBidderUserId: null,
+      bidCount: 0,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: past,
+      createdAt: past,
+      weaponMaster: { value: item.value },
+    },
+    // 3. 무입찰 + 고가 유저 매물 -> 유찰 후 판매자 창고 반환
+    {
+      id: "listing-high-return",
+      sellerUserId: "seller-3",
+      isNpcSeller: false,
+      weaponMasterId: itemId,
+      quantity: 2,
+      startingBid: autoBuyMax * 2 + 100,
+      currentBid: null,
+      highestBidderUserId: null,
+      bidCount: 0,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: past,
+      createdAt: past,
+      weaponMaster: { value: item.value },
+    },
+    // 4. 무입찰 + NPC 매물 -> 만료 처리
+    {
+      id: "listing-npc-expire",
+      sellerUserId: null,
+      isNpcSeller: true,
+      weaponMasterId: itemId,
+      quantity: 1,
+      startingBid: 100,
+      currentBid: null,
+      highestBidderUserId: null,
+      bidCount: 0,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: past,
+      createdAt: past,
+      weaponMaster: { value: item.value },
+    },
+  ];
+
+  const queue = [...listings];
+  const skipLockedCalls: Array<{ strength: string; skipLocked?: boolean }> = [];
+  const listingUpdates: Array<Record<string, unknown>> = [];
+  const userCreditUpdates: Array<{ credits: number }> = [];
+  const stashInserts: Array<Record<string, unknown>> = [];
+
+  Reflect.set(database.query.marketListings, "findFirst", async () => ({
+    id: queue[0]?.id ?? "none",
+  }));
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      let claimed: (typeof listings)[number] | undefined;
+      const tx = {
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              orderBy: () => ({
+                limit: () => ({
+                  for: async (
+                    strength: string,
+                    config?: { skipLocked?: boolean },
+                  ) => {
+                    skipLockedCalls.push({
+                      strength,
+                      skipLocked: config?.skipLocked,
+                    });
+                    claimed = queue.shift();
+                    return claimed ? [{ id: claimed.id }] : [];
+                  },
+                }),
+              }),
+            }),
+          }),
+        }),
+        execute: async () => [
+          { id: claimed?.sellerUserId ?? "bidder-1", credits: 100 },
+        ],
+        query: {
+          marketListings: {
+            findFirst: async () => claimed,
+          },
+          stashItems: {
+            findMany: async () => [],
+          },
+        },
+        insert: (table: unknown) => ({
+          values: async (values: Record<string, unknown>) => {
+            if (table === stashItems) {
+              stashInserts.push(values);
+            }
+          },
+        }),
+        update: (table: unknown) => ({
+          set: (values: Record<string, unknown>) => ({
+            where: async () => {
+              if (table === marketListings) {
+                listingUpdates.push(values);
+              } else if (table === users) {
+                userCreditUpdates.push({ credits: Number(values.credits) });
+              }
+            },
+          }),
+        }),
+      };
+      return cb(tx);
+    },
+  );
+
+  const settled = await settleExpiredAuctions(database, now);
+
+  assert.equal(settled, 4);
+  // 4건 정산 + 마지막 빈 선점(종료)까지 총 5회 FOR UPDATE SKIP LOCKED 호출
+  assert.equal(skipLockedCalls.length, 5);
+  for (const call of skipLockedCalls) {
+    assert.equal(call.strength, "update");
+    assert.equal(call.skipLocked, true);
+  }
+  assert.deepEqual(listingUpdates, [
+    { status: "SOLD", settledByNpc: false },
+    { status: "SOLD", currentBid: autoBuyMax, settledByNpc: true },
+    { status: "EXPIRED", settledByNpc: false },
+    { status: "EXPIRED", settledByNpc: false },
+  ]);
+  assert.equal(stashInserts.length, 2);
+  assert.equal(stashInserts[0]?.userId, "bidder-1");
+  assert.equal(stashInserts[1]?.userId, "seller-3");
+  assert.equal(userCreditUpdates.length, 2);
 });
