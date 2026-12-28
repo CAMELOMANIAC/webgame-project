@@ -4,6 +4,7 @@ import {
   type BattleCombatant,
   type BattleEvent,
   getCatalogItemById,
+  resolveCatalogWeaponData,
   type WeaponData,
 } from "@webgame/types";
 import {
@@ -2437,4 +2438,212 @@ test("폭딜 빌드(eq-com-t2a) 대 소환수 빌드(개미떼+드론) 30회 시
     avgOverkillPerBattle < 100,
     `Expected avgOverkillPerBattle < 100 (was 132.7), got ${avgOverkillPerBattle.toFixed(1)}`,
   );
+});
+
+test("같은 틱에 양측 HP가 동시에 0이 되면 양쪽 DAMAGE·DEATH를 모두 기록하고 DRAW를 반환한다", () => {
+  const lethalWeapon = weapon({
+    damage: 100,
+    staminaCost: 0,
+    cooldownTicks: 2,
+  });
+  const log = simulateBattle(
+    [
+      player("p1", "A", {
+        weapons: [lethalWeapon, null, null, null, null, null],
+      }),
+      player("p2", "B", {
+        weapons: [lethalWeapon, null, null, null, null, null],
+      }),
+    ],
+    { random: () => 0.99, maxTicks: 10 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const damageTargets = new Set(
+    events.filter((e) => e.type === "DAMAGE").map((e) => e.targetId),
+  );
+  const deathIds = new Set(
+    events.filter((e) => e.type === "DEATH").map((e) => e.playerId),
+  );
+
+  assert.equal(damageTargets.has("p1"), true);
+  assert.equal(damageTargets.has("p2"), true);
+  assert.equal(deathIds.has("p1"), true);
+  assert.equal(deathIds.has("p2"), true);
+  assert.deepEqual(log.result, {
+    winnerTeamId: null,
+    reason: "DRAW",
+    durationTicks: 1,
+  });
+  assert.equal(log.finalState.players[0]?.hp, 0);
+  assert.equal(log.finalState.players[1]?.hp, 0);
+});
+
+test("같은 틱 2단계에서 부여된 JAM은 당해 틱 1단계에 소급되지 않고 다음 틱부터 쿨다운 감소를 막는다", () => {
+  const jamWeapon = weapon({
+    damage: 10,
+    staminaCost: 0,
+    cooldownTicks: 2,
+    effect: { applyStatus: { status: "JAM", stacks: 1 } },
+  });
+  const log = simulateBattle(
+    [
+      player("p1", "A", { weapons: [jamWeapon, null, null, null, null, null] }),
+      player("p2", "B", { weapons: [jamWeapon, null, null, null, null, null] }),
+    ],
+    { random: () => 0.99, maxTicks: 4 },
+  );
+
+  const events = log.timeline.flatMap((entry) => entry.events);
+  const p1Attacks = events
+    .filter((e) => e.type === "ATTACK" && e.actorId === "p1")
+    .map((e) => e.timestamp);
+  const p2Attacks = events
+    .filter((e) => e.type === "ATTACK" && e.actorId === "p2")
+    .map((e) => e.timestamp);
+  const jamTicks = events.filter(
+    (e): e is Extract<BattleEvent, { type: "STATUS_TICK" }> =>
+      e.type === "STATUS_TICK" && e.status === "JAM",
+  );
+
+  // T1 동시 공격+JAM 부여 -> T2 양쪽 JAM 소모(쿨다운 유지) -> T3 cd 2->1 -> T4 cd 1->0 & 동시 공격
+  assert.deepEqual(p1Attacks, [1, 4]);
+  assert.deepEqual(p2Attacks, [1, 4]);
+  assert.deepEqual(
+    jamTicks.map((e) => ({ targetId: e.targetId, timestamp: e.timestamp })),
+    [
+      { targetId: "p1", timestamp: 2 },
+      { targetId: "p2", timestamp: 2 },
+    ],
+  );
+});
+
+test("같은 틱 도중 퇴각 게이지가 100%에 도달해도 틱 종료 시 HP가 0이면 retreat.onReady를 호출하지 않는다", () => {
+  let called = false;
+  const log = simulateBattle(
+    [
+      player("p", "A", { hp: 100, maxHp: 100 }),
+      player("e1", "B", {
+        weapons: [
+          weapon({ damage: 50, staminaCost: 0, cooldownTicks: 5 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e2", "B", {
+        weapons: [
+          weapon({ damage: 60, staminaCost: 0, cooldownTicks: 5 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    {
+      random: () => 0.99,
+      maxTicks: 5,
+      retreat: {
+        playerId: "p",
+        multiplier: 1,
+        onReady: () => {
+          called = true;
+        },
+      },
+    },
+  );
+
+  assert.equal(log.finalState.players[0]?.hp, 0);
+  assert.equal(called, false);
+});
+
+test("동일 스펙 미러전 5개 로드아웃(T0~T5)은 결정론적 전투에서 DRAW로 종료하고 100전 승률 격차가 5%p 이내다", () => {
+  const createSeededRng = (seed: number) => {
+    let s = seed >>> 0;
+    return () => {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+
+  const buildLoadoutPlayer = (
+    id: string,
+    teamId: string,
+    weaponIds: readonly string[],
+  ): BattleCombatant => {
+    const resolveSlot = (index: number): WeaponData | null => {
+      const weaponId = weaponIds[index];
+      if (!weaponId) return null;
+      const item = getCatalogItemById(weaponId);
+      assert.ok(item, `Missing catalog item ${weaponId}`);
+      return resolveCatalogWeaponData(item);
+    };
+    const weapons: BattleCombatant["weapons"] = [
+      resolveSlot(0),
+      resolveSlot(1),
+      resolveSlot(2),
+      resolveSlot(3),
+      resolveSlot(4),
+      resolveSlot(5),
+    ];
+    return player(id, teamId, {
+      hp: 100,
+      maxHp: 100,
+      stamina: 100,
+      maxStamina: 100,
+      staminaRegen: 8,
+      weapons,
+    });
+  };
+
+  const mirrorLoadouts: ReadonlyArray<readonly [string, readonly string[]]> = [
+    ["T0_Dagger", ["wpn_dagger"]],
+    ["T1_SwordDagger", ["wpn_primary", "wpn_dagger"]],
+    ["T2_Carbine", ["hanlim-relief-carbine"]],
+    ["T4_ComT2A", ["eq-com-t2a", "eq-com-t1", "mat-lens", "mat-battery"]],
+    ["T5_PubT2A", ["eq-pub-t2a", "eq-pub-t1", "mat-titanium", "mat-core"]],
+  ];
+
+  const matchCount = 1000;
+  for (const [name, weaponIds] of mirrorLoadouts) {
+    const deterministic = simulateBattle(
+      [
+        buildLoadoutPlayer("p1", "A", weaponIds),
+        buildLoadoutPlayer("p2", "B", weaponIds),
+      ],
+      { random: () => 0.99 },
+    );
+    assert.equal(
+      deterministic.result.reason,
+      "DRAW",
+      `${name} deterministic mirror should end in DRAW`,
+    );
+    assert.equal(deterministic.result.winnerTeamId, null);
+
+    const rng = createSeededRng(20260501);
+    let p1Wins = 0;
+    let p2Wins = 0;
+    for (let i = 0; i < matchCount; i++) {
+      const log = simulateBattle(
+        [
+          buildLoadoutPlayer("p1", "A", weaponIds),
+          buildLoadoutPlayer("p2", "B", weaponIds),
+        ],
+        { random: rng },
+      );
+      if (log.result.winnerTeamId === "A") p1Wins++;
+      else if (log.result.winnerTeamId === "B") p2Wins++;
+    }
+    const diffPct = (Math.abs(p1Wins - p2Wins) / matchCount) * 100;
+    assert.ok(
+      diffPct <= 5,
+      `${name} mirror win-rate gap ${diffPct.toFixed(1)}%p exceeded 5%p (P1=${p1Wins}, P2=${p2Wins})`,
+    );
+  }
 });
