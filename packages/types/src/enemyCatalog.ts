@@ -777,7 +777,7 @@ export const ENEMY_ARCHETYPES: readonly EnemyArchetype[] = [
     stamina: 105,
     staminaRegen: 8,
     weaponIds: [
-      "eq-com-t2a",
+      "eq-com-t1",
       "eq-inf-t1",
       "eq-summon-drone",
       "mat-relay",
