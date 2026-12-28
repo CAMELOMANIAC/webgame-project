@@ -92,7 +92,8 @@ export const speedButton = recipe({
     color: vars.text.secondary,
     cursor: "pointer",
     whiteSpace: "nowrap",
-    transition: "border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease",
+    transition:
+      "border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease",
     selectors: {
       "&:hover": {
         borderColor: vars.text.primary,
@@ -342,8 +343,23 @@ export const actionLogHeader = style({
   display: "flex",
   flexDirection: "row",
   alignItems: "center",
+  gap: "4px",
   width: "100%",
   minWidth: 0,
+});
+
+export const geneSourceBadge = style({
+  flexShrink: 0,
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 700,
+  lineHeight: 1.1,
+  padding: "1px 3px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.strong}`,
+  backgroundColor: vars.surface.high,
+  color: vars.text.secondary,
+  whiteSpace: "nowrap",
 });
 
 export const actionLogTitle = style({

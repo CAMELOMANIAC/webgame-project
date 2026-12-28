@@ -23,7 +23,10 @@ import {
   currentTimeAtom,
   displayEventsAtom,
 } from "@/atoms/globalAtom";
-import { resolveAutoFocusedUnitId } from "@/utils/combatProjection";
+import {
+  resolveAutoFocusedUnitId,
+  resolveCombatWeaponSource,
+} from "@/utils/combatProjection";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
 
@@ -91,7 +94,9 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
         e.type === "ATTACK" && e.actorId === targetUnit.id,
     )?.weaponIndex;
 
-    const isAlly = Boolean(selfPlayer && targetUnit.teamId === selfPlayer.teamId);
+    const isAlly = Boolean(
+      selfPlayer && targetUnit.teamId === selfPlayer.teamId,
+    );
 
     return {
       id: targetUnit.id,
@@ -253,29 +258,36 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
                   ? "ally"
                   : "enemy";
 
+            const weaponSource =
+              event.type === "SYNERGY"
+                ? resolveCombatWeaponSource(actorPlayer, event.sourceSlotIndex)
+                : event.type === "ATTACK" ||
+                    event.type === "CAST_CANCEL" ||
+                    event.type === "DETONATE" ||
+                    event.type === "REACTIVE_PROC" ||
+                    event.type === "SHIELD"
+                  ? resolveCombatWeaponSource(actorPlayer, event.weaponIndex)
+                  : null;
+
             const title =
               event.type === "ATTACK"
-                ? `${actorPlayer?.weapons?.[event.weaponIndex]?.name ?? "공격"}${event.isEcho ? " · 연쇄" : ""}`
+                ? `${weaponSource?.name ?? "공격"}${event.isEcho ? " · 연쇄" : ""}`
                 : event.type === "CAST_CANCEL"
-                  ? `${actorPlayer?.weapons?.[event.weaponIndex]?.name ?? "시전"} 중단`
+                  ? `${weaponSource?.name ?? "시전"} 중단`
                   : event.type === "STATUS_APPLY"
                     ? `${STATUS_LABELS[event.status]} 부여`
                     : event.type === "STATUS_TICK"
                       ? `${STATUS_LABELS[event.status]} 지속 피해`
                       : event.type === "DETONATE"
-                        ? `${actorPlayer?.weapons?.[event.weaponIndex]?.name ?? "기폭"} · 기폭`
+                        ? `${weaponSource?.name ?? "기폭"} · 기폭`
                         : event.type === "REACTIVE_PROC"
-                          ? `${actorPlayer?.weapons?.[event.weaponIndex]?.name ?? "반응"} · ${REACTIVE_TRIGGER_LABELS[event.trigger]}`
+                          ? `${weaponSource?.name ?? "반응"} · ${REACTIVE_TRIGGER_LABELS[event.trigger]}`
                           : event.type === "DAMAGE" && event.isOverload
                             ? "과부하 피해"
                             : event.type === "SYNERGY"
-                              ? (actorPlayer?.weapons?.[event.sourceSlotIndex]?.name ??
-                                "장비 발동")
+                              ? (weaponSource?.name ?? "장비 발동")
                               : event.type === "SHIELD"
-                                ? (event.weaponIndex !== undefined
-                                    ? (actorPlayer?.weapons?.[event.weaponIndex]?.name ??
-                                      "보호막")
-                                    : "보호막")
+                                ? (weaponSource?.name ?? "보호막")
                                 : event.type === "HEAL"
                                   ? "회복"
                                   : event.type === "SUMMON"
@@ -284,14 +296,17 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
 
             const synergyParts: string[] = [];
             if (event.type === "SYNERGY") {
-              if (event.hasteTicks) synergyParts.push(`가속 -${event.hasteTicks}t`);
-              if (event.damageBonus) synergyParts.push(`피해 +${event.damageBonus}`);
+              if (event.hasteTicks)
+                synergyParts.push(`가속 -${event.hasteTicks}t`);
+              if (event.damageBonus)
+                synergyParts.push(`피해 +${event.damageBonus}`);
               if (event.critChanceBonus) {
                 synergyParts.push(
                   `치명타 +${Math.round(event.critChanceBonus * 100)}%`,
                 );
               }
-              if (event.shieldBonus) synergyParts.push(`보호막 +${event.shieldBonus}`);
+              if (event.shieldBonus)
+                synergyParts.push(`보호막 +${event.shieldBonus}`);
               if (event.staminaRestore) {
                 synergyParts.push(`기력 +${event.staminaRestore}`);
               }
@@ -325,11 +340,7 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
                                 ? ""
                                 : `+${event.amount}`;
 
-            const amountTone:
-              | "damage"
-              | "heal"
-              | "shield"
-              | "neutral" =
+            const amountTone: "damage" | "heal" | "shield" | "neutral" =
               event.type === "ATTACK"
                 ? damageAmount !== null && damageAmount > 0
                   ? "damage"
@@ -355,6 +366,9 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
               >
                 <div className={styles.actionLogText}>
                   <div className={styles.actionLogHeader}>
+                    {weaponSource?.isGene && (
+                      <span className={styles.geneSourceBadge}>유전자</span>
+                    )}
                     <span className={styles.actionLogTitle}>{title}</span>
                   </div>
                   <div className={styles.actionLogFooter}>

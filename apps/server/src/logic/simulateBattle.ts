@@ -8,11 +8,12 @@ import {
   FATIGUE_RULES,
   getWeaponTags,
   type PlayerState,
+  type PlayerVirtualWeapon,
   type ReactiveTriggerEvent,
   resolveGeneActiveWeapons,
+  resolveSynergyTargets,
   type SlotModifier,
   type StatusId,
-  type SynergyTargetRule,
   type WeaponData,
   type WeaponTag,
 } from "@webgame/types";
@@ -115,39 +116,58 @@ interface SimCombatant extends Omit<BattleCombatant, "weapons"> {
 }
 
 function capturePlayers(players: SimCombatant[]): PlayerState[] {
-  return players.map((player) => ({
-    id: player.id,
-    teamId: player.teamId,
-    name: player.displayName ?? player.id,
-    hp: player.hp,
-    maxHp: player.maxHp,
-    shield: player.shield,
-    stamina: player.stamina,
-    maxStamina: player.maxStamina,
-    ...(player.fatigue !== undefined ? { fatigue: player.fatigue } : {}),
-    ...(player.maxFatigue !== undefined
-      ? { maxFatigue: player.maxFatigue }
-      : {}),
-    weight: player.weight,
-    maxWeight: player.maxWeight,
-    time: player.time,
-    ...(player.isSummon ? { isSummon: true } : {}),
-    ...(player.summonerId ? { summonerId: player.summonerId } : {}),
-    weapons: player.weapons.slice(0, player.equippedSlotCount).map((weapon) =>
-      weapon
-        ? {
-            id: weapon.id,
-            name: weapon.name,
-            damage: weapon.damage,
-            staminaCost: weapon.staminaCost,
-            cooldownTicks: weapon.cooldownTicks,
-            castTicks: weapon.castTicks,
-            weight: weapon.weight,
-            tags: getWeaponTags(weapon),
-          }
-        : null,
-    ),
-  }));
+  return players.map((player) => {
+    const virtualWeapons: PlayerVirtualWeapon[] = [];
+    for (let i = player.equippedSlotCount; i < player.weapons.length; i++) {
+      const weapon = player.weapons[i];
+      if (!weapon) continue;
+      virtualWeapons.push({
+        slotIndex: i,
+        id: weapon.id,
+        name: weapon.name,
+        source: weapon.id.startsWith("gene-react-")
+          ? "GENE_REACTIVE"
+          : "GENE_ACTIVE",
+        tags: getWeaponTags(weapon),
+      });
+    }
+    return {
+      id: player.id,
+      teamId: player.teamId,
+      name: player.displayName ?? player.id,
+      hp: player.hp,
+      maxHp: player.maxHp,
+      shield: player.shield,
+      stamina: player.stamina,
+      maxStamina: player.maxStamina,
+      ...(player.fatigue !== undefined ? { fatigue: player.fatigue } : {}),
+      ...(player.maxFatigue !== undefined
+        ? { maxFatigue: player.maxFatigue }
+        : {}),
+      weight: player.weight,
+      maxWeight: player.maxWeight,
+      time: player.time,
+      ...(player.isSummon ? { isSummon: true } : {}),
+      ...(player.summonerId ? { summonerId: player.summonerId } : {}),
+      weapons: player.weapons
+        .slice(0, player.equippedSlotCount)
+        .map((weapon) =>
+          weapon
+            ? {
+                id: weapon.id,
+                name: weapon.name,
+                damage: weapon.damage,
+                staminaCost: weapon.staminaCost,
+                cooldownTicks: weapon.cooldownTicks,
+                castTicks: weapon.castTicks,
+                weight: weapon.weight,
+                tags: getWeaponTags(weapon),
+              }
+            : null,
+        ),
+      ...(virtualWeapons.length > 0 ? { virtualWeapons } : {}),
+    };
+  });
 }
 
 function aliveTeams(players: SimCombatant[]) {
@@ -273,73 +293,6 @@ function canUseEffect(
     return actor.hp > 0 && actor.hp < actor.maxHp;
   }
   return true;
-}
-
-function resolveSynergyTargets(
-  weapons: Array<SimWeapon | null>,
-  sourceSlotIndex: number,
-  rule: SynergyTargetRule,
-  targetTag?: WeaponTag,
-  slotCount: number = weapons.length,
-): number[] {
-  const len = Math.max(0, Math.min(slotCount, weapons.length));
-  if (len === 0) return [];
-
-  const isTargetable = (idx: number) =>
-    idx >= 0 && idx < len && idx !== sourceSlotIndex && Boolean(weapons[idx]);
-
-  const equippedWeapons = weapons.slice(0, len);
-  const isPositionalRule =
-    rule === "NEXT" ||
-    rule === "PREV" ||
-    rule === "ADJACENT" ||
-    rule === "EDGES";
-  if (isPositionalRule && (sourceSlotIndex < 0 || sourceSlotIndex >= len)) {
-    return [];
-  }
-
-  let candidates: number[];
-  switch (rule) {
-    case "NEXT":
-      candidates = [(sourceSlotIndex + 1) % len];
-      break;
-    case "PREV":
-      candidates = [(sourceSlotIndex - 1 + len) % len];
-      break;
-    case "ADJACENT":
-      candidates = [
-        (sourceSlotIndex - 1 + len) % len,
-        (sourceSlotIndex + 1) % len,
-      ];
-      break;
-    case "EDGES":
-      candidates = [0, len - 1];
-      break;
-    case "ALL_MELEE":
-      candidates = equippedWeapons
-        .map((w, idx) => (w && getWeaponTags(w).includes("MELEE") ? idx : -1))
-        .filter((idx) => idx >= 0);
-      break;
-    case "ALL_RANGED":
-      candidates = equippedWeapons
-        .map((w, idx) => (w && getWeaponTags(w).includes("RANGED") ? idx : -1))
-        .filter((idx) => idx >= 0);
-      break;
-    case "ALL_OTHER":
-      candidates = equippedWeapons.map((_, idx) => idx);
-      break;
-    case "TAG":
-      candidates = targetTag
-        ? equippedWeapons
-            .map((w, idx) =>
-              w && getWeaponTags(w).includes(targetTag) ? idx : -1,
-            )
-            .filter((idx) => idx >= 0)
-        : [];
-      break;
-  }
-
-  return Array.from(new Set(candidates.filter(isTargetable)));
 }
 
 function getAggroWeight(combatant: SimCombatant): number {
