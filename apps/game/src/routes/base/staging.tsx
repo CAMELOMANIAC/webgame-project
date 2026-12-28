@@ -366,10 +366,10 @@ function ExpeditionStagingScreen() {
         {/* STEP 2: 장비창 및 장비 선택 (Loadout & Inventory) */}
         {step === 2 && character && (
           <div className={styles.contentArea}>
-            {stashQuery.isLoading && <p>창고를 불러오는 중입니다.</p>}
             <LoadoutEditor
               characterData={effectiveCharacterData}
               isLoading={characterQuery.isLoading}
+              isStashLoading={stashQuery.isLoading}
               stash={effectiveStash}
               disabled={
                 !canEditLoadout || startRaid.isPending || isMutatingInventory

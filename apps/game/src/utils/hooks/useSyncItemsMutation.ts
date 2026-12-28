@@ -23,6 +23,7 @@ export const useSyncItemsMutation = () => {
 
   return useMutation({
     mutationKey: inventoryMutationKey(userId),
+    meta: { errorToastKey: "loadout-mutation-error" },
     mutationFn: async ({ characterId, data }: SyncItemsParams) => {
       // 1. 서버 전송용 데이터 가공 (빈 아이템 제외)
       const equipment = data.raw.equipment
