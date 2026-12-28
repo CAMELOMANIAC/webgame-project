@@ -12,7 +12,7 @@ import {
 
 import * as styles from "./PendingLootPanel.css";
 
-interface PendingLootPanelProps {
+export interface PendingLootPanelProps {
   variant: "card" | "docked";
   pendingLoot: readonly PendingLootItem[];
   currentWeight: number;
@@ -21,6 +21,7 @@ interface PendingLootPanelProps {
   onClaimAll: () => void;
   onAbandonAll: () => void;
   onOpenBackpack?: () => void;
+  defaultCollapsed?: boolean;
 }
 
 export function PendingLootPanel({
@@ -32,8 +33,10 @@ export function PendingLootPanel({
   onClaimAll,
   onAbandonAll,
   onOpenBackpack,
+  defaultCollapsed = false,
 }: PendingLootPanelProps) {
   const { onInspectSlot } = useSlotInteraction();
+  const isDocked = variant === "docked";
   const pendingLootKey = useMemo(
     () => createPendingLootSignature(pendingLoot),
     [pendingLoot],
@@ -41,8 +44,12 @@ export function PendingLootPanel({
   const [confirmingLootKey, setConfirmingLootKey] = useState<string | null>(
     null,
   );
+  const [isCollapsed, setIsCollapsed] = useState(
+    () => isDocked && defaultCollapsed,
+  );
   const isConfirmingAbandon =
     confirmingLootKey !== null && confirmingLootKey === pendingLootKey;
+  const isDockedCollapsed = isDocked && isCollapsed;
 
   const metrics = useMemo(
     () => calculatePendingLootMetrics(pendingLoot, currentWeight, maxWeight),
@@ -69,144 +76,186 @@ export function PendingLootPanel({
     <section
       aria-label="전리품 회수"
       className={styles.container({ variant })}
-      data-testid={
-        variant === "docked" ? "docked-pending-loot-tray" : "field-loot-card"
-      }
+      data-testid={isDocked ? "docked-pending-loot-tray" : "field-loot-card"}
+      data-collapsed={isDockedCollapsed ? "true" : undefined}
     >
       <div className={styles.header}>
-        <div className={styles.titleGroup}>
-          <span className={styles.titleMarker} aria-hidden="true" />
-          <h2 className={styles.title}>전리품 회수</h2>
-        </div>
+        {isDocked ? (
+          <button
+            type="button"
+            className={styles.headerToggleBtn}
+            aria-expanded={!isDockedCollapsed}
+            onClick={() => setIsCollapsed((prev) => !prev)}
+          >
+            <span className={styles.titleMarker} aria-hidden="true" />
+            <h2 className={styles.title}>
+              {isDockedCollapsed
+                ? `전리품 회수 ${pendingLoot.length}건`
+                : "전리품 회수"}
+            </h2>
+            <span className={styles.toggleMeta} aria-hidden="true">
+              {isDockedCollapsed ? "▸" : "▾"}
+            </span>
+          </button>
+        ) : (
+          <div className={styles.titleGroup}>
+            <span className={styles.titleMarker} aria-hidden="true" />
+            <h2 className={styles.title}>전리품 회수</h2>
+          </div>
+        )}
 
         <div className={styles.headerMeta}>
-          <span className={styles.weightSummary}>
-            적재{" "}
-            <strong className={styles.weightValue({ tone: "default" })}>
-              {formatWeight(metrics.currentWeight)}
-            </strong>{" "}
-            / {formatWeight(metrics.maxWeight)}kg · 잔여{" "}
-            <strong
-              className={styles.weightValue({
-                tone: metrics.remainingWeight <= 0 ? "negative" : "default",
-              })}
-            >
-              {formatWeight(metrics.remainingWeight)}kg
-            </strong>
-          </span>
-          {onOpenBackpack && (
+          {isDockedCollapsed ? (
             <button
               type="button"
-              className={styles.backpackShortcutBtn}
-              onClick={onOpenBackpack}
+              className={styles.claimAllBtn({ size: "compact" })}
+              disabled={!canAct || metrics.claimableCount === 0}
+              onClick={onClaimAll}
             >
-              가방
+              모두 회수 ({metrics.claimableCount})
             </button>
-          )}
-        </div>
-      </div>
-
-      <div className={styles.slotStrip}>
-        {metrics.items.map(
-          ({ item, itemWeight, canFitWeight, deficitWeight }) => {
-            const isBlocked = !canFitWeight;
-            const tier = resolveItemVisualTier({
-              id: item.weaponMasterId,
-              name: item.name,
-            });
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={styles.slotButton}
-                aria-label={
-                  isBlocked
-                    ? `${item.name} ${formatWeight(itemWeight)}kg 무게 초과 +${formatWeight(deficitWeight)}kg`
-                    : `${item.name} ${formatWeight(itemWeight)}kg`
-                }
-                onClick={() => handleInspectLoot(item)}
-              >
-                <div className={styles.slotBox({ blocked: isBlocked })}>
-                  <div
-                    className={slotStyles.tierPattern({ tier })}
-                    aria-hidden="true"
-                  />
-                  <span
-                    className={styles.lootSlotWeight({ overweight: isBlocked })}
-                  >
-                    {formatWeight(itemWeight)}kg
-                  </span>
-                  {item.quantity > 1 && (
-                    <span className={styles.lootSlotQty}>×{item.quantity}</span>
-                  )}
-                  <div className={styles.slotIconWrap}>
-                    <ItemSlotIcon
-                      itemId={item.weaponMasterId}
-                      name={item.name}
-                      iconKey={item.iconKey}
-                      size={32}
-                    />
-                  </div>
-                  {isBlocked && deficitWeight > 0 && (
-                    <span className={styles.lootSlotDeficit}>
-                      +{formatWeight(deficitWeight)}kg
-                    </span>
-                  )}
-                </div>
-                <span className={styles.slotName({ overweight: isBlocked })}>
-                  {item.name}
-                </span>
-              </button>
-            );
-          },
-        )}
-      </div>
-
-      <div className={styles.actionRow}>
-        <button
-          type="button"
-          className={styles.claimAllBtn}
-          disabled={!canAct || metrics.claimableCount === 0}
-          onClick={onClaimAll}
-        >
-          모두 회수 ({metrics.claimableCount})
-        </button>
-
-        <div className={styles.abandonGroup}>
-          {isConfirmingAbandon ? (
-            <>
-              <button
-                type="button"
-                className={styles.abandonConfirmBtn}
-                disabled={!canAct}
-                onClick={() => {
-                  setConfirmingLootKey(null);
-                  onAbandonAll();
-                }}
-              >
-                포기 확인 ({pendingLoot.length})
-              </button>
-              <button
-                type="button"
-                className={styles.abandonCancelBtn}
-                onClick={() => setConfirmingLootKey(null)}
-              >
-                취소
-              </button>
-            </>
           ) : (
-            <button
-              type="button"
-              className={styles.abandonTriggerBtn}
-              disabled={!canAct}
-              onClick={() => setConfirmingLootKey(pendingLootKey)}
-            >
-              전리품 포기
-            </button>
+            <>
+              <span className={styles.weightSummary}>
+                잔여{" "}
+                <strong
+                  className={styles.weightValue({
+                    tone: metrics.remainingWeight <= 0 ? "negative" : "default",
+                  })}
+                >
+                  {formatWeight(metrics.remainingWeight)}kg
+                </strong>
+              </span>
+              {onOpenBackpack && (
+                <button
+                  type="button"
+                  className={styles.backpackShortcutBtn}
+                  onClick={onOpenBackpack}
+                >
+                  가방
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
+
+      {!isDockedCollapsed && (
+        <>
+          <div className={styles.slotStrip({ variant })}>
+            {metrics.items.map(
+              ({ item, itemWeight, canFitWeight, deficitWeight }) => {
+                const isBlocked = !canFitWeight;
+                const showDeficit = isBlocked && deficitWeight > 0;
+                const tier = resolveItemVisualTier({
+                  id: item.weaponMasterId,
+                  name: item.name,
+                });
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={styles.slotButton({ variant })}
+                    aria-label={
+                      isBlocked
+                        ? `${item.name} ${formatWeight(itemWeight)}kg 무게 초과 +${formatWeight(deficitWeight)}kg`
+                        : `${item.name} ${formatWeight(itemWeight)}kg`
+                    }
+                    onClick={() => handleInspectLoot(item)}
+                  >
+                    <div
+                      className={styles.slotBox({
+                        variant,
+                        blocked: isBlocked,
+                      })}
+                    >
+                      <div
+                        className={slotStyles.tierPattern({ tier })}
+                        aria-hidden="true"
+                      />
+                      {item.quantity > 1 && (
+                        <span className={styles.lootSlotQty}>
+                          ×{item.quantity}
+                        </span>
+                      )}
+                      <div className={styles.slotIconWrap({ variant })}>
+                        <ItemSlotIcon
+                          itemId={item.weaponMasterId}
+                          name={item.name}
+                          iconKey={item.iconKey}
+                          size={isDocked ? 26 : 32}
+                        />
+                      </div>
+                      <span
+                        className={styles.lootSlotBottomBadge({
+                          overweight: showDeficit,
+                        })}
+                      >
+                        {showDeficit
+                          ? `+${formatWeight(deficitWeight)}kg`
+                          : `${formatWeight(itemWeight)}kg`}
+                      </span>
+                    </div>
+                    {!isDocked && (
+                      <span
+                        className={styles.slotName({ overweight: isBlocked })}
+                      >
+                        {item.name}
+                      </span>
+                    )}
+                  </button>
+                );
+              },
+            )}
+          </div>
+
+          <div className={styles.actionRow({ variant })}>
+            <button
+              type="button"
+              className={styles.claimAllBtn({ size: variant })}
+              disabled={!canAct || metrics.claimableCount === 0}
+              onClick={onClaimAll}
+            >
+              모두 회수 ({metrics.claimableCount})
+            </button>
+
+            <div className={styles.abandonGroup}>
+              {isConfirmingAbandon ? (
+                <>
+                  <button
+                    type="button"
+                    className={styles.abandonConfirmBtn({ variant })}
+                    disabled={!canAct}
+                    onClick={() => {
+                      setConfirmingLootKey(null);
+                      onAbandonAll();
+                    }}
+                  >
+                    포기 확인 ({pendingLoot.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.abandonCancelBtn({ variant })}
+                    onClick={() => setConfirmingLootKey(null)}
+                  >
+                    취소
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.abandonTriggerBtn({ variant })}
+                  disabled={!canAct}
+                  onClick={() => setConfirmingLootKey(pendingLootKey)}
+                >
+                  전리품 포기
+                </button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </section>
   );
 }
