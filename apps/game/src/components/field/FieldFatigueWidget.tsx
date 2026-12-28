@@ -3,6 +3,7 @@ import { memo } from "react";
 
 import { optimisticSpentFatigueAtom } from "@/atoms/raidAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
+import { resolveFatigueStatus } from "@/utils/fieldStatus";
 import { STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./FieldStatusSection.css";
@@ -23,7 +24,7 @@ export const FieldFatigueWidget = memo(function FieldFatigueWidget({
     baseFatigue !== undefined
       ? Math.max(0, baseFatigue - optimisticSpentFatigue)
       : undefined;
-  const isExhausted = fatigue !== undefined && fatigue <= 0;
+  const fatigueStatus = resolveFatigueStatus(fatigue, maxFatigue);
 
   return (
     <div
@@ -32,10 +33,15 @@ export const FieldFatigueWidget = memo(function FieldFatigueWidget({
     >
       <div className={styles.cellHeader}>
         <p className={styles.widgetLabel}>{STAT_LABELS.fatigue}</p>
+        {fatigueStatus.badge && fatigueStatus.tone !== "default" && (
+          <span className={styles.statusBadge({ tone: fatigueStatus.tone })}>
+            {fatigueStatus.badge}
+          </span>
+        )}
       </div>
       <p
         className={styles.capacityText({
-          tone: isExhausted ? "negative" : "default",
+          tone: fatigueStatus.tone,
         })}
       >
         <RollingNumber value={fatigue} /> / {maxFatigue ?? "—"}

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import {
   ALL_CATALOG_ITEMS,
@@ -9,6 +10,7 @@ import {
   formatSynergySummary,
   GENE_CATALOG,
   getCatalogItemById,
+  getWeaponTags,
   resolveCatalogWeaponData,
   type WeaponData,
 } from "@webgame/types";
@@ -4856,4 +4858,238 @@ test("이미 발동한 무기에 쿨다운 0을 초과하는 가속(hasteTicks)�
     .map((ev) => (ev.type === "DAMAGE" ? ev.amount : 0));
 
   assert.deepEqual(fastGunDamages, [10, 14]);
+});
+
+test("대규모 소환수·반응형·상태이상 고정 시드 전투가 최적화 기준선 BattleLog 스냅샷과 완전히 일치한다", () => {
+  const mulberry32 = (seed: number) => {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+
+  const makeSummonReactor = (
+    id: string,
+    teamId: string,
+    strategy: WeaponData["strategy"],
+  ): BattleCombatant => ({
+    id,
+    teamId,
+    hp: 650,
+    maxHp: 650,
+    stamina: 120,
+    maxStamina: 120,
+    staminaRegen: 18,
+    weight: 10,
+    maxWeight: 60,
+    time: 0,
+    currentWeaponIndex: 0,
+    weapons: [
+      {
+        id: `${id}-summoner-a`,
+        name: "드론 포드",
+        damage: 0,
+        staminaCost: 8,
+        cooldownTicks: 2,
+        castTicks: 0,
+        weight: 2,
+        value: 10,
+        tags: ["TECH", "RANGED"],
+        effect: {
+          type: "SUMMON",
+          summon: {
+            id: `${id}-drone-a`,
+            name: "공격 드론",
+            hp: 90,
+            damage: 6,
+            cooldownTicks: 1,
+            count: 2,
+            maxActive: 6,
+            strategy,
+            tags: ["RANGED", "TECH"],
+            shieldOnSummon: 12,
+            healOnReactivate: 15,
+            aggroWeight: 0.9,
+          },
+        },
+      },
+      {
+        id: `${id}-summoner-b`,
+        name: "바이오 둥지",
+        damage: 0,
+        staminaCost: 8,
+        cooldownTicks: 3,
+        castTicks: 0,
+        weight: 2,
+        value: 10,
+        tags: ["BIO", "MELEE"],
+        effect: {
+          type: "SUMMON",
+          summon: {
+            id: `${id}-bio-b`,
+            name: "생체 유충",
+            hp: 80,
+            damage: 5,
+            cooldownTicks: 1,
+            count: 2,
+            maxActive: 4,
+            strategy: "RANDOM",
+            tags: ["MELEE", "BIO"],
+            shieldOnSummon: 8,
+            healOnReactivate: 10,
+            aggroWeight: 1.1,
+          },
+        },
+      },
+      {
+        id: `${id}-status-rifle`,
+        name: "부식 소총",
+        damage: 8,
+        staminaCost: 6,
+        cooldownTicks: 1,
+        castTicks: 0,
+        weight: 2,
+        value: 10,
+        strategy,
+        tags: ["RANGED", "CHEM", "TECH"],
+        effect: {
+          applyStatus: { status: "CORROSION", stacks: 2 },
+          perTag: { tag: "TECH", damageBonus: 1, shieldGain: 2 },
+          critChanceBonus: 0.35,
+        },
+      },
+      {
+        id: `${id}-overheat-blade`,
+        name: "과열 단검",
+        damage: 7,
+        staminaCost: 5,
+        cooldownTicks: 1,
+        castTicks: 0,
+        weight: 2,
+        value: 10,
+        strategy: "WEAKEST",
+        tags: ["MELEE", "BLADE", "CHEM"],
+        effect: {
+          applyStatus: { status: "OVERHEAT", stacks: 2 },
+          perTag: { tag: "CHEM", damageBonus: 1, healAmount: 2 },
+          critChanceBonus: 0.3,
+        },
+      },
+      {
+        id: `${id}-reactive-status`,
+        name: "반응형 증폭기",
+        damage: 0,
+        staminaCost: 0,
+        cooldownTicks: 99,
+        castTicks: 0,
+        weight: 1,
+        value: 10,
+        strategy: "STRONGEST",
+        tags: ["TECH", "CHEM"],
+        effect: {
+          reactive: {
+            on: "STATUS_APPLY",
+            triggerTags: ["CHEM", "TECH"],
+            damage: 3,
+            shieldGain: 4,
+            applyStatus: { status: "CORROSION", stacks: 1 },
+          },
+        },
+      },
+      {
+        id: `${id}-reactive-use`,
+        name: "연쇄 트리거",
+        damage: 0,
+        staminaCost: 0,
+        cooldownTicks: 99,
+        castTicks: 0,
+        weight: 1,
+        value: 10,
+        strategy: "RANDOM",
+        tags: ["TECH", "ARMOR"],
+        effect: {
+          reactive: {
+            on: "EQUIPPED_USE",
+            triggerTag: "TECH",
+            damage: 2,
+            hasteTarget: "ADJACENT",
+            hasteTicks: 1,
+            shieldGain: 3,
+          },
+        },
+      },
+    ],
+  });
+
+  const strategies: Array<WeaponData["strategy"]> = [
+    undefined,
+    "WEAKEST",
+    "STRONGEST",
+    "RANDOM",
+  ];
+  const roster: BattleCombatant[] = [];
+  for (let i = 0; i < 4; i++) {
+    roster.push(makeSummonReactor(`teamA-${i}`, "A", strategies[i]));
+    roster.push(
+      makeSummonReactor(
+        `teamB-${i}`,
+        "B",
+        strategies[(i + 1) % strategies.length],
+      ),
+    );
+  }
+
+  const rosterBefore = JSON.stringify(roster);
+  const log = simulateBattle(roster, {
+    random: mulberry32(1337),
+    maxTicks: 5000,
+  });
+
+  assert.equal(JSON.stringify(roster), rosterBefore);
+  assert.equal(log.finalState.players.length, MAX_TOTAL_COMBATANTS);
+  assert.equal(log.result.durationTicks, 50);
+  assert.equal(log.result.winnerTeamId, "B");
+  assert.equal(log.result.reason, "VICTORY");
+
+  const sha256 = createHash("sha256").update(JSON.stringify(log)).digest("hex");
+  assert.equal(
+    sha256,
+    "df6dce943157b6675dec61752bca0d95da49d4ef1e348d9d9b5a67e4e48dbe14",
+  );
+});
+
+test("getWeaponTags는 새 배열 복사 없이 기존 읽기 전용 태그 참조를 반환하고 findTarget 동점 시 선행 적을 유지한다", () => {
+  const sampleItem = ALL_CATALOG_ITEMS.find((item) => item.tags.length > 0);
+  assert.ok(sampleItem);
+  assert.equal(getWeaponTags(sampleItem), sampleItem.tags);
+  assert.equal(getWeaponTags(null), getWeaponTags(undefined));
+
+  const log = simulateBattle(
+    [
+      player("attacker", "A", {
+        weapons: [
+          weapon({ damage: 10, staminaCost: 0, cooldownTicks: 5 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("enemy-first", "B", { hp: 100, maxHp: 100 }),
+      player("enemy-second", "B", { hp: 100, maxHp: 100 }),
+    ],
+    { random: () => 0.5, maxTicks: 1 },
+  );
+
+  const firstAttack = log.timeline
+    .flatMap((entry) => entry.events)
+    .find((ev) => ev.type === "ATTACK");
+  assert.equal(firstAttack?.type, "ATTACK");
+  if (firstAttack?.type === "ATTACK") {
+    assert.equal(firstAttack.targetId, "enemy-first");
+  }
 });

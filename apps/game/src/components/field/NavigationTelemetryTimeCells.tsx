@@ -4,6 +4,7 @@ import { memo, useMemo } from "react";
 
 import { createNavigationElapsedMinutesAtom } from "@/atoms/raidAtom";
 import { RollingText } from "@/components/common/RollingValue";
+import { EXHAUSTED_MULTIPLIER_LABEL } from "@/utils/uiCopy";
 
 import * as styles from "./FieldNavTargetSection.css";
 
@@ -58,7 +59,9 @@ export const NavigationTelemetryTimeCells = memo(
               direction={isMoving && travelMinutes > 0 ? "down" : undefined}
             />
             {isExhausted && !isMoving && travelMinutes > 0 && (
-              <span className={styles.exhaustedMultiplier}>×1.5</span>
+              <span className={styles.exhaustedMultiplier}>
+                {EXHAUSTED_MULTIPLIER_LABEL}
+              </span>
             )}
           </span>
         </div>

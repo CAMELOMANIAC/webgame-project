@@ -8,7 +8,13 @@ import {
   reconstructReversePathFromTree,
 } from "@webgame/types";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
-import { nodesCloserThan } from "./roadDistances";
+import {
+  clearNodesCloserThanCache,
+  getNodesCloserThanCacheStats,
+  NODES_CLOSER_THAN_CACHE_MAX_ENTRIES,
+  nodesCloserThan,
+  nodesCloserThanSet,
+} from "./roadDistances";
 
 const ROAD_MULTIPLIER: Record<string, number> = {
   main: 1.0,
@@ -270,4 +276,109 @@ test("nodesCloserThan은 모든 임계값과 컴포넌트 출발 노드에서 �
   assert.deepEqual(nodesCloserThan(mapData.nodes.length + 10, 100), [
     String(mapData.nodes.length + 10),
   ]);
+  assert.deepEqual(nodesCloserThanSet(-5, 100), new Set(["-5"]));
+  assert.deepEqual(
+    nodesCloserThanSet(mapData.nodes.length + 10, 100),
+    new Set([String(mapData.nodes.length + 10)]),
+  );
+});
+
+test("nodesCloserThanSet은 모든 임계값과 컴포넌트 출발 노드에서 기준 선형 구현과 동일한 집합을 반환하고 캐시를 공유한다", () => {
+  clearNodesCloserThanCache();
+  const roads = buildEuclideanAdjacency();
+  const weightedAdj = buildWeightedAdjacency();
+  const componentReps = findConnectedComponentRepresentatives(weightedAdj);
+  const origins = Array.from(
+    new Set([...componentReps, 0, 26, 150, 305, 609, 900]),
+  );
+  const thresholds = [0, 15, 60, 180, 450, 1200];
+
+  for (const origin of origins) {
+    for (const threshold of thresholds) {
+      const expected = new Set(
+        referenceLinearNodesCloserThan(roads, origin, threshold),
+      );
+      const actualSet = nodesCloserThanSet(origin, threshold);
+      assert.deepEqual(
+        new Set(actualSet),
+        expected,
+        `nodesCloserThanSet mismatch for origin=${origin}, threshold=${threshold}`,
+      );
+    }
+  }
+
+  // 워밍업 이후 동일 키 반복 조회 시 Dijkstra 재실행 횟수는 0회여야 한다.
+  const statsAfterWarmup = getNodesCloserThanCacheStats();
+  assert.equal(
+    statsAfterWarmup.computations,
+    origins.length * thresholds.length,
+  );
+
+  for (const origin of origins) {
+    for (const threshold of thresholds) {
+      const cachedSet = nodesCloserThanSet(origin, threshold);
+      const cachedList = nodesCloserThan(origin, threshold);
+      assert.equal(cachedList.length, cachedSet.size);
+      for (const nodeId of cachedList) {
+        assert.ok(cachedSet.has(nodeId));
+      }
+    }
+  }
+
+  const statsAfterRepeats = getNodesCloserThanCacheStats();
+  assert.equal(
+    statsAfterRepeats.computations,
+    statsAfterWarmup.computations,
+    "워밍업 이후 동일 (origin, minimumDistance) 조회는 Dijkstra를 재실행하지 않아야 한다",
+  );
+  assert.equal(
+    statsAfterRepeats.hits - statsAfterWarmup.hits,
+    origins.length * thresholds.length * 2,
+  );
+});
+
+test("nodesCloserThan 반환 배열을 변형해도 내부 캐시 상태는 오염되지 않는다", () => {
+  clearNodesCloserThanCache();
+  const initial = nodesCloserThan(0, 150);
+  const snapshot = [...initial];
+  const cachedSetBefore = nodesCloserThanSet(0, 150);
+
+  // 호출자가 반환 배열을 임의로 변형
+  initial.push("mutated-node");
+  initial[0] = "corrupted-node";
+
+  const nextList = nodesCloserThan(0, 150);
+  const nextSet = nodesCloserThanSet(0, 150);
+  assert.deepEqual(nextList, snapshot);
+  assert.equal(nextSet, cachedSetBefore);
+  assert.equal(nextSet.has("mutated-node"), false);
+  assert.equal(nextSet.has("corrupted-node"), false);
+});
+
+test("모듈 캐시는 임의의 minimumDistance가 반복 유입되어도 최대 엔트리 상한을 초과하지 않는다", () => {
+  clearNodesCloserThanCache();
+  const totalInsertions = NODES_CLOSER_THAN_CACHE_MAX_ENTRIES + 250;
+
+  for (let i = 0; i < totalInsertions; i++) {
+    // 0 ~ 1 범위의 미세 임계값으로 빠르게 다수의 고유 키 생성
+    const threshold = i * 0.001;
+    const result = nodesCloserThanSet(0, threshold);
+    assert.ok(result.has("0"));
+  }
+
+  const stats = getNodesCloserThanCacheStats();
+  assert.equal(
+    stats.size,
+    NODES_CLOSER_THAN_CACHE_MAX_ENTRIES,
+    "캐시 크기는 설정된 상한을 초과하지 않아야 한다",
+  );
+  assert.ok(stats.size <= stats.maxEntries);
+
+  // 축출 후에도 정상적으로 재계산되어 정확한 결과를 반환한다.
+  const roads = buildEuclideanAdjacency();
+  const expected = new Set(referenceLinearNodesCloserThan(roads, 0, 150));
+  assert.deepEqual(new Set(nodesCloserThanSet(0, 150)), expected);
+  assert.ok(
+    getNodesCloserThanCacheStats().size <= NODES_CLOSER_THAN_CACHE_MAX_ENTRIES,
+  );
 });

@@ -10,9 +10,18 @@ import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import type { Database, DbOrTx, GhostSnapshot, RaidSession } from "../db";
 import { findEnemyNoiseSignals } from "../logic/ghostNoise";
 import { patrolsForRaid } from "../logic/ghostPatrols";
-import { nodesCloserThan, pathTravelVisits } from "../logic/roadDistances";
+import {
+  clearNodesCloserThanCache,
+  getNodesCloserThanCacheStats,
+  nodesCloserThan,
+  pathTravelVisits,
+} from "../logic/roadDistances";
 import { gameRules } from "../logic/rules";
-import { createGhostTracker, type GhostRoster } from "./ghostRoster";
+import {
+  createGhostTracker,
+  findClosestStep,
+  type GhostRoster,
+} from "./ghostRoster";
 import { toGhostMatch } from "./ghosts";
 import { getRaidPathRisks } from "./raid";
 
@@ -1587,4 +1596,334 @@ test("회귀 테스트: 상위 후보가 nearbySet·lastTime 필터로 대거 �
     stage1Queries.length >= 2,
     `첫 배치 탈락 후 키셋 커서 기반 추가 페이지 조회가 실행되어야 함 (실제: ${stage1Queries.length}회)`,
   );
+});
+
+function referenceLinearFindClosestStep<
+  T extends { nodeId: string; time: number },
+>(steps: readonly T[], targetTime: number, matchWindowMinutes: number) {
+  let bestIndex = -1;
+  let bestDiff = Infinity;
+  for (let index = 0; index < steps.length; index++) {
+    const step = steps[index]!;
+    if (targetTime > 0 && step.time <= 0) continue;
+    const diff = Math.abs(step.time - targetTime);
+    if (diff > matchWindowMinutes) continue;
+    if (
+      diff < bestDiff ||
+      (diff === bestDiff &&
+        bestIndex !== -1 &&
+        step.time <= targetTime &&
+        steps[bestIndex]!.time > targetTime) ||
+      (diff === bestDiff &&
+        bestIndex !== -1 &&
+        step.time <= targetTime === steps[bestIndex]!.time <= targetTime)
+    ) {
+      bestDiff = diff;
+      bestIndex = index;
+    }
+  }
+  if (bestIndex === -1) return null;
+  return {
+    step: steps[bestIndex]!,
+    previous: bestIndex > 0 ? steps[bestIndex - 1] : undefined,
+  };
+}
+
+test("findClosestStep 이진 탐색은 빈 배열, targetTime===0, step.time<=0 필터링, 경계값, 타이브레이킹, 중복 time, previous 참조에서 선형 구현과 100% 일치한다", () => {
+  const window = gameRules.ghost.matchWindowMinutes; // 30
+  interface Step {
+    id: string;
+    nodeId: string;
+    time: number;
+  }
+
+  const cases: { name: string; steps: Step[]; targets: number[] }[] = [
+    {
+      name: "빈 배열",
+      steps: [],
+      targets: [-10, 0, 10, 100],
+    },
+    {
+      name: "targetTime === 0 및 음수/0/양수 스텝",
+      steps: [
+        { id: "s0", nodeId: "1", time: -31 },
+        { id: "s1", nodeId: "2", time: -30 },
+        { id: "s2", nodeId: "3", time: -5 },
+        { id: "s3", nodeId: "4", time: 0 },
+        { id: "s4", nodeId: "5", time: 0 },
+        { id: "s5", nodeId: "6", time: 5 },
+        { id: "s6", nodeId: "7", time: 30 },
+        { id: "s7", nodeId: "8", time: 31 },
+      ],
+      targets: [-35, -30, -5, -1, 0, 1, 5, 30, 35],
+    },
+    {
+      name: "targetTime > 0일 때 step.time <= 0 필터링 및 previous 보존",
+      steps: [
+        { id: "z0", nodeId: "10", time: -10 },
+        { id: "z1", nodeId: "11", time: 0 },
+        { id: "z2", nodeId: "12", time: 0 },
+        { id: "p0", nodeId: "13", time: 15 },
+      ],
+      targets: [0, 1, 10, 15, 45, 46],
+    },
+    {
+      name: "동일 거리 타이브레이킹(과거·현재 우선) 및 양측 중복 time",
+      steps: [
+        { id: "a0", nodeId: "1", time: 10 },
+        { id: "a1", nodeId: "2", time: 10 },
+        { id: "b0", nodeId: "3", time: 20 },
+        { id: "b1", nodeId: "4", time: 20 },
+        { id: "b2", nodeId: "5", time: 20 },
+        { id: "c0", nodeId: "6", time: 30 },
+        { id: "c1", nodeId: "7", time: 30 },
+      ],
+      targets: [-21, -20, 5, 10, 15, 16, 20, 25, 26, 30, 60, 61],
+    },
+    {
+      name: "matchWindowMinutes 경계값 정확 비교",
+      steps: [
+        { id: "w0", nodeId: "1", time: 100 },
+        { id: "w1", nodeId: "2", time: 160 },
+      ],
+      targets: [69, 70, 130, 131, 190, 191],
+    },
+  ];
+
+  for (const tc of cases) {
+    for (const targetTime of tc.targets) {
+      const actual = findClosestStep(tc.steps, targetTime, window);
+      const expected = referenceLinearFindClosestStep(
+        tc.steps,
+        targetTime,
+        window,
+      );
+      assert.deepEqual(
+        actual,
+        expected,
+        `[${tc.name}] targetTime=${targetTime} mismatch`,
+      );
+    }
+  }
+
+  // 결정론적 의사난수 퍼즈 비교 (정렬된 중복 포함 배열 200종)
+  let seed = 0x5eed1234;
+  const nextRand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  for (let trial = 0; trial < 200; trial++) {
+    const len = Math.floor(nextRand() * 40);
+    const steps: Step[] = [];
+    let currentTime = -20;
+    for (let i = 0; i < len; i++) {
+      // 30% 확률로 동일 time 중복 생성
+      if (nextRand() >= 0.3) {
+        currentTime += Math.floor(nextRand() * 25);
+      }
+      steps.push({
+        id: `r-${trial}-${i}`,
+        nodeId: String(i),
+        time: currentTime,
+      });
+    }
+    for (let q = 0; q < 15; q++) {
+      const targetTime = Math.floor(nextRand() * (currentTime + 80)) - 30;
+      const actual = findClosestStep(steps, targetTime, window);
+      const expected = referenceLinearFindClosestStep(
+        steps,
+        targetTime,
+        window,
+      );
+      assert.deepEqual(
+        actual,
+        expected,
+        `fuzz trial=${trial}, targetTime=${targetTime} mismatch`,
+      );
+    }
+  }
+});
+
+test("findClosestStep은 대용량 스텝 배열(100,000개)에서 O(log S) 횟수의 원소 접근만 수행한다", () => {
+  const size = 100_000;
+  const rawSteps = Array.from({ length: size }, (_, i) => ({
+    id: `step-${i}`,
+    nodeId: String(i % 100),
+    time: i * 2 + 1,
+  }));
+
+  let indexReads = 0;
+  const trackedSteps = new Proxy(rawSteps, {
+    get(target, prop, receiver) {
+      if (typeof prop === "string" && /^\d+$/.test(prop)) {
+        indexReads++;
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+
+  // 정확한 일치, 좌/우 후보, 범위 밖 등 다양한 타깃 조회
+  const targets = [1, 50_000, 123_456, 199_999, 500_000];
+  for (const target of targets) {
+    indexReads = 0;
+    const actual = findClosestStep(trackedSteps, target, 30);
+    const expected = referenceLinearFindClosestStep(rawSteps, target, 30);
+    assert.deepEqual(actual, expected);
+    // log2(100_000) ≈ 17, 최대 2회 이진 탐색 + 결과/previous 접근 => 60회 미만
+    assert.ok(
+      indexReads < 60,
+      `O(log S) 탐색이어야 하지만 ${indexReads}회 원소 접근이 발생함 (target=${target})`,
+    );
+  }
+});
+
+test("patrolsForRaid의 stepsNear는 모든 순찰대와 시각에서 time 오름차순을 유지한다", () => {
+  const patrols = patrolsForRaid("raid-order-check", 0);
+  for (const patrol of patrols) {
+    for (const time of [0, 15, 60, 240, 1500]) {
+      const steps = patrol.stepsNear(time);
+      for (let i = 1; i < steps.length; i++) {
+        assert.ok(
+          steps[i]!.time >= steps[i - 1]!.time,
+          `patrol=${patrol.id}, time=${time}에서 스텝이 오름차순이 아님`,
+        );
+      }
+    }
+  }
+});
+
+test("회귀 테스트: 다중 고스트·장거리 스텝 200홉 getRaidPathRisks는 기준 구현과 일치하고 워밍업 후 Dijkstra를 0회 재실행한다", async () => {
+  clearNodesCloserThanCache();
+  const now = new Date("2026-12-27T12:00:00.000Z");
+  const currentRaidId = "raid-player-memo-200";
+  const path = buildWalkPath(0, 199);
+  const visits = pathTravelVisits(path, 10, 100);
+  const farNodeA = findFarNodeId(0, 350);
+  const farNodeB = findFarNodeId(farNodeA, 250);
+
+  // 다중 고스트(5명 -> 빈자리 1개로 매 홉 fill/nearbyNodesFor 호출 유발) + 각 400스텝
+  const snapshots: GhostSnapshot[] = [];
+  const tracks: GhostRoster["tracks"] = [];
+  for (let g = 0; g < 5; g++) {
+    const raidId = `raid-long-${g}`;
+    const characterId = `char-long-${g}`;
+    for (let s = 0; s < 400; s++) {
+      snapshots.push(
+        makeSnapshot({
+          id: `snap-long-${g}-${s}`,
+          raidId,
+          characterId,
+          nodeId: String(s % 2 === 0 ? farNodeA : farNodeB),
+          time: s * 10 + 1,
+          createdAt: new Date(now.getTime() - (g + 1) * 60_000),
+        }),
+      );
+    }
+    tracks.push({
+      sourceRaidId: raidId,
+      characterId,
+      lastTime: 400 * 10 + 100,
+      recordedThrough: now.toISOString(),
+    });
+  }
+
+  const makeRaidSession = (): RaidSession => ({
+    id: currentRaidId,
+    characterId: "char-player",
+    status: "ACTIVE",
+    version: 1,
+    entryNodeId: 0,
+    currentNodeId: 0,
+    time: 10,
+    currentBuildingId: null,
+    pendingRetreat: null,
+    encounterTravel: null,
+    ghostRoster: {
+      tracks: structuredClone(tracks),
+      defeatedCharacterIds: [],
+    },
+    startedAt: now,
+    mapVersion: seopoMapVersion,
+    endedAt: null,
+  });
+
+  // 1회차 워밍업 호출
+  const warmupHarness = createInMemoryGhostDb({
+    snapshots,
+    currentRaidId,
+    now,
+    characterRecord: {
+      id: "char-player",
+      userId: "user-player",
+      fatigue: 100,
+      activeRaid: makeRaidSession(),
+    },
+  });
+  const firstResult = await getRaidPathRisks(
+    warmupHarness.db,
+    "user-player",
+    "char-player",
+    path,
+  );
+  const statsAfterWarmup = getNodesCloserThanCacheStats();
+  assert.ok(
+    statsAfterWarmup.computations > 0,
+    "워밍업 호출에서 최소 1회 이상 Dijkstra 계산이 수행되어야 한다",
+  );
+
+  // 2회차 동일 경로 호출: 요청 간 모듈 캐시 재사용으로 추가 Dijkstra 0회
+  const secondHarness = createInMemoryGhostDb({
+    snapshots,
+    currentRaidId,
+    now,
+    characterRecord: {
+      id: "char-player",
+      userId: "user-player",
+      fatigue: 100,
+      activeRaid: makeRaidSession(),
+    },
+  });
+  const secondResult = await getRaidPathRisks(
+    secondHarness.db,
+    "user-player",
+    "char-player",
+    path,
+  );
+  const statsAfterSecond = getNodesCloserThanCacheStats();
+  assert.equal(
+    statsAfterSecond.computations,
+    statsAfterWarmup.computations,
+    "워밍업 이후 200홉 getRaidPathRisks 재호출 시 추가 Dijkstra 실행 횟수는 0회여야 한다",
+  );
+  assert.deepEqual(secondResult, firstResult);
+
+  // 기준 구현(createReferenceTracker)과 100% 동일한 구간 위험도 산출 검증
+  const refRoster: GhostRoster = {
+    tracks: structuredClone(tracks),
+    defeatedCharacterIds: [],
+  };
+  const refTracker = createReferenceTracker(
+    snapshots,
+    refRoster,
+    { id: currentRaidId, entryNodeId: 0 },
+    now,
+  );
+  const expectedRisks = [];
+  for (let i = 1; i < path.length; i++) {
+    const fromNode = mapData.nodes[path[i - 1]!]!;
+    const toNode = mapData.nodes[path[i]!]!;
+    const visit = visits[i - 1]!;
+    refTracker.advance(visit.nodeId, visit.time);
+    const hopAreas = refTracker.noiseSignalsAt(visit.nodeId, visit.time);
+    expectedRisks.push(
+      classifyPathSegmentRisk(
+        fromNode.x,
+        fromNode.y,
+        toNode.x,
+        toNode.y,
+        hopAreas,
+      ),
+    );
+  }
+  assert.deepEqual(firstResult.segmentRisks, expectedRisks);
 });

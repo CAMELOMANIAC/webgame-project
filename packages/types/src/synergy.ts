@@ -1,10 +1,9 @@
 import type { SynergyTargetRule, WeaponData, WeaponTag } from "./index";
 import { getWeaponTags } from "./itemCatalog";
 
-export type SynergyWeaponLike = Pick<
-  WeaponData,
-  "id" | "name" | "tags" | "effect"
->;
+export type SynergyWeaponLike = Pick<WeaponData, "id" | "name" | "effect"> & {
+  tags?: readonly WeaponTag[];
+};
 
 /**
  * 위치·태그 시너지 규칙에 따라 대상 슬롯 인덱스 목록을 계산합니다.

@@ -165,6 +165,7 @@ export interface BuildingsResources {
   ) => void;
   markDimmed: (buildingIds: readonly number[]) => void;
   markDiscovered: (buildingId: number) => void;
+  markDiscoveredBatch: (buildingIds: readonly number[]) => void;
   triggerRevealPing: (buildingId: number, nowMs: number) => void;
   updateRevealPings: (nowMs: number) => boolean;
   hasActiveRevealPings: () => boolean;
@@ -391,8 +392,50 @@ export function buildBuildingsResources(
   const normalOutlines = new LineSegments(normalOutlineGeo, normalOutlineMat);
   normalOutlines.renderOrder = 6;
 
-  // 발견된 탐사 가능 일반 건물 정착 윤곽선 (무채색 헤어라인)
+  // 발견된 탐사 가능 일반 건물 정착 윤곽선 (무채색 헤어라인, 사전 할당 동적 VBO)
+  const INITIAL_DISCOVERED_OUTLINE_VERTICES = 1024;
+  let discoveredOutlineCapacityVertices = INITIAL_DISCOVERED_OUTLINE_VERTICES;
+  let discoveredOutlinePosArray = new Float32Array(
+    discoveredOutlineCapacityVertices * 3,
+  );
+  let discoveredOutlinePosAttr = new BufferAttribute(
+    discoveredOutlinePosArray,
+    3,
+  );
+  discoveredOutlinePosAttr.setUsage(DynamicDrawUsage);
+  let discoveredOutlineFloatCount = 0;
+
   const discoveredOutlineGeo = new BufferGeometry();
+  discoveredOutlineGeo.setAttribute("position", discoveredOutlinePosAttr);
+  discoveredOutlineGeo.setDrawRange(0, 0);
+
+  const ensureDiscoveredOutlineCapacity = (
+    neededVertices: number,
+    preserveExisting: boolean,
+  ): boolean => {
+    if (neededVertices <= discoveredOutlineCapacityVertices) return false;
+    let nextCapacity = discoveredOutlineCapacityVertices;
+    while (nextCapacity < neededVertices) {
+      nextCapacity *= 2;
+    }
+    const nextArray = new Float32Array(nextCapacity * 3);
+    if (preserveExisting && discoveredOutlineFloatCount > 0) {
+      nextArray.set(
+        discoveredOutlinePosArray.subarray(0, discoveredOutlineFloatCount),
+        0,
+      );
+    }
+    discoveredOutlineCapacityVertices = nextCapacity;
+    discoveredOutlinePosArray = nextArray;
+    discoveredOutlinePosAttr = new BufferAttribute(
+      discoveredOutlinePosArray,
+      3,
+    );
+    discoveredOutlinePosAttr.setUsage(DynamicDrawUsage);
+    discoveredOutlineGeo.setAttribute("position", discoveredOutlinePosAttr);
+    return true;
+  };
+
   const discoveredOutlineMat = new LineBasicMaterial({
     color: 0xa1a1aa,
     transparent: true,
@@ -404,6 +447,7 @@ export function buildBuildingsResources(
     discoveredOutlineMat,
   );
   discoveredOutlines.visible = false;
+  discoveredOutlines.frustumCulled = false;
   discoveredOutlines.renderOrder = 7;
 
   // 스캔 파동 통과 순간 옥상 윤곽선 단발 핑 (1 드로우콜, 버텍스별 알파 감쇠)
@@ -530,9 +574,12 @@ export function buildBuildingsResources(
   const activePings = new Map<number, number>(); // buildingId -> startTimeMs
 
   type TintState = "normal" | "discovered" | "dimmed";
-  const applyBuildingColor = (buildingId: number, state: TintState) => {
+  const applyBuildingColor = (
+    buildingId: number,
+    state: TintState,
+  ): BuildingVertexRange | undefined => {
     const range = vertexRanges.get(buildingId);
-    if (!range) return;
+    if (!range) return undefined;
     const isSpecial = isSpecialById.get(buildingId) ?? false;
     const roofC =
       state === "dimmed"
@@ -567,30 +614,82 @@ export function buildBuildingsResources(
       colorArray[idx + 1] = c.g;
       colorArray[idx + 2] = c.b;
     }
+    return range;
   };
 
-  const rebuildDiscoveredOutlines = () => {
+  const appendDiscoveredOutlines = (addedIds: readonly number[]) => {
+    let appendedFloats = 0;
+    for (const id of addedIds) {
+      const cached = outlineSegmentsById.get(id);
+      if (!cached || cached.length === 0) continue;
+      appendedFloats += cached.length;
+    }
+    if (appendedFloats === 0) return;
+
+    const appendFloatOffset = discoveredOutlineFloatCount;
+    const nextFloatCount = appendFloatOffset + appendedFloats;
+    const nextVertexCount = Math.floor(nextFloatCount / 3);
+    const reallocated = ensureDiscoveredOutlineCapacity(nextVertexCount, true);
+
+    let floatOffset = appendFloatOffset;
+    for (const id of addedIds) {
+      const cached = outlineSegmentsById.get(id);
+      if (!cached || cached.length === 0) continue;
+      discoveredOutlinePosArray.set(cached, floatOffset);
+      floatOffset += cached.length;
+    }
+
+    discoveredOutlineFloatCount = floatOffset;
+    discoveredOutlineGeo.setDrawRange(0, Math.floor(floatOffset / 3));
+    discoveredOutlinePosAttr.clearUpdateRanges();
+    if (reallocated) {
+      discoveredOutlinePosAttr.addUpdateRange(0, floatOffset);
+    } else {
+      discoveredOutlinePosAttr.addUpdateRange(
+        appendFloatOffset,
+        appendedFloats,
+      );
+    }
+    discoveredOutlinePosAttr.needsUpdate = true;
+    discoveredOutlines.visible = true;
+  };
+
+  const compactDiscoveredOutlines = () => {
     if (lastDiscoveredIds.size === 0) {
+      discoveredOutlineFloatCount = 0;
+      discoveredOutlineGeo.setDrawRange(0, 0);
       discoveredOutlines.visible = false;
       return;
     }
-    const segs: number[] = [];
+
+    let totalFloats = 0;
     for (const id of lastDiscoveredIds) {
       const cached = outlineSegmentsById.get(id);
-      if (!cached) continue;
-      for (let i = 0; i < cached.length; i++) {
-        segs.push(cached[i]!);
-      }
+      if (!cached || cached.length === 0) continue;
+      totalFloats += cached.length;
     }
-    if (segs.length === 0) {
+    const totalVertices = Math.floor(totalFloats / 3);
+    if (totalVertices === 0) {
+      discoveredOutlineFloatCount = 0;
+      discoveredOutlineGeo.setDrawRange(0, 0);
       discoveredOutlines.visible = false;
       return;
     }
-    discoveredOutlineGeo.setAttribute(
-      "position",
-      new BufferAttribute(new Float32Array(segs), 3),
-    );
-    discoveredOutlineGeo.computeBoundingSphere();
+
+    ensureDiscoveredOutlineCapacity(totalVertices, false);
+    let floatOffset = 0;
+    for (const id of lastDiscoveredIds) {
+      const cached = outlineSegmentsById.get(id);
+      if (!cached || cached.length === 0) continue;
+      discoveredOutlinePosArray.set(cached, floatOffset);
+      floatOffset += cached.length;
+    }
+
+    discoveredOutlineFloatCount = floatOffset;
+    discoveredOutlineGeo.setDrawRange(0, Math.floor(floatOffset / 3));
+    discoveredOutlinePosAttr.clearUpdateRanges();
+    discoveredOutlinePosAttr.addUpdateRange(0, floatOffset);
+    discoveredOutlinePosAttr.needsUpdate = true;
     discoveredOutlines.visible = true;
   };
 
@@ -636,18 +735,32 @@ export function buildBuildingsResources(
       const prevState = getState(id, lastDimmedIds, lastDiscoveredIds);
       const nextState = getState(id, nextDimmed, nextDiscovered);
       if (prevState !== nextState) {
-        applyBuildingColor(id, nextState);
-        colorChanged = true;
+        const range = applyBuildingColor(id, nextState);
+        if (range) {
+          if (!colorChanged) {
+            colorAttr.clearUpdateRanges();
+            colorChanged = true;
+          }
+          colorAttr.addUpdateRange(
+            range.startVertex * 3,
+            range.vertexCount * 3,
+          );
+        }
       }
     }
 
-    let discoveredOutlineChanged =
-      lastDiscoveredIds.size !== nextDiscovered.size;
-    if (!discoveredOutlineChanged) {
+    let removedFromDiscovered = false;
+    for (const id of lastDiscoveredIds) {
+      if (!nextDiscovered.has(id)) {
+        removedFromDiscovered = true;
+        break;
+      }
+    }
+    const addedToDiscovered: number[] = [];
+    if (!removedFromDiscovered) {
       for (const id of nextDiscovered) {
         if (!lastDiscoveredIds.has(id)) {
-          discoveredOutlineChanged = true;
-          break;
+          addedToDiscovered.push(id);
         }
       }
     }
@@ -658,8 +771,10 @@ export function buildBuildingsResources(
     if (colorChanged) {
       colorAttr.needsUpdate = true;
     }
-    if (discoveredOutlineChanged) {
-      rebuildDiscoveredOutlines();
+    if (removedFromDiscovered) {
+      compactDiscoveredOutlines();
+    } else if (addedToDiscovered.length > 0) {
+      appendDiscoveredOutlines(addedToDiscovered);
     }
   };
 
@@ -668,9 +783,15 @@ export function buildBuildingsResources(
     let discoveredChanged = false;
     for (const id of buildingIds) {
       if (lastDimmedIds.has(id)) continue;
-      applyBuildingColor(id, "dimmed");
+      const range = applyBuildingColor(id, "dimmed");
       lastDimmedIds.add(id);
-      colorChanged = true;
+      if (range) {
+        if (!colorChanged) {
+          colorAttr.clearUpdateRanges();
+          colorChanged = true;
+        }
+        colorAttr.addUpdateRange(range.startVertex * 3, range.vertexCount * 3);
+      }
       if (lastDiscoveredIds.delete(id)) {
         discoveredChanged = true;
       }
@@ -679,17 +800,37 @@ export function buildBuildingsResources(
       colorAttr.needsUpdate = true;
     }
     if (discoveredChanged) {
-      rebuildDiscoveredOutlines();
+      compactDiscoveredOutlines();
+    }
+  };
+
+  const markDiscoveredBatch = (buildingIds: readonly number[]) => {
+    let colorChanged = false;
+    const newlyDiscovered: number[] = [];
+    for (const id of buildingIds) {
+      if (isSpecialById.get(id) || lastDimmedIds.has(id)) continue;
+      if (lastDiscoveredIds.has(id)) continue;
+      lastDiscoveredIds.add(id);
+      newlyDiscovered.push(id);
+      const range = applyBuildingColor(id, "discovered");
+      if (range) {
+        if (!colorChanged) {
+          colorAttr.clearUpdateRanges();
+          colorChanged = true;
+        }
+        colorAttr.addUpdateRange(range.startVertex * 3, range.vertexCount * 3);
+      }
+    }
+    if (colorChanged) {
+      colorAttr.needsUpdate = true;
+    }
+    if (newlyDiscovered.length > 0) {
+      appendDiscoveredOutlines(newlyDiscovered);
     }
   };
 
   const markDiscovered = (buildingId: number) => {
-    if (isSpecialById.get(buildingId) || lastDimmedIds.has(buildingId)) return;
-    if (lastDiscoveredIds.has(buildingId)) return;
-    lastDiscoveredIds.add(buildingId);
-    applyBuildingColor(buildingId, "discovered");
-    colorAttr.needsUpdate = true;
-    rebuildDiscoveredOutlines();
+    markDiscoveredBatch([buildingId]);
   };
 
   const triggerRevealPing = (buildingId: number, nowMs: number) => {
@@ -869,6 +1010,7 @@ export function buildBuildingsResources(
     updateTint,
     markDimmed,
     markDiscovered,
+    markDiscoveredBatch,
     triggerRevealPing,
     updateRevealPings,
     hasActiveRevealPings: () => activePings.size > 0,

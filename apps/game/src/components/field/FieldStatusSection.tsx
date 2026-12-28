@@ -8,6 +8,7 @@ import { isCombatAtom } from "@/atoms/raidAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
 import FieldCharacterInfo from "@/components/field/FieldCharacterInfo";
 import { FieldFatigueWidget } from "@/components/field/FieldFatigueWidget";
+import { resolveWeightStatus } from "@/utils/fieldStatus";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 
 import * as styles from "./FieldStatusSection.css";
@@ -47,6 +48,8 @@ const FieldStatusSection = ({
     );
   }, [equipment, inventory]);
   const displayWeight = player?.weight ?? weight;
+  const maxWeight = player?.maxWeight ?? data?.raw.maxWeight;
+  const weightStatus = resolveWeightStatus(displayWeight, maxWeight);
   return (
     <section className={styles.statusSection({ combat: isCombat })}>
       <div className={styles.primaryCol}>
@@ -67,10 +70,14 @@ const FieldStatusSection = ({
         >
           <div className={styles.cellHeader}>
             <p className={styles.widgetLabel}>WGT</p>
+            {weightStatus.badge && weightStatus.tone !== "default" && (
+              <span className={styles.statusBadge({ tone: weightStatus.tone })}>
+                {weightStatus.badge}
+              </span>
+            )}
           </div>
-          <p className={styles.capacityText()}>
-            <RollingNumber value={displayWeight} /> /{" "}
-            {player?.maxWeight ?? data?.raw.maxWeight ?? "—"} kg
+          <p className={styles.capacityText({ tone: weightStatus.tone })}>
+            <RollingNumber value={displayWeight} /> / {maxWeight ?? "—"} kg
           </p>
         </div>
         {discardMode && (
