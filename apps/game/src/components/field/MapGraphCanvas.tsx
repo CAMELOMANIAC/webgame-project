@@ -66,8 +66,8 @@ import {
   computeCombatCameraTarget,
 } from "@/utils/combat3d/formation";
 import {
-  areSetsEqual,
-  findOccludingBuildingIds,
+  computeBaseCombatCameraXZ,
+  createCombatOcclusionTracker,
 } from "@/utils/combat3d/occlusion";
 import type { CombatAnchor3D } from "@/utils/combat3d/types";
 import { useCombatSceneStoreSync } from "@/utils/combat3d/useCombatSceneStoreSync";
@@ -390,6 +390,7 @@ const MapGraphCanvas = ({
     yawRad: 0,
   });
   const lastXRayIdsRef = useRef<Set<number>>(new Set());
+  const combatOcclusionTrackerRef = useRef(createCombatOcclusionTracker());
   const combatSignalSeqRef = useRef(0);
   const lockdownPulseActiveRef = useRef(false);
   const lockdownPulseStartRef = useRef(0);
@@ -570,6 +571,7 @@ const MapGraphCanvas = ({
       } else {
         handles.combatController.reset();
         setSelectedCombatantId(null);
+        combatOcclusionTrackerRef.current.reset();
         if (lastXRayIdsRef.current.size > 0) {
           lastXRayIdsRef.current = new Set();
           handles.buildings.setCombatXRayBuildings(lastXRayIdsRef.current);
@@ -1126,17 +1128,19 @@ const MapGraphCanvas = ({
         });
         const currentBuildingId =
           characterDataRef.current?.raw.activeRaid?.currentBuildingId ?? null;
-        const occludedIds = findOccludingBuildingIds(
-          { x: camera.position.x, z: camera.position.z },
+        const baseCameraPos = computeBaseCombatCameraXZ(state, offsets);
+        const occlusionResult = combatOcclusionTrackerRef.current.update(
+          baseCameraPos,
           combatController.getFocusWorldPoints(),
           buildingsRTree,
           currentBuildingId,
         );
-        if (!areSetsEqual(lastXRayIdsRef.current, occludedIds)) {
-          lastXRayIdsRef.current = occludedIds;
-          buildingsRes.setCombatXRayBuildings(occludedIds);
+        if (occlusionResult.changed) {
+          lastXRayIdsRef.current = occlusionResult.occludedIds;
+          buildingsRes.setCombatXRayBuildings(occlusionResult.occludedIds);
         }
       } else {
+        combatOcclusionTrackerRef.current.reset();
         if (lastXRayIdsRef.current.size > 0) {
           lastXRayIdsRef.current = new Set();
           buildingsRes.setCombatXRayBuildings(lastXRayIdsRef.current);
