@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
+import { requireActorUserId } from "../auth";
 import type { Database } from "../db";
 import {
   equipItem,
@@ -16,17 +17,27 @@ import {
 } from "../services/inventory";
 import { sendApiError } from "./errorResponse";
 
-export function sendInventoryError(reply: FastifyReply, error: unknown) {
+export interface SendInventoryErrorOptions {
+  validationMessage?: string;
+  rethrowUnknown?: boolean;
+}
+
+export function sendInventoryError(
+  reply: FastifyReply,
+  error: unknown,
+  options?: SendInventoryErrorOptions,
+) {
   if (error instanceof z.ZodError)
     return sendApiError(
       reply,
       400,
       "INVALID_REQUEST",
-      "Invalid inventory request",
+      options?.validationMessage ?? "Invalid inventory request",
       error.issues,
     );
   if (error instanceof InventoryError)
     return sendApiError(reply, error.statusCode, error.code, error.message);
+  if (options?.rethrowUnknown) throw error;
   return sendApiError(
     reply,
     500,
@@ -109,17 +120,11 @@ export function registerInventoryRoutes(
     "/character/:characterId/consumables/use",
     async (request, reply) => {
       try {
-        if (!request.actorUserId) {
-          throw new InventoryError(
-            "Missing X-Dev-User-Id header",
-            401,
-            "AUTH_REQUIRED",
-          );
-        }
+        const actorUserId = requireActorUserId(request);
         const { characterId } = request.params as { characterId: string };
         return await useBaseConsumable(
           database,
-          request.actorUserId,
+          actorUserId,
           characterId,
           UseBaseConsumableSchema.parse(request.body),
         );

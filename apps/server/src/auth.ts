@@ -1,12 +1,22 @@
 import { asc, eq } from "drizzle-orm";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { characters, type Database, users } from "./db";
 import { sendApiError } from "./routes/errorResponse";
+import { InventoryError } from "./services/inventory";
+
+const AUTH_REQUIRED_MESSAGE = "Select a development account";
 
 declare module "fastify" {
   interface FastifyRequest {
     actorUserId: string | null;
   }
+}
+
+export function requireActorUserId(request: FastifyRequest): string {
+  if (!request.actorUserId) {
+    throw new InventoryError(AUTH_REQUIRED_MESSAGE, 401, "AUTH_REQUIRED");
+  }
+  return request.actorUserId;
 }
 
 // 개발용 계정 선택이다. 운영 환경에서는 이 헤더를 인증 수단으로 허용하지 않는다.
@@ -67,12 +77,7 @@ export function registerDevelopmentIdentity(
       );
     const userId = request.headers["x-dev-user-id"];
     if (typeof userId !== "string" || !userId || userId.length > 100) {
-      return sendApiError(
-        reply,
-        401,
-        "AUTH_REQUIRED",
-        "Select a development account",
-      );
+      return sendApiError(reply, 401, "AUTH_REQUIRED", AUTH_REQUIRED_MESSAGE);
     }
     const user = await database.query.users.findFirst({
       where: eq(users.id, userId),

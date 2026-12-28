@@ -28,11 +28,7 @@ export function inferApiErrorCode(
   const normalized = message.trim();
 
   // Auth & Ownership
-  if (
-    normalized.includes("X-Dev-User-Id") ||
-    normalized === "Select a development account" ||
-    normalized === "User header required"
-  ) {
+  if (normalized === "Select a development account") {
     return "AUTH_REQUIRED";
   }
   if (normalized === "Development account not found") {
