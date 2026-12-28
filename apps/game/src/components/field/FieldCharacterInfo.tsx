@@ -105,7 +105,9 @@ const FieldCharacterInfo = memo(() => {
           <p className={styles.metricLabel}>{STAT_LABELS.hp}</p>
           <div className={styles.metricValueGroup}>
             {stats.shield > 0 && (
-              <p className={styles.shieldValue}>SHD +{stats.shield}</p>
+              <p className={styles.shieldValue}>
+                {STAT_LABELS.shield} +{stats.shield}
+              </p>
             )}
             <p className={styles.metricValue({ critical: hpRatio <= 0.3 })}>
               <RollingNumber value={stats.hp} />/{stats.maxHp}

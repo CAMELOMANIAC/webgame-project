@@ -1,6 +1,8 @@
 import {
+  COMBAT_LABELS,
   formatSlotModifierLabel,
   REACTIVE_TRIGGER_LABELS,
+  STAT_LABELS,
   STATUS_LABELS,
 } from "@webgame/types";
 
@@ -108,8 +110,8 @@ export function formatCombatLogEntry(
     : undefined;
   const actorName =
     event.type === "DAMAGE" && event.isOverload
-      ? `OVERLOAD → ${actorPlayer?.name ?? participantId ?? "대상"}`
-      : (actorPlayer?.name ?? participantId ?? "SYSTEM");
+      ? `${COMBAT_LABELS.overload} → ${actorPlayer?.name ?? participantId ?? "대상"}`
+      : (actorPlayer?.name ?? participantId ?? COMBAT_LABELS.system);
 
   const role: "self" | "ally" | "enemy" =
     actorPlayer && actorPlayer.id === characterId
@@ -143,11 +145,11 @@ export function formatCombatLogEntry(
               : event.type === "REACTIVE_PROC"
                 ? `${weaponSource?.name ?? "반응"} · ${REACTIVE_TRIGGER_LABELS[event.trigger]}`
                 : event.type === "DAMAGE" && event.isOverload
-                  ? "과부하 피해"
+                  ? `${COMBAT_LABELS.overload} ${STAT_LABELS.damage}`
                   : event.type === "SYNERGY"
                     ? (weaponSource?.name ?? "장비 발동")
                     : event.type === "SHIELD"
-                      ? (weaponSource?.name ?? "보호막")
+                      ? (weaponSource?.name ?? STAT_LABELS.shield)
                       : event.type === "HEAL"
                         ? "회복"
                         : event.type === "SUMMON"
@@ -157,13 +159,19 @@ export function formatCombatLogEntry(
   const synergyParts: string[] = [];
   if (event.type === "SYNERGY") {
     if (event.hasteTicks) synergyParts.push(`가속 -${event.hasteTicks}t`);
-    if (event.damageBonus) synergyParts.push(`피해 +${event.damageBonus}`);
-    if (event.critChanceBonus) {
-      synergyParts.push(`치명타 +${Math.round(event.critChanceBonus * 100)}%`);
+    if (event.damageBonus) {
+      synergyParts.push(`${STAT_LABELS.damage} +${event.damageBonus}`);
     }
-    if (event.shieldBonus) synergyParts.push(`보호막 +${event.shieldBonus}`);
+    if (event.critChanceBonus) {
+      synergyParts.push(
+        `${STAT_LABELS.crit} +${Math.round(event.critChanceBonus * 100)}%`,
+      );
+    }
+    if (event.shieldBonus) {
+      synergyParts.push(`${STAT_LABELS.shield} +${event.shieldBonus}`);
+    }
     if (event.staminaRestore) {
-      synergyParts.push(`기력 +${event.staminaRestore}`);
+      synergyParts.push(`${STAT_LABELS.stamina} +${event.staminaRestore}`);
     }
     if (event.modifier) {
       synergyParts.push(formatSlotModifierLabel(event.modifier));

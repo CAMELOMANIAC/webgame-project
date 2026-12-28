@@ -30,6 +30,7 @@ import {
 import { resolveAutoFocusedUnitId } from "@/utils/combatProjection";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
+import { COMBAT_LABELS, STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./CombatLog.css";
 
@@ -205,7 +206,7 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
               <div className={styles.enemyVitalsRow}>
                 {activeUnit.shield > 0 && (
                   <span className={styles.enemyShieldText}>
-                    SHD +{activeUnit.shield}
+                    {STAT_LABELS.shield} +{activeUnit.shield}
                   </span>
                 )}
                 <span
@@ -213,7 +214,7 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
                     tone: activeUnit.isAlly ? "ally" : "enemy",
                   })}
                 >
-                  HP {activeUnit.hp}/{activeUnit.maxHp}
+                  {STAT_LABELS.hp} {activeUnit.hp}/{activeUnit.maxHp}
                 </span>
               </div>
             </>
@@ -233,7 +234,7 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
           </button>
           <span className={styles.tickBadge({ overload: isOverload })}>
             {isOverload
-              ? `OVERLOAD · T${String(currentTime).padStart(2, "0")}`
+              ? `${COMBAT_LABELS.overload} · T${String(currentTime).padStart(2, "0")}`
               : `T${String(currentTime).padStart(2, "0")}`}
           </span>
           {activeUnit && weaponCount > 0 && (
