@@ -34,6 +34,7 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
+import { CombatUnitDetailModal } from "@/components/combat/CombatUnitDetailModal";
 import { WebGLCanvasErrorBoundary } from "@/components/common/WebGLCanvasErrorBoundary";
 import { FieldBackground } from "@/components/field/FieldBackground";
 import { FieldCombatController } from "@/components/field/FieldCombatController";
@@ -692,6 +693,10 @@ function RouteComponent() {
               isCombat={isCombat}
               fallbackHp={characterData?.raw.hp}
               fallbackMaxHp={characterData?.raw.maxHp}
+            />
+            <CombatUnitDetailModal
+              isCombat={isCombat}
+              characterId={characterData?.raw.id}
             />
             <motion.div
               className={styles.fieldPanels}

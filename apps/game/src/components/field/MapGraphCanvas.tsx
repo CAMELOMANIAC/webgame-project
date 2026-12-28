@@ -1648,22 +1648,22 @@ const MapGraphCanvas = ({
       e.preventDefault();
     };
 
+    const handleCombatClick = (e: MouseEvent) => {
+      if (outroActiveRef.current || !isCombatRef.current) return;
+      const rect = host.getBoundingClientRect();
+      const picked = handles.combatController.pickUnitAt(
+        e.clientX,
+        e.clientY,
+        rect,
+        camera,
+      );
+      setSelectedCombatantId(picked);
+    };
+
     const handlePointerDown = (e: PointerEvent) => {
       hoverScheduler.cancel();
       if (outroActiveRef.current) return;
-      if (isCombatRef.current) {
-        const rect = host.getBoundingClientRect();
-        const picked = handles.combatController.pickUnitAt(
-          e.clientX,
-          e.clientY,
-          rect,
-          camera,
-        );
-        setSelectedCombatantId((prev) =>
-          picked === null ? null : prev === picked ? null : picked,
-        );
-        return;
-      }
+      if (isCombatRef.current) return;
       if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
 
       activePointers.set(e.pointerId, {
@@ -1974,6 +1974,7 @@ const MapGraphCanvas = ({
     };
 
     host.addEventListener("contextmenu", handleContextMenu);
+    host.addEventListener("click", handleCombatClick);
     host.addEventListener("pointerdown", handlePointerDown);
     host.addEventListener("pointermove", handlePointerMove);
     host.addEventListener("pointerup", handlePointerUp);
@@ -1984,6 +1985,7 @@ const MapGraphCanvas = ({
     return () => {
       hoverScheduler.dispose();
       host.removeEventListener("contextmenu", handleContextMenu);
+      host.removeEventListener("click", handleCombatClick);
       host.removeEventListener("pointerdown", handlePointerDown);
       host.removeEventListener("pointermove", handlePointerMove);
       host.removeEventListener("pointerup", handlePointerUp);
