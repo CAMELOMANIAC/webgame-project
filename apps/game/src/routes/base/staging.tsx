@@ -32,6 +32,7 @@ import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import CharacterCollection from "@/components/lobby/CharacterCollection";
 import { LoadoutEditor } from "@/components/lobby/LoadoutEditor";
 import { page } from "@/styles/theme.css";
+import { serializeLoadoutSlots } from "@/utils/characterData";
 import { useStartRaid } from "@/utils/hooks/raidSessionUtils";
 import {
   type RecoverableCharacter,
@@ -229,25 +230,15 @@ function ExpeditionStagingScreen() {
       startRaid.isPending
     )
       return;
-    const equipment = effectiveCharacterData.raw.equipment
-      .filter((w) => w.weaponMaster !== null)
-      .map((w) => ({
-        weaponMasterId: w.weaponMaster!.id,
-        slotIndex: w.slotIndex,
-      }));
-    const inventory = effectiveCharacterData.raw.inventory
-      .filter((i) => i.weaponMaster !== null && i.quantity > 0)
-      .map((i) => ({
-        weaponMasterId: i.weaponMaster!.id,
-        slotIndex: i.slotIndex,
-        quantity: i.quantity,
-      }));
+    const loadout = draft
+      ? serializeLoadoutSlots(effectiveCharacterData.raw)
+      : undefined;
 
     startRaid.mutate(
       {
         characterId: character.id,
         entryNodeId: effectiveStartNodeId,
-        loadout: draft ? { equipment, inventory } : undefined,
+        loadout,
       },
       {
         onSuccess: ({ raid }) => {

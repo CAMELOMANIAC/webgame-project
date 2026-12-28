@@ -59,6 +59,10 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
+import {
+  type SerializedLoadoutSlots,
+  serializeLoadoutSlots,
+} from "@/utils/characterData";
 import { CombatScene3DController } from "@/utils/combat3d/combatSceneController";
 import {
   COMBAT_NAV_SCALE,
@@ -769,37 +773,17 @@ const MapGraphCanvas = ({
     setNavigationStartTime(characterData.raw.activeRaid?.time ?? 0);
     setIsNavigating(true);
 
-    let reqEquipment:
-      | { weaponMasterId: string; slotIndex: number }[]
-      | undefined = undefined;
-    let reqInventory:
-      | { weaponMasterId: string; slotIndex: number; quantity: number }[]
-      | undefined = undefined;
-
-    if (isInventoryDirty) {
-      reqEquipment = characterData.raw.equipment
-        .filter((w) => w.weaponMaster !== null)
-        .map((w) => ({
-          weaponMasterId: w.weaponMaster!.id,
-          slotIndex: w.slotIndex,
-        }));
-
-      reqInventory = characterData.raw.inventory
-        .filter((i) => i.weaponMaster !== null)
-        .map((i) => ({
-          weaponMasterId: i.weaponMaster!.id,
-          slotIndex: i.slotIndex,
-          quantity: i.quantity,
-        }));
-    }
+    const dirtySlots: Partial<SerializedLoadoutSlots> = isInventoryDirty
+      ? serializeLoadoutSlots(characterData.raw)
+      : {};
 
     navigateRaid.mutate(
       {
         characterId: characterData.raw.id,
         path,
         destinationBuildingId: tBuilding?.id,
-        equipment: reqEquipment,
-        inventory: reqInventory,
+        equipment: dirtySlots.equipment,
+        inventory: dirtySlots.inventory,
       },
       {
         onSuccess: (res) => {
