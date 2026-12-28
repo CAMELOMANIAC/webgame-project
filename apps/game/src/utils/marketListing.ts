@@ -1,6 +1,7 @@
 import {
   type ItemKind,
   type MarketAuctionListing,
+  STAT_LABELS,
   WEAPON_TAG_LABELS,
   type WeaponTag,
 } from "@webgame/types";
@@ -59,9 +60,9 @@ export interface AuctionItemMetaInput {
 export function formatAuctionItemMeta(item: AuctionItemMetaInput): string {
   const parts: string[] = [];
   if (item.itemKind === "EQUIPMENT" && item.damage > 0) {
-    parts.push(`ATK ${item.damage}`);
+    parts.push(`${STAT_LABELS.damage} ${item.damage}`);
   }
-  parts.push(`WT ${item.weight}`);
+  parts.push(`${STAT_LABELS.weight} ${item.weight}`);
   return parts.join(" · ");
 }
 
@@ -110,4 +111,33 @@ export function sortMarketListings<
     if (Number.isFinite(endsDiff) && endsDiff !== 0) return endsDiff;
     return a.id.localeCompare(b.id);
   });
+}
+
+export interface BidSheetValidation {
+  invalid: boolean;
+  label: string;
+}
+
+export function getBidSheetValidation(
+  parsedBid: number,
+  minNextBid: number,
+  credits: number,
+  isRebid: boolean,
+): BidSheetValidation {
+  if (!Number.isFinite(parsedBid) || parsedBid < minNextBid) {
+    return {
+      invalid: true,
+      label: `최소 ${minNextBid.toLocaleString()} CR`,
+    };
+  }
+  if (credits < parsedBid) {
+    return {
+      invalid: true,
+      label: "크레딧 부족",
+    };
+  }
+  return {
+    invalid: false,
+    label: `${parsedBid.toLocaleString()} CR ${isRebid ? "재입찰하기" : "입찰하기"}`,
+  };
 }

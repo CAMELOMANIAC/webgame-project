@@ -29,7 +29,9 @@ import { getIndexedTickTransitionDuration } from "@/utils/battleTimelineIndex";
 import { getSlotProjection } from "@/utils/combatProjection";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
+import { formatSlotAriaLabel } from "@/utils/itemSlotLabel";
 import type { PreviewSlotRole } from "@/utils/synergyPreview";
+import { COMBAT_LABELS, STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./EquipmentSlot.css";
 import * as slotStyles from "./ItemSlot.css";
@@ -188,17 +190,21 @@ const EquipmentSlot = ({
       synergyKey = `${targetSynergy.id}-${targetSynergy.timestamp}`;
       const parts: string[] = [];
       if (targetSynergy.hasteTicks) parts.push(`-${targetSynergy.hasteTicks}t`);
-      if (targetSynergy.damageBonus)
-        parts.push(`+${targetSynergy.damageBonus}DMG`);
-      if (targetSynergy.critChanceBonus) {
-        parts.push(`+${Math.round(targetSynergy.critChanceBonus * 100)}%CRIT`);
+      if (targetSynergy.damageBonus) {
+        parts.push(`+${targetSynergy.damageBonus} ${STAT_LABELS.damage}`);
       }
-      if (targetSynergy.shieldBonus)
-        parts.push(`+${targetSynergy.shieldBonus}SHD`);
+      if (targetSynergy.critChanceBonus) {
+        parts.push(
+          `+${Math.round(targetSynergy.critChanceBonus * 100)}% ${STAT_LABELS.crit}`,
+        );
+      }
+      if (targetSynergy.shieldBonus) {
+        parts.push(`+${targetSynergy.shieldBonus} ${STAT_LABELS.shield}`);
+      }
       if (targetSynergy.modifier) {
         parts.push(formatSlotModifierLabel(targetSynergy.modifier));
       }
-      synergySummary = parts.length > 0 ? parts.join(" ") : "BUFF";
+      synergySummary = parts.length > 0 ? parts.join(" ") : COMBAT_LABELS.buff;
     } else if (sourceSynergy) {
       synergyRole = "source";
       synergyKey = `${sourceSynergy.id}-${sourceSynergy.timestamp}`;
@@ -206,7 +212,7 @@ const EquipmentSlot = ({
         sourceSynergy.staminaRestore &&
         sourceSynergy.targetSlotIndices.length === 0
       ) {
-        synergySummary = `+${sourceSynergy.staminaRestore}STM`;
+        synergySummary = `+${sourceSynergy.staminaRestore} ${STAT_LABELS.stamina}`;
       }
     }
 
@@ -321,6 +327,9 @@ const EquipmentSlot = ({
       }}
       {...attributes}
       {...listeners}
+      aria-label={
+        isEmpty ? undefined : formatSlotAriaLabel(item.name, item.quantity)
+      }
     >
       {!isCombat && previewRole && (
         <div

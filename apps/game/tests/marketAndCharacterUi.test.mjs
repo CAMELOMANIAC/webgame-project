@@ -14,6 +14,7 @@ const gameRoot = resolve(__dirname, "..");
 let viteServer;
 let marketListingMod;
 let marketCssMod;
+let marketActionSheetMod;
 let survivorPortraitsMod;
 let characterCardMod;
 let characterCardCssMod;
@@ -91,7 +92,12 @@ before(async () => {
   marketListingMod = await viteServer.ssrLoadModule(
     "/src/utils/marketListing.ts",
   );
-  marketCssMod = await viteServer.ssrLoadModule("/src/routes/base/market.css.ts");
+  marketCssMod = await viteServer.ssrLoadModule(
+    "/src/routes/base/market.css.ts",
+  );
+  marketActionSheetMod = await viteServer.ssrLoadModule(
+    "/src/components/lobby/MarketActionSheet.tsx",
+  );
   survivorPortraitsMod = await viteServer.ssrLoadModule(
     "/src/assets/survivorPortraits.ts",
   );
@@ -110,13 +116,13 @@ after(async () => {
 });
 
 describe("거래소 무기 태그 분리 및 스타일 회귀 검증", () => {
-  test("장비 매물은 itemMeta에 ATK·WT만 표시하고 WEAPON_TAG_LABELS 칩 목록을 별도로 해석한다", () => {
+  test("장비 매물은 itemMeta에 피해·적재만 표시하고 WEAPON_TAG_LABELS 칩 목록을 별도로 해석한다", () => {
     const carbineMeta = marketListingMod.formatAuctionItemMeta({
       itemKind: "EQUIPMENT",
       damage: 16,
       weight: 4,
     });
-    assert.equal(carbineMeta, "ATK 16 · WT 4");
+    assert.equal(carbineMeta, "피해 16 · 적재 4");
 
     const carbineTags = marketListingMod.resolveAuctionTagLabels([
       "RANGED",
@@ -139,13 +145,13 @@ describe("거래소 무기 태그 분리 및 스타일 회귀 검증", () => {
     assert.equal(multiTags.length, 4);
   });
 
-  test("태그가 없는 소모품·재료 매물은 WT만 표시하고 빈 태그 배열을 반환한다", () => {
+  test("태그가 없는 소모품·재료 매물은 적재만 표시하고 빈 태그 배열을 반환한다", () => {
     const consumableMeta = marketListingMod.formatAuctionItemMeta({
       itemKind: "CONSUMABLE",
       damage: 0,
       weight: 1,
     });
-    assert.equal(consumableMeta, "WT 1");
+    assert.equal(consumableMeta, "적재 1");
     assert.deepEqual(marketListingMod.resolveAuctionTagLabels([]), []);
   });
 
@@ -159,6 +165,122 @@ describe("거래소 무기 태그 분리 및 스타일 회귀 검증", () => {
     assert.match(cssSource, /rowHeader[\s\S]*?alignItems:\s*"flex-start"/);
     assert.match(cssSource, /itemTagRow[\s\S]*?display:\s*"flex"/);
     assert.match(cssSource, /itemTagRow[\s\S]*?flexWrap:\s*"wrap"/);
+    assert.doesNotMatch(
+      cssSource,
+      /itemMeta\s*=\s*style\(\{[\s\S]*?textOverflow:\s*"ellipsis"/,
+    );
+  });
+
+  test("market.tsx는 2단 툴바와 스캔 전용 2줄 목록 행을 유지하고 기본 행에 숫자 입력·수량 스테퍼를 노출하지 않는다", () => {
+    const marketSource = readFileSync(
+      resolve(gameRoot, "src/routes/base/market.tsx"),
+      "utf8",
+    );
+    assert.match(marketSource, /styles\.modeTabRow/);
+    assert.match(marketSource, /styles\.filterRow/);
+    assert.match(marketSource, /styles\.filterChipScroller/);
+    assert.match(marketSource, /styles\.searchToggleBtn/);
+    assert.match(marketSource, /styles\.rowFooter/);
+    assert.match(marketSource, /<MarketActionSheet/);
+    assert.doesNotMatch(marketSource, /type="number"/);
+    assert.doesNotMatch(marketSource, /qtyStepper/);
+    assert.doesNotMatch(marketSource, /validationHint/);
+  });
+
+  test("MarketActionSheet의 getBidSheetValidation은 최소 입찰가 미달·크레딧 부족·정상 입찰/재입찰 라벨을 반환한다", () => {
+    const { getBidSheetValidation } = marketListingMod;
+    assert.deepEqual(getBidSheetValidation(100, 150, 500, false), {
+      invalid: true,
+      label: "최소 150 CR",
+    });
+    assert.deepEqual(getBidSheetValidation(600, 150, 500, false), {
+      invalid: true,
+      label: "크레딧 부족",
+    });
+    assert.deepEqual(getBidSheetValidation(200, 150, 500, false), {
+      invalid: false,
+      label: "200 CR 입찰하기",
+    });
+    assert.deepEqual(getBidSheetValidation(200, 150, 500, true), {
+      invalid: false,
+      label: "200 CR 재입찰하기",
+    });
+  });
+
+  test("MarketActionSheet는 네이티브 dialog 기반 입찰·매각 시트를 렌더링한다", () => {
+    const MarketActionSheet = marketActionSheetMod.default;
+    const bidHtml = renderToStaticMarkup(
+      React.createElement(MarketActionSheet, {
+        payload: {
+          kind: "BID",
+          isRebid: false,
+          listing: {
+            id: "listing-1",
+            weaponMasterId: "hanlim-relief-carbine",
+            name: "기업 구호용 카빈",
+            iconKey: "hanlim-relief-carbine",
+            itemKind: "EQUIPMENT",
+            quantity: 1,
+            weight: 4,
+            value: 280,
+            damage: 16,
+            tags: ["RANGED", "FIREARM"],
+            startingBid: 200,
+            currentBid: 250,
+            minNextBid: 260,
+            bidCount: 2,
+            status: "ACTIVE",
+            isMine: false,
+            isHighestBidder: false,
+            settledByNpc: false,
+            endsAt: new Date(Date.now() + 60_000).toISOString(),
+            createdAt: new Date().toISOString(),
+          },
+        },
+        credits: 1000,
+        serverClockOffsetMs: 0,
+        isPending: false,
+        onClose: () => {},
+        onSubmitBid: () => {},
+        onCreateListing: () => {},
+        onInstantSell: () => {},
+      }),
+    );
+    assert.match(bidHtml, /<dialog\b/);
+    assert.ok(bidHtml.includes("기업 구호용 카빈 입찰"));
+    assert.ok(bidHtml.includes("+10"));
+    assert.ok(bidHtml.includes("+50"));
+    assert.ok(bidHtml.includes("입찰 후 잔액"));
+
+    const sellHtml = renderToStaticMarkup(
+      React.createElement(MarketActionSheet, {
+        payload: {
+          kind: "SELL",
+          item: {
+            weaponMasterId: "medkit",
+            name: "응급 키트",
+            iconKey: "medkit",
+            itemKind: "CONSUMABLE",
+            quantity: 4,
+            weight: 1,
+            value: 120,
+            instantSellPrice: 60,
+            npcAutoBuyUnitPrice: 96,
+          },
+        },
+        credits: 1000,
+        serverClockOffsetMs: 0,
+        isPending: false,
+        onClose: () => {},
+        onSubmitBid: () => {},
+        onCreateListing: () => {},
+        onInstantSell: () => {},
+      }),
+    );
+    assert.match(sellHtml, /<dialog\b/);
+    assert.ok(sellHtml.includes("응급 키트 거래"));
+    assert.ok(sellHtml.includes("경매 등록"));
+    assert.ok(sellHtml.includes("즉시 매각"));
   });
 });
 
@@ -256,5 +378,27 @@ describe("생존자 변형별 초상화 해석기 및 CharacterCard 회귀 검�
     assert.match(cssSource, /loadoutText[\s\S]*?wordBreak:\s*"keep-all"/);
     assert.match(cssSource, /loadoutText[\s\S]*?overflowWrap:\s*"break-word"/);
     assert.match(cssSource, /loadoutWeaponName[\s\S]*?whiteSpace:\s*"nowrap"/);
+  });
+
+  test("CharacterCard는 0-HP 생존자일 때 회복 사유, 카운트다운, /base/stash 링크를 렌더링한다", () => {
+    const nowIso = new Date().toISOString();
+    const zeroHpHtml = renderToStaticMarkup(
+      React.createElement(characterCardMod.CharacterCard, {
+        character: makeCharacter({
+          hp: 0,
+          maxHp: 100,
+          returnedAt: nowIso,
+          serverTime: nowIso,
+        }),
+        onRaidAction: () => {},
+        onHealAction: () => {},
+        disabled: true,
+      }),
+    );
+
+    assert.ok(zeroHpHtml.includes("체력 0 · 출격 불가"));
+    assert.ok(zeroHpHtml.includes("출격 가능(1 HP)까지"));
+    assert.ok(zeroHpHtml.includes('href="#/base/stash"'));
+    assert.ok(zeroHpHtml.includes("거점 창고에서 회복"));
   });
 });

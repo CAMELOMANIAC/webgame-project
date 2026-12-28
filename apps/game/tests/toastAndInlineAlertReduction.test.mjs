@@ -236,16 +236,28 @@ describe("인라인 얼럿·배너·복구 패널·검증 힌트 축소 회귀 �
     }
   });
 
-  test("market.tsx는 validationHint를 제거하고 버튼 맥락 라벨과 입력창 부정 보더를 사용한다", () => {
-    const source = readFileSync(
+  test("market.tsx와 MarketActionSheet.tsx는 validationHint를 제거하고 버튼 맥락 라벨과 입력창 부정 보더를 사용한다", () => {
+    const marketSource = readFileSync(
       resolve(gameRoot, "src/routes/base/market.tsx"),
       "utf8",
     );
-    assert.doesNotMatch(source, /validationHint/);
-    assert.match(source, /"최소가 미달"/);
-    assert.match(source, /"크레딧 부족"/);
-    assert.match(source, /numberInputInvalid/);
-    assert.match(source, /aria-invalid=/);
+    const sheetSource = readFileSync(
+      resolve(gameRoot, "src/components/lobby/MarketActionSheet.tsx"),
+      "utf8",
+    );
+    const listingUtilSource = readFileSync(
+      resolve(gameRoot, "src/utils/marketListing.ts"),
+      "utf8",
+    );
+    assert.doesNotMatch(marketSource, /validationHint/);
+    assert.doesNotMatch(sheetSource, /validationHint/);
+    assert.match(
+      listingUtilSource,
+      /최소 \$\{minNextBid\.toLocaleString\(\)\} CR/,
+    );
+    assert.match(listingUtilSource, /"크레딧 부족"/);
+    assert.match(sheetSource, /numberInputInvalid/);
+    assert.match(sheetSource, /aria-invalid=/);
   });
 
   test("MissionJournal은 pendingBanner 대신 헤더 pendingBadge를, ItemDetailModal은 noticeBox 제거를 유지한다", () => {

@@ -218,7 +218,9 @@ function GeneLabScreen() {
               <span>
                 {STAT_LABELS.fatigue} {character.maxFatigue}
               </span>
-              <span>적재 {character.maxWeight}kg</span>
+              <span>
+                {STAT_LABELS.weight} {character.maxWeight}kg
+              </span>
             </div>
           )}
         </div>

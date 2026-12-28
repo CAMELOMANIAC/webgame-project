@@ -96,22 +96,6 @@ export const slot = recipe({
   },
 });
 
-export const itemNameLabel = style({
-  position: "absolute",
-  bottom: "1px",
-  zIndex: 1,
-  fontSize: vars.fontSize.micro,
-  fontWeight: 500,
-  lineHeight: 1.1,
-  color: vars.text.secondary,
-  maxWidth: "92%",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  textShadow: "0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.95)",
-  pointerEvents: "none",
-});
-
 export const quantityBadge = style({
   position: "absolute",
   top: "2px",

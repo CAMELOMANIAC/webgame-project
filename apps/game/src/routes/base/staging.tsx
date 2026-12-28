@@ -15,7 +15,7 @@ import {
 } from "@webgame/types";
 import { useAtomValue, useSetAtom } from "jotai";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { clearCombatPlaybackStateAtom } from "@/atoms/combatProjectionAtom";
@@ -49,14 +49,23 @@ import {
   useGetCharacter,
 } from "@/utils/hooks/useGetCharacter";
 import { type StashItemResponse, useGetStash } from "@/utils/hooks/useGetStash";
+import { useJournal } from "@/utils/hooks/useJournal";
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 import { inventoryMutationKey } from "@/utils/inventoryCache";
-import { mergeRecoveredIntoStash } from "@/utils/loadoutDraft";
+import {
+  applyConsumableUseToDraft,
+  mergeRecoveredIntoStash,
+} from "@/utils/loadoutDraft";
 import { getLocalizedErrorMessage } from "@/utils/request";
 import { useStagingEntryDetails } from "@/utils/stagingEntryDetails";
-import { STAT_LABELS } from "@/utils/uiCopy";
+import {
+  evaluateStagingReadiness,
+  resolveStagingQuestAnnotations,
+  type StagingReadinessWarning,
+} from "@/utils/stagingReadiness";
+import { formatFoodBuffLabel, STAT_LABELS } from "@/utils/uiCopy";
 
 import { nodes as mapNodes } from "../../../../../packages/types/src/assets/map_graph.json";
 import * as styles from "./staging.css";
@@ -147,6 +156,69 @@ function StagingStep1Cta({
   );
 }
 
+interface StagingStep2VitalsProps {
+  character: CharacterData["raw"];
+}
+
+function StagingStep2Vitals({ character }: StagingStep2VitalsProps) {
+  const liveRecovery = useBaseRecovery(character);
+  const readiness = useMemo(
+    () =>
+      evaluateStagingReadiness({
+        character,
+        liveHp: liveRecovery.hp,
+        liveFatigue: liveRecovery.fatigue,
+      }),
+    [character, liveRecovery.hp, liveRecovery.fatigue],
+  );
+  const activeFoodBuffLabel = formatFoodBuffLabel(character.activeFoodBuff);
+
+  return (
+    <div className={styles.vitalsPanel} aria-label="생존자 출격 상태">
+      <div className={styles.vitalsGrid}>
+        <div className={styles.vitalCell}>
+          <span className={styles.vitalLabel}>{STAT_LABELS.hp}</span>
+          <span
+            className={styles.vitalValue({
+              tone: liveRecovery.hp < character.maxHp ? "negative" : "positive",
+            })}
+          >
+            {liveRecovery.hp}/{character.maxHp}
+          </span>
+        </div>
+        <div className={styles.vitalCell}>
+          <span className={styles.vitalLabel}>{STAT_LABELS.fatigue}</span>
+          <span
+            className={styles.vitalValue({
+              tone: readiness.warnings.some((w) => w.code === "LOW_FATIGUE")
+                ? "negative"
+                : "positive",
+            })}
+          >
+            {liveRecovery.fatigue}/{character.maxFatigue}
+          </span>
+        </div>
+        <div className={styles.vitalCell}>
+          <span className={styles.vitalLabel}>휴대 소모품</span>
+          <span
+            className={styles.vitalValue({
+              tone: readiness.consumableCount === 0 ? "negative" : "default",
+            })}
+          >
+            {readiness.consumableCount}개
+          </span>
+        </div>
+      </div>
+      {activeFoodBuffLabel && (
+        <div className={styles.vitalBuffRow}>
+          <span>식량 효과 활성</span>
+          <span>{activeFoodBuffLabel}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const Route = createFileRoute("/base/staging")({
   component: ExpeditionStagingScreen,
 });
@@ -161,6 +233,11 @@ function ExpeditionStagingScreen() {
   );
   const [isPreparingStep2, setIsPreparingStep2] = useState(false);
   const [step1Error, setStep1Error] = useState<string | null>(null);
+  const [readinessWarnings, setReadinessWarnings] = useState<
+    StagingReadinessWarning[] | null
+  >(null);
+  const readinessDialogRef = useRef<HTMLDialogElement>(null);
+  const readinessTitleId = useId();
   const rosterQuery = useCharacterRoster();
   const { select } = useCharacterCollectionActions();
   const stagingSelectionKey = [
@@ -178,6 +255,7 @@ function ExpeditionStagingScreen() {
     enabled: step >= 2,
   });
   const stashQuery = useGetStash();
+  const journalQuery = useJournal();
   const rulesQuery = useRaidRules();
   const startRaid = useStartRaid();
 
@@ -195,15 +273,31 @@ function ExpeditionStagingScreen() {
     selectedUserId,
     serverCharacterData?.raw.id,
   ];
-  const { data: draft } = useQuery<StagingLoadoutDraft>({
-    queryKey: draftKey,
-    queryFn: skipToken,
-    gcTime: 0,
-  });
+  const { data: draft, dataUpdatedAt: draftUpdatedAt } =
+    useQuery<StagingLoadoutDraft>({
+      queryKey: draftKey,
+      queryFn: skipToken,
+      gcTime: 0,
+    });
   const effectiveCharacterData = draft?.characterData ?? serverCharacterData;
   const effectiveStash = draft?.stash ?? stashQuery.data ?? [];
   const canEditLoadout = stashQuery.data !== undefined;
   const character = effectiveCharacterData?.raw;
+  const isReadinessModalOpen = readinessWarnings !== null;
+
+  useEffect(() => {
+    const dialog = readinessDialogRef.current;
+    if (!dialog) return;
+    if (isReadinessModalOpen) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+      return;
+    }
+    if (dialog.open) {
+      dialog.close();
+    }
+  }, [isReadinessModalOpen]);
 
   const totalLoadoutValue = useMemo(() => {
     if (!effectiveCharacterData) return 0;
@@ -220,8 +314,7 @@ function ExpeditionStagingScreen() {
 
   const formattedEntryTime = formatRaidTime(entryDelayMinutes);
 
-  // 최종 배치 실행 (이동/장착 변경사항을 배치 시작 요청과 함께 한 번에 전송)
-  const handleConfirmDeploy = () => {
+  const executeDeploy = () => {
     if (
       !character ||
       !effectiveCharacterData ||
@@ -230,6 +323,7 @@ function ExpeditionStagingScreen() {
       startRaid.isPending
     )
       return;
+    setReadinessWarnings(null);
     const loadout = draft
       ? serializeLoadoutSlots(effectiveCharacterData.raw)
       : undefined;
@@ -267,6 +361,43 @@ function ExpeditionStagingScreen() {
         },
       },
     );
+  };
+
+  // 최종 배치 실행 (출격 전 준비 상태 검증 후 이상 시 확인 체크리스트 표시)
+  const handleConfirmDeploy = () => {
+    if (
+      !character ||
+      !effectiveCharacterData ||
+      !canEditLoadout ||
+      !rulesQuery.data ||
+      startRaid.isPending
+    )
+      return;
+    const syncedAtMs = Math.max(
+      characterQuery.dataUpdatedAt,
+      draft ? draftUpdatedAt : 0,
+    );
+    const liveRecovery = calculateLiveBaseRecovery({
+      hp: character.hp,
+      maxHp: character.maxHp,
+      fatigue: character.fatigue,
+      maxFatigue: character.maxFatigue,
+      isRaiding: character.isRaiding,
+      returnedAt: character.returnedAt,
+      serverTime: character.serverTime,
+      elapsedSinceResponseMs:
+        syncedAtMs > 0 ? Math.max(0, Date.now() - syncedAtMs) : 0,
+    });
+    const evaluation = evaluateStagingReadiness({
+      character,
+      liveHp: liveRecovery.hp,
+      liveFatigue: liveRecovery.fatigue,
+    });
+    if (evaluation.warnings.length > 0) {
+      setReadinessWarnings(evaluation.warnings);
+      return;
+    }
+    executeDeploy();
   };
 
   const isMutatingInventory =
@@ -340,6 +471,16 @@ function ExpeditionStagingScreen() {
     extractionNodeId,
     fatigue: character?.fatigue,
   });
+
+  const questAnnotations = useMemo(
+    () =>
+      resolveStagingQuestAnnotations({
+        entryDetails,
+        activeObjectives: journalQuery.data?.activeObjectives,
+        fatigue: character?.fatigue,
+      }),
+    [entryDetails, journalQuery.data?.activeObjectives, character?.fatigue],
+  );
 
   const selectedPathPoints = useMemo(
     () =>
@@ -426,6 +567,7 @@ function ExpeditionStagingScreen() {
         {/* STEP 2: 장비창 및 장비 선택 (Loadout & Inventory) */}
         {step === 2 && character && (
           <div className={styles.contentArea}>
+            <StagingStep2Vitals character={character} />
             <LoadoutEditor
               characterData={effectiveCharacterData}
               isLoading={characterQuery.isLoading}
@@ -453,6 +595,29 @@ function ExpeditionStagingScreen() {
                         recoveredItems,
                       ),
                     },
+                );
+              }}
+              onConsumableUsed={({
+                source,
+                weaponMasterId,
+                slotIndex,
+                result,
+              }) => {
+                queryClient.setQueryData<StagingLoadoutDraft>(
+                  draftKey,
+                  (current) => {
+                    if (!current) return current;
+                    return applyConsumableUseToDraft(
+                      current.characterData,
+                      current.stash,
+                      {
+                        source,
+                        weaponMasterId,
+                        slotIndex,
+                        result,
+                      },
+                    );
+                  },
                 );
               }}
             />
@@ -496,6 +661,16 @@ function ExpeditionStagingScreen() {
                     vectorEffect="non-scaling-stroke"
                   />
                 )}
+                {questAnnotations.questNodes.map((marker) => (
+                  <circle
+                    key={`quest-node-${marker.targetNodeId}`}
+                    cx={marker.node.x}
+                    cy={marker.node.y}
+                    r={22}
+                    className={styles.entryMinimapQuestNode}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
               </svg>
               {extractionNode && (
                 <span
@@ -505,6 +680,36 @@ function ExpeditionStagingScreen() {
                   탈출구
                 </span>
               )}
+              {questAnnotations.questNodes.map((marker) => {
+                const leftPct =
+                  ((marker.node.x - ENTRY_MAP_VIEWBOX.x) /
+                    ENTRY_MAP_VIEWBOX.width) *
+                  100;
+                const topPct =
+                  ((marker.node.y - ENTRY_MAP_VIEWBOX.y) /
+                    ENTRY_MAP_VIEWBOX.height) *
+                  100;
+                const translateX =
+                  leftPct < 20 ? "0%" : leftPct > 80 ? "-100%" : "-50%";
+                const translateY = topPct < 20 ? "10px" : "calc(-100% - 8px)";
+                return (
+                  <span
+                    key={`quest-chip-${marker.targetNodeId}`}
+                    className={styles.entryMinimapQuestChip}
+                    style={{
+                      left: `${Math.min(96, Math.max(4, leftPct))}%`,
+                      top: `${Math.min(94, Math.max(6, topPct))}%`,
+                      transform: `translate(${translateX}, ${translateY})`,
+                    }}
+                    title={marker.objectives
+                      .map((obj) => `${obj.title} (${obj.targetLabel})`)
+                      .join(", ")}
+                    aria-label={`활성 임무 목표: ${marker.targetLabel}`}
+                  >
+                    임무 · {marker.targetLabel}
+                  </span>
+                );
+              })}
               {entryDetails.map(({ nodeId, node }, entryIndex) => {
                 if (!node) return null;
                 return (
@@ -546,6 +751,8 @@ function ExpeditionStagingScreen() {
                     2,
                     "0",
                   );
+                  const matchedQuests =
+                    questAnnotations.matchedByEntryNodeId.get(nodeId) ?? [];
                   return (
                     <button
                       key={nodeId}
@@ -567,9 +774,19 @@ function ExpeditionStagingScreen() {
                             {districtName} 진입점
                           </span>
                         </div>
-                        {nodeId === defaultStartNodeId && (
-                          <span className={styles.entryBadge}>기본 진입</span>
-                        )}
+                        <div className={styles.entryBadges}>
+                          {matchedQuests.length > 0 && (
+                            <span className={styles.entryQuestBadge}>
+                              임무 목표
+                              {matchedQuests.length > 1
+                                ? ` · ${matchedQuests.length}`
+                                : ""}
+                            </span>
+                          )}
+                          {nodeId === defaultStartNodeId && (
+                            <span className={styles.entryBadge}>기본 진입</span>
+                          )}
+                        </div>
                       </div>
                       <span className={styles.entryMeta}>
                         탈출구까지 +{formatRaidTime(travelMinutes)} · -
@@ -579,6 +796,25 @@ function ExpeditionStagingScreen() {
                         <span className={styles.entryMaterials}>
                           주요 재료: {materialNames.join(" · ")}
                         </span>
+                      )}
+                      {matchedQuests.length > 0 && (
+                        <div className={styles.entryQuestList}>
+                          {matchedQuests.map((quest) => (
+                            <div
+                              key={quest.questId}
+                              className={styles.entryQuestItem}
+                            >
+                              <span className={styles.entryQuestTitle}>
+                                임무: {quest.title} · {quest.targetLabel}
+                              </span>
+                              {quest.travelMinutesToTarget !== null && (
+                                <span className={styles.entryQuestTime}>
+                                  +{formatRaidTime(quest.travelMinutesToTarget)}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </button>
                   );
@@ -669,6 +905,72 @@ function ExpeditionStagingScreen() {
           )}
         </AnimatePresence>
       </div>
+      <dialog
+        ref={readinessDialogRef}
+        aria-labelledby={readinessTitleId}
+        className={styles.readinessDialog}
+        onClose={() => setReadinessWarnings(null)}
+      >
+        {readinessWarnings && (
+          <div className={styles.readinessContent}>
+            <div className={styles.readinessHeader}>
+              <div className={styles.readinessTitleGroup}>
+                <span className={styles.readinessBadge}>
+                  출격 준비 경고 · {readinessWarnings.length}건
+                </span>
+                <h2 id={readinessTitleId} className={styles.readinessTitle}>
+                  준비 미흡 상태로 배치하시겠습니까?
+                </h2>
+              </div>
+              <button
+                type="button"
+                className={styles.readinessCloseBtn}
+                aria-label="경고 닫기"
+                onClick={() => setReadinessWarnings(null)}
+              >
+                ×
+              </button>
+            </div>
+            <ul className={styles.readinessList}>
+              {readinessWarnings.map((warning) => (
+                <li key={warning.code} className={styles.readinessItem}>
+                  <div className={styles.readinessItemBody}>
+                    <span className={styles.readinessItemLabel}>
+                      {warning.label}
+                    </span>
+                    <span className={styles.readinessItemDetail}>
+                      {warning.detail}
+                    </span>
+                  </div>
+                  <span className={styles.readinessTelemetry}>
+                    {warning.telemetry}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className={styles.readinessActions}>
+              <button
+                type="button"
+                className={styles.readinessBackBtn}
+                onClick={() => {
+                  setReadinessWarnings(null);
+                  setStep(2);
+                }}
+              >
+                장비 선택으로 돌아가기
+              </button>
+              <button
+                type="button"
+                className={styles.readinessOverrideBtn}
+                disabled={startRaid.isPending}
+                onClick={executeDeploy}
+              >
+                {startRaid.isPending ? "배치 중…" : "경고 무시하고 강행 배치"}
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 }

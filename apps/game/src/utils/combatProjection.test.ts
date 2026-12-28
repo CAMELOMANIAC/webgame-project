@@ -232,7 +232,11 @@ function referenceReduceBattleState(
   let autoFocusAliveOnly: string | null = null;
   const reversed = [...processedEvents].reverse();
   for (const event of reversed) {
-    if ("actorId" in event && aliveOtherIds.has(event.actorId)) {
+    if (
+      "actorId" in event &&
+      event.actorId &&
+      aliveOtherIds.has(event.actorId)
+    ) {
       autoFocusWithDeadFallback = event.actorId;
       autoFocusAliveOnly = event.actorId;
       break;
@@ -268,6 +272,7 @@ function referenceReduceBattleState(
         event.type !== "STATUS_APPLY" &&
         event.type !== "DETONATE" &&
         event.type !== "REACTIVE_PROC" &&
+        event.type !== "DEATH" &&
         !(event.type === "STATUS_TICK" && event.amount && event.amount > 0) &&
         !(event.type === "CAST_CANCEL" && event.reason === "INTERRUPT") &&
         !(event.type === "DAMAGE" && event.isOverload)

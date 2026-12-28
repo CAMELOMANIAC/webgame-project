@@ -2657,13 +2657,13 @@ test("동일 스펙 미러전 5개 로드아웃(T0~T5)은 결정론적 전투에
 
 test("기본·제식 장비 4종과 방호 재료 3종의 formatSynergySummary가 새 전투 메커니즘을 표시한다", () => {
   const expected: ReadonlyArray<readonly [string, string]> = [
-    ["wpn_primary", "SHD +2 · NEXT +3DMG · 3HIT"],
+    ["wpn_primary", "보호막 +2 · NEXT +3 피해 · 3HIT"],
     ["wpn_dagger", "NEXT -1t · 3HIT"],
-    ["hanlim-relief-carbine", "NEXT +15%CRIT · 2HIT"],
-    ["hanlim-control-baton", "SHD +4 · 보호막파괴→자신 -1t/+6ENG"],
-    ["mat-tape", "SHD +6 · NEXT +3SHD"],
-    ["mat-ceramic", "SHD +9 · [ARMOR]×(+2SHD)"],
-    ["mat-titanium", "SHD +8 · 보호막파괴→+5ENG"],
+    ["hanlim-relief-carbine", "NEXT +15% 치명타 · 2HIT"],
+    ["hanlim-control-baton", "보호막 +4 · 보호막파괴→자신 -1t/+6 스태미나"],
+    ["mat-tape", "보호막 +6 · NEXT +3 보호막"],
+    ["mat-ceramic", "보호막 +9 · [ARMOR]×(+2 보호막)"],
+    ["mat-titanium", "보호막 +8 · 보호막파괴→+5 스태미나"],
   ];
 
   for (const [itemId, summary] of expected) {
@@ -4231,48 +4231,48 @@ test("formatSynergySummary가 PR #50 6종 프리미티브와 신규 FoodBuffEffe
   const culT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-cul-t2a")!.effect,
   );
-  assert.ok(culT2aSummary?.includes("2HIT→×1.25DMG"));
+  assert.ok(culT2aSummary?.includes("2HIT→×1.25 피해"));
 
   const culT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-cul-t2b")!.effect,
   );
-  assert.ok(culT2bSummary?.includes("2HIT→+6DMG"));
+  assert.ok(culT2bSummary?.includes("2HIT→+6 피해"));
 
   const logT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-log-t2b")!.effect,
   );
-  assert.ok(logT2bSummary?.includes("처형 HP≤60% 잃은HP 40%(최대 +14)"));
+  assert.ok(logT2bSummary?.includes("처형 체력≤60% 잃은체력 40%(최대 +14)"));
 
   const pubT2bSummary = formatSynergySummary(
     getCatalogItemById("eq-pub-t2b")!.effect,
   );
-  assert.ok(pubT2bSummary?.includes("보호막 비례 25%DMG(최대 +10)"));
+  assert.ok(pubT2bSummary?.includes("보호막 비례 25% 피해(최대 +10)"));
 
   const infT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-inf-t2a")!.effect,
   );
-  assert.ok(infT2aSummary?.includes("누적 +2DMG(최대 5회, 상한 +10)"));
+  assert.ok(infT2aSummary?.includes("누적 +2 피해(최대 5회, 상한 +10)"));
 
   const comT2aSummary = formatSynergySummary(
     getCatalogItemById("eq-com-t2a")!.effect,
   );
-  assert.ok(comT2aSummary?.includes("자신치명타→자신 -1t/+4ENG"));
+  assert.ok(comT2aSummary?.includes("자신치명타→자신 -1t/+4 스태미나"));
 
   const plateSummary = formatSynergySummary(
     getCatalogItemById("eq-reactive-plate")!.effect,
   );
-  assert.ok(plateSummary?.includes("피격시 2회→10DMG/+8ENG"));
-  assert.ok(plateSummary?.includes("보호막 비례 45%DMG(최대 +20)"));
+  assert.ok(plateSummary?.includes("피격시 2회→10 피해/+8 스태미나"));
+  assert.ok(plateSummary?.includes("보호막 비례 45% 피해(최대 +20)"));
 
   const rationSummary = formatSynergySummary(
     getCatalogItemById("food-combat-ration")!.effect,
   );
-  assert.ok(rationSummary?.includes("시작SHD +10"));
+  assert.ok(rationSummary?.includes("시작 보호막 +10"));
 
   const summonFoodSummary = formatSynergySummary(
     getCatalogItemById("food-summon-ration")!.effect,
   );
-  assert.ok(summonFoodSummary?.includes("소환DMG +2"));
+  assert.ok(summonFoodSummary?.includes("소환 피해 +2"));
 
   const statusFoodSummary = formatSynergySummary(
     getCatalogItemById("food-catalyst-tonic")!.effect,
@@ -4552,13 +4552,13 @@ test("capturePlayers()가 물리 6슬롯과 유전자 가상 슬롯(virtualWeapo
 test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonus, executeScaling, shieldDamageRatio, rampPerTrigger 6종을 모두 표시한다", () => {
   const sniper = getCatalogItemById("wpn_sniper");
   assert.ok(sniper);
-  assert.equal(formatSynergySummary(sniper.effect), "관통 100% · CRIT +35%");
+  assert.equal(formatSynergySummary(sniper.effect), "관통 100% · 치명타 +35%");
 
   const giantSlayer = getCatalogItemById("wpn_giant_slayer");
   assert.ok(giantSlayer);
   assert.equal(
     formatSynergySummary(giantSlayer.effect),
-    "관통 50% · CRIT +20%",
+    "관통 50% · 치명타 +20%",
   );
 
   assert.equal(
@@ -4571,7 +4571,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
         detonate: { damagePerStack: 4 },
       },
     }),
-    "3HIT→×1.5DMG/+8DMG/부식 +2/기폭 ×4",
+    "3HIT→×1.5 피해/+8 피해/부식 +2/기폭 ×4",
   );
 
   assert.equal(
@@ -4582,7 +4582,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
         maxBonusDamage: 30,
       },
     }),
-    "처형 HP≤50% 잃은HP 40%(최대 +30)",
+    "처형 체력≤50% 잃은체력 40%(최대 +30)",
   );
 
   assert.equal(
@@ -4590,7 +4590,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
       shieldDamageRatio: 0.75,
       shieldDamageMaxBonus: 25,
     }),
-    "보호막 비례 75%DMG(최대 +25)",
+    "보호막 비례 75% 피해(최대 +25)",
   );
 
   assert.equal(
@@ -4602,7 +4602,7 @@ test("formatSynergySummary()가 shieldPierce, 자가 critChanceBonus, nthHitBonu
         maxBonus: 15,
       },
     }),
-    "누적 +3DMG/+2SHD(최대 5회, 상한 +15)",
+    "누적 +3 피해/+2 보호막(최대 5회, 상한 +15)",
   );
 });
 
@@ -5057,8 +5057,154 @@ test("대규모 소환수·반응형·상태이상 고정 시드 전투가 최�
   const sha256 = createHash("sha256").update(JSON.stringify(log)).digest("hex");
   assert.equal(
     sha256,
-    "df6dce943157b6675dec61752bca0d95da49d4ef1e348d9d9b5a67e4e48dbe14",
+    "9d080798f7657f9a2be2cf1decbc9de9cc2f12f492026f186bf0a37fe312c382",
   );
+});
+
+test("DAMAGE·HEAL 이벤트에 actorId와 weaponIndex를 기록하고 DEATH에 무기·상태이상·과부하 치명타 원인을 포함한다", () => {
+  // 1. 무기 피해, 회복, 무기 처치 DEATH 원인
+  const weaponKillLog = simulateBattle(
+    [
+      player("p1", "A", {
+        hp: 60,
+        maxHp: 100,
+        weapons: [
+          weapon({
+            id: "med-patch",
+            name: "응급 패치",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 3,
+            effect: { type: "HEAL", amount: 15 },
+          }),
+          weapon({
+            id: "finish-blade",
+            name: "전술 단검",
+            damage: 80,
+            staminaCost: 0,
+            cooldownTicks: 3,
+          }),
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e1", "B", { hp: 50, maxHp: 50 }),
+    ],
+    { random: () => 0.99, maxTicks: 10 },
+  );
+
+  const weaponEvents = weaponKillLog.timeline.flatMap((entry) => entry.events);
+  const healEvent = weaponEvents.find((e) => e.type === "HEAL");
+  assert.ok(healEvent && healEvent.type === "HEAL");
+  assert.equal(healEvent.actorId, "p1");
+  assert.equal(healEvent.weaponIndex, 0);
+
+  const damageEvent = weaponEvents.find((e) => e.type === "DAMAGE");
+  assert.ok(damageEvent && damageEvent.type === "DAMAGE");
+  assert.equal(damageEvent.actorId, "p1");
+  assert.equal(damageEvent.weaponIndex, 1);
+
+  const weaponDeath = weaponEvents.find((e) => e.type === "DEATH");
+  assert.ok(weaponDeath && weaponDeath.type === "DEATH");
+  assert.equal(weaponDeath.playerId, "e1");
+  assert.deepEqual(weaponDeath.cause, {
+    kind: "WEAPON",
+    actorId: "p1",
+    weaponIndex: 1,
+    amount: 80,
+  });
+
+  // 2. OVERHEAT 상태이상 처치 DEATH 원인
+  const burnKillLog = simulateBattle(
+    [
+      player("p1", "A", {
+        weapons: [
+          weapon({
+            id: "burn-emitter",
+            name: "열선 방사기",
+            damage: 1,
+            staminaCost: 0,
+            cooldownTicks: 20,
+            effect: { applyStatus: { status: "OVERHEAT", stacks: 5 } },
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e1", "B", { hp: 10, maxHp: 50 }),
+    ],
+    { random: () => 0.99, maxTicks: 10 },
+  );
+
+  const burnDeath = burnKillLog.timeline
+    .flatMap((entry) => entry.events)
+    .find((e) => e.type === "DEATH");
+  assert.ok(burnDeath && burnDeath.type === "DEATH");
+  assert.equal(burnDeath.playerId, "e1");
+  assert.deepEqual(burnDeath.cause, {
+    kind: "STATUS",
+    actorId: "p1",
+    weaponIndex: 0,
+    status: "OVERHEAT",
+    amount: 10,
+  });
+
+  // 3. 과부하 처치 DEATH 원인
+  const overloadKillLog = simulateBattle(
+    [
+      player("p1", "A", {
+        hp: 100,
+        maxHp: 100,
+        weapons: [
+          weapon({
+            id: "shield-only",
+            name: "방벽",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 50,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+      player("e1", "B", {
+        hp: 10,
+        maxHp: 100,
+        weapons: [
+          weapon({
+            id: "enemy-shield-only",
+            name: "적 방벽",
+            damage: 0,
+            staminaCost: 0,
+            cooldownTicks: 50,
+          }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    { random: () => 0.99, maxTicks: 50 },
+  );
+
+  const overloadDeath = overloadKillLog.timeline
+    .flatMap((entry) => entry.events)
+    .find((e) => e.type === "DEATH" && e.playerId === "e1");
+  assert.ok(overloadDeath && overloadDeath.type === "DEATH");
+  assert.deepEqual(overloadDeath.cause, {
+    kind: "OVERLOAD",
+    amount: 12,
+  });
 });
 
 test("getWeaponTags는 새 배열 복사 없이 기존 읽기 전용 태그 참조를 반환하고 findTarget 동점 시 선행 적을 유지한다", () => {

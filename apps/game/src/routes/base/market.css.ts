@@ -6,33 +6,38 @@ import { vars } from "@/styles/theme.css";
 export const layout = style({
   display: "flex",
   flexDirection: "column",
-  gap: "16px",
+  gap: "12px",
   width: "100%",
 });
 
 export const toolbar = style({
   display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
+  flexDirection: "column",
+  gap: "8px",
+  width: "100%",
 });
 
-export const tabGroup = style({
-  display: "inline-flex",
-  flexWrap: "wrap",
+export const modeTabRow = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
   gap: "6px",
+  width: "100%",
 });
 
 export const modeTab = recipe({
   base: {
-    padding: "8px 14px",
+    minHeight: "34px",
+    padding: "7px 8px",
     borderRadius: vars.radius.control,
     border: `1px solid ${vars.border.grid}`,
     backgroundColor: vars.surface.mid,
     color: vars.text.secondary,
+    fontFamily: vars.font.mono,
     fontSize: "12px",
     fontWeight: 600,
+    fontVariantNumeric: "tabular-nums",
+    textAlign: "center",
+    whiteSpace: "nowrap",
     cursor: "pointer",
     transition:
       "border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease",
@@ -60,17 +65,45 @@ export const modeTab = recipe({
   },
 });
 
+export const filterRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  minHeight: "34px",
+  width: "100%",
+});
+
+export const filterChipScroller = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  flex: 1,
+  minWidth: 0,
+  overflowX: "auto",
+  scrollbarWidth: "none",
+  selectors: {
+    "&::-webkit-scrollbar": {
+      display: "none",
+    },
+  },
+});
+
 export const filterTab = recipe({
   base: {
-    padding: "6px 10px",
+    minHeight: "32px",
+    padding: "5px 10px",
     borderRadius: vars.radius.badge,
     border: `1px solid ${vars.border.subtle}`,
     backgroundColor: vars.surface.low,
     color: vars.text.muted,
-    fontSize: "11px",
+    fontSize: "12px",
     fontWeight: 600,
+    whiteSpace: "nowrap",
+    flexShrink: 0,
     cursor: "pointer",
-    transition: "border-color 0.12s ease, color 0.12s ease",
+    transition:
+      "border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease",
     ":hover": {
       borderColor: vars.text.primary,
       color: vars.text.primary,
@@ -95,15 +128,65 @@ export const filterTab = recipe({
   },
 });
 
+export const searchToggleBtn = recipe({
+  base: {
+    width: "32px",
+    height: "32px",
+    flexShrink: 0,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: vars.radius.control,
+    border: `1px solid ${vars.border.grid}`,
+    backgroundColor: vars.surface.low,
+    color: vars.text.secondary,
+    fontSize: "15px",
+    cursor: "pointer",
+    transition:
+      "border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease",
+    ":hover": {
+      borderColor: vars.text.primary,
+      color: vars.text.primary,
+    },
+    ":focus-visible": {
+      outline: `1px solid ${vars.text.primary}`,
+      outlineOffset: "1px",
+    },
+  },
+  variants: {
+    active: {
+      true: {
+        borderColor: vars.text.primary,
+        backgroundColor: vars.surface.high,
+        color: vars.text.primary,
+      },
+      false: {},
+    },
+  },
+  defaultVariants: {
+    active: false,
+  },
+});
+
+export const searchBar = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  flex: 1,
+  minWidth: 0,
+});
+
 export const searchInput = style({
-  flex: "1 1 180px",
-  maxWidth: "240px",
-  padding: "7px 10px",
+  flex: 1,
+  minWidth: 0,
+  height: "32px",
+  padding: "0 10px",
   borderRadius: vars.radius.control,
   border: `1px solid ${vars.border.control}`,
   backgroundColor: vars.surface.low,
   color: vars.text.primary,
   fontSize: "12px",
+  boxSizing: "border-box",
   "::placeholder": {
     color: vars.text.muted,
   },
@@ -125,8 +208,8 @@ export const tableShell = style({
 export const auctionRow = style({
   display: "flex",
   flexDirection: "column",
-  gap: "10px",
-  padding: "12px 14px",
+  gap: "8px",
+  padding: "11px 12px",
   borderBottom: `1px solid ${vars.border.subtle}`,
   backgroundColor: vars.surface.mid,
   transition: "background-color 0.12s ease",
@@ -150,17 +233,10 @@ export const rowHeader = style({
 
 export const rowItemGroup = style({
   display: "flex",
-  alignItems: "flex-start",
+  alignItems: "center",
   gap: "10px",
   minWidth: 0,
   flex: 1,
-});
-
-export const rowStatsGroup = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  flexShrink: 0,
 });
 
 export const thumbBtn = style({
@@ -200,18 +276,12 @@ export const thumbFallback = style({
   color: vars.text.muted,
 });
 
-export const itemInfo = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "3px",
-  minWidth: 0,
-});
-
 export const itemTitleRow = style({
   display: "flex",
   alignItems: "center",
   gap: "6px",
   flexWrap: "wrap",
+  minWidth: 0,
 });
 
 export const itemNameBtn = style({
@@ -242,69 +312,7 @@ export const qtyPill = style({
   color: vars.text.secondary,
 });
 
-export const badge = recipe({
-  base: {
-    fontFamily: vars.font.mono,
-    fontSize: vars.fontSize.micro,
-    padding: "1px 5px",
-    borderRadius: vars.radius.badge,
-    border: `1px solid ${vars.border.grid}`,
-    color: vars.text.secondary,
-    backgroundColor: vars.surface.low,
-  },
-  variants: {
-    tone: {
-      neutral: {},
-      positive: {
-        borderColor: vars.border.positive,
-        color: vars.color.positive,
-        backgroundColor: vars.color.positiveBg,
-      },
-      negative: {
-        borderColor: vars.border.negative,
-        color: vars.color.negative,
-        backgroundColor: vars.color.negativeBg,
-      },
-    },
-  },
-  defaultVariants: {
-    tone: "neutral",
-  },
-});
-
-export const itemMeta = style({
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  fontVariantNumeric: "tabular-nums",
-  color: vars.text.muted,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-});
-
-export const itemTagRow = style({
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  gap: "4px",
-  marginTop: "2px",
-});
-
-export const itemTagChip = style({
-  display: "inline-flex",
-  alignItems: "center",
-  padding: "1px 6px",
-  fontSize: vars.fontSize.micro,
-  fontWeight: vars.fontWeight.medium,
-  lineHeight: 1.35,
-  color: vars.text.secondary,
-  backgroundColor: vars.surface.low,
-  border: `1px solid ${vars.border.grid}`,
-  borderRadius: vars.radius.badge,
-  whiteSpace: "nowrap",
-});
-
-export const statCell = style({
+export const rowStatSummary = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "flex-end",
@@ -339,89 +347,120 @@ export const statVal = recipe({
   },
 });
 
+export const rowFooter = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "10px",
+  minWidth: 0,
+});
+
+export const rowMetaGroup = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "4px 6px",
+  flex: 1,
+  minWidth: 0,
+});
+
+export const itemMeta = style({
+  fontFamily: vars.font.mono,
+  fontSize: "11px",
+  fontVariantNumeric: "tabular-nums",
+  color: vars.text.muted,
+  lineHeight: 1.4,
+});
+
+export const itemTagRow = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "4px",
+});
+
+export const itemTagChip = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "1px 6px",
+  fontSize: vars.fontSize.micro,
+  fontWeight: vars.fontWeight.medium,
+  lineHeight: 1.35,
+  color: vars.text.secondary,
+  backgroundColor: vars.surface.low,
+  border: `1px solid ${vars.border.grid}`,
+  borderRadius: vars.radius.badge,
+  whiteSpace: "nowrap",
+});
+
 export const actionCell = style({
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",
   justifyContent: "flex-end",
   gap: "6px",
+  flexShrink: 0,
 });
 
-export const numberInput = style({
-  width: "76px",
-  height: "28px",
-  padding: "0 8px",
+export const badge = recipe({
+  base: {
+    display: "inline-flex",
+    alignItems: "center",
+    minHeight: "30px",
+    padding: "0 9px",
+    fontFamily: vars.font.mono,
+    fontSize: "11px",
+    fontWeight: 600,
+    borderRadius: vars.radius.badge,
+    border: `1px solid ${vars.border.grid}`,
+    color: vars.text.secondary,
+    backgroundColor: vars.surface.low,
+    whiteSpace: "nowrap",
+  },
+  variants: {
+    tone: {
+      neutral: {},
+      positive: {
+        borderColor: vars.border.positive,
+        color: vars.color.positive,
+        backgroundColor: vars.color.positiveBg,
+      },
+      negative: {
+        borderColor: vars.border.negative,
+        color: vars.color.negative,
+        backgroundColor: vars.color.negativeBg,
+      },
+    },
+  },
+  defaultVariants: {
+    tone: "neutral",
+  },
+});
+
+export const disabledStatusBtn = style({
+  height: "32px",
+  padding: "0 10px",
   borderRadius: vars.radius.badge,
-  border: `1px solid ${vars.border.control}`,
+  border: `1px solid ${vars.border.grid}`,
   backgroundColor: vars.surface.low,
-  color: vars.text.primary,
+  color: vars.text.muted,
   fontFamily: vars.font.mono,
-  fontSize: "12px",
-  fontVariantNumeric: "tabular-nums",
-  textAlign: "right",
-  ":focus": {
-    outline: "none",
-    borderColor: vars.text.primary,
-  },
-});
-
-export const numberInputInvalid = style({
-  borderColor: vars.color.negative,
-  ":focus": {
-    outline: "none",
-    borderColor: vars.color.negative,
-  },
-});
-
-export const qtyStepper = style({
-  display: "inline-flex",
-  alignItems: "center",
-  border: `1px solid ${vars.border.control}`,
-  borderRadius: vars.radius.badge,
-  backgroundColor: vars.surface.low,
-  overflow: "hidden",
-});
-
-export const qtyBtn = style({
-  width: "24px",
-  height: "28px",
-  border: "none",
-  backgroundColor: "transparent",
-  color: vars.text.secondary,
-  fontFamily: vars.font.mono,
-  fontSize: "12px",
-  cursor: "pointer",
-  ":hover": {
-    color: vars.text.primary,
-    backgroundColor: vars.surface.high,
-  },
-  ":disabled": {
-    color: vars.text.disabled,
-    cursor: "not-allowed",
-  },
-});
-
-export const qtyDisplay = style({
-  minWidth: "28px",
-  textAlign: "center",
-  fontFamily: vars.font.mono,
-  fontSize: "12px",
-  fontVariantNumeric: "tabular-nums",
-  color: vars.text.primary,
-  borderLeft: `1px solid ${vars.border.subtle}`,
-  borderRight: `1px solid ${vars.border.subtle}`,
-  padding: "0 4px",
+  fontSize: "11px",
+  fontWeight: 600,
+  whiteSpace: "nowrap",
+  cursor: "not-allowed",
 });
 
 export const secondaryBtn = style({
-  height: "28px",
+  height: "32px",
   padding: "0 10px",
   borderRadius: vars.radius.badge,
   border: `1px solid ${vars.border.grid}`,
   backgroundColor: vars.surface.low,
   color: vars.text.secondary,
   fontFamily: vars.font.mono,
-  fontSize: "11px",
+  fontSize: "12px",
+  fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
   cursor: "pointer",
@@ -440,35 +479,8 @@ export const secondaryBtn = style({
   },
 });
 
-export const dangerBtn = style({
-  height: "28px",
-  padding: "0 10px",
-  borderRadius: vars.radius.badge,
-  border: `1px solid ${vars.border.negative}`,
-  backgroundColor: vars.color.negativeBg,
-  color: vars.color.negative,
-  fontSize: "12px",
-  fontWeight: 700,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "border-color 0.12s ease, background-color 0.12s ease",
-  ":hover": {
-    borderColor: vars.color.negative,
-  },
-  ":focus-visible": {
-    outline: `1px solid ${vars.text.primary}`,
-    outlineOffset: "1px",
-  },
-  ":disabled": {
-    borderColor: vars.border.grid,
-    backgroundColor: vars.surface.low,
-    color: vars.text.disabled,
-    cursor: "not-allowed",
-  },
-});
-
 export const primaryBtn = style({
-  height: "28px",
+  height: "32px",
   minWidth: "60px",
   padding: "0 12px",
   borderRadius: vars.radius.badge,
@@ -493,12 +505,6 @@ export const primaryBtn = style({
     color: vars.text.disabled,
     cursor: "not-allowed",
   },
-});
-
-export const bidControlRow = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "6px",
 });
 
 export const emptyState = style({
@@ -545,7 +551,7 @@ export const sortLabel = style({
 });
 
 export const buyoutBtn = style({
-  height: "28px",
+  height: "32px",
   padding: "0 10px",
   borderRadius: vars.radius.badge,
   border: `1px solid ${vars.color.ctaBg}`,
@@ -573,26 +579,29 @@ export const buyoutBtn = style({
   },
 });
 
-export const maxQtyBtn = style({
-  height: "28px",
-  padding: "0 7px",
-  border: "none",
-  borderLeft: `1px solid ${vars.border.subtle}`,
-  backgroundColor: "transparent",
-  color: vars.text.secondary,
+export const dangerBtn = style({
+  height: "32px",
+  padding: "0 10px",
+  borderRadius: vars.radius.badge,
+  border: `1px solid ${vars.border.negative}`,
+  backgroundColor: vars.color.negativeBg,
+  color: vars.color.negative,
   fontFamily: vars.font.mono,
-  fontSize: "11px",
-  fontWeight: 600,
+  fontSize: "12px",
+  fontWeight: 700,
+  whiteSpace: "nowrap",
   cursor: "pointer",
+  transition: "border-color 0.12s ease, background-color 0.12s ease",
   ":hover": {
-    color: vars.text.primary,
-    backgroundColor: vars.surface.high,
+    borderColor: vars.color.negative,
   },
   ":focus-visible": {
     outline: `1px solid ${vars.text.primary}`,
-    outlineOffset: "-1px",
+    outlineOffset: "1px",
   },
   ":disabled": {
+    borderColor: vars.border.grid,
+    backgroundColor: vars.surface.low,
     color: vars.text.disabled,
     cursor: "not-allowed",
   },
@@ -657,18 +666,4 @@ export const outbidCountPill = style({
   fontFamily: vars.font.mono,
   fontSize: "11px",
   fontVariantNumeric: "tabular-nums",
-});
-
-export const sellInputsWrap = style({
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  gap: "6px",
-  marginRight: "auto",
-});
-
-export const sellFieldGroup = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "4px",
 });
