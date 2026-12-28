@@ -16,9 +16,14 @@ export interface LootActionParams
   characterId: string;
 }
 
-export const useLootAction = () =>
+export interface UseLootActionOptions {
+  suppressErrorToast?: boolean;
+}
+
+export const useLootAction = (options?: UseLootActionOptions) =>
   useRaidActionMutation<RaidLootActionResult, LootActionParams>({
     endpoint: "/raid/loot/action",
     clearDirtyInventory: "whenSent",
     getExtraRawPatch: (result) => ({ weight: result.weight }),
+    suppressErrorToast: options?.suppressErrorToast,
   });

@@ -9,6 +9,7 @@ import { useState } from "react";
 
 import { RootErrorBoundary } from "@/components/common/RootErrorBoundary";
 import { pushStatusToast } from "@/utils/hooks/useToast";
+import { getLocalizedErrorMessage } from "@/utils/request";
 
 declare module "@tanstack/react-query" {
   interface Register {
@@ -25,10 +26,10 @@ function createQueryClient() {
       onError: (error, _variables, _context, mutation) => {
         const meta = mutation.options.meta;
         if (meta?.suppressErrorToast) return;
-        const message =
-          error instanceof Error && error.message.trim()
-            ? error.message
-            : "요청을 처리하지 못했습니다.";
+        const message = getLocalizedErrorMessage(
+          error,
+          "요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.",
+        );
         pushStatusToast("negative", message, {
           key: meta?.errorToastKey,
         });

@@ -99,7 +99,7 @@ import {
   resolveBuildingImage,
   useBuildingDestinationIndex,
 } from "@/utils/recommendedDestinations";
-import { STAT_LABELS } from "@/utils/uiCopy";
+import { EXHAUSTED_MULTIPLIER_LABEL, STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./FieldNavTargetSection.css";
 
@@ -1294,7 +1294,7 @@ const FieldNavTargetSection = () => {
                           />
                           {isExhausted && !isMoving && travelMinutes > 0 && (
                             <span className={styles.exhaustedMultiplier}>
-                              ×1.5
+                              {EXHAUSTED_MULTIPLIER_LABEL}
                             </span>
                           )}
                         </span>
@@ -1628,7 +1628,7 @@ const FieldNavTargetSection = () => {
                               {isLowFatigue && (
                                 <span className={styles.exhaustedMultiplier}>
                                   {" "}
-                                  ×1.5
+                                  {EXHAUSTED_MULTIPLIER_LABEL}
                                 </span>
                               )}
                             </span>
@@ -1665,7 +1665,7 @@ const FieldNavTargetSection = () => {
                           {isLowSearchFatigue && (
                             <span className={styles.exhaustedMultiplier}>
                               {" "}
-                              ×1.5
+                              {EXHAUSTED_MULTIPLIER_LABEL}
                             </span>
                           )}
                         </span>
@@ -1965,7 +1965,7 @@ const FieldNavTargetSection = () => {
                               {!hasEnoughCraftFatigue && (
                                 <span className={styles.exhaustedMultiplier}>
                                   {" "}
-                                  ×1.5
+                                  {EXHAUSTED_MULTIPLIER_LABEL}
                                 </span>
                               )}
                             </span>
