@@ -182,3 +182,153 @@ export const footerCode = style({
   color: "rgba(9, 9, 11, 0.7)",
   fontVariantNumeric: "tabular-nums",
 });
+
+export const recoveryCard = style({
+  position: "relative",
+  overflow: "hidden",
+  width: "100%",
+  minHeight: "170px",
+  backgroundColor: vars.surface.mid,
+  color: vars.text.primary,
+  border: `1px solid ${vars.border.negative}`,
+  borderRadius: vars.radius.panel,
+  padding: "20px",
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "space-between",
+  gap: "12px",
+  textAlign: "left",
+  fontFamily: vars.font.sans,
+  boxSizing: "border-box",
+});
+
+export const recoveryNameRow = style({
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: "8px",
+});
+
+export const recoveryCharacterName = style({
+  margin: 0,
+  fontSize: "20px",
+  fontWeight: 700,
+  letterSpacing: "-0.02em",
+  color: vars.text.primary,
+});
+
+export const recoveryBadge = style({
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 700,
+  padding: "2px 6px",
+  borderRadius: vars.radius.badge,
+  color: vars.color.negative,
+  backgroundColor: vars.color.negativeBg,
+  border: `1px solid ${vars.border.negative}`,
+  whiteSpace: "nowrap",
+});
+
+export const recoveryHpNumber = style({
+  margin: 0,
+  fontFamily: vars.font.mono,
+  fontSize: "22px",
+  fontWeight: 800,
+  fontVariantNumeric: "tabular-nums",
+  letterSpacing: "-0.02em",
+  color: vars.color.negative,
+  display: "flex",
+  alignItems: "baseline",
+  gap: "3px",
+});
+
+export const recoveryHpMax = style({
+  fontSize: "13px",
+  fontWeight: 600,
+  color: vars.text.secondary,
+});
+
+export const recoveryHpUnit = style({
+  fontSize: vars.fontSize.micro,
+  fontWeight: 700,
+  color: vars.text.muted,
+  letterSpacing: "0.04em",
+});
+
+export const recoveryReason = style({
+  margin: 0,
+  fontSize: vars.fontSize.ui,
+  color: vars.text.secondary,
+  lineHeight: 1.5,
+  wordBreak: "keep-all",
+});
+
+export const recoveryTimerBox = style({
+  position: "relative",
+  zIndex: 1,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  flexWrap: "wrap",
+  gap: "8px",
+  padding: "8px 10px",
+  borderRadius: vars.radius.control,
+  backgroundColor: vars.surface.low,
+  border: `1px solid ${vars.border.subtle}`,
+});
+
+export const recoveryTimerLabel = style({
+  fontSize: vars.fontSize.micro,
+  fontWeight: 600,
+  color: vars.text.muted,
+});
+
+export const recoveryTimerValue = style({
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 700,
+  fontVariantNumeric: "tabular-nums",
+  color: vars.color.negative,
+});
+
+export const recoveryFooter = style({
+  position: "relative",
+  zIndex: 1,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "10px",
+  paddingTop: "12px",
+  borderTop: `1px solid ${vars.border.subtle}`,
+  width: "100%",
+});
+
+export const recoveryBlockedStatus = style({
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 600,
+  color: vars.text.disabled,
+});
+
+export const healLink = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  padding: "8px 12px",
+  borderRadius: vars.radius.control,
+  backgroundColor: vars.color.ctaBg,
+  color: vars.color.ctaFg,
+  fontSize: vars.fontSize.ui,
+  fontWeight: 700,
+  textDecoration: "none",
+  transition: "background-color 0.15s ease",
+  selectors: {
+    "&:hover": {
+      backgroundColor: vars.color.ctaHover,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${vars.text.primary}`,
+      outlineOffset: "2px",
+    },
+  },
+});
