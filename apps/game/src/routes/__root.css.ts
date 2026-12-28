@@ -1,6 +1,6 @@
 import { style } from "@vanilla-extract/css";
 
-import { vars } from "@/styles/theme.css";
+import { appShellContainerName, vars } from "@/styles/theme.css";
 
 export const main = style({
   display: "flex",
@@ -13,6 +13,8 @@ export const main = style({
   height: "100%",
   minHeight: 0,
   overflow: "hidden",
+  containerType: "inline-size",
+  containerName: appShellContainerName,
 });
 
 export const skipLink = style({

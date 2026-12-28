@@ -49,16 +49,18 @@ function StashScreen() {
           </span>
           <span className={baseStyles.headerChip}>
             <span className={baseStyles.headerChipLabel}>창고</span>
-            {totalStashItems.toLocaleString()}개
+            {stashQuery.isLoading
+              ? "—"
+              : `${totalStashItems.toLocaleString()}개`}
           </span>
         </>
       }
     >
       <CharacterCollection disabled={isSavingInventory || isSelecting} />
-      {stashQuery.isLoading && <p>창고를 불러오는 중입니다.</p>}
       <LoadoutEditor
         characterData={characterQuery.data}
         isLoading={characterQuery.isLoading}
+        isStashLoading={stashQuery.isLoading}
         stash={stash}
         disabled={
           isSelecting || isSavingInventory || stashQuery.data === undefined

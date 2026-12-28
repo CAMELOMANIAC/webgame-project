@@ -16,6 +16,7 @@ import {
   users,
 } from "../db";
 import { InventoryError, withInventoryTransaction } from "./inventory";
+import { lockUser } from "./locks";
 
 export async function ensureCharacterVariantCatalog(
   db: Database | TransactionClient,
@@ -93,7 +94,7 @@ export async function requireUserAtBase(
   userId: string,
 ) {
   // 선택과 배치가 경쟁해도 계정당 한 개체만 배치하게 한다.
-  await tx.execute(sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`);
+  await lockUser(tx, userId);
   const raiding = await tx.query.characters.findMany({
     where: and(eq(characters.userId, userId), eq(characters.isRaiding, true)),
     columns: { id: true },

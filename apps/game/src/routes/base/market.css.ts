@@ -1,7 +1,7 @@
 import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import { vars } from "@/styles/theme.css";
+import { appShellContainerName, vars } from "@/styles/theme.css";
 
 export const layout = style({
   display: "flex",
@@ -186,9 +186,9 @@ export const auctionRow = style({
       borderBottom: "none",
     },
   },
-  "@media": {
-    "(max-width: 780px)": {
-      gridTemplateColumns: "40px minmax(0, 1fr)",
+  "@container": {
+    [`${appShellContainerName} (max-width: 780px)`]: {
+      gridTemplateColumns: "40px minmax(0, 1fr) minmax(0, 1fr)",
       gap: "8px 10px",
     },
   },
@@ -224,6 +224,11 @@ export const itemInfo = style({
   flexDirection: "column",
   gap: "3px",
   minWidth: 0,
+  "@container": {
+    [`${appShellContainerName} (max-width: 780px)`]: {
+      gridColumn: "2 / -1",
+    },
+  },
 });
 
 export const itemTitleRow = style({
@@ -293,9 +298,25 @@ export const statCell = style({
   gap: "2px",
   fontFamily: vars.font.mono,
   fontVariantNumeric: "tabular-nums",
-  "@media": {
-    "(max-width: 780px)": {
+  "@container": {
+    [`${appShellContainerName} (max-width: 780px)`]: {
       alignItems: "flex-start",
+    },
+  },
+  selectors: {
+    "&:nth-child(3)": {
+      "@container": {
+        [`${appShellContainerName} (max-width: 780px)`]: {
+          gridColumn: "1 / 3",
+        },
+      },
+    },
+    "&:nth-child(4)": {
+      "@container": {
+        [`${appShellContainerName} (max-width: 780px)`]: {
+          gridColumn: "3 / -1",
+        },
+      },
     },
   },
 });
@@ -329,8 +350,8 @@ export const actionCell = style({
   alignItems: "center",
   justifyContent: "flex-end",
   gap: "6px",
-  "@media": {
-    "(max-width: 780px)": {
+  "@container": {
+    [`${appShellContainerName} (max-width: 780px)`]: {
       gridColumn: "1 / -1",
       justifyContent: "flex-start",
     },
@@ -440,6 +461,11 @@ export const primaryBtn = style({
 });
 
 export const emptyState = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
   padding: "28px 16px",
   textAlign: "center",
   fontSize: "12px",

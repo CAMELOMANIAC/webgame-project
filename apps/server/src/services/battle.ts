@@ -40,6 +40,7 @@ import {
   calculateInventoryWeight,
   withInventoryTransaction,
 } from "./inventory";
+import { lockCharacter } from "./locks";
 
 export type DeferBattle = (
   log: RaidBattleResult,
@@ -64,9 +65,10 @@ export async function executeMonsterBattle(
   characterId: string,
   level = 1,
 ): Promise<RaidBattleResult> {
-  return withInventoryTransaction(database, (tx) =>
-    executeMonsterBattleInTransaction(tx, characterId, level),
-  );
+  return withInventoryTransaction(database, async (tx) => {
+    await lockCharacter(tx, characterId);
+    return executeMonsterBattleInTransaction(tx, characterId, level);
+  });
 }
 
 export async function executeMonsterBattleInTransaction(

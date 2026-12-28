@@ -10,6 +10,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import {
   characters,
+  type DbOrTx,
   type QuestProgress,
   questDeliveries,
   questProgresses,
@@ -44,8 +45,9 @@ import {
   type MissionDefinition,
 } from "../logic/story";
 import { InventoryError, mergeIntoStash, removeFromStash } from "./inventory";
+import { lockUser } from "./locks";
 
-type Tx = TransactionClient;
+type Tx = DbOrTx;
 type DialogueContextKind = "BASE" | "RAID";
 
 const CATALOG_BY_ID = new Map(ALL_CATALOG_ITEMS.map((item) => [item.id, item]));
@@ -689,13 +691,13 @@ async function performChoice(
 }
 
 export async function advanceDialogueInTx(
-  tx: Tx,
+  tx: TransactionClient,
   userId: string,
   questId: string,
   input: AdvanceQuestDialogueRequest,
 ): Promise<AdvanceResult> {
   const def = requireDef(questId);
-  await tx.execute(sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`);
+  await lockUser(tx, userId);
   const context = await currentPlayContext(tx, userId);
   await assertNoPendingBattle(tx, context);
   const w = await loadWorking(tx, userId, def, context, { create: true });

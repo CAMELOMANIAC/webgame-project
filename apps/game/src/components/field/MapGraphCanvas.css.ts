@@ -1,12 +1,16 @@
-import { style } from "@vanilla-extract/css";
+import { createContainer, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
 import { vars } from "@/styles/theme.css";
+
+const canvasContainerName = createContainer();
 
 export const canvasContainer = style({
   width: "100%",
   height: "100%",
   position: "relative",
+  containerType: "inline-size",
+  containerName: canvasContainerName,
   backgroundColor: vars.surface.base,
   backgroundImage: `
     linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
@@ -174,8 +178,8 @@ export const navigationPanel = style({
   flexDirection: "column",
   gap: "10px",
   pointerEvents: "auto",
-  "@media": {
-    "(min-width: 600px)": {
+  "@container": {
+    [`${canvasContainerName} (min-width: 600px)`]: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
@@ -194,8 +198,8 @@ export const navButtonArea = style({
   display: "flex",
   gap: "8px",
   width: "100%",
-  "@media": {
-    "(min-width: 600px)": {
+  "@container": {
+    [`${canvasContainerName} (min-width: 600px)`]: {
       width: "auto",
       minWidth: "220px",
     },
