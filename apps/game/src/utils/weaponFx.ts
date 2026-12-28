@@ -50,7 +50,9 @@ export interface WeaponFxProfile {
   shake: number;
 }
 
-const PROFILE_BY_KIND: Readonly<Record<WeaponFxKind, Omit<WeaponFxProfile, "kind">>> = {
+const PROFILE_BY_KIND: Readonly<
+  Record<WeaponFxKind, Omit<WeaponFxProfile, "kind">>
+> = {
   BLADE_ARC: { family: "SLASH", melee: true, shake: 5 },
   DOUBLE_STAB: { family: "SLASH", melee: true, shake: 4 },
   FLURRY: { family: "SLASH", melee: true, shake: 5 },
@@ -144,7 +146,9 @@ function resolveKindByTags(tags: readonly string[]): WeaponFxKind {
 }
 
 /** 연출 결정 순서: 장비 마스터 ID → 장비 ID → 태그 */
-export function resolveWeaponFx(weapon: WeaponLike | null | undefined): WeaponFxProfile {
+export function resolveWeaponFx(
+  weapon: WeaponLike | null | undefined,
+): WeaponFxProfile {
   const kind =
     (weapon?.masterId ? FX_BY_WEAPON_ID[weapon.masterId] : undefined) ??
     (weapon ? FX_BY_WEAPON_ID[weapon.id] : undefined) ??

@@ -57,7 +57,9 @@ export const RetreatButton = ({
     const updateBar = () => {
       const remaining = Math.max(0, countdown.endsAt - performance.now());
       const progress =
-        countdown.durationMs > 0 ? Math.min(1, remaining / countdown.durationMs) : 0;
+        countdown.durationMs > 0
+          ? Math.min(1, remaining / countdown.durationMs)
+          : 0;
 
       if (remaining <= 0) {
         setIsDepleted(true);

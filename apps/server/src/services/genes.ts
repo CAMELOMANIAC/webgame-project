@@ -95,7 +95,11 @@ export async function rerollCharacterGeneSlot(
   slotIndex: number,
   ampouleItemId?: string | null,
 ) {
-  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= GENE_SLOT_COUNT) {
+  if (
+    !Number.isInteger(slotIndex) ||
+    slotIndex < 0 ||
+    slotIndex >= GENE_SLOT_COUNT
+  ) {
     throw new InventoryError("유효하지 않은 유전자 슬롯입니다.", 400);
   }
   const ampouleOwnerDefinitionId = ampouleItemId

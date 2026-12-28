@@ -160,7 +160,8 @@ export const discardWidget = recipe({
       justifyContent: "center",
       gap: "6px",
       padding: "10px 12px",
-      transition: "border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease",
+      transition:
+        "border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease",
     },
   ],
   variants: {

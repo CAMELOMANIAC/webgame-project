@@ -1,4 +1,7 @@
-import { BASE_RECOVERY_RULES, CENTRAL_EXTRACTION_NODE_ID } from "@webgame/types";
+import {
+  BASE_RECOVERY_RULES,
+  CENTRAL_EXTRACTION_NODE_ID,
+} from "@webgame/types";
 
 export const gameRules = {
   startNodeId: 0,

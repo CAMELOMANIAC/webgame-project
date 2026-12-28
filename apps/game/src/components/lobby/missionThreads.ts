@@ -51,12 +51,17 @@ export function resolveMissionContactId(
 ): string {
   const rawId = mission.issuerContactId?.trim();
   if (rawId) return rawId;
-  const byName = contacts.find((contact) => contact.name === mission.issuerName);
+  const byName = contacts.find(
+    (contact) => contact.name === mission.issuerName,
+  );
   if (byName?.id) return byName.id;
   return mission.issuerName?.trim() || mission.id;
 }
 
-export function resolvePortrait(contactId: string, name: string): string | undefined {
+export function resolvePortrait(
+  contactId: string,
+  name: string,
+): string | undefined {
   return CONTACT_PORTRAITS[contactId] ?? CONTACT_PORTRAITS[name];
 }
 
@@ -91,7 +96,11 @@ export function buildNpcThreads(
     // 비발주 인물(entityId가 있는 후반부 관측 대상)은 발주한 임무가 있을 때만 대화 목록에 포함
     if (contact.entityId && !byContact.has(contact.id)) continue;
     knownIds.add(contact.id);
-    baseContacts.push({ id: contact.id, name: contact.name, role: contact.role });
+    baseContacts.push({
+      id: contact.id,
+      name: contact.name,
+      role: contact.role,
+    });
   }
 
   for (const mission of missions) {
@@ -108,10 +117,12 @@ export function buildNpcThreads(
   const threads = baseContacts.map((contact): NpcThreadSummary => {
     const npcMissions = byContact.get(contact.id) ?? [];
     const unread = npcMissions.reduce((sum, item) => sum + item.unread, 0);
-    const activeMissions = npcMissions.filter((item) => isActiveStatus(item.status));
+    const activeMissions = npcMissions.filter((item) =>
+      isActiveStatus(item.status),
+    );
     const primaryMission =
       [...activeMissions].sort((a, b) => {
-        if ((b.unread > 0) !== (a.unread > 0)) return b.unread > 0 ? 1 : -1;
+        if (b.unread > 0 !== a.unread > 0) return b.unread > 0 ? 1 : -1;
         return STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status];
       })[0] ??
       npcMissions[npcMissions.length - 1] ??
@@ -140,9 +151,13 @@ export function buildNpcThreads(
   });
 
   return threads.sort((a, b) => {
-    if ((b.unread > 0) !== (a.unread > 0)) return b.unread > 0 ? 1 : -1;
-    const prioA = a.primaryMission ? STATUS_PRIORITY[a.primaryMission.status] : 99;
-    const prioB = b.primaryMission ? STATUS_PRIORITY[b.primaryMission.status] : 99;
+    if (b.unread > 0 !== a.unread > 0) return b.unread > 0 ? 1 : -1;
+    const prioA = a.primaryMission
+      ? STATUS_PRIORITY[a.primaryMission.status]
+      : 99;
+    const prioB = b.primaryMission
+      ? STATUS_PRIORITY[b.primaryMission.status]
+      : 99;
     return prioA - prioB;
   });
 }

@@ -12,29 +12,29 @@
 
 ## 데이터 모델 (`apps/server/src/db/schema.ts`)
 
-| 그룹 | 테이블 | 역할 |
-| :--- | :--- | :--- |
-| 계정·생존자 | `User`, `CharacterDefinition`, `CharacterVariant`, `Character` | 개발용 계정·크레딧·선택 생존자·공개 진행도, 인물 원형·변주·개별 상태(유전자 프로필 포함) |
-| 아이템·장비 | `WeaponMaster`, `CharacterWeapon`, `RaidInventoryItem`, `StashItem` | 마스터 카탈로그, 장착 슬롯(0~5), 탐사 가방, 계정 공용 창고 |
-| 적 | `MonsterMaster`, `MonsterWeapon` | 적대 마스터·장착 무기 |
-| 탐사·멱등성 | `RaidSession`, `RaidCommand` | 진입/현재 위치·경과 시간(분)·버전·추적 고스트, 요청 ID·지문·저장 결과 |
-| 고스트 | `GhostSnapshot`, `GhostWeapon`, `RaidGhostEncounter` | 시간대별 장비 복사본·능력치·규칙 버전, 탐사 내 중복 조우 방지 |
-| 서사·임무 | `QuestProgress`, `StoryFlag`, `StoryDisclosure`, `QuestDelivery` | 대화 위치·순번·읽음·선택 이력, 플래그, 공개 기록·인물, 탐사 종료 후 지연 지급 |
-| 거래소 | `MarketListing` | 경매·NPC 보급 매물, 최고 입찰자·마감 시각 |
+| 그룹        | 테이블                                                              | 역할                                                                                     |
+| :---------- | :------------------------------------------------------------------ | :--------------------------------------------------------------------------------------- |
+| 계정·생존자 | `User`, `CharacterDefinition`, `CharacterVariant`, `Character`      | 개발용 계정·크레딧·선택 생존자·공개 진행도, 인물 원형·변주·개별 상태(유전자 프로필 포함) |
+| 아이템·장비 | `WeaponMaster`, `CharacterWeapon`, `RaidInventoryItem`, `StashItem` | 마스터 카탈로그, 장착 슬롯(0~5), 탐사 가방, 계정 공용 창고                               |
+| 적          | `MonsterMaster`, `MonsterWeapon`                                    | 적대 마스터·장착 무기                                                                    |
+| 탐사·멱등성 | `RaidSession`, `RaidCommand`                                        | 진입/현재 위치·경과 시간(분)·버전·추적 고스트, 요청 ID·지문·저장 결과                    |
+| 고스트      | `GhostSnapshot`, `GhostWeapon`, `RaidGhostEncounter`                | 시간대별 장비 복사본·능력치·규칙 버전, 탐사 내 중복 조우 방지                            |
+| 서사·임무   | `QuestProgress`, `StoryFlag`, `StoryDisclosure`, `QuestDelivery`    | 대화 위치·순번·읽음·선택 이력, 플래그, 공개 기록·인물, 탐사 종료 후 지연 지급            |
+| 거래소      | `MarketListing`                                                     | 경매·NPC 보급 매물, 최고 입찰자·마감 시각                                                |
 
 ## API
 
 개인 API는 개발용 `X-Dev-User-Id` 헤더와 소유권 검증을 사용합니다(`NODE_ENV=production`에서는 개발용 접근 차단). 직접 탐사 상태 변경·사망 신고·임의 고스트 저장은 `405`로 거부합니다.
 
-| 영역 | 메서드·경로 |
-| :--- | :--- |
-| 계정·생존자 | `GET /health`, `GET /dev/users`, `GET /dev/character-variants`, `GET /user/:userId/characters`, `POST /dev/user/:userId/characters`, `POST /dev/user/:userId/characters/:characterId/select`, `GET /character/:characterId`, `GET /user/:userId/character`, `GET /user/:userId/stash` |
-| 인벤토리·장비·소모품 | `POST /character/:characterId/inventory/move`, `PATCH /character/:characterId/equipment`, `POST /character/:characterId/slots/sync`, `POST /character/:characterId/equipment/unequip-all`, `POST /character/:characterId/equipment/unequip-others`, `POST /character/:characterId/consumables/use` |
-| 유전자 | `POST /character/:characterId/genes/init`, `POST /character/:characterId/genes/reroll`, `POST /character/:characterId/genes/commit` |
-| 탐사·행동·전투 | `GET /raid/rules`, `POST /character/:characterId/raid/start`, `POST /character/:characterId/raid/navigate`, `GET /character/:characterId/raid/navigate/result`, `POST /character/:characterId/raid/building/action`, `POST /character/:characterId/raid/loot/action`, `POST /character/:characterId/raid/use-item`, `GET /character/:characterId/raid/battle`, `POST /character/:characterId/raid/battle/decision`, `POST /character/:characterId/raid/extract` |
-| 고스트 | `GET /ghost/match` |
-| 임무·대화 | `GET /user/:userId/journal`, `GET /user/:userId/quests/:questId/dialogue`, `POST /user/:userId/quests/:questId/dialogue/advance`, `POST /user/:userId/quests/:questId/dialogue/read` (호환: `POST /user/:userId/mission/accept`, `POST /user/:userId/mission/report`) |
-| 거래소 | `GET /market`, `POST /market/listings`, `POST /market/listings/:listingId/bid`, `POST /market/listings/:listingId/cancel`, `POST /market/instant-sell` |
+| 영역                 | 메서드·경로                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| :------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 계정·생존자          | `GET /health`, `GET /dev/users`, `GET /dev/character-variants`, `GET /user/:userId/characters`, `POST /dev/user/:userId/characters`, `POST /dev/user/:userId/characters/:characterId/select`, `GET /character/:characterId`, `GET /user/:userId/character`, `GET /user/:userId/stash`                                                                                                                                                                           |
+| 인벤토리·장비·소모품 | `POST /character/:characterId/inventory/move`, `PATCH /character/:characterId/equipment`, `POST /character/:characterId/slots/sync`, `POST /character/:characterId/equipment/unequip-all`, `POST /character/:characterId/equipment/unequip-others`, `POST /character/:characterId/consumables/use`                                                                                                                                                              |
+| 유전자               | `POST /character/:characterId/genes/init`, `POST /character/:characterId/genes/reroll`, `POST /character/:characterId/genes/commit`                                                                                                                                                                                                                                                                                                                             |
+| 탐사·행동·전투       | `GET /raid/rules`, `POST /character/:characterId/raid/start`, `POST /character/:characterId/raid/navigate`, `GET /character/:characterId/raid/navigate/result`, `POST /character/:characterId/raid/building/action`, `POST /character/:characterId/raid/loot/action`, `POST /character/:characterId/raid/use-item`, `GET /character/:characterId/raid/battle`, `POST /character/:characterId/raid/battle/decision`, `POST /character/:characterId/raid/extract` |
+| 고스트               | `GET /ghost/match`                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 임무·대화            | `GET /user/:userId/journal`, `GET /user/:userId/quests/:questId/dialogue`, `POST /user/:userId/quests/:questId/dialogue/advance`, `POST /user/:userId/quests/:questId/dialogue/read` (호환: `POST /user/:userId/mission/accept`, `POST /user/:userId/mission/report`)                                                                                                                                                                                           |
+| 거래소               | `GET /market`, `POST /market/listings`, `POST /market/listings/:listingId/bid`, `POST /market/listings/:listingId/cancel`, `POST /market/instant-sell`                                                                                                                                                                                                                                                                                                          |
 
 > 진단용 경로로 `POST /battle/simulate`, `POST /battle/monster`, `GET /monster/match`, `GET /weapons`, `GET /users`가 남아 있습니다.
 

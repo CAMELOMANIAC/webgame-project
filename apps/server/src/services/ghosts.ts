@@ -101,9 +101,7 @@ export async function recordGhosts(
       rulesVersion: gameRules.ghost.rulesVersion,
       mapVersion: seopoMapVersion,
       variantId: character.variantId,
-      combatant: JSON.parse(
-        JSON.stringify({ ...combatant, time: visit.time }),
-      ),
+      combatant: JSON.parse(JSON.stringify({ ...combatant, time: visit.time })),
     })),
   );
 }

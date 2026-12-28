@@ -127,7 +127,9 @@ function ToastCard({ toast }: { toast: ToastItem }) {
             </div>
           )}
           <span className={styles.speaker}>
-            {toast.speakerName ? `${toast.speakerName}로부터 메시지` : "새 메시지"}
+            {toast.speakerName
+              ? `${toast.speakerName}로부터 메시지`
+              : "새 메시지"}
           </span>
         </button>
         <CloseButton onClick={() => startExitRef.current()} />

@@ -52,7 +52,8 @@ export const activePill = style({
   borderRadius: vars.radius.control,
   background: "rgba(255, 255, 255, 0.08)",
   border: "1px solid rgba(255, 255, 255, 0.15)",
-  boxShadow: "inset 0 1px 0 0 rgba(255, 255, 255, 0.12), 0 2px 6px rgba(0, 0, 0, 0.25)",
+  boxShadow:
+    "inset 0 1px 0 0 rgba(255, 255, 255, 0.12), 0 2px 6px rgba(0, 0, 0, 0.25)",
   transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
   pointerEvents: "none",
   zIndex: 0,

@@ -86,9 +86,7 @@ export function hasBuildingChoiceCondition(
   if (cond.requireItemId && ownedItemIds.includes(cond.requireItemId)) {
     return true;
   }
-  if (
-    cond.requireAnyItemIds?.some((itemId) => ownedItemIds.includes(itemId))
-  ) {
+  if (cond.requireAnyItemIds?.some((itemId) => ownedItemIds.includes(itemId))) {
     return true;
   }
   if (cond.requireTag) {
@@ -104,7 +102,8 @@ export function hasBuildingChoiceCondition(
  * 1순위: 특정 랜드마크 건물 ID별 고유 이벤트.
  * 추후 특정 건물 전용 이벤트나 퀘스트 연동을 추가할 때 이 테이블에 등록합니다.
  */
-export const BUILDING_EVENTS_BY_ID: Record<number, BuildingEventDefinition> = {};
+export const BUILDING_EVENTS_BY_ID: Record<number, BuildingEventDefinition> =
+  {};
 
 /**
  * 2순위: 건물 카테고리(이미지 유형)별 기본 이벤트.
@@ -205,7 +204,11 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
           {
             text: "신호를 전송하자 단말기가 '비표준 인원 위치 등록 완료'를 띄웁니다. 시신의 인식표가 말소되는 대신 비상 드롭 포드로 부품과 식량이 투하되었습니다.",
             timeCostMinutes: 5,
-            rewardItemIds: ["mat-battery", "mat-titanium", "food-combat-ration"],
+            rewardItemIds: [
+              "mat-battery",
+              "mat-titanium",
+              "food-combat-ration",
+            ],
           },
         ],
       },
@@ -280,7 +283,8 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
       },
       {
         id: "betray-survivors",
-        label: "인근 건물에 숨은 생존자 위치를 무전으로 흘려 검문소를 비우게 한다",
+        label:
+          "인근 건물에 숨은 생존자 위치를 무전으로 흘려 검문소를 비우게 한다",
         action: "EVENT_CHOICE",
         timeCostMinutes: 5,
         fatigueCost: 0,
@@ -363,7 +367,8 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
       },
       {
         id: "use-severed-hand",
-        label: "투입구에 낀 손목 잔해의 지문을 생체 패드에 억지로 대어 배급을 뽑는다",
+        label:
+          "투입구에 낀 손목 잔해의 지문을 생체 패드에 억지로 대어 배급을 뽑는다",
         action: "EVENT_CHOICE",
         timeCostMinutes: 5,
         fatigueCost: 2,
@@ -371,7 +376,11 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
           {
             text: "단말기가 '정상 수령 완료 — 시민 협조에 감사드립니다'를 띄우며 구급 키트와 전투 식량을 밀어 냈습니다. 화면은 곧바로 재고 소진으로 전환됩니다.",
             timeCostMinutes: 5,
-            rewardItemIds: ["med-trauma-kit", "food-combat-ration", "mat-battery"],
+            rewardItemIds: [
+              "med-trauma-kit",
+              "food-combat-ration",
+              "mat-battery",
+            ],
           },
         ],
       },
@@ -390,7 +399,12 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
           {
             text: "센서 신호선을 단락시키자 단말기가 잠금을 순차 해제하며 밀봉된 상자를 배출했습니다. 화면에는 '정상 수령 완료' 문구가 출력됩니다.",
             timeCostMinutes: 5,
-            rewardItemIds: ["mat-battery", "mat-lens", "mat-relay", "wpn_sniper"],
+            rewardItemIds: [
+              "mat-battery",
+              "mat-lens",
+              "mat-relay",
+              "wpn_sniper",
+            ],
           },
         ],
       },
@@ -427,7 +441,8 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
       },
       {
         id: "mute-intercom",
-        label: "잠금장치를 건드리지 않고 인터폰 전원을 내린 뒤 복도를 빠져나간다",
+        label:
+          "잠금장치를 건드리지 않고 인터폰 전원을 내린 뒤 복도를 빠져나간다",
         action: "EVENT_CHOICE",
         timeCostMinutes: 5,
         fatigueCost: 0,
@@ -517,7 +532,8 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
       },
       {
         id: "exit-utility-stairs",
-        label: "통신 랙에 손을 대지 않고 비상 통로를 따라 단지 밖으로 빠져나간다",
+        label:
+          "통신 랙에 손을 대지 않고 비상 통로를 따라 단지 밖으로 빠져나간다",
         action: "EVENT_CHOICE",
         timeCostMinutes: 5,
         fatigueCost: 0,
@@ -880,7 +896,8 @@ export const STORY_BUILDING_EVENTS: readonly StoryBuildingEventDefinition[] = [
       },
       {
         id: "fuel-burner-trade",
-        label: "꺼져 가는 휴대 버너의 점화와 연료를 보태고 물품 교환을 제안한다",
+        label:
+          "꺼져 가는 휴대 버너의 점화와 연료를 보태고 물품 교환을 제안한다",
         action: "EVENT_CHOICE",
         timeCostMinutes: 5,
         fatigueCost: 0,

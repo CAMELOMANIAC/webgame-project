@@ -77,10 +77,18 @@ async function main() {
     }
   }
 
-  const primarySword = weaponData.find((w) => w.id === "wpn_primary" || w.name === "표준 도검");
-  const secondaryDagger = weaponData.find((w) => w.id === "wpn_dagger" || w.name === "전술 단검");
-  const sniperRifle = weaponData.find((w) => w.id === "wpn_sniper" || w.name === "정밀 저격 소총");
-  const lifeSaver = weaponData.find((w) => w.id === "wpn_lifesaver" || w.name === "응급 생체 팩");
+  const primarySword = weaponData.find(
+    (w) => w.id === "wpn_primary" || w.name === "표준 도검",
+  );
+  const secondaryDagger = weaponData.find(
+    (w) => w.id === "wpn_dagger" || w.name === "전술 단검",
+  );
+  const sniperRifle = weaponData.find(
+    (w) => w.id === "wpn_sniper" || w.name === "정밀 저격 소총",
+  );
+  const lifeSaver = weaponData.find(
+    (w) => w.id === "wpn_lifesaver" || w.name === "응급 생체 팩",
+  );
 
   console.log("Creating test user and character...");
   let user = await db.query.users.findFirst({

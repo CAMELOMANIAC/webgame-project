@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  ALL_CATALOG_ITEMS,
-  type CatalogWeaponMaster,
-} from "@webgame/types";
+import { ALL_CATALOG_ITEMS, type CatalogWeaponMaster } from "@webgame/types";
 import type { DbOrTx } from "../db";
 import {
   ensureCatalogWeaponMastersByIds,

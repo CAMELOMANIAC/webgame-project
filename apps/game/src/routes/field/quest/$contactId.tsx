@@ -12,5 +12,11 @@ export const Route = createFileRoute("/field/quest/$contactId")({
 function FieldQuestChatRoute() {
   const { contactId } = Route.useParams();
   const { questId } = Route.useSearch();
-  return <MissionChatPage contactId={contactId} questId={questId} backTo="/field/quest" />;
+  return (
+    <MissionChatPage
+      contactId={contactId}
+      questId={questId}
+      backTo="/field/quest"
+    />
+  );
 }

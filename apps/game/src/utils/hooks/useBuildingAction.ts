@@ -7,7 +7,8 @@ import type {
 import { useRaidActionMutation } from "./useRaidActionMutation";
 
 export interface BuildingActionParams
-  extends Omit<BuildingActionInput, keyof RaidActionInput>,
+  extends
+    Omit<BuildingActionInput, keyof RaidActionInput>,
     Partial<RaidActionInput> {
   characterId: string;
 }
