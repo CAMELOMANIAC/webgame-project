@@ -12,7 +12,7 @@ import {
   useNavigate,
   useSearch,
 } from "@tanstack/react-router";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   AnimatePresence,
   LayoutGroup,
@@ -133,10 +133,10 @@ function RouteComponent() {
   const fieldInfoRef = useBattleOccluder("bottom");
 
   const [isNavigating, setIsNavigating] = useAtom(isNavigatingAtom);
-  const [, setTargetNodeId] = useAtom(targetNodeIdAtom);
-  const [, setTargetBuildingId] = useAtom(targetBuildingIdAtom);
-  const [, setShortestPath] = useAtom(shortestPathAtom);
-  const [, setStartNavigationTrigger] = useAtom(startNavigationTriggerAtom);
+  const setTargetNodeId = useSetAtom(targetNodeIdAtom);
+  const setTargetBuildingId = useSetAtom(targetBuildingIdAtom);
+  const setShortestPath = useSetAtom(shortestPathAtom);
+  const setStartNavigationTrigger = useSetAtom(startNavigationTriggerAtom);
   const [isRecommendOpen, setIsRecommendOpen] = useAtom(
     isRecommendDestinationsOpenAtom,
   );
