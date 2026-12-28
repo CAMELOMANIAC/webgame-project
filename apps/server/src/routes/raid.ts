@@ -5,8 +5,9 @@ import {
   type RaidNavigationInput,
   seopoMapVersion,
 } from "@webgame/types";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { requireActorUserId } from "../auth";
 import type { Database } from "../db";
 import { gameRules } from "../logic/rules";
 import { InventoryError, SlotsSchema } from "../services/inventory";
@@ -45,16 +46,6 @@ const startRaidSchema = SlotsSchema.partial()
     },
   );
 
-function actor(request: FastifyRequest) {
-  if (!request.actorUserId)
-    throw new InventoryError(
-      "Select a development account",
-      401,
-      "AUTH_REQUIRED",
-    );
-  return request.actorUserId;
-}
-
 export function registerRaidRoutes(
   fastify: FastifyInstance,
   database: Database,
@@ -66,7 +57,7 @@ export function registerRaidRoutes(
         reply.header("Cache-Control", "no-store");
         const summary = await getLastRaidSummary(
           database,
-          actor(request),
+          requireActorUserId(request),
           request.params.characterId,
         );
         return { summary };
@@ -82,7 +73,7 @@ export function registerRaidRoutes(
         reply.header("Cache-Control", "no-store");
         return await getPendingRaidBattle(
           database,
-          actor(request),
+          requireActorUserId(request),
           request.params.characterId,
         );
       } catch (error) {
@@ -104,7 +95,7 @@ export function registerRaidRoutes(
         reply.header("Cache-Control", "no-store");
         return await decideRaidBattle(
           database,
-          actor(request),
+          requireActorUserId(request),
           request.params.characterId,
           raidId,
           battleId,
@@ -131,7 +122,7 @@ export function registerRaidRoutes(
         equipment && inventory ? { equipment, inventory } : undefined;
       return await startRaid(
         database,
-        actor(request),
+        requireActorUserId(request),
         characterId,
         loadout,
         entryNodeId,
@@ -146,7 +137,11 @@ export function registerRaidRoutes(
     async (request, reply) => {
       try {
         const { characterId } = request.params;
-        return await getRaidNoiseSignals(database, actor(request), characterId);
+        return await getRaidNoiseSignals(
+          database,
+          requireActorUserId(request),
+          characterId,
+        );
       } catch (error) {
         fastify.log.error(error);
         return sendInventoryError(reply, error);
@@ -172,7 +167,7 @@ export function registerRaidRoutes(
         }
         return await getRaidPathRisks(
           database,
-          actor(request),
+          requireActorUserId(request),
           characterId,
           parsed.data.path,
         );
@@ -188,7 +183,7 @@ export function registerRaidRoutes(
       try {
         await resetRaidWithoutSession(
           database,
-          actor(request),
+          requireActorUserId(request),
           request.params.characterId,
         );
         return reply.status(204).send();
@@ -209,7 +204,7 @@ export function registerRaidRoutes(
         return reply.send(
           await getRaidNavigationResult(
             database,
-            actor(request),
+            requireActorUserId(request),
             request.params.characterId,
             input,
           ),
@@ -226,7 +221,7 @@ export function registerRaidRoutes(
         const { characterId } = request.params as { characterId: string };
         return await navigateRaid(
           database,
-          actor(request),
+          requireActorUserId(request),
           characterId,
           NavigateSchema.parse(request.body) as RaidNavigationInput,
         );
@@ -243,7 +238,7 @@ export function registerRaidRoutes(
         const { characterId } = request.params as { characterId: string };
         return await executeRaidBuildingAction(
           database,
-          actor(request),
+          requireActorUserId(request),
           characterId,
           BuildingActionSchema.parse(request.body) as BuildingActionInput,
         );
@@ -260,7 +255,7 @@ export function registerRaidRoutes(
         const { characterId } = request.params as { characterId: string };
         return await executeRaidLootAction(
           database,
-          actor(request),
+          requireActorUserId(request),
           characterId,
           RaidLootActionSchema.parse(request.body) as RaidLootActionInput,
         );
@@ -277,7 +272,7 @@ export function registerRaidRoutes(
         const { characterId } = request.params as { characterId: string };
         return await extractRaid(
           database,
-          actor(request),
+          requireActorUserId(request),
           characterId,
           RaidActionSchema.parse(request.body) as RaidActionInput,
         );
@@ -295,7 +290,7 @@ export function registerRaidRoutes(
         const body = UseRaidConsumableSchema.parse(request.body);
         return await useRaidConsumable(
           database,
-          actor(request),
+          requireActorUserId(request),
           characterId,
           body as UseRaidConsumableInput,
         );
@@ -316,7 +311,7 @@ export function registerRaidRoutes(
       };
       return await fightRaidMonster(
         database,
-        actor(request),
+        requireActorUserId(request),
         input.characterId,
         input,
         input.level,
