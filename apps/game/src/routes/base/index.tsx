@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 
 import choPortrait from "@/assets/cho-portrait.png";
 import choiPortrait from "@/assets/choi-portrait.png";
+import { resolveSurvivorPortrait } from "@/assets/survivorPortraits";
 import yoonPortrait from "@/assets/yoon-portrait.png";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as styles from "@/components/lobby/BaseScreen.css";
@@ -16,6 +17,9 @@ function BaseHome() {
   const { data } = useGetCharacter();
   const startRaid = useStartRaid();
   const character = data?.raw;
+  const resolvedPortrait = character
+    ? resolveSurvivorPortrait(character)
+    : null;
 
   const handleRaidAction = () => {
     if (!character) return;
@@ -33,6 +37,11 @@ function BaseHome() {
           character={character}
           onRaidAction={handleRaidAction}
           disabled={startRaid.isPending}
+          portraitSrc={
+            resolvedPortrait?.kind === "image"
+              ? resolvedPortrait.src
+              : undefined
+          }
         />
         <div className={styles.facilityGrid}>
           <Link to="/base/stash" className={styles.facilityCard}>

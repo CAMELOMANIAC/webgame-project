@@ -3,7 +3,6 @@ import {
   type ItemKind,
   type MarketAuctionListing,
   type MarketStashEntry,
-  WEAPON_TAG_LABELS,
 } from "@webgame/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -28,6 +27,10 @@ import {
   computeServerClockOffsetMs,
   formatRemainingTime,
 } from "@/utils/marketClock";
+import {
+  formatAuctionItemMeta,
+  resolveAuctionTagLabels,
+} from "@/utils/marketListing";
 import { useSharedSecondClock } from "@/utils/sharedClock";
 
 import * as styles from "./market.css";
@@ -552,9 +555,8 @@ function MarketScreen() {
                   listing.minNextBid,
                   credits,
                 );
-                const tagText = listing.tags
-                  .map((tag) => WEAPON_TAG_LABELS[tag] ?? tag)
-                  .join(" · ");
+                const itemMetaText = formatAuctionItemMeta(listing);
+                const tagLabels = resolveAuctionTagLabels(listing.tags);
 
                 return (
                   <div key={listing.id} className={styles.auctionRow}>
@@ -594,13 +596,23 @@ function MarketScreen() {
                             )}
                           </div>
                           <span className={styles.itemMeta}>
-                            {listing.itemKind === "EQUIPMENT" &&
-                            listing.damage > 0
-                              ? `ATK ${listing.damage} · `
-                              : ""}
-                            WT {listing.weight}
-                            {tagText ? ` · ${tagText}` : ""}
+                            {itemMetaText}
                           </span>
+                          {tagLabels.length > 0 && (
+                            <div
+                              className={styles.itemTagRow}
+                              data-testid="market-item-tags"
+                            >
+                              {tagLabels.map((label, idx) => (
+                                <span
+                                  key={`${listing.id}-tag-${idx}`}
+                                  className={styles.itemTagChip}
+                                >
+                                  {label}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
 

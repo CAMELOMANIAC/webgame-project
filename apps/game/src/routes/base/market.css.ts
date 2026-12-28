@@ -142,7 +142,7 @@ export const auctionRow = style({
 
 export const rowHeader = style({
   display: "flex",
-  alignItems: "center",
+  alignItems: "flex-start",
   justifyContent: "space-between",
   gap: "10px",
   minWidth: 0,
@@ -150,7 +150,7 @@ export const rowHeader = style({
 
 export const rowItemGroup = style({
   display: "flex",
-  alignItems: "center",
+  alignItems: "flex-start",
   gap: "10px",
   minWidth: 0,
   flex: 1,
@@ -280,6 +280,28 @@ export const itemMeta = style({
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
+});
+
+export const itemTagRow = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "4px",
+  marginTop: "2px",
+});
+
+export const itemTagChip = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "1px 6px",
+  fontSize: vars.fontSize.micro,
+  fontWeight: vars.fontWeight.medium,
+  lineHeight: 1.35,
+  color: vars.text.secondary,
+  backgroundColor: vars.surface.low,
+  border: `1px solid ${vars.border.grid}`,
+  borderRadius: vars.radius.badge,
+  whiteSpace: "nowrap",
 });
 
 export const statCell = style({

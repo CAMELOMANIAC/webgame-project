@@ -2,13 +2,14 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { motion } from "motion/react";
 import { useMemo } from "react";
 
+import { resolveSurvivorPortrait } from "@/assets/survivorPortraits";
 import { playerCombatVitalsAtom } from "@/atoms/combatProjectionAtom";
 import { focusPlayerTriggerAtom, isCombatAtom } from "@/atoms/raidAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
+import { SurvivorPortraitFallback } from "@/components/common/SurvivorPortraitFallback";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { formatFoodBuffLabel, STAT_LABELS } from "@/utils/uiCopy";
 
-import defaultSurvivorPortrait from "../../assets/survivor-portrait-tranparent.png";
 import * as styles from "./FieldCharacterInfo.css";
 
 const SEGMENT_COUNT = 10;
@@ -57,6 +58,9 @@ const FieldCharacterInfo = () => {
   const activeBuff = characterData?.raw.activeFoodBuff;
   const buffLabel = formatFoodBuffLabel(activeBuff);
   const isBuffActive = (characterData?.raw.fatigue ?? 0) > 0;
+  const portrait = resolveSurvivorPortrait(
+    characterData?.raw ?? { displayName: stats.name },
+  );
 
   return (
     <button
@@ -71,11 +75,21 @@ const FieldCharacterInfo = () => {
             className={styles.portraitWrap}
             aria-hidden="true"
           >
-            <img
-              src={defaultSurvivorPortrait}
-              alt=""
-              className={styles.portraitImage({ dead: stats.hp <= 0 })}
-            />
+            {portrait.kind === "image" ? (
+              <img
+                src={portrait.src}
+                alt=""
+                className={styles.portraitImage({ dead: stats.hp <= 0 })}
+              />
+            ) : (
+              <SurvivorPortraitFallback
+                monogram={portrait.monogram}
+                code={portrait.code}
+                variantKey={portrait.variantKey}
+                tone="dark"
+                dead={stats.hp <= 0}
+              />
+            )}
           </motion.div>
         )}
         {buffLabel && (
