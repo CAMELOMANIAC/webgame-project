@@ -111,7 +111,10 @@ test("적 소음은 감지 범위 안의 서로 다른 구역을 모두 반환�
   const near = { x: 216, y: 408, radius: 34 };
   const far = { x: 264, y: 408, radius: 34 };
   assert.deepEqual(findEnemyNoiseSignals(1, ["26"]), [near]);
-  assert.deepEqual(findEnemyNoiseSignals(1, ["26", "28", "1130", "7", "8"]), [near, far]);
+  assert.deepEqual(findEnemyNoiseSignals(1, ["26", "28", "1130", "7", "8"]), [
+    near,
+    far,
+  ]);
   assert.deepEqual(findEnemyNoiseSignals(1, ["1130"]), []);
 });
 
@@ -240,11 +243,16 @@ test("건물 이벤트 선택지 조건 판정과 레이드당 1회 제한이 �
     (e) => e.id === "story-evacuation-echo",
   );
   assert.ok(storyEvent);
-  const medicalChoice = storyEvent.choices?.find((c) => c.id === "medical-port");
+  const medicalChoice = storyEvent.choices?.find(
+    (c) => c.id === "medical-port",
+  );
   assert.ok(medicalChoice);
 
   assert.equal(hasBuildingChoiceCondition(medicalChoice, ["mat-tape"]), false);
-  assert.equal(hasBuildingChoiceCondition(medicalChoice, ["mat-electrolyte"]), true);
+  assert.equal(
+    hasBuildingChoiceCondition(medicalChoice, ["mat-electrolyte"]),
+    true,
+  );
 
   const villa = { id: 999, height: 28 };
   const district = { kind: "RESIDENTIAL" as const };
@@ -342,7 +350,6 @@ test("거점 복귀 시각 기반 자연 회복이 2초당 HP +1, 피로도 +1�
   });
 });
 
-
 test("임무 대화 진행 API는 잘못된 입력과 다른 계정의 요청을 거부한다", async (t) => {
   const database = createTestDb();
   const originalFindFirst = database.query.users.findFirst;
@@ -383,7 +390,10 @@ test("전투 시뮬레이션 API는 상한을 초과하거나 무제한 소환�
   const app = buildApp({ database: createTestDb(), logger: false });
   t.after(() => app.close());
 
-  const makePayload = (weaponOverrides: Record<string, unknown>, summonOverrides: Record<string, unknown> = {}) => ({
+  const makePayload = (
+    weaponOverrides: Record<string, unknown>,
+    summonOverrides: Record<string, unknown> = {},
+  ) => ({
     players: [
       {
         id: "p1",
@@ -560,4 +570,224 @@ test("전투 시뮬레이션 API는 정상 카탈로그 소환 무기를 정상 
       .filter((event) => event.type === "SUMMON");
     assert.ok(summonEvents.length >= 1, `${catalogId} 소환 이벤트 누락`);
   }
+});
+
+test("CORS는 허용 목록에 없는 출처에 Access-Control-Allow-Origin을 반환하지 않는다", async (t) => {
+  const originalCorsOrigins = process.env.CORS_ALLOWED_ORIGINS;
+  const originalNodeEnv = process.env.NODE_ENV;
+  delete process.env.CORS_ALLOWED_ORIGINS;
+  process.env.NODE_ENV = "test";
+  t.after(() => {
+    if (originalCorsOrigins === undefined) {
+      delete process.env.CORS_ALLOWED_ORIGINS;
+    } else {
+      process.env.CORS_ALLOWED_ORIGINS = originalCorsOrigins;
+    }
+    if (originalNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = originalNodeEnv;
+    }
+  });
+
+  const app = buildApp({ database: createTestDb(), logger: false });
+  t.after(() => app.close());
+
+  const untrustedOrigins = [
+    "https://untrusted.example",
+    "http://localhost:5173.evil.example",
+    "http://localhost:51730",
+    "null",
+  ];
+
+  for (const origin of untrustedOrigins) {
+    const preflight = await app.inject({
+      method: "OPTIONS",
+      url: "/users",
+      headers: {
+        origin,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "X-Dev-User-Id, Authorization",
+      },
+    });
+    assert.equal(
+      preflight.headers["access-control-allow-origin"],
+      undefined,
+      `프리플라이트가 신뢰할 수 없는 출처(${origin})를 허용함`,
+    );
+
+    const health = await app.inject({
+      method: "GET",
+      url: "/health",
+      headers: { origin },
+    });
+    assert.equal(health.statusCode, 200);
+    assert.equal(
+      health.headers["access-control-allow-origin"],
+      undefined,
+      `단순 요청이 신뢰할 수 없는 출처(${origin})를 허용함`,
+    );
+  }
+
+  // 비프로덕션 기본 허용 출처(로컬 Vite)는 정상 허용된다.
+  for (const allowedOrigin of [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+  ]) {
+    const preflight = await app.inject({
+      method: "OPTIONS",
+      url: "/users",
+      headers: {
+        origin: allowedOrigin,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "X-Dev-User-Id, Authorization",
+      },
+    });
+    assert.equal(preflight.statusCode, 204);
+    assert.equal(
+      preflight.headers["access-control-allow-origin"],
+      allowedOrigin,
+    );
+    assert.equal(
+      preflight.headers["access-control-allow-credentials"],
+      undefined,
+    );
+    assert.equal(
+      preflight.headers["access-control-allow-headers"],
+      "Content-Type, Authorization, X-Dev-User-Id",
+    );
+
+    const health = await app.inject({
+      method: "GET",
+      url: "/health",
+      headers: { origin: allowedOrigin },
+    });
+    assert.equal(health.statusCode, 200);
+    assert.equal(health.headers["access-control-allow-origin"], allowedOrigin);
+  }
+});
+
+test("CORS는 CORS_ALLOWED_ORIGINS·corsOrigins·NODE_ENV 및 developmentAuth 설정을 반영한다", async (t) => {
+  const originalCorsOrigins = process.env.CORS_ALLOWED_ORIGINS;
+  const originalNodeEnv = process.env.NODE_ENV;
+  t.after(() => {
+    if (originalCorsOrigins === undefined) {
+      delete process.env.CORS_ALLOWED_ORIGINS;
+    } else {
+      process.env.CORS_ALLOWED_ORIGINS = originalCorsOrigins;
+    }
+    if (originalNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = originalNodeEnv;
+    }
+  });
+
+  // 1) CORS_ALLOWED_ORIGINS 환경 변수 파싱 및 와일드카드(*) 무시 검증
+  process.env.CORS_ALLOWED_ORIGINS =
+    " https://game.example.com/ , *, https://staging.example.com:8443 ";
+  process.env.NODE_ENV = "production";
+  const envApp = buildApp({
+    database: createTestDb(),
+    logger: false,
+    developmentAuth: false,
+  });
+  t.after(() => envApp.close());
+
+  const allowedPreflight = await envApp.inject({
+    method: "OPTIONS",
+    url: "/users",
+    headers: {
+      origin: "https://game.example.com",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "Authorization",
+    },
+  });
+  assert.equal(allowedPreflight.statusCode, 204);
+  assert.equal(
+    allowedPreflight.headers["access-control-allow-origin"],
+    "https://game.example.com",
+  );
+  // developmentAuth가 비활성화되면 X-Dev-User-Id 헤더를 노출하지 않는다.
+  assert.equal(
+    allowedPreflight.headers["access-control-allow-headers"],
+    "Content-Type, Authorization",
+  );
+
+  const stagingHealth = await envApp.inject({
+    method: "GET",
+    url: "/health",
+    headers: { origin: "https://staging.example.com:8443" },
+  });
+  assert.equal(stagingHealth.statusCode, 200);
+  assert.equal(
+    stagingHealth.headers["access-control-allow-origin"],
+    "https://staging.example.com:8443",
+  );
+
+  const untrustedHealth = await envApp.inject({
+    method: "GET",
+    url: "/health",
+    headers: { origin: "https://untrusted.example" },
+  });
+  assert.equal(untrustedHealth.statusCode, 200);
+  assert.equal(
+    untrustedHealth.headers["access-control-allow-origin"],
+    undefined,
+  );
+
+  // Origin 헤더가 없는 비브라우저 요청은 정상 처리된다.
+  const noOriginHealth = await envApp.inject({
+    method: "GET",
+    url: "/health",
+  });
+  assert.equal(noOriginHealth.statusCode, 200);
+  assert.equal(
+    noOriginHealth.headers["access-control-allow-origin"],
+    undefined,
+  );
+
+  // 2) 프로덕션에서 CORS_ALLOWED_ORIGINS 미설정 시 빈 허용 목록이 기본값이다.
+  delete process.env.CORS_ALLOWED_ORIGINS;
+  process.env.NODE_ENV = "production";
+  const prodDefaultApp = buildApp({
+    database: createTestDb(),
+    logger: false,
+    developmentAuth: false,
+  });
+  t.after(() => prodDefaultApp.close());
+
+  const localInProd = await prodDefaultApp.inject({
+    method: "GET",
+    url: "/health",
+    headers: { origin: "http://localhost:5173" },
+  });
+  assert.equal(localInProd.statusCode, 200);
+  assert.equal(localInProd.headers["access-control-allow-origin"], undefined);
+
+  // 3) AppOptions.corsOrigins 파라미터는 환경 변수보다 우선한다.
+  process.env.CORS_ALLOWED_ORIGINS = "https://env-only.example";
+  const optionApp = buildApp({
+    database: createTestDb(),
+    logger: false,
+    corsOrigins: ["https://option-only.example"],
+  });
+  t.after(() => optionApp.close());
+
+  const optionAllowed = await optionApp.inject({
+    method: "GET",
+    url: "/health",
+    headers: { origin: "https://option-only.example" },
+  });
+  assert.equal(
+    optionAllowed.headers["access-control-allow-origin"],
+    "https://option-only.example",
+  );
+
+  const envRejected = await optionApp.inject({
+    method: "GET",
+    url: "/health",
+    headers: { origin: "https://env-only.example" },
+  });
+  assert.equal(envRejected.headers["access-control-allow-origin"], undefined);
 });
