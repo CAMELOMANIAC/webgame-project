@@ -8,7 +8,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
-  Color,
   DoubleSide,
   DynamicDrawUsage,
   FrontSide,
@@ -27,6 +26,7 @@ import {
   RepeatWrapping,
   ShaderMaterial,
   ShapeUtils,
+  Sphere,
   Sprite,
   SpriteMaterial,
   Vector2,
@@ -34,6 +34,39 @@ import {
 } from "three";
 
 import { searchRTreeIndex } from "@/utils/rtreeCulling";
+
+import {
+  type BuildingGeometryInput,
+  type BuildingsGeometryBuffers,
+  COLOR_DIMMED_ROOF,
+  COLOR_DIMMED_WALL_BOTTOM,
+  COLOR_DIMMED_WALL_TOP,
+  COLOR_DISCOVERED_ROOF,
+  COLOR_DISCOVERED_WALL_BOTTOM,
+  COLOR_DISCOVERED_WALL_TOP,
+  COLOR_NORMAL_ROOF,
+  COLOR_NORMAL_WALL_BOTTOM,
+  COLOR_NORMAL_WALL_TOP,
+  COLOR_SPECIAL_ROOF,
+  COLOR_SPECIAL_WALL_BOTTOM,
+  COLOR_SPECIAL_WALL_TOP,
+  computeBuildingsGeometryBuffers,
+  computeBuildingXRayEdges,
+  computeWaterGeometryBuffers,
+  ensureOutwardWinding,
+  getBuildingExtrudedHeight,
+  MAX_EXTRUDED_HEIGHT,
+  NORMAL_HEIGHT_SCALE,
+  SPECIAL_HEIGHT_SCALE,
+  type WaterGeometryBuffers,
+} from "./geometryBufferBuilders";
+
+export {
+  getBuildingExtrudedHeight,
+  MAX_EXTRUDED_HEIGHT,
+  NORMAL_HEIGHT_SCALE,
+  SPECIAL_HEIGHT_SCALE,
+};
 
 export interface RoadNode2D {
   x: number;
@@ -47,7 +80,6 @@ export interface RoadEdge2D {
 }
 
 export interface Building3D extends MapBuilding {
-  flatPoints: number[];
   extrudedHeight: number;
   isSpecial: boolean;
 }
@@ -55,100 +87,6 @@ export interface Building3D extends MapBuilding {
 interface BuildingVertexRange {
   startVertex: number;
   vertexCount: number;
-}
-
-export const NORMAL_HEIGHT_SCALE = 0.28;
-export const SPECIAL_HEIGHT_SCALE = 0.38;
-export const MAX_EXTRUDED_HEIGHT = 42 * SPECIAL_HEIGHT_SCALE;
-
-export function getBuildingExtrudedHeight(building: MapBuilding): number {
-  const isSpecial = Boolean(building.category);
-  return (
-    building.height * (isSpecial ? SPECIAL_HEIGHT_SCALE : NORMAL_HEIGHT_SCALE)
-  );
-}
-
-// Style A — 다크 내비게이션 솔리드 (매트 징크 불투명 + 접지 AO)
-const COLOR_NORMAL_ROOF = new Color("#222228");
-const COLOR_NORMAL_WALL_TOP = new Color("#17171d");
-const COLOR_NORMAL_WALL_BOTTOM = new Color("#0b0b0e");
-
-const COLOR_DISCOVERED_ROOF = new Color("#2d2d37");
-const COLOR_DISCOVERED_WALL_TOP = new Color("#202029");
-const COLOR_DISCOVERED_WALL_BOTTOM = new Color("#0d0d12");
-
-const COLOR_SPECIAL_ROOF = new Color("#2b2b34");
-const COLOR_SPECIAL_WALL_TOP = new Color("#1d1d24");
-const COLOR_SPECIAL_WALL_BOTTOM = new Color("#0c0c10");
-
-const COLOR_DIMMED_ROOF = new Color("#0d0d11");
-const COLOR_DIMMED_WALL_TOP = new Color("#08080b");
-const COLOR_DIMMED_WALL_BOTTOM = new Color("#060608");
-
-/** XZ 평면 다각형의 부호 면적을 구한다. */
-function polygonSignedAreaXZ(points: readonly MapPoint[]): number {
-  let area = 0;
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i]!;
-    const b = points[(i + 1) % points.length]!;
-    area += a.x * b.y - b.x * a.y;
-  }
-  return area * 0.5;
-}
-
-/**
- * 다각형 정점을 XZ 평면 기준 위에서(+Y) 봤을 때 반시계(양의 면적) 방향으로 정규화한다.
- * 외벽 법선이 항상 바깥쪽을 향하도록 보장한다.
- */
-function ensureOutwardWinding(points: readonly MapPoint[]): MapPoint[] {
-  if (points.length < 3) return [...points];
-  // XZ 평면에서 +Y가 위일 때 (b - a) x (0, 1, 0)이 바깥을 향하도록 면적 부호 확인
-  if (polygonSignedAreaXZ(points) > 0) {
-    return [...points].reverse();
-  }
-  return [...points];
-}
-
-function pushVertex(
-  positions: number[],
-  normals: number[],
-  colors: number[],
-  x: number,
-  y: number,
-  z: number,
-  nx: number,
-  ny: number,
-  nz: number,
-  color: Color,
-): void {
-  positions.push(x, y, z);
-  normals.push(nx, ny, nz);
-  colors.push(color.r, color.g, color.b);
-}
-
-/**
- * 삼각형 (a, b, c)의 Y 법선이 항상 +Y(위쪽)를 향하도록 세 점을 추가한다.
- */
-function pushUpwardTriangle(
-  positions: number[],
-  normals: number[],
-  colors: number[],
-  a: MapPoint,
-  b: MapPoint,
-  c: MapPoint,
-  y: number,
-  color: Color,
-): void {
-  const crossY = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
-  if (crossY >= 0) {
-    pushVertex(positions, normals, colors, a.x, y, a.y, 0, 1, 0, color);
-    pushVertex(positions, normals, colors, b.x, y, b.y, 0, 1, 0, color);
-    pushVertex(positions, normals, colors, c.x, y, c.y, 0, 1, 0, color);
-  } else {
-    pushVertex(positions, normals, colors, a.x, y, a.y, 0, 1, 0, color);
-    pushVertex(positions, normals, colors, c.x, y, c.y, 0, 1, 0, color);
-    pushVertex(positions, normals, colors, b.x, y, b.y, 0, 1, 0, color);
-  }
 }
 
 export interface BuildingsResources {
@@ -176,204 +114,39 @@ export interface BuildingsResources {
 
 const REVEAL_PING_DURATION_MS = 480;
 
-export function buildBuildingsResources(
-  buildings: readonly Building3D[],
+export function assembleBuildingsResources(
+  buffers: BuildingsGeometryBuffers,
+  buildings:
+    | readonly BuildingGeometryInput[]
+    | ReadonlyMap<number, BuildingGeometryInput>,
 ): BuildingsResources {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const colors: number[] = [];
-
-  const normalOutlinePositions: number[] = [];
-  const specialOutlinePositions: number[] = [];
-  const outlineSegmentsById = new Map<number, number[]>();
-  const xrayEdgesById = new Map<number, number[]>();
-
-  const vertexRanges = new Map<number, BuildingVertexRange>();
-  const isSpecialById = new Map<number, boolean>();
-  const isRoofVertexFlags: number[] = [];
-  const isTopWallVertexFlags: number[] = [];
-
-  for (const b of buildings) {
-    if (b.coordinates.length < 3) continue;
-    const pts = ensureOutwardWinding(b.coordinates);
-    const h = b.extrudedHeight;
-    const roofColor = b.isSpecial ? COLOR_SPECIAL_ROOF : COLOR_NORMAL_ROOF;
-    const wallTopColor = b.isSpecial
-      ? COLOR_SPECIAL_WALL_TOP
-      : COLOR_NORMAL_WALL_TOP;
-    const wallBottomColor = b.isSpecial
-      ? COLOR_SPECIAL_WALL_BOTTOM
-      : COLOR_NORMAL_WALL_BOTTOM;
-
-    const startVertex = positions.length / 3;
-
-    // 1. 옥상 삼각분할
-    const contour = pts.map((p) => new Vector2(p.x, p.y));
-    const triangles = ShapeUtils.triangulateShape(contour, []);
-    for (const tri of triangles) {
-      const a = pts[tri[0]!];
-      const c1 = pts[tri[1]!];
-      const c2 = pts[tri[2]!];
-      if (!a || !c1 || !c2) continue;
-      pushUpwardTriangle(positions, normals, colors, a, c1, c2, h, roofColor);
-      isRoofVertexFlags.push(1, 1, 1);
-      isTopWallVertexFlags.push(0, 0, 0);
-    }
-
-    // 2. 외벽 쿼드 (상/하단 AO 버텍스 컬러 보간)
-    const outlineArr = b.isSpecial
-      ? specialOutlinePositions
-      : normalOutlinePositions;
-    const outlineY = h + (b.isSpecial ? 0.12 : 0.06);
-    const cachedOutline: number[] | null = b.isSpecial ? null : [];
-    const xrayEdges: number[] = [];
-    for (let i = 0; i < pts.length; i++) {
-      const p1 = pts[i]!;
-      const p2 = pts[(i + 1) % pts.length]!;
-      const dx = p2.x - p1.x;
-      const dz = p2.y - p1.y;
-      const len = Math.hypot(dx, dz);
-      if (len < 1e-5) continue;
-
-      // 반시계(p1 -> p2, y가 +Z)에서 바깥쪽 법선은 (dz, 0, -dx) 방향의 정규화 벡터
-      const nx = -dz / len;
-      const nz = dx / len;
-
-      // 삼각형 1: (p1,0) -> (p2,0) -> (p2,h)
-      pushVertex(
-        positions,
-        normals,
-        colors,
-        p1.x,
-        0,
-        p1.y,
-        nx,
-        0,
-        nz,
-        wallBottomColor,
-      );
-      pushVertex(
-        positions,
-        normals,
-        colors,
-        p2.x,
-        0,
-        p2.y,
-        nx,
-        0,
-        nz,
-        wallBottomColor,
-      );
-      pushVertex(
-        positions,
-        normals,
-        colors,
-        p2.x,
-        h,
-        p2.y,
-        nx,
-        0,
-        nz,
-        wallTopColor,
-      );
-      isRoofVertexFlags.push(0, 0, 0);
-      isTopWallVertexFlags.push(0, 0, 1);
-
-      // 삼각형 2: (p1,0) -> (p2,h) -> (p1,h)
-      pushVertex(
-        positions,
-        normals,
-        colors,
-        p1.x,
-        0,
-        p1.y,
-        nx,
-        0,
-        nz,
-        wallBottomColor,
-      );
-      pushVertex(
-        positions,
-        normals,
-        colors,
-        p2.x,
-        h,
-        p2.y,
-        nx,
-        0,
-        nz,
-        wallTopColor,
-      );
-      pushVertex(
-        positions,
-        normals,
-        colors,
-        p1.x,
-        h,
-        p1.y,
-        nx,
-        0,
-        nz,
-        wallTopColor,
-      );
-      isRoofVertexFlags.push(0, 0, 0);
-      isTopWallVertexFlags.push(0, 1, 1);
-
-      outlineArr.push(p1.x, outlineY, p1.y, p2.x, outlineY, p2.y);
-      if (cachedOutline) {
-        cachedOutline.push(p1.x, h + 0.1, p1.y, p2.x, h + 0.1, p2.y);
-      }
-      // X-Ray wireframe: base edge, roof edge, vertical pillar
-      xrayEdges.push(
-        p1.x,
-        0.15,
-        p1.y,
-        p2.x,
-        0.15,
-        p2.y,
-        p1.x,
-        h,
-        p1.y,
-        p2.x,
-        h,
-        p2.y,
-        p1.x,
-        0.15,
-        p1.y,
-        p1.x,
-        h,
-        p1.y,
-      );
-    }
-
-    const vertexCount = positions.length / 3 - startVertex;
-    vertexRanges.set(b.id, { startVertex, vertexCount });
-    isSpecialById.set(b.id, b.isSpecial);
-    if (cachedOutline && cachedOutline.length > 0) {
-      outlineSegmentsById.set(b.id, cachedOutline);
-    }
-    if (xrayEdges.length > 0) {
-      xrayEdgesById.set(b.id, xrayEdges);
-    }
+  const buildingIndexById = new Map<number, number>();
+  const buildingCount = buffers.buildingIds.length;
+  for (let i = 0; i < buildingCount; i++) {
+    buildingIndexById.set(buffers.buildingIds[i]!, i);
   }
 
-  const positionArray = new Float32Array(positions);
-  const basePositionArray = new Float32Array(positionArray);
+  // 캐시된 순수 버퍼의 불변성을 유지하기 위해 런타임에 변이되는 position/color만 복제한다.
+  const positionArray = new Float32Array(buffers.positions);
   const positionAttr = new BufferAttribute(positionArray, 3);
   const solidGeo = new BufferGeometry();
   solidGeo.setAttribute("position", positionAttr);
-  solidGeo.setAttribute(
-    "normal",
-    new BufferAttribute(new Float32Array(normals), 3),
-  );
-  const colorArray = new Float32Array(colors);
+  solidGeo.setAttribute("normal", new BufferAttribute(buffers.normals, 3));
+  const colorArray = new Float32Array(buffers.colors);
   const colorAttr = new BufferAttribute(colorArray, 3);
   solidGeo.setAttribute("color", colorAttr);
-  solidGeo.computeBoundingSphere();
+  solidGeo.boundingSphere = new Sphere(
+    new Vector3(
+      buffers.boundingSphere.centerX,
+      buffers.boundingSphere.centerY,
+      buffers.boundingSphere.centerZ,
+    ),
+    buffers.boundingSphere.radius,
+  );
 
   const solidMat = new MeshLambertMaterial({
     vertexColors: true,
-    side: DoubleSide,
+    side: FrontSide,
   });
   const solidMesh = new Mesh(solidGeo, solidMat);
   solidMesh.renderOrder = 5;
@@ -381,7 +154,7 @@ export function buildBuildingsResources(
   const normalOutlineGeo = new BufferGeometry();
   normalOutlineGeo.setAttribute(
     "position",
-    new BufferAttribute(new Float32Array(normalOutlinePositions), 3),
+    new BufferAttribute(buffers.normalOutlinePositions, 3),
   );
   const normalOutlineMat = new LineBasicMaterial({
     color: 0x52525b,
@@ -509,7 +282,7 @@ export function buildBuildingsResources(
   const specialOutlineGeo = new BufferGeometry();
   specialOutlineGeo.setAttribute(
     "position",
-    new BufferAttribute(new Float32Array(specialOutlinePositions), 3),
+    new BufferAttribute(buffers.specialOutlinePositions, 3),
   );
   const specialOutlineMat = new LineBasicMaterial({
     color: 0xfafafa,
@@ -567,8 +340,60 @@ export function buildBuildingsResources(
     xrayLines,
   );
 
-  const roofFlags = new Uint8Array(isRoofVertexFlags);
-  const topWallFlags = new Uint8Array(isTopWallVertexFlags);
+  const {
+    roofFlags,
+    topWallFlags,
+    vertexStarts,
+    vertexCounts,
+    isSpecialFlags,
+    extrudedHeights,
+    outlineSegments,
+    outlineStarts,
+    outlineLengths,
+  } = buffers;
+
+  let buildingInputById: ReadonlyMap<number, BuildingGeometryInput> | null =
+    buildings instanceof Map ? buildings : null;
+  const xrayEdgesCache = new Map<number, Float32Array>();
+
+  const getLazyXRayEdges = (buildingId: number): Float32Array | null => {
+    const cached = xrayEdgesCache.get(buildingId);
+    if (cached !== undefined) {
+      return cached.length > 0 ? cached : null;
+    }
+    if (!buildingInputById) {
+      const map = new Map<number, BuildingGeometryInput>();
+      for (const b of buildings as readonly BuildingGeometryInput[]) {
+        map.set(b.id, b);
+      }
+      buildingInputById = map;
+    }
+    const building = buildingInputById.get(buildingId);
+    if (!building) {
+      return null;
+    }
+    const computed = computeBuildingXRayEdges(
+      building.coordinates,
+      building.extrudedHeight,
+    );
+    xrayEdgesCache.set(buildingId, computed);
+    return computed.length > 0 ? computed : null;
+  };
+
+  const isSpecialBuilding = (buildingId: number): boolean => {
+    const idx = buildingIndexById.get(buildingId);
+    return idx !== undefined && isSpecialFlags[idx] === 1;
+  };
+
+  const getOutlineSegmentView = (buildingId: number): Float32Array | null => {
+    const idx = buildingIndexById.get(buildingId);
+    if (idx === undefined) return null;
+    const len = outlineLengths[idx]!;
+    if (len === 0) return null;
+    const start = outlineStarts[idx]!;
+    return outlineSegments.subarray(start, start + len);
+  };
+
   let lastDimmedIds = new Set<number>();
   let lastDiscoveredIds = new Set<number>();
   const activePings = new Map<number, number>(); // buildingId -> startTimeMs
@@ -578,9 +403,11 @@ export function buildBuildingsResources(
     buildingId: number,
     state: TintState,
   ): BuildingVertexRange | undefined => {
-    const range = vertexRanges.get(buildingId);
-    if (!range) return undefined;
-    const isSpecial = isSpecialById.get(buildingId) ?? false;
+    const bIdx = buildingIndexById.get(buildingId);
+    if (bIdx === undefined) return undefined;
+    const startVertex = vertexStarts[bIdx]!;
+    const vertexCount = vertexCounts[bIdx]!;
+    const isSpecial = isSpecialFlags[bIdx] === 1;
     const roofC =
       state === "dimmed"
         ? COLOR_DIMMED_ROOF
@@ -606,21 +433,21 @@ export function buildBuildingsResources(
             ? COLOR_DISCOVERED_WALL_BOTTOM
             : COLOR_NORMAL_WALL_BOTTOM;
 
-    const end = range.startVertex + range.vertexCount;
-    for (let v = range.startVertex; v < end; v++) {
+    const end = startVertex + vertexCount;
+    for (let v = startVertex; v < end; v++) {
       const c = roofFlags[v] ? roofC : topWallFlags[v] ? topWallC : bottomWallC;
       const idx = v * 3;
       colorArray[idx] = c.r;
       colorArray[idx + 1] = c.g;
       colorArray[idx + 2] = c.b;
     }
-    return range;
+    return { startVertex, vertexCount };
   };
 
   const appendDiscoveredOutlines = (addedIds: readonly number[]) => {
     let appendedFloats = 0;
     for (const id of addedIds) {
-      const cached = outlineSegmentsById.get(id);
+      const cached = getOutlineSegmentView(id);
       if (!cached || cached.length === 0) continue;
       appendedFloats += cached.length;
     }
@@ -633,7 +460,7 @@ export function buildBuildingsResources(
 
     let floatOffset = appendFloatOffset;
     for (const id of addedIds) {
-      const cached = outlineSegmentsById.get(id);
+      const cached = getOutlineSegmentView(id);
       if (!cached || cached.length === 0) continue;
       discoveredOutlinePosArray.set(cached, floatOffset);
       floatOffset += cached.length;
@@ -664,7 +491,7 @@ export function buildBuildingsResources(
 
     let totalFloats = 0;
     for (const id of lastDiscoveredIds) {
-      const cached = outlineSegmentsById.get(id);
+      const cached = getOutlineSegmentView(id);
       if (!cached || cached.length === 0) continue;
       totalFloats += cached.length;
     }
@@ -679,7 +506,7 @@ export function buildBuildingsResources(
     ensureDiscoveredOutlineCapacity(totalVertices, false);
     let floatOffset = 0;
     for (const id of lastDiscoveredIds) {
-      const cached = outlineSegmentsById.get(id);
+      const cached = getOutlineSegmentView(id);
       if (!cached || cached.length === 0) continue;
       discoveredOutlinePosArray.set(cached, floatOffset);
       floatOffset += cached.length;
@@ -719,7 +546,7 @@ export function buildBuildingsResources(
     const nextDiscovered = new Set<number>();
     if (discoveredIds) {
       for (const id of discoveredIds) {
-        if (isSpecialById.get(id) || nextDimmed.has(id)) continue;
+        if (isSpecialBuilding(id) || nextDimmed.has(id)) continue;
         nextDiscovered.add(id);
       }
     }
@@ -808,7 +635,7 @@ export function buildBuildingsResources(
     let colorChanged = false;
     const newlyDiscovered: number[] = [];
     for (const id of buildingIds) {
-      if (isSpecialById.get(id) || lastDimmedIds.has(id)) continue;
+      if (isSpecialBuilding(id) || lastDimmedIds.has(id)) continue;
       if (lastDiscoveredIds.has(id)) continue;
       lastDiscoveredIds.add(id);
       newlyDiscovered.push(id);
@@ -834,7 +661,7 @@ export function buildBuildingsResources(
   };
 
   const triggerRevealPing = (buildingId: number, nowMs: number) => {
-    if (isSpecialById.get(buildingId) || !outlineSegmentsById.has(buildingId))
+    if (isSpecialBuilding(buildingId) || !getOutlineSegmentView(buildingId))
       return;
     activePings.set(buildingId, nowMs);
   };
@@ -853,7 +680,7 @@ export function buildBuildingsResources(
         activePings.delete(id);
         continue;
       }
-      const cached = outlineSegmentsById.get(id);
+      const cached = getOutlineSegmentView(id);
       if (!cached || cached.length < 3) {
         activePings.delete(id);
         continue;
@@ -871,7 +698,7 @@ export function buildBuildingsResources(
 
     let vertexOffset = 0;
     for (const [id, startedAt] of activePings) {
-      const cached = outlineSegmentsById.get(id);
+      const cached = getOutlineSegmentView(id);
       if (!cached) continue;
       const elapsed = nowMs - startedAt;
       const t = Math.max(0, Math.min(1, elapsed / REVEAL_PING_DURATION_MS));
@@ -916,28 +743,31 @@ export function buildBuildingsResources(
 
     positionAttr.clearUpdateRanges();
     let posChanged = false;
-    // Restore previously flattened buildings
+    // Restore previously flattened buildings using extrudedHeight & roof/topWall flags
     for (const id of lastXRayIds) {
       if (buildingIds.has(id)) continue;
-      const range = vertexRanges.get(id);
-      if (!range) continue;
-      const offset = range.startVertex * 3;
-      const count = range.vertexCount * 3;
-      const end = offset + count;
-      for (let i = offset; i < end; i++) {
-        positionArray[i] = basePositionArray[i]!;
+      const bIdx = buildingIndexById.get(id);
+      if (bIdx === undefined) continue;
+      const startVertex = vertexStarts[bIdx]!;
+      const vertexCount = vertexCounts[bIdx]!;
+      const h = extrudedHeights[bIdx]!;
+      const endVertex = startVertex + vertexCount;
+      for (let v = startVertex; v < endVertex; v++) {
+        positionArray[v * 3 + 1] = roofFlags[v] || topWallFlags[v] ? h : 0;
       }
-      positionAttr.addUpdateRange(offset, count);
+      positionAttr.addUpdateRange(startVertex * 3, vertexCount * 3);
       posChanged = true;
     }
 
     // Flatten newly occluded buildings into ground level
     for (const id of buildingIds) {
       if (lastXRayIds.has(id)) continue;
-      const range = vertexRanges.get(id);
-      if (!range) continue;
-      const offset = range.startVertex * 3;
-      const count = range.vertexCount * 3;
+      const bIdx = buildingIndexById.get(id);
+      if (bIdx === undefined) continue;
+      const startVertex = vertexStarts[bIdx]!;
+      const vertexCount = vertexCounts[bIdx]!;
+      const offset = startVertex * 3;
+      const count = vertexCount * 3;
       const end = offset + count;
       for (let i = offset; i < end; i += 3) {
         positionArray[i + 1] = 0.01;
@@ -959,7 +789,7 @@ export function buildBuildingsResources(
 
     let totalFloats = 0;
     for (const id of lastXRayIds) {
-      const edges = xrayEdgesById.get(id);
+      const edges = getLazyXRayEdges(id);
       if (!edges) continue;
       totalFloats += edges.length;
     }
@@ -973,7 +803,7 @@ export function buildBuildingsResources(
     ensureXRayCapacity(totalVertices);
     let floatOffset = 0;
     for (const id of lastXRayIds) {
-      const edges = xrayEdgesById.get(id);
+      const edges = getLazyXRayEdges(id);
       if (!edges || edges.length === 0) continue;
       xrayPosArray.set(edges, floatOffset);
       floatOffset += edges.length;
@@ -1018,6 +848,13 @@ export function buildBuildingsResources(
     setCombatXRayBuildings,
     dispose,
   };
+}
+
+export function buildBuildingsResources(
+  buildings: readonly Building3D[],
+): BuildingsResources {
+  const buffers = computeBuildingsGeometryBuffers(buildings);
+  return assembleBuildingsResources(buffers, buildings);
 }
 
 export interface LockdownWarningOverlay {
@@ -1385,29 +1222,26 @@ export interface WaterResources {
   dispose: () => void;
 }
 
-export function buildWaterMesh(water: readonly MapPoint[]): WaterResources {
+export function assembleWaterResources(
+  buffers: WaterGeometryBuffers,
+): WaterResources {
   const group = new Group();
   const disposables: { dispose: () => void }[] = [];
 
-  if (water.length >= 3) {
-    const y = 0.02;
-    const contour = water.map((p) => new Vector2(p.x, p.y));
-    const tris = ShapeUtils.triangulateShape(contour, []);
-    const fillPositions: number[] = [];
-    for (const tri of tris) {
-      const a = water[tri[0]!];
-      const b = water[tri[1]!];
-      const c = water[tri[2]!];
-      if (!a || !b || !c) continue;
-      fillPositions.push(a.x, y, a.y, b.x, y, b.y, c.x, y, c.y);
-    }
-
+  if (buffers.fillPositions.length > 0 || buffers.linePositions.length > 0) {
     const fillGeo = new BufferGeometry();
     fillGeo.setAttribute(
       "position",
-      new BufferAttribute(new Float32Array(fillPositions), 3),
+      new BufferAttribute(buffers.fillPositions, 3),
     );
-    fillGeo.computeBoundingSphere();
+    fillGeo.boundingSphere = new Sphere(
+      new Vector3(
+        buffers.boundingSphere.centerX,
+        buffers.boundingSphere.centerY,
+        buffers.boundingSphere.centerZ,
+      ),
+      buffers.boundingSphere.radius,
+    );
     const fillMat = new MeshBasicMaterial({
       color: 0x1e1e20,
       transparent: true,
@@ -1420,16 +1254,10 @@ export function buildWaterMesh(water: readonly MapPoint[]): WaterResources {
     group.add(fillMesh);
     disposables.push(fillGeo, fillMat);
 
-    const linePositions: number[] = [];
-    for (let i = 0; i < water.length; i++) {
-      const p1 = water[i]!;
-      const p2 = water[(i + 1) % water.length]!;
-      linePositions.push(p1.x, y + 0.01, p1.y, p2.x, y + 0.01, p2.y);
-    }
     const lineGeo = new BufferGeometry();
     lineGeo.setAttribute(
       "position",
-      new BufferAttribute(new Float32Array(linePositions), 3),
+      new BufferAttribute(buffers.linePositions, 3),
     );
     const lineMat = new LineBasicMaterial({
       color: 0x787880,
@@ -1449,6 +1277,11 @@ export function buildWaterMesh(water: readonly MapPoint[]): WaterResources {
       for (const item of disposables) item.dispose();
     },
   };
+}
+
+export function buildWaterMesh(water: readonly MapPoint[]): WaterResources {
+  const buffers = computeWaterGeometryBuffers(water);
+  return assembleWaterResources(buffers);
 }
 
 function createDiagonalHatchTexture(): CanvasTexture {

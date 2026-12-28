@@ -40,7 +40,7 @@ describe("synergyPreview", () => {
     assert.deepEqual(preview0.incomingSources, []);
     assert.equal(preview0.slotHighlights.get(0)?.role, "focus");
     assert.equal(preview0.slotHighlights.get(1)?.role, "target");
-    assert.equal(preview0.slotHighlights.get(1)?.badge, "+15%CRIT");
+    assert.equal(preview0.slotHighlights.get(1)?.badge, "+15% 치명타");
 
     // Focusing slot 1 (dagger) receives from slot 0 (carbine) and targets slot 2 (sniper)
     const preview1 = computeEquipmentSynergyPreview(weapons, 1);
@@ -120,13 +120,13 @@ describe("synergyPreview", () => {
     assert.ok(armorPerTag);
     assert.equal(armorPerTag.met, true);
     assert.ok(armorPerTag.label.includes("×2"));
-    assert.ok(armorPerTag.detail.includes("+4SHD"));
+    assert.ok(armorPerTag.detail.includes("+4 보호막"));
 
     const firearmGene = unmetSummary.find((i) => i.kind === "GENE_TAG");
     assert.ok(firearmGene);
     assert.equal(firearmGene.met, true);
     assert.ok(firearmGene.label.includes("×2"));
-    assert.ok(firearmGene.detail.includes("+8%CRIT"));
+    assert.ok(firearmGene.detail.includes("+8% 치명타"));
 
     const weightUnmet = unmetSummary.find((i) => i.kind === "WEIGHT_RATIO");
     assert.ok(weightUnmet);
@@ -142,6 +142,6 @@ describe("synergyPreview", () => {
     const weightMet = metSummary.find((i) => i.kind === "WEIGHT_RATIO");
     assert.ok(weightMet);
     assert.equal(weightMet.met, true);
-    assert.ok(weightMet.detail.includes("+12SHD"));
+    assert.ok(weightMet.detail.includes("+12 보호막"));
   });
 });

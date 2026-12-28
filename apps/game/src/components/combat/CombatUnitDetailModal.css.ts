@@ -1,7 +1,7 @@
 import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import { vars } from "@/styles/theme.css";
+import { minTargetSize, vars } from "@/styles/theme.css";
 
 export const dialog = style({
   margin: "auto auto 0",
@@ -312,22 +312,25 @@ export const castingChip = style({
 });
 
 export const weaponChip = recipe({
-  base: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: "6px",
-    minHeight: "38px",
-    padding: "6px 12px",
-    borderRadius: vars.radius.control,
-    border: `1px solid ${vars.border.strong}`,
-    backgroundColor: vars.surface.low,
-    color: vars.text.primary,
-    fontSize: vars.fontSize.body,
-    fontWeight: 600,
-    whiteSpace: "nowrap",
-    transition: "border-color 0.15s ease, background-color 0.15s ease",
-  },
+  base: [
+    minTargetSize,
+    {
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: "6px",
+      minHeight: "38px",
+      padding: "6px 12px",
+      borderRadius: vars.radius.control,
+      border: `1px solid ${vars.border.strong}`,
+      backgroundColor: vars.surface.low,
+      color: vars.text.primary,
+      fontSize: vars.fontSize.body,
+      fontWeight: 600,
+      whiteSpace: "nowrap",
+      transition: "border-color 0.15s ease, background-color 0.15s ease",
+    },
+  ],
   variants: {
     interactive: {
       true: {

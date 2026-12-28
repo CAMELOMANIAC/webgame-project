@@ -1,3 +1,5 @@
+import type { RaidCharacterSnapshot } from "./inventory";
+
 export * from "./errors";
 export * from "./inventory";
 export * from "./world";
@@ -15,6 +17,7 @@ export * from "./genes";
 export * from "./questDialogue";
 export * from "./pathfindingGraph";
 export * from "./roadTravel";
+export * from "./statLabels";
 export * from "./synergy";
 export type TargetingStrategy = "WEAKEST" | "STRONGEST" | "RANDOM";
 export type ItemKind = "EQUIPMENT" | "MATERIAL" | "CONSUMABLE";
@@ -591,6 +594,8 @@ export interface RaidLootActionResult {
   discardedItem?: { weaponMasterId: string; name: string; slotIndex: number };
   weight: number;
   message: string;
+  characterSnapshot?: RaidCharacterSnapshot;
+  journalChanged?: boolean;
 }
 
 export interface RaidView {
@@ -627,6 +632,8 @@ export interface BuildingActionResult {
   };
   hpDelta?: number;
   fatigueDelta?: number;
+  characterSnapshot?: RaidCharacterSnapshot;
+  journalChanged?: boolean;
 }
 
 export interface RaidActionInput {
@@ -718,6 +725,9 @@ export interface RaidNavigationResult extends RaidNoiseSignals {
   hopNoiseSignals?: EnemyNoiseSignal[][];
   scannedBuildingIds?: number[];
   raid: RaidView;
+  fatigue?: number;
+  characterSnapshot?: RaidCharacterSnapshot;
+  journalChanged?: boolean;
 }
 
 /**

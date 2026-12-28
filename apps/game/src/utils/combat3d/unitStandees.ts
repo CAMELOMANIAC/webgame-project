@@ -364,7 +364,9 @@ function createNameplateTexture(
 
   ctx.save();
   drawRoundedRect(ctx, barX + 1, barY + 1, barW - 2, barH - 2, 5);
-  ctx.clip();
+  if (typeof ctx.clip === "function") {
+    ctx.clip();
+  }
 
   if (hpFillW > 0) {
     ctx.fillStyle = isAlly ? rawColors.positive : rawColors.negative;
@@ -715,7 +717,7 @@ export class CombatStandee3D {
     return this.isDead && this.deathProgress >= 1;
   }
 
-  public hasActiveAnimation(): boolean {
+  public hasTransientAnimation(): boolean {
     if (this.introProgress < 1) return true;
     if (
       Math.abs(this.targetX - this.currentX) > 0.01 ||
@@ -726,10 +728,19 @@ export class CombatStandee3D {
     }
     if (Math.hypot(this.knockX, this.knockZ) > 0.05) return true;
     if (this.lungeProgress >= 0) return true;
-    if (this.isSummon && !this.isDead) return true;
     if (this.isDead && this.deathProgress < 1) return true;
     if (this.flashAmount > 0.01) return true;
-    if (this.isSelected && !this.isDead) return true;
+    return false;
+  }
+
+  public hasAmbientAnimation(): boolean {
+    if (this.isDead) return false;
+    return this.isSummon || this.isSelected;
+  }
+
+  public hasActiveAnimation(includeAmbient = false): boolean {
+    if (this.hasTransientAnimation()) return true;
+    if (includeAmbient && this.hasAmbientAnimation()) return true;
     return false;
   }
 
@@ -737,6 +748,7 @@ export class CombatStandee3D {
     dt: number,
     nowSec: number,
     cameraWorldPos: { x: number; z: number },
+    animateAmbient = true,
   ): void {
     // Intro slide-in
     if (this.introProgress < 1) {
@@ -746,11 +758,24 @@ export class CombatStandee3D {
     this.currentX += (this.targetX - this.currentX) * posLerp;
     this.currentY += (this.targetY - this.currentY) * posLerp;
     this.currentZ += (this.targetZ - this.currentZ) * posLerp;
+    if (Math.abs(this.targetX - this.currentX) <= 0.01) {
+      this.currentX = this.targetX;
+    }
+    if (Math.abs(this.targetY - this.currentY) <= 0.01) {
+      this.currentY = this.targetY;
+    }
+    if (Math.abs(this.targetZ - this.currentZ) <= 0.01) {
+      this.currentZ = this.targetZ;
+    }
 
     // Spring knockback decay
     const kbDecay = Math.exp(-10 * dt);
     this.knockX *= kbDecay;
     this.knockZ *= kbDecay;
+    if (Math.hypot(this.knockX, this.knockZ) <= 0.05) {
+      this.knockX = 0;
+      this.knockZ = 0;
+    }
 
     // Melee lunge toward target and return
     if (this.lungeProgress >= 0) {
@@ -772,9 +797,10 @@ export class CombatStandee3D {
     }
 
     // Hover bob for drones
-    const bob = this.isSummon
-      ? Math.sin(nowSec * 3.4 + this.targetX * 0.1) * 1.4
-      : 0;
+    const bob =
+      this.isSummon && animateAmbient
+        ? Math.sin(nowSec * 3.4 + this.targetX * 0.1) * 1.4
+        : 0;
 
     // Death collapse / fade
     if (this.isDead) {
@@ -812,7 +838,9 @@ export class CombatStandee3D {
     this.reticleMat.opacity = opacity;
     this.reticleSprite.visible = this.isSelected && !this.isDead;
     if (this.reticleSprite.visible) {
-      const pulse = 1.02 + Math.sin(nowSec * 4.2) * 0.04;
+      const pulse = animateAmbient
+        ? 1.02 + Math.sin(nowSec * 4.2) * 0.04
+        : 1.02;
       this.reticleSprite.scale.set(
         this.baseScaleW * 1.18 * pulse,
         this.baseScaleH * 1.08 * pulse,

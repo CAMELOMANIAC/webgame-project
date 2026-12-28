@@ -15,6 +15,7 @@ import {
   getPlaybackSpeedMeta,
 } from "@/utils/combatHudUtils";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
+import { COMBAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./CombatLog.css";
 
@@ -116,7 +117,7 @@ const CombatLog = ({ characterId: characterIdProp }: CombatLogProps = {}) => {
           </button>
           <span className={styles.tickBadge({ overload: isOverload })}>
             {isOverload
-              ? `OVERLOAD · T${String(currentTime).padStart(2, "0")}`
+              ? `${COMBAT_LABELS.overload} · T${String(currentTime).padStart(2, "0")}`
               : `T${String(currentTime).padStart(2, "0")}`}
           </span>
         </div>

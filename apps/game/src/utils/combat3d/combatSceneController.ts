@@ -1,8 +1,10 @@
 import {
   type BattleEvent,
   type BattleLog,
+  COMBAT_LABELS,
   type PlayerState,
   REACTIVE_TRIGGER_LABELS,
+  STAT_LABELS,
   STATUS_LABELS,
 } from "@webgame/types";
 import {
@@ -60,6 +62,15 @@ export interface CombatSceneSyncParams {
 export interface CombatScene3DControllerOptions {
   adapter?: CombatUnitVisualAdapter;
   onForegroundSignal?: (type: CombatForegroundSignalType) => void;
+  isReducedMotion?: () => boolean;
+}
+
+function defaultIsReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
 }
 
 /**
@@ -74,11 +85,14 @@ export class CombatScene3DController {
   private readonly onForegroundSignal?: (
     type: CombatForegroundSignalType,
   ) => void;
+  private readonly isReducedMotion: () => boolean;
 
   private readonly raycaster = new Raycaster();
   private readonly ndc = new Vector2();
 
   private activeBattleRef: BattleLog | null | undefined = null;
+  private totalEventCount = 0;
+  private isPlaybackComplete = false;
   private lastProcessedIndex = 0;
   private readonly deadIds = new Set<string>();
   private readonly summonedUnits: PlayerState[] = [];
@@ -98,6 +112,7 @@ export class CombatScene3DController {
   constructor(options: CombatScene3DControllerOptions = {}) {
     this.adapter = options.adapter ?? defaultCombatUnitVisualAdapter;
     this.onForegroundSignal = options.onForegroundSignal;
+    this.isReducedMotion = options.isReducedMotion ?? defaultIsReducedMotion;
     this.group.add(this.vfx.group);
     this.group.visible = false;
   }
@@ -134,6 +149,11 @@ export class CombatScene3DController {
 
     if (battleLog !== this.activeBattleRef) {
       this.activeBattleRef = battleLog;
+      let totalEvents = 0;
+      for (const entry of battleLog.timeline) {
+        totalEvents += entry.events.length;
+      }
+      this.totalEventCount = totalEvents;
       this.resetIncrementalState(battleLog);
       this.seenEventIds.clear();
       this.clearStandees();
@@ -162,6 +182,9 @@ export class CombatScene3DController {
       }
     }
     this.lastProcessedIndex = processedEvents.length;
+    this.isPlaybackComplete =
+      this.totalEventCount === 0 ||
+      processedEvents.length >= this.totalEventCount;
 
     const selfPlayer = battleLog.initialState.players.find(
       (p) => p.id === characterId,
@@ -351,15 +374,15 @@ export class CombatScene3DController {
             ? "critical"
             : "damage";
           if (absorbed > 0 && event.amount === 0) {
-            label = `SHD -${absorbed}`;
+            label = `${STAT_LABELS.shield} -${absorbed}`;
             tone = "shield";
           } else if (absorbed > 0) {
             label = event.isCritical
-              ? `CRIT! -${event.amount} (SHD -${absorbed})`
-              : `-${event.amount} (SHD -${absorbed})`;
+              ? `${COMBAT_LABELS.critAlert} -${event.amount} (${STAT_LABELS.shield} -${absorbed})`
+              : `-${event.amount} (${STAT_LABELS.shield} -${absorbed})`;
           } else {
             label = event.isCritical
-              ? `CRIT! -${event.amount}`
+              ? `${COMBAT_LABELS.critAlert} -${event.amount}`
               : `-${event.amount}`;
           }
           this.vfx.spawnPopup(pos, label, tone);
@@ -368,13 +391,21 @@ export class CombatScene3DController {
 
         case "SHIELD": {
           const pos = resolveVec(event.targetId);
-          this.vfx.spawnPopup(pos, `+${event.amount} SHD`, "shield");
+          this.vfx.spawnPopup(
+            pos,
+            `+${event.amount} ${STAT_LABELS.shield}`,
+            "shield",
+          );
           break;
         }
 
         case "HEAL": {
           const pos = resolveVec(event.targetId);
-          this.vfx.spawnPopup(pos, `+${event.amount} HP`, "heal");
+          this.vfx.spawnPopup(
+            pos,
+            `+${event.amount} ${STAT_LABELS.hp}`,
+            "heal",
+          );
           break;
         }
 
@@ -453,6 +484,13 @@ export class CombatScene3DController {
     this.targetOffsetZ = (worldZ - this.lastAnchor.originZ) * weight;
   }
 
+  private shouldAnimateAmbient(): boolean {
+    if (this.lastPlaybackSpeed === 0) return false;
+    if (this.isPlaybackComplete) return false;
+    if (this.isReducedMotion()) return false;
+    return true;
+  }
+
   public update(
     dt: number,
     nowSec: number,
@@ -464,9 +502,10 @@ export class CombatScene3DController {
         ? 0
         : Math.min(2.5, this.lastPlaybackSpeed));
 
+    const animateAmbient = this.shouldAnimateAmbient();
     const camPos = { x: camera.position.x, z: camera.position.z };
     for (const [id, standee] of this.standees.entries()) {
-      standee.update(dt, nowSec, camPos);
+      standee.update(dt, nowSec, camPos, animateAmbient);
       if (standee.isFullyGone()) {
         this.group.remove(standee.group);
         standee.dispose();
@@ -474,7 +513,7 @@ export class CombatScene3DController {
       }
     }
 
-    this.vfx.update(fxDt > 0 ? fxDt : dt * 0.2);
+    this.vfx.update(fxDt > 0 ? fxDt : dt);
 
     // Damped focus zoom & offset return
     const focusLerp = 1 - Math.exp(-5.0 * dt);
@@ -517,8 +556,9 @@ export class CombatScene3DController {
     ) {
       return true;
     }
+    const includeAmbient = this.shouldAnimateAmbient();
     for (const standee of this.standees.values()) {
-      if (standee.hasActiveAnimation()) return true;
+      if (standee.hasActiveAnimation(includeAmbient)) return true;
     }
     return false;
   }
@@ -577,6 +617,8 @@ export class CombatScene3DController {
 
   public reset(): void {
     this.activeBattleRef = null;
+    this.totalEventCount = 0;
+    this.isPlaybackComplete = false;
     this.resetIncrementalState(null);
     this.seenEventIds.clear();
     this.clearStandees();

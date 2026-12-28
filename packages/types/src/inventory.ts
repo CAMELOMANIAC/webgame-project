@@ -39,6 +39,11 @@ export interface InventorySnapshot {
   inventory: BackpackEntry<InventoryWeapon>[];
 }
 
+export interface RaidCharacterSnapshot extends InventorySnapshot {
+  hp: number;
+  fatigue: number;
+}
+
 export interface InventoryUpdateResponse extends InventorySnapshot {
   status: "success";
 }
