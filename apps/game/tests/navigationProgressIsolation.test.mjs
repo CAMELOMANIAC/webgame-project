@@ -194,6 +194,7 @@ function findElements(node, predicate, out = []) {
 
 let viteServer;
 let raidAtomModule;
+let navigationFatigueAtomModule;
 let globalAtomModule;
 let authAtomModule;
 let pathfindingModule;
@@ -254,6 +255,9 @@ before(async () => {
   });
 
   raidAtomModule = await viteServer.ssrLoadModule("/src/atoms/raidAtom.ts");
+  navigationFatigueAtomModule = await viteServer.ssrLoadModule(
+    "/src/atoms/navigationFatigueAtom.ts",
+  );
   globalAtomModule = await viteServer.ssrLoadModule("/src/atoms/globalAtom.ts");
   authAtomModule = await viteServer.ssrLoadModule("/src/atoms/authAtom.ts");
   pathfindingModule = await viteServer.ssrLoadModule(
@@ -473,7 +477,10 @@ describe("이동 진행률 리프 구독 격리 및 파생 표시값 양자화",
 
       // 실제 맵 그래프에서 피로도가 여러 번 단계적으로 증가하는 경로 선택
       const path = findShortestPath(0, 60);
-      assert.ok(path.length >= 3, "테스트 경로는 최소 3개 노드 이상이어야 한다");
+      assert.ok(
+        path.length >= 3,
+        "테스트 경로는 최소 3개 노드 이상이어야 한다",
+      );
 
       let expectedFatigueChanges = 0;
       let prevSpent = 0;
@@ -721,10 +728,10 @@ describe("이동 진행률 리프 구독 격리 및 파생 표시값 양자화",
       const {
         isNavigatingAtom,
         navigationProgressAtom,
-        optimisticSpentFatigueAtom,
         shortestPathAtom,
         targetBuildingIdAtom,
       } = raidAtomModule;
+      const { optimisticSpentFatigueAtom } = navigationFatigueAtomModule;
       const { battleLogAtom } = globalAtomModule;
       const { estimateSpentFatigueAtProgress, findShortestPath } =
         pathfindingModule;

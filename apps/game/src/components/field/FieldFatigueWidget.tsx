@@ -1,7 +1,7 @@
 import { useAtomValue } from "jotai";
 import { memo } from "react";
 
-import { optimisticSpentFatigueAtom } from "@/atoms/raidAtom";
+import { optimisticSpentFatigueAtom } from "@/atoms/navigationFatigueAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
 import { resolveFatigueStatus } from "@/utils/fieldStatus";
 import { STAT_LABELS } from "@/utils/uiCopy";

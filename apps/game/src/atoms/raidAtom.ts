@@ -6,9 +6,7 @@ import type {
 import { atom } from "jotai";
 import { atomWithStorage, createJSONStorage } from "jotai/utils";
 
-import { battleLogAtom } from "@/atoms/globalAtom";
 import type { CameraSnapshot3D } from "@/utils/map3d/cameraController";
-import { estimateSpentFatigueAtProgress } from "@/utils/pathfinding";
 
 // 현재 전투(전투 애니메이션 재생) 중인지 여부
 export const isCombatAtom = atom<boolean>(false);
@@ -101,21 +99,6 @@ export function createNavigationElapsedMinutesAtom(travelMinutes: number) {
     return computeNavigationElapsedMinutes(isMoving, travelMinutes, progress);
   });
 }
-
-// 이동 진행률을 이산 피로도 소모량(optimisticSpentFatigue)으로 양자화하는 파생 atom
-export const optimisticSpentFatigueAtom = atom<number>((get) => {
-  const isNavigating = get(isNavigatingAtom);
-  const log = get(battleLogAtom);
-  if (!isNavigating || log) return 0;
-  const shortestPath = get(shortestPathAtom);
-  const navigationProgress = get(navigationProgressAtom);
-  const targetBuildingId = get(targetBuildingIdAtom);
-  return estimateSpentFatigueAtProgress(
-    shortestPath,
-    navigationProgress,
-    shortestPath.length === 1 && targetBuildingId !== null,
-  );
-});
 
 // 이동 시작 시점의 레이드 경과 시간 (분 단위, 이동 중 서버 응답으로 인한 선반영 방지)
 export const navigationStartTimeAtom = atom<number | null>(null);
