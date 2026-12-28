@@ -20,10 +20,8 @@ import type {
   moveStashToBackpackDraft as MoveStashToBackpackDraftFn,
   resolveServerConsumableRequest as ResolveServerConsumableRequestFn,
 } from "./loadoutDraft.ts";
-import type {
-  evaluateStagingReadiness as EvaluateStagingReadinessFn,
-  resolveStagingQuestAnnotations as ResolveStagingQuestAnnotationsFn,
-} from "./stagingReadiness.ts";
+import type { resolveStagingQuestAnnotations as ResolveStagingQuestAnnotationsFn } from "./stagingQuestAnnotations.ts";
+import type { evaluateStagingReadiness as EvaluateStagingReadinessFn } from "./stagingReadiness.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gameRoot = resolve(__dirname, "../..");
@@ -161,6 +159,10 @@ describe("stagingReadiness & deferred consumable sync", () => {
       "/src/utils/stagingReadiness.ts",
     )) as {
       evaluateStagingReadiness: typeof EvaluateStagingReadinessFn;
+    };
+    const questAnnotationsMod = (await viteServer.ssrLoadModule(
+      "/src/utils/stagingQuestAnnotations.ts",
+    )) as {
       resolveStagingQuestAnnotations: typeof ResolveStagingQuestAnnotationsFn;
     };
     const recoveryMod = (await viteServer.ssrLoadModule(
@@ -186,7 +188,7 @@ describe("stagingReadiness & deferred consumable sync", () => {
     formatRecoveryCountdown = recoveryMod.formatRecoveryCountdown;
     calculateZeroHpRecoveryInfo = recoveryMod.calculateZeroHpRecoveryInfo;
     resolveStagingQuestAnnotations =
-      readinessMod.resolveStagingQuestAnnotations;
+      questAnnotationsMod.resolveStagingQuestAnnotations;
     normalizeCharacterData = charMod.normalizeCharacterData;
     moveStashToBackpackDraft = draftMod.moveStashToBackpackDraft;
     resolveServerConsumableRequest = draftMod.resolveServerConsumableRequest;

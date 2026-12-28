@@ -11,11 +11,18 @@ import {
   calculateLoadoutTotalValue,
   CENTRAL_EXTRACTION_NODE_ID,
   formatRaidTime,
-  MAP_DISTRICTS,
 } from "@webgame/types";
 import { useAtomValue, useSetAtom } from "jotai";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { clearCombatPlaybackStateAtom } from "@/atoms/combatProjectionAtom";
@@ -27,10 +34,10 @@ import {
   shortestPathAtom,
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
-import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import CharacterCollection from "@/components/lobby/CharacterCollection";
-import { LoadoutEditor } from "@/components/lobby/LoadoutEditor";
+import { type StagingLoadoutDraft } from "@/components/lobby/StagingLoadoutStep";
+import { StagingStepBoundary } from "@/components/lobby/StagingStepBoundary";
 import { page } from "@/styles/theme.css";
 import { serializeLoadoutSlots } from "@/utils/characterData";
 import { useStartRaid } from "@/utils/hooks/raidSessionUtils";
@@ -48,32 +55,19 @@ import {
   createCharacterQueryOptions,
   useGetCharacter,
 } from "@/utils/hooks/useGetCharacter";
-import { type StashItemResponse, useGetStash } from "@/utils/hooks/useGetStash";
-import { useJournal } from "@/utils/hooks/useJournal";
+import { useGetStash } from "@/utils/hooks/useGetStash";
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 import { inventoryMutationKey } from "@/utils/inventoryCache";
 import {
-  applyConsumableUseToDraft,
-  mergeRecoveredIntoStash,
-} from "@/utils/loadoutDraft";
-import { getLocalizedErrorMessage } from "@/utils/request";
-import { useStagingEntryDetails } from "@/utils/stagingEntryDetails";
-import {
   evaluateStagingReadiness,
-  resolveStagingQuestAnnotations,
   type StagingReadinessWarning,
 } from "@/utils/stagingReadiness";
-import { formatFoodBuffLabel, STAT_LABELS } from "@/utils/uiCopy";
 
-import { nodes as mapNodes } from "../../../../../packages/types/src/assets/map_graph.json";
 import * as styles from "./staging.css";
 
 const EMPTY_START_NODE_CANDIDATES: readonly number[] = [];
-
-/** 구역 외곽선 전체(약 x -108~1670, y -56~694)에 마커 여백을 더한 진입 지도 범위 */
-const ENTRY_MAP_VIEWBOX = { x: -140, y: -90, width: 1850, height: 820 };
 
 const STAGING_TOTAL_STEPS = 3;
 
@@ -83,17 +77,11 @@ const STAGING_STEP_LABELS: Record<1 | 2 | 3, string> = {
   3: "진입 지점 선택",
 };
 
-function entryMapPosition(point: { x: number; y: number }) {
-  return {
-    left: `${((point.x - ENTRY_MAP_VIEWBOX.x) / ENTRY_MAP_VIEWBOX.width) * 100}%`,
-    top: `${((point.y - ENTRY_MAP_VIEWBOX.y) / ENTRY_MAP_VIEWBOX.height) * 100}%`,
-  };
-}
+const createLazyStagingLoadoutStep = () =>
+  lazy(() => import("@/components/lobby/StagingLoadoutStep"));
 
-interface StagingLoadoutDraft {
-  characterData: CharacterData;
-  stash: StashItemResponse[];
-}
+const createLazyStagingEntryStep = () =>
+  lazy(() => import("@/components/lobby/StagingEntryStep"));
 
 interface StagingStep1CtaProps {
   character: RecoverableCharacter | undefined;
@@ -156,69 +144,6 @@ function StagingStep1Cta({
   );
 }
 
-interface StagingStep2VitalsProps {
-  character: CharacterData["raw"];
-}
-
-function StagingStep2Vitals({ character }: StagingStep2VitalsProps) {
-  const liveRecovery = useBaseRecovery(character);
-  const readiness = useMemo(
-    () =>
-      evaluateStagingReadiness({
-        character,
-        liveHp: liveRecovery.hp,
-        liveFatigue: liveRecovery.fatigue,
-      }),
-    [character, liveRecovery.hp, liveRecovery.fatigue],
-  );
-  const activeFoodBuffLabel = formatFoodBuffLabel(character.activeFoodBuff);
-
-  return (
-    <div className={styles.vitalsPanel} aria-label="생존자 출격 상태">
-      <div className={styles.vitalsGrid}>
-        <div className={styles.vitalCell}>
-          <span className={styles.vitalLabel}>{STAT_LABELS.hp}</span>
-          <span
-            className={styles.vitalValue({
-              tone: liveRecovery.hp < character.maxHp ? "negative" : "positive",
-            })}
-          >
-            {liveRecovery.hp}/{character.maxHp}
-          </span>
-        </div>
-        <div className={styles.vitalCell}>
-          <span className={styles.vitalLabel}>{STAT_LABELS.fatigue}</span>
-          <span
-            className={styles.vitalValue({
-              tone: readiness.warnings.some((w) => w.code === "LOW_FATIGUE")
-                ? "negative"
-                : "positive",
-            })}
-          >
-            {liveRecovery.fatigue}/{character.maxFatigue}
-          </span>
-        </div>
-        <div className={styles.vitalCell}>
-          <span className={styles.vitalLabel}>휴대 소모품</span>
-          <span
-            className={styles.vitalValue({
-              tone: readiness.consumableCount === 0 ? "negative" : "default",
-            })}
-          >
-            {readiness.consumableCount}개
-          </span>
-        </div>
-      </div>
-      {activeFoodBuffLabel && (
-        <div className={styles.vitalBuffRow}>
-          <span>식량 효과 활성</span>
-          <span>{activeFoodBuffLabel}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export const Route = createFileRoute("/base/staging")({
   component: ExpeditionStagingScreen,
 });
@@ -228,6 +153,12 @@ function ExpeditionStagingScreen() {
   const queryClient = useQueryClient();
   const selectedUserId = useAtomValue(selectedUserIdAtom);
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [LazyStagingLoadoutStep, setLazyStagingLoadoutStep] = useState(
+    createLazyStagingLoadoutStep,
+  );
+  const [LazyStagingEntryStep, setLazyStagingEntryStep] = useState(
+    createLazyStagingEntryStep,
+  );
   const [selectedStartNodeId, setSelectedStartNodeId] = useState<number | null>(
     null,
   );
@@ -255,7 +186,6 @@ function ExpeditionStagingScreen() {
     enabled: step >= 2,
   });
   const stashQuery = useGetStash();
-  const journalQuery = useJournal();
   const rulesQuery = useRaidRules();
   const startRaid = useStartRaid();
 
@@ -459,41 +389,11 @@ function ExpeditionStagingScreen() {
     rulesQuery.data?.entryNodeIds ?? EMPTY_START_NODE_CANDIDATES;
   const extractionNodeId =
     rulesQuery.data?.extractionNodeIds[0] ?? CENTRAL_EXTRACTION_NODE_ID;
-  const extractionNode = mapNodes[extractionNodeId];
   const effectiveStartNodeId =
     selectedStartNodeId !== null &&
     startNodeCandidates.includes(selectedStartNodeId)
       ? selectedStartNodeId
       : defaultStartNodeId;
-
-  const entryDetails = useStagingEntryDetails({
-    startNodeCandidates,
-    extractionNodeId,
-    fatigue: character?.fatigue,
-  });
-
-  const questAnnotations = useMemo(
-    () =>
-      resolveStagingQuestAnnotations({
-        entryDetails,
-        activeObjectives: journalQuery.data?.activeObjectives,
-        fatigue: character?.fatigue,
-      }),
-    [entryDetails, journalQuery.data?.activeObjectives, character?.fatigue],
-  );
-
-  const selectedPathPoints = useMemo(
-    () =>
-      (
-        entryDetails.find((entry) => entry.nodeId === effectiveStartNodeId)
-          ?.path ?? []
-      )
-        .map((id) => mapNodes[id])
-        .filter((node) => node !== undefined)
-        .map((node) => `${node.x},${node.y}`)
-        .join(" "),
-    [entryDetails, effectiveStartNodeId],
-  );
 
   const canDeploy = Boolean(character && canEditLoadout);
   useResultToast(step1Error, () => {
@@ -566,262 +466,77 @@ function ExpeditionStagingScreen() {
 
         {/* STEP 2: 장비창 및 장비 선택 (Loadout & Inventory) */}
         {step === 2 && character && (
-          <div className={styles.contentArea}>
-            <StagingStep2Vitals character={character} />
-            <LoadoutEditor
-              characterData={effectiveCharacterData}
-              isLoading={characterQuery.isLoading}
-              isStashLoading={stashQuery.isLoading}
-              stash={effectiveStash}
-              disabled={
-                !canEditLoadout || startRaid.isPending || isMutatingInventory
+          <StagingStepBoundary
+            resetKey={step}
+            errorTitle="장비 편성 화면을 불러오지 못했습니다."
+            onRetry={() =>
+              setLazyStagingLoadoutStep(() => createLazyStagingLoadoutStep())
+            }
+          >
+            <Suspense
+              fallback={
+                <div className={styles.contentArea}>
+                  <p>장비 편성을 불러오는 중입니다.</p>
+                </div>
               }
-              commitMode="deferred"
-              onDraftChange={(nextCharacterData, nextStash) => {
-                queryClient.setQueryData<StagingLoadoutDraft>(draftKey, {
-                  characterData: nextCharacterData,
-                  stash: nextStash,
-                });
-              }}
-              onRecoveredToStash={(recoveredItems) => {
-                queryClient.setQueryData<StagingLoadoutDraft>(
-                  draftKey,
-                  (current) =>
-                    current && {
-                      ...current,
-                      stash: mergeRecoveredIntoStash(
-                        current.stash,
-                        current.characterData.raw.userId,
-                        recoveredItems,
-                      ),
-                    },
-                );
-              }}
-              onConsumableUsed={({
-                source,
-                weaponMasterId,
-                slotIndex,
-                result,
-              }) => {
-                queryClient.setQueryData<StagingLoadoutDraft>(
-                  draftKey,
-                  (current) => {
-                    if (!current) return current;
-                    return applyConsumableUseToDraft(
-                      current.characterData,
-                      current.stash,
-                      {
-                        source,
-                        weaponMasterId,
-                        slotIndex,
-                        result,
-                      },
-                    );
-                  },
-                );
-              }}
-            />
-          </div>
+            >
+              <LazyStagingLoadoutStep
+                character={character}
+                characterData={effectiveCharacterData}
+                isLoading={characterQuery.isLoading}
+                isStashLoading={stashQuery.isLoading}
+                stash={effectiveStash}
+                disabled={
+                  !canEditLoadout || startRaid.isPending || isMutatingInventory
+                }
+                onSetDraft={(nextDraft) => {
+                  queryClient.setQueryData<StagingLoadoutDraft>(
+                    draftKey,
+                    nextDraft,
+                  );
+                }}
+                onUpdateDraft={(updater) => {
+                  queryClient.setQueryData<StagingLoadoutDraft>(
+                    draftKey,
+                    updater,
+                  );
+                }}
+              />
+            </Suspense>
+          </StagingStepBoundary>
         )}
 
         {/* STEP 3: 진입 지점 선택 (Entry Point Selection) */}
         {step === 3 && character && (
-          <div className={styles.contentArea}>
-            {rulesQuery.isPending && <p>진입 지점을 불러오는 중입니다.</p>}
-            {rulesQuery.isError && (
-              <QueryRecoveryPanel
-                title="진입 지점 정보를 불러오지 못했습니다."
-                description={getLocalizedErrorMessage(rulesQuery.error)}
-                retryLabel="진입 지점 다시 불러오기"
-                isRetrying={rulesQuery.isFetching}
-                onRetry={() => void rulesQuery.refetch()}
-              />
-            )}
-            <div className={styles.entryMinimapWrap}>
-              <svg
-                viewBox={`${ENTRY_MAP_VIEWBOX.x} ${ENTRY_MAP_VIEWBOX.y} ${ENTRY_MAP_VIEWBOX.width} ${ENTRY_MAP_VIEWBOX.height}`}
-                className={styles.entryMinimapSvg}
-                role="img"
-                aria-label="진입 지점 및 중앙 탈출구 미니맵"
-              >
-                {MAP_DISTRICTS.map((district) => (
-                  <polygon
-                    key={district.id}
-                    className={styles.entryMinimapDistrict}
-                    points={district.hull
-                      .map((pt) => `${pt.x},${pt.y}`)
-                      .join(" ")}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                ))}
-                {selectedPathPoints && (
-                  <polyline
-                    className={styles.entryMinimapRoute}
-                    points={selectedPathPoints}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                )}
-                {questAnnotations.questNodes.map((marker) => (
-                  <circle
-                    key={`quest-node-${marker.targetNodeId}`}
-                    cx={marker.node.x}
-                    cy={marker.node.y}
-                    r={22}
-                    className={styles.entryMinimapQuestNode}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                ))}
-              </svg>
-              {extractionNode && (
-                <span
-                  className={styles.entryMinimapExtraction}
-                  style={entryMapPosition(extractionNode)}
-                >
-                  탈출구
-                </span>
-              )}
-              {questAnnotations.questNodes.map((marker) => {
-                const leftPct =
-                  ((marker.node.x - ENTRY_MAP_VIEWBOX.x) /
-                    ENTRY_MAP_VIEWBOX.width) *
-                  100;
-                const topPct =
-                  ((marker.node.y - ENTRY_MAP_VIEWBOX.y) /
-                    ENTRY_MAP_VIEWBOX.height) *
-                  100;
-                const translateX =
-                  leftPct < 20 ? "0%" : leftPct > 80 ? "-100%" : "-50%";
-                const translateY = topPct < 20 ? "10px" : "calc(-100% - 8px)";
-                return (
-                  <span
-                    key={`quest-chip-${marker.targetNodeId}`}
-                    className={styles.entryMinimapQuestChip}
-                    style={{
-                      left: `${Math.min(96, Math.max(4, leftPct))}%`,
-                      top: `${Math.min(94, Math.max(6, topPct))}%`,
-                      transform: `translate(${translateX}, ${translateY})`,
-                    }}
-                    title={marker.objectives
-                      .map((obj) => `${obj.title} (${obj.targetLabel})`)
-                      .join(", ")}
-                    aria-label={`활성 임무 목표: ${marker.targetLabel}`}
-                  >
-                    임무 · {marker.targetLabel}
-                  </span>
-                );
-              })}
-              {entryDetails.map(({ nodeId, node }, entryIndex) => {
-                if (!node) return null;
-                return (
-                  <button
-                    key={nodeId}
-                    type="button"
-                    tabIndex={-1}
-                    disabled={startRaid.isPending}
-                    className={styles.entryMinimapMarker({
-                      selected: effectiveStartNodeId === nodeId,
-                    })}
-                    style={entryMapPosition(node)}
-                    onClick={() => setSelectedStartNodeId(nodeId)}
-                  >
-                    {String(entryIndex + 1).padStart(2, "0")}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              className={styles.entryGrid}
-              role="radiogroup"
-              aria-label="진입 지점 선택"
+          <StagingStepBoundary
+            resetKey={step}
+            errorTitle="진입 지점 화면을 불러오지 못했습니다."
+            onRetry={() =>
+              setLazyStagingEntryStep(() => createLazyStagingEntryStep())
+            }
+          >
+            <Suspense
+              fallback={
+                <div className={styles.contentArea}>
+                  <p>진입 지점을 불러오는 중입니다.</p>
+                </div>
+              }
             >
-              {entryDetails.map(
-                (
-                  {
-                    nodeId,
-                    districtName,
-                    travelMinutes,
-                    fatigueCost,
-                    materialNames,
-                  },
-                  entryIndex,
-                ) => {
-                  const isSelected = effectiveStartNodeId === nodeId;
-                  const entryIndexCode = String(entryIndex + 1).padStart(
-                    2,
-                    "0",
-                  );
-                  const matchedQuests =
-                    questAnnotations.matchedByEntryNodeId.get(nodeId) ?? [];
-                  return (
-                    <button
-                      key={nodeId}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      disabled={startRaid.isPending}
-                      className={styles.entryCard({
-                        selected: isSelected,
-                      })}
-                      onClick={() => setSelectedStartNodeId(nodeId)}
-                    >
-                      <div className={styles.entryHeader}>
-                        <div className={styles.entryTitleGroup}>
-                          <span className={styles.entryCode}>
-                            {entryIndexCode}
-                          </span>
-                          <span className={styles.entryName}>
-                            {districtName} 진입점
-                          </span>
-                        </div>
-                        <div className={styles.entryBadges}>
-                          {matchedQuests.length > 0 && (
-                            <span className={styles.entryQuestBadge}>
-                              임무 목표
-                              {matchedQuests.length > 1
-                                ? ` · ${matchedQuests.length}`
-                                : ""}
-                            </span>
-                          )}
-                          {nodeId === defaultStartNodeId && (
-                            <span className={styles.entryBadge}>기본 진입</span>
-                          )}
-                        </div>
-                      </div>
-                      <span className={styles.entryMeta}>
-                        탈출구까지 +{formatRaidTime(travelMinutes)} · -
-                        {fatigueCost} {STAT_LABELS.fatigue}
-                      </span>
-                      {materialNames.length > 0 && (
-                        <span className={styles.entryMaterials}>
-                          주요 재료: {materialNames.join(" · ")}
-                        </span>
-                      )}
-                      {matchedQuests.length > 0 && (
-                        <div className={styles.entryQuestList}>
-                          {matchedQuests.map((quest) => (
-                            <div
-                              key={quest.questId}
-                              className={styles.entryQuestItem}
-                            >
-                              <span className={styles.entryQuestTitle}>
-                                임무: {quest.title} · {quest.targetLabel}
-                              </span>
-                              {quest.travelMinutesToTarget !== null && (
-                                <span className={styles.entryQuestTime}>
-                                  +{formatRaidTime(quest.travelMinutesToTarget)}
-                                </span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </button>
-                  );
-                },
-              )}
-            </div>
-          </div>
+              <LazyStagingEntryStep
+                rulesPending={rulesQuery.isPending}
+                rulesError={rulesQuery.isError ? rulesQuery.error : null}
+                rulesFetching={rulesQuery.isFetching}
+                onRetryRules={() => void rulesQuery.refetch()}
+                defaultStartNodeId={defaultStartNodeId}
+                startNodeCandidates={startNodeCandidates}
+                extractionNodeId={extractionNodeId}
+                effectiveStartNodeId={effectiveStartNodeId}
+                fatigue={character.fatigue}
+                disabled={startRaid.isPending}
+                onSelectStartNodeId={setSelectedStartNodeId}
+              />
+            </Suspense>
+          </StagingStepBoundary>
         )}
 
         {/* 플로팅 하단 CTA 버튼 */}

@@ -19,9 +19,9 @@ import {
 import {
   resolveItemCraftTargets,
   resolveItemRecipe,
-  resolveItemSource,
-} from "@/utils/resolveItemSource";
+} from "@/utils/resolveItemRecipe";
 import { STAT_LABELS } from "@/utils/uiCopy";
+import { useDeferredItemSource } from "@/utils/useDeferredItemSource";
 
 import * as styles from "./ItemDetailModal.css";
 
@@ -198,7 +198,10 @@ export default function ItemDetailModal({
     null;
   const resolvedItemId = catalog?.id ?? activeItem?.masterId ?? activeItem?.id;
   const itemRecipe = resolveItemRecipe(resolvedItemId);
-  const itemSource = itemRecipe ? null : resolveItemSource(resolvedItemId);
+  const itemSource = useDeferredItemSource({
+    itemId: resolvedItemId,
+    enabled: Boolean(activeItem && !itemRecipe && resolvedItemId),
+  });
   const craftTargets = activeItem
     ? resolveItemCraftTargets({
         id: resolvedItemId,

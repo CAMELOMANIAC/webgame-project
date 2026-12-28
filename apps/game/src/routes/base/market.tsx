@@ -6,15 +6,13 @@ import {
   type MarketStashEntry,
 } from "@webgame/types";
 import { useAtomValue } from "jotai";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { RiCloseLine, RiSearchLine } from "react-icons/ri";
 
 import choiPortrait from "@/assets/choi-portrait.png";
 import { resolveItemImageSrc } from "@/assets/items";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import ItemDetailModal, {
-  type InspectedItem,
-} from "@/components/itemSlot/ItemDetailModal";
+import { type InspectedItem } from "@/components/itemSlot/ItemDetailModal";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import MarketActionSheet, {
@@ -56,6 +54,10 @@ import {
 } from "@/utils/marketSettlement";
 
 import * as styles from "./market.css";
+
+const LazyItemDetailModal = lazy(
+  () => import("@/components/itemSlot/ItemDetailModal"),
+);
 
 type FilterableMarketTab = "AUCTIONS" | "SELL";
 type CategoryFilter = MarketCategoryFilter;
@@ -1377,10 +1379,14 @@ function MarketScreen() {
         onInstantSell={handleInstantSell}
       />
 
-      <ItemDetailModal
-        item={inspectedItem}
-        onClose={() => setInspectedItem(null)}
-      />
+      {inspectedItem && (
+        <Suspense fallback={null}>
+          <LazyItemDetailModal
+            item={inspectedItem}
+            onClose={() => setInspectedItem(null)}
+          />
+        </Suspense>
+      )}
     </BaseScreen>
   );
 }
