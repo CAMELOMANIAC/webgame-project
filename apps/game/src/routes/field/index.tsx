@@ -52,7 +52,6 @@ import { SlotInteractionProvider } from "@/components/itemSlot/SlotInteractionCo
 import { inheritMotionDiv, page } from "@/styles/theme.css";
 import {
   createFieldDiscardKey,
-  formatFieldDiscardNotice,
   isFieldDiscardConfirmationActive,
 } from "@/utils/fieldConfirmations";
 import { useBattleOccluder } from "@/utils/hooks/useBattleOccluder";
@@ -154,6 +153,7 @@ function RouteComponent() {
     useState<FieldModalActionType | null>(null);
   const [modalActionError, setModalActionError] =
     useState<FieldModalActionError | null>(null);
+  useResultToast(modalActionError?.message ?? null, () => {});
   const isModalActionPending =
     pendingModalAction !== null ||
     modalLootAction.isPending ||
@@ -317,12 +317,6 @@ function RouteComponent() {
     const { baseItem, rawSlotIndex, firstEmptyEquipId, firstEmptyBackpackId } =
       resolveInspectedSlotDetails(inspectedTarget, characterData);
     const actions: ItemDetailAction[] = [];
-    const inlineErrorNotice = modalActionError
-      ? {
-          tone: "negative" as const,
-          text: modalActionError.message,
-        }
-      : undefined;
 
     if (inspectedTarget.source === "combatant") {
       return { ...baseItem, actions: [] };
@@ -341,8 +335,6 @@ function RouteComponent() {
       const itemMetric = metrics.items[0];
       const canFitWeight = itemMetric?.canFitWeight ?? false;
       const deficitWeight = itemMetric?.deficitWeight ?? 0;
-      const itemWeight =
-        itemMetric?.itemWeight ?? liveLoot.weight * liveLoot.quantity;
 
       if (canFitWeight) {
         if (!isCombat && !isNavigating) {
@@ -381,13 +373,15 @@ function RouteComponent() {
             },
           });
         }
-        return { ...baseItem, notice: inlineErrorNotice, actions };
+        return { ...baseItem, actions };
       }
 
-      const notice = inlineErrorNotice ?? {
-        tone: "negative" as const,
-        text: `적재 한도 초과 (+${formatWeight(deficitWeight)}kg 부족 · 잔여 ${formatWeight(metrics.remainingWeight)}kg / 필요 ${formatWeight(itemWeight)}kg)`,
-      };
+      actions.push({
+        label: `적재 불가 · +${formatWeight(deficitWeight)}kg 초과`,
+        tone: "danger",
+        disabled: true,
+        onClick: () => {},
+      });
 
       if (!showBackpack) {
         actions.push({
@@ -402,8 +396,8 @@ function RouteComponent() {
         });
       } else {
         actions.push({
-          label: "가방에서 정리",
-          tone: "default",
+          label: "닫기",
+          tone: "primary",
           disabled: isModalActionPending,
           onClick: () => {
             setModalActionError(null);
@@ -412,7 +406,7 @@ function RouteComponent() {
         });
       }
 
-      return { ...baseItem, notice, actions };
+      return { ...baseItem, overweight: true, actions };
     }
 
     if (!isCombat && !isNavigating && characterData) {
@@ -439,19 +433,11 @@ function RouteComponent() {
           discardSource === "equipment"
             ? "DISCARD_EQUIPMENT"
             : "DISCARD_BACKPACK";
-        const notice = inlineErrorNotice ?? {
-          tone: "negative" as const,
-          text: formatFieldDiscardNotice({
-            name: baseItem.name,
-            quantity: baseItem.quantity,
-            weight: baseItem.weight,
-          }),
-        };
         actions.push(
           {
             label: resolveModalActionLabel(
               discardActionType,
-              "폐기 확인",
+              "영구 폐기 확인",
               "폐기 중…",
             ),
             tone: "danger",
@@ -508,7 +494,7 @@ function RouteComponent() {
             },
           },
         );
-        return { ...baseItem, notice, actions };
+        return { ...baseItem, actions };
       }
 
       if (inspectedTarget.source === "equipment") {
@@ -620,7 +606,7 @@ function RouteComponent() {
       }
     }
 
-    return { ...baseItem, notice: inlineErrorNotice, actions };
+    return { ...baseItem, actions };
   })();
 
   const handleInspectSlot = useCallback((target: SlotInspectTarget) => {

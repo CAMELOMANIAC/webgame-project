@@ -4,15 +4,18 @@ import { recipe } from "@vanilla-extract/recipes";
 import { vars } from "@/styles/theme.css";
 
 export const dialog = style({
-  margin: "auto",
+  margin: "auto auto 0",
   padding: 0,
-  width: "min(340px, calc(100vw - 32px))",
-  maxHeight: "calc(100dvh - 32px)",
-  border: `1px solid ${vars.border.strong}`,
-  borderRadius: vars.radius.panel,
+  width: "min(430px, 100vw)",
+  maxWidth: "100vw",
+  maxHeight: "min(82dvh, calc(100dvh - 24px))",
+  border: 0,
+  borderTop: `1px solid ${vars.border.strong}`,
+  borderRadius: `${vars.radius.panel} ${vars.radius.panel} 0 0`,
   backgroundColor: vars.surface.mid,
   color: vars.text.primary,
-  boxShadow: "0 20px 48px rgba(0, 0, 0, 0.65)",
+  boxShadow: "0 -12px 36px rgba(0, 0, 0, 0.65)",
+  overflow: "hidden",
   selectors: {
     "&[open]": {
       display: "flex",
@@ -29,73 +32,34 @@ export const dialog = style({
   },
 });
 
-export const content = style({
+export const dragHandleWrap = style({
+  width: "100%",
   display: "flex",
-  flexDirection: "column",
-  gap: "12px",
-  padding: "14px",
-  overflowY: "auto",
-});
-
-export const hero = style({
-  position: "relative",
-  margin: "-14px -14px 0",
-  padding: "14px 14px 12px",
-  display: "flex",
-  flexDirection: "column",
-  justifyContent: "space-between",
-  gap: "10px",
-  overflow: "hidden",
+  justifyContent: "center",
+  padding: "10px 0 4px",
   flexShrink: 0,
 });
 
-export const heroImageWrap = style({
-  position: "absolute",
-  inset: 0,
-  zIndex: 0,
-  pointerEvents: "none",
-  overflow: "hidden",
-  WebkitMaskImage:
-    "linear-gradient(180deg, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.75) 55%, rgba(0, 0, 0, 0) 100%)",
-  maskImage:
-    "linear-gradient(180deg, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.75) 55%, rgba(0, 0, 0, 0) 100%)",
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      inset: 0,
-      background:
-        "linear-gradient(180deg, rgba(14, 15, 18, 0.3) 0%, rgba(14, 15, 18, 0) 100%)",
-    },
-  },
-});
-
-export const heroImage = style({
-  position: "absolute",
-  top: "50%",
-  right: "8px",
-  display: "block",
-  width: "140px",
-  height: "140px",
-  objectFit: "contain",
-  transform: "translateY(-50%)",
-  opacity: 0.36,
-  filter: "saturate(0.75) contrast(1.06)",
+export const dragHandle = style({
+  width: "36px",
+  height: "4px",
+  borderRadius: "1px",
+  backgroundColor: vars.border.grid,
 });
 
 export const header = style({
-  position: "relative",
-  zIndex: 1,
   display: "flex",
   alignItems: "flex-start",
   justifyContent: "space-between",
-  gap: "10px",
+  gap: "12px",
+  padding: "6px 16px 12px",
+  flexShrink: 0,
 });
 
 export const titleMeta = style({
   display: "flex",
   flexDirection: "column",
-  gap: "3px",
+  gap: "6px",
   minWidth: 0,
   flex: 1,
 });
@@ -109,8 +73,9 @@ export const titleRow = style({
 
 export const title = style({
   margin: 0,
-  fontSize: "15px",
+  fontSize: "18px",
   fontWeight: 700,
+  lineHeight: 1.3,
   letterSpacing: "-0.02em",
   color: vars.text.primary,
   overflow: "hidden",
@@ -121,10 +86,10 @@ export const title = style({
 export const quantityBadge = style({
   flexShrink: 0,
   fontFamily: vars.font.mono,
-  fontSize: "11px",
+  fontSize: vars.fontSize.micro,
   fontWeight: 700,
   fontVariantNumeric: "tabular-nums",
-  padding: "1px 5px",
+  padding: "2px 6px",
   borderRadius: vars.radius.badge,
   border: `1px solid ${vars.border.subtle}`,
   backgroundColor: vars.surface.high,
@@ -134,50 +99,59 @@ export const quantityBadge = style({
 export const headerActions = style({
   display: "flex",
   alignItems: "center",
-  gap: "6px",
+  gap: "8px",
   flexShrink: 0,
 });
 
 export const backBtn = style({
-  height: "28px",
-  padding: "0 8px",
+  minWidth: "44px",
+  height: "44px",
+  padding: "0 10px",
   display: "inline-flex",
   alignItems: "center",
+  justifyContent: "center",
   gap: "3px",
   borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.subtle}`,
-  backgroundColor: vars.surface.low,
-  color: vars.text.secondary,
-  fontSize: "11px",
+  border: `1px solid ${vars.border.strong}`,
+  backgroundColor: vars.surface.high,
+  color: vars.text.primary,
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
   fontWeight: 600,
   cursor: "pointer",
-  transition: "border-color 0.15s ease, color 0.15s ease",
+  transition: "border-color 0.15s ease, background-color 0.15s ease",
   selectors: {
-    "&:hover, &:focus-visible": {
+    "&:hover:not(:disabled), &:focus-visible:not(:disabled)": {
       borderColor: vars.text.primary,
-      color: vars.text.primary,
+      backgroundColor: vars.surface.low,
+      outline: "none",
+    },
+    "&:disabled": {
+      opacity: 0.4,
+      cursor: "not-allowed",
     },
   },
 });
 
 export const closeBtn = style({
   flexShrink: 0,
-  width: "28px",
-  height: "28px",
+  width: "44px",
+  height: "44px",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
   borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.subtle}`,
-  backgroundColor: vars.surface.low,
-  color: vars.text.secondary,
+  border: `1px solid ${vars.border.strong}`,
+  backgroundColor: vars.surface.high,
+  color: vars.text.primary,
   cursor: "pointer",
-  fontSize: "16px",
-  transition: "border-color 0.15s ease, color 0.15s ease",
+  fontSize: "20px",
+  transition: "border-color 0.15s ease, background-color 0.15s ease",
   selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: vars.border.strong,
-      color: vars.text.primary,
+    "&:hover:not(:disabled), &:focus-visible:not(:disabled)": {
+      borderColor: vars.text.primary,
+      backgroundColor: vars.surface.low,
+      outline: "none",
     },
     "&:disabled": {
       opacity: 0.4,
@@ -187,22 +161,77 @@ export const closeBtn = style({
 });
 
 export const tagRow = style({
-  position: "relative",
-  zIndex: 1,
   display: "flex",
   flexWrap: "wrap",
-  gap: "4px",
+  gap: "6px",
 });
 
 export const tagBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  height: "24px",
+  padding: "0 8px",
   fontFamily: vars.font.mono,
-  fontSize: "11px",
-  lineHeight: 1.2,
-  padding: "2px 6px",
+  fontSize: vars.fontSize.micro,
+  lineHeight: 1,
   borderRadius: vars.radius.badge,
   border: `1px solid ${vars.border.grid}`,
   backgroundColor: vars.surface.high,
   color: vars.text.secondary,
+});
+
+export const tabBar = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "20px",
+  padding: "0 16px",
+  borderBottom: `1px solid ${vars.border.subtle}`,
+  flexShrink: 0,
+});
+
+export const tabButton = recipe({
+  base: {
+    minHeight: "36px",
+    padding: "4px 0 10px",
+    border: 0,
+    borderBottom: "2px solid transparent",
+    backgroundColor: "transparent",
+    fontFamily: vars.font.mono,
+    fontSize: vars.fontSize.ui,
+    fontWeight: 600,
+    cursor: "pointer",
+    transition: "color 0.15s ease, border-color 0.15s ease",
+    selectors: {
+      "&:hover, &:focus-visible": {
+        color: vars.text.primary,
+        outline: "none",
+      },
+    },
+  },
+  variants: {
+    active: {
+      true: {
+        color: vars.text.primary,
+        borderBottomColor: vars.text.primary,
+      },
+      false: {
+        color: vars.text.muted,
+      },
+    },
+  },
+  defaultVariants: {
+    active: false,
+  },
+});
+
+export const scrollBody = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
+  padding: "14px 16px 16px",
+  overflowY: "auto",
+  flex: 1,
+  minHeight: 0,
 });
 
 export const statsGrid = style({
@@ -210,60 +239,95 @@ export const statsGrid = style({
   gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
   gap: "1px",
   backgroundColor: vars.border.grid,
-  border: `1px solid ${vars.border.subtle}`,
+  border: `1px solid ${vars.border.grid}`,
   borderRadius: vars.radius.control,
   overflow: "hidden",
+  flexShrink: 0,
 });
 
 export const statCell = style({
   display: "flex",
   flexDirection: "column",
-  gap: "2px",
-  padding: "7px 8px",
-  backgroundColor: vars.surface.low,
+  gap: "4px",
+  padding: "10px",
+  backgroundColor: vars.surface.base,
 });
 
 export const statLabel = style({
   fontFamily: vars.font.mono,
-  fontSize: "11px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
 });
 
-export const statValue = style({
-  fontFamily: vars.font.mono,
-  fontSize: "12px",
-  fontWeight: 600,
-  color: vars.text.primary,
-  fontVariantNumeric: "tabular-nums",
+export const statValue = recipe({
+  base: {
+    fontFamily: vars.font.mono,
+    fontSize: "15px",
+    fontWeight: 600,
+    lineHeight: 1.2,
+    fontVariantNumeric: "tabular-nums",
+  },
+  variants: {
+    tone: {
+      default: {
+        color: vars.text.primary,
+      },
+      positive: {
+        color: vars.color.positive,
+      },
+      negative: {
+        color: vars.color.negative,
+      },
+    },
+  },
+  defaultVariants: {
+    tone: "default",
+  },
 });
 
 export const synergyBox = style({
   display: "flex",
   flexDirection: "column",
-  gap: "3px",
-  padding: "8px 10px",
+  gap: "6px",
+  padding: "12px",
   borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.subtle}`,
-  backgroundColor: vars.surface.low,
+  border: `1px solid ${vars.border.grid}`,
+  backgroundColor: vars.surface.high,
+});
+
+export const synergyHeader = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
 });
 
 export const synergyLabel = style({
   fontFamily: vars.font.mono,
-  fontSize: "11px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
+});
+
+export const synergyDot = style({
+  width: "6px",
+  height: "6px",
+  borderRadius: "1px",
+  backgroundColor: vars.color.positive,
+  flexShrink: 0,
 });
 
 export const synergyText = style({
   fontFamily: vars.font.mono,
-  fontSize: "12px",
+  fontSize: vars.fontSize.body,
   fontWeight: 600,
+  lineHeight: 1.45,
   color: vars.text.primary,
   fontVariantNumeric: "tabular-nums",
 });
 
 export const description = style({
   margin: 0,
-  fontSize: "12px",
+  fontSize: vars.fontSize.ui,
   lineHeight: 1.55,
   color: vars.text.secondary,
 });
@@ -271,22 +335,22 @@ export const description = style({
 export const sourceBox = style({
   display: "flex",
   flexDirection: "column",
-  gap: "3px",
-  padding: "8px 10px",
+  gap: "6px",
+  padding: "12px",
   borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.subtle}`,
-  backgroundColor: vars.surface.low,
+  border: `1px solid ${vars.border.grid}`,
+  backgroundColor: vars.surface.high,
 });
 
 export const sourceLabel = style({
   fontFamily: vars.font.mono,
-  fontSize: "11px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
 });
 
 export const sourceText = style({
-  fontSize: "12px",
-  lineHeight: 1.45,
+  fontSize: vars.fontSize.body,
+  lineHeight: 1.5,
   color: vars.text.primary,
 });
 
@@ -299,8 +363,8 @@ export const craftSectionHeader = style({
 
 export const craftTierBadge = style({
   fontFamily: vars.font.mono,
-  fontSize: "11px",
-  color: vars.text.muted,
+  fontSize: vars.fontSize.micro,
+  color: vars.color.positive,
   fontVariantNumeric: "tabular-nums",
 });
 
@@ -308,50 +372,49 @@ export const craftFormulaRow = style({
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",
-  gap: "4px",
-  marginTop: "2px",
+  gap: "6px",
 });
 
 export const craftMaterialGroup = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "4px",
+  gap: "6px",
 });
 
 export const craftPlus = style({
   fontFamily: vars.font.mono,
-  fontSize: "11px",
+  fontSize: vars.fontSize.micro,
   color: vars.text.muted,
 });
 
 export const craftStaticBadge = style({
-  fontSize: "11px",
+  fontSize: vars.fontSize.ui,
   lineHeight: 1.25,
-  padding: "3px 7px",
+  padding: "4px 8px",
   borderRadius: vars.radius.badge,
   border: `1px solid ${vars.border.subtle}`,
-  backgroundColor: vars.surface.mid,
+  backgroundColor: vars.surface.low,
   color: vars.text.secondary,
 });
 
 export const craftBadgeRow = style({
   display: "flex",
   flexWrap: "wrap",
-  gap: "5px",
-  marginTop: "2px",
+  gap: "6px",
 });
 
 export const craftLinkBadge = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "3px",
-  fontSize: "11px",
+  gap: "4px",
+  minHeight: vars.minTargetSize,
+  fontSize: vars.fontSize.ui,
   fontWeight: 600,
   lineHeight: 1.25,
-  padding: "3px 7px",
+  padding: "4px 8px",
   borderRadius: vars.radius.badge,
   border: `1px solid ${vars.border.strong}`,
-  backgroundColor: vars.surface.high,
+  backgroundColor: vars.surface.low,
   color: vars.text.primary,
   cursor: "pointer",
   transition: "border-color 0.15s ease, background-color 0.15s ease",
@@ -359,6 +422,7 @@ export const craftLinkBadge = style({
     "&:hover:not(:disabled), &:focus-visible:not(:disabled)": {
       borderColor: vars.text.primary,
       backgroundColor: vars.surface.mid,
+      outline: "none",
     },
     "&:disabled": {
       opacity: 0.6,
@@ -367,56 +431,46 @@ export const craftLinkBadge = style({
   },
 });
 
-export const actionRow = style({
-  display: "flex",
-  gap: "8px",
-  paddingTop: "4px",
+export const footer = style({
+  padding: "10px 16px 18px",
+  borderTop: `1px solid ${vars.border.subtle}`,
+  backgroundColor: vars.surface.mid,
+  flexShrink: 0,
 });
 
-export const noticeBox = recipe({
-  base: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "2px",
-    padding: "8px 10px",
-    borderRadius: vars.radius.control,
-    fontFamily: vars.font.mono,
-    fontSize: vars.fontSize.ui,
-    lineHeight: 1.4,
-    fontVariantNumeric: "tabular-nums",
-  },
-  variants: {
-    tone: {
-      default: {
-        border: `1px solid ${vars.border.strong}`,
-        backgroundColor: vars.surface.low,
-        color: vars.text.secondary,
-      },
-      negative: {
-        border: `1px solid ${vars.border.negative}`,
-        backgroundColor: vars.color.negativeBg,
-        color: vars.color.negative,
-      },
-    },
-  },
-  defaultVariants: {
-    tone: "default",
-  },
+export const actionRow = style({
+  display: "grid",
+  gridAutoFlow: "column",
+  gridAutoColumns: "minmax(0, 1fr)",
+  gap: "8px",
 });
 
 export const actionButton = recipe({
   base: {
-    flex: 1,
-    padding: "9px 12px",
+    minHeight: "44px",
+    height: "44px",
+    padding: "0 10px",
     borderRadius: vars.radius.control,
-    fontSize: "12px",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontFamily: vars.font.mono,
+    fontSize: vars.fontSize.ui,
     fontWeight: 600,
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
     cursor: "pointer",
     transition: "background-color 0.15s ease, border-color 0.15s ease",
     selectors: {
       "&:disabled": {
-        opacity: 0.4,
+        opacity: 0.45,
         cursor: "not-allowed",
+      },
+      "&:focus-visible": {
+        outline: `1px solid ${vars.text.primary}`,
+        outlineOffset: "1px",
       },
     },
   },
@@ -450,9 +504,12 @@ export const actionButton = recipe({
           "&:hover:not(:disabled)": {
             borderColor: vars.color.negative,
           },
-          "&:focus-visible": {
-            outline: `1px solid ${vars.text.primary}`,
-            outlineOffset: "1px",
+          "&:disabled": {
+            opacity: 0.92,
+            borderColor: vars.border.grid,
+            backgroundColor: vars.surface.high,
+            color: vars.color.negative,
+            cursor: "not-allowed",
           },
         },
       },
