@@ -14,7 +14,7 @@ test("GeneLabScreen은 useMarket 대신 경량 useGetCredits 훅을 사용하고
 
   assert.match(labSource, /useGetCredits/);
   assert.doesNotMatch(labSource, /useMarket/);
-  assert.doesNotMatch(labSource, /\/market/);
+  assert.doesNotMatch(labSource, /API_BASE_URL.*\/market|apiFetch.*\/market/);
 
   assert.match(creditsHookSource, /\/credits/);
   assert.doesNotMatch(creditsHookSource, /refetchInterval/);

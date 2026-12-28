@@ -190,6 +190,7 @@ interface LoadoutEditorProps {
     nextStash: StashItemResponse[],
   ) => void;
   onRecoveredToStash?: (recoveredItems: RecoveredStashDelta[]) => void;
+  onSearchMarket?: (itemName: string, category?: ItemKind) => void;
   onConsumableUsed?: (args: {
     source: "stash" | "backpack";
     weaponMasterId: string;
@@ -251,6 +252,7 @@ export function LoadoutEditor({
   layout = "stacked",
   onDraftChange,
   onRecoveredToStash,
+  onSearchMarket,
   onConsumableUsed,
 }: LoadoutEditorProps) {
   const queryClient = useQueryClient();
@@ -886,6 +888,17 @@ export function LoadoutEditor({
         },
       });
 
+      if (onSearchMarket) {
+        const itemKind = resolveStashItemKind(stashItem);
+        stashActions.push({
+          label: "거래소 검색",
+          onClick: () => {
+            setInspectedTarget(null);
+            onSearchMarket(stashItem.weaponMaster.name, itemKind);
+          },
+        });
+      }
+
       return {
         id: stashItem.id,
         masterId: stashItem.weaponMasterId,
@@ -971,6 +984,16 @@ export function LoadoutEditor({
           },
         });
       }
+    }
+
+    if (onSearchMarket) {
+      actions.push({
+        label: "거래소 검색",
+        onClick: () => {
+          setInspectedTarget(null);
+          onSearchMarket(baseItem.name);
+        },
+      });
     }
 
     return { ...baseItem, actions };

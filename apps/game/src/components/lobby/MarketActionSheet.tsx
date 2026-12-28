@@ -45,10 +45,12 @@ interface MarketActionSheetProps {
   isPending: boolean;
   onClose: () => void;
   onSubmitBid: (listing: MarketAuctionListing, amount: number) => void;
+  onBuyout?: (listing: MarketAuctionListing) => void;
   onCreateListing: (
     weaponMasterId: string,
     quantity: number,
     startingBid: number,
+    buyoutPrice?: number | null,
   ) => void;
   onInstantSell: (weaponMasterId: string, quantity: number) => void;
 }
@@ -62,6 +64,7 @@ export default function MarketActionSheet({
   isPending,
   onClose,
   onSubmitBid,
+  onBuyout,
   onCreateListing,
   onInstantSell,
 }: MarketActionSheetProps) {
@@ -71,6 +74,7 @@ export default function MarketActionSheet({
   const titleId = useId();
   const bidInputId = useId();
   const startBidInputId = useId();
+  const buyoutInputId = useId();
 
   const targetKey =
     payload === null
@@ -85,6 +89,7 @@ export default function MarketActionSheet({
   const [sellMode, setSellMode] = useState<SellSheetMode>("LIST");
   const [sellQty, setSellQty] = useState(1);
   const [startBidInput, setStartBidInput] = useState("");
+  const [buyoutInput, setBuyoutInput] = useState("");
   const [hasCustomStartBid, setHasCustomStartBid] = useState(false);
   const [isInstantSellArmed, setIsInstantSellArmed] = useState(false);
 
@@ -107,6 +112,7 @@ export default function MarketActionSheet({
       setSellMode("LIST");
       setSellQty(1);
       setStartBidInput(String(payload.item.npcAutoBuyUnitPrice));
+      setBuyoutInput("");
       setHasCustomStartBid(false);
       setIsInstantSellArmed(false);
     }
@@ -225,6 +231,14 @@ export default function MarketActionSheet({
       setHasCustomBid(true);
     };
 
+    const canBuyout =
+      Boolean(onBuyout) &&
+      !listing.isMine &&
+      listing.buyoutPrice !== null &&
+      (listing.currentBid === null || listing.currentBid < listing.buyoutPrice);
+    const buyoutInsufficient =
+      listing.buyoutPrice !== null && credits < listing.buyoutPrice;
+
     return (
       <div className={styles.content}>
         <div className={styles.header}>
@@ -322,9 +336,22 @@ export default function MarketActionSheet({
         </div>
 
         <div className={styles.actionsStack}>
+          {canBuyout && listing.buyoutPrice !== null && onBuyout && (
+            <button
+              type="button"
+              className={styles.primaryCta}
+              disabled={isPending || buyoutInsufficient}
+              onClick={() => onBuyout(listing)}
+              aria-label={`${listing.name} 즉시 구매 ${listing.buyoutPrice.toLocaleString()} CR`}
+            >
+              {buyoutInsufficient
+                ? `즉시 구매 ${listing.buyoutPrice.toLocaleString()} CR (크레딧 부족)`
+                : `즉시 구매 (${listing.buyoutPrice.toLocaleString()} CR)`}
+            </button>
+          )}
           <button
             type="button"
-            className={styles.primaryCta}
+            className={canBuyout ? styles.secondaryCta : styles.primaryCta}
             disabled={isPending || validation.invalid}
             onClick={() => onSubmitBid(listing, parsedBid)}
             aria-label={`${listing.name} ${isRebid ? "재입찰" : "입찰"}`}
@@ -349,6 +376,12 @@ export default function MarketActionSheet({
     const parsedStartBid = Number.parseInt(startBidInput, 10);
     const isStartBidValid =
       Number.isFinite(parsedStartBid) && parsedStartBid >= 1;
+    const parsedBuyout =
+      buyoutInput.trim() === "" ? null : Number.parseInt(buyoutInput, 10);
+    const isBuyoutInvalid =
+      parsedBuyout !== null &&
+      (!Number.isFinite(parsedBuyout) ||
+        parsedBuyout < (isStartBidValid ? parsedStartBid : 1));
     const instantGain = item.instantSellPrice * qty;
 
     const updateQty = (next: number) => {
@@ -449,6 +482,15 @@ export default function MarketActionSheet({
             >
               +
             </button>
+            <button
+              type="button"
+              className={styles.maxQtyBtn}
+              disabled={isPending || qty >= item.quantity}
+              onClick={() => updateQty(item.quantity)}
+              aria-label={`${item.name} 최대 수량 선택`}
+            >
+              MAX
+            </button>
           </div>
         </div>
 
@@ -483,19 +525,53 @@ export default function MarketActionSheet({
               </div>
             </div>
 
+            <div className={styles.fieldSection}>
+              <label htmlFor={buyoutInputId} className={styles.fieldLabel}>
+                즉시 구매가 (선택)
+              </label>
+              <div className={styles.inputUnitWrap}>
+                <input
+                  id={buyoutInputId}
+                  type="number"
+                  inputMode="numeric"
+                  min={isStartBidValid ? parsedStartBid : 1}
+                  placeholder="미설정"
+                  className={
+                    isBuyoutInvalid
+                      ? `${styles.numberInput} ${styles.numberInputInvalid}`
+                      : styles.numberInput
+                  }
+                  aria-invalid={isBuyoutInvalid}
+                  aria-label={`${item.name} 즉시 구매가`}
+                  value={buyoutInput}
+                  onChange={(event) => setBuyoutInput(event.target.value)}
+                />
+                <span className={styles.inputUnitSuffix} aria-hidden="true">
+                  CR
+                </span>
+              </div>
+            </div>
+
             <div className={styles.actionsStack}>
               <button
                 type="button"
                 className={styles.primaryCta}
-                disabled={isPending || !isStartBidValid}
+                disabled={isPending || !isStartBidValid || isBuyoutInvalid}
                 onClick={() =>
-                  onCreateListing(item.weaponMasterId, qty, parsedStartBid)
+                  onCreateListing(
+                    item.weaponMasterId,
+                    qty,
+                    parsedStartBid,
+                    parsedBuyout,
+                  )
                 }
                 aria-label={`${item.name} 경매 등록`}
               >
-                {isStartBidValid
-                  ? `${parsedStartBid.toLocaleString()} CR 경매 등록`
-                  : "최소 1 CR"}
+                {!isStartBidValid
+                  ? "최소 1 CR"
+                  : isBuyoutInvalid
+                    ? "즉구가는 시작가 이상"
+                    : `${parsedStartBid.toLocaleString()} CR 경매 등록`}
               </button>
               <button
                 type="button"
