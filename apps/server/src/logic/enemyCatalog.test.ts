@@ -33,8 +33,7 @@ test("SF 적 아키타입 카탈로그는 1~6슬롯 유효 장비와 드랍 테�
     // 약체(0티어)만 1슬롯을 허용한다.
     const minSlots = archetype.tier === 0 ? 1 : 2;
     assert.ok(
-      archetype.weaponIds.length >= minSlots &&
-        archetype.weaponIds.length <= 6,
+      archetype.weaponIds.length >= minSlots && archetype.weaponIds.length <= 6,
       `${archetype.id} should equip ${minSlots}~6 weapons`,
     );
     for (const weaponId of archetype.weaponIds) {
@@ -152,7 +151,14 @@ test("초반 순찰 잔상은 기본 구호 카빈으로 교전 시 시너지/�
     maxWeight: 50,
     time: 20,
     currentWeaponIndex: 0,
-    weapons: [{ ...carbine, tags: [...carbine.tags], effect: { ...carbine.effect } }, null, null, null, null, null],
+    weapons: [
+      { ...carbine, tags: [...carbine.tags], effect: { ...carbine.effect } },
+      null,
+      null,
+      null,
+      null,
+      null,
+    ],
   };
   const enemy: BattleCombatant = {
     id: "npc:patrol-01",
@@ -279,7 +285,14 @@ test("후반 5티어 적은 복수 슬롯 시너지·소환을 실제로 발동�
     maxWeight: 50,
     time: 260,
     currentWeaponIndex: 0,
-    weapons: [{ ...carbine, tags: [...carbine.tags], effect: { ...carbine.effect } }, null, null, null, null, null],
+    weapons: [
+      { ...carbine, tags: [...carbine.tags], effect: { ...carbine.effect } },
+      null,
+      null,
+      null,
+      null,
+      null,
+    ],
   };
   const enemy: BattleCombatant = {
     id: `npc:${lateBoss.id}`,
@@ -357,4 +370,296 @@ test("필드 적대 NPC에는 기업·한림그룹 소속이 없으며 고유 �
   }
 });
 
+function createDeterministicRng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+}
 
+function buildTestPlayer(weaponIds: readonly string[]): BattleCombatant {
+  const weapons: BattleCombatant["weapons"] = [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+  ];
+  weaponIds.forEach((id, index) => {
+    const item = getCatalogItemById(id);
+    assert.ok(item, `Unknown test loadout item: ${id}`);
+    weapons[index] = {
+      id: item.id,
+      name: item.name,
+      damage: item.damage,
+      staminaCost: item.staminaCost,
+      cooldownTicks: item.cooldownTicks,
+      castTicks: item.castTicks,
+      weight: item.weight,
+      value: item.value,
+      iconKey: item.iconKey,
+      strategy: item.strategy,
+      tags: [...item.tags],
+      effect: { ...item.effect },
+    };
+  });
+  return {
+    id: "player-bench",
+    displayName: "생존자",
+    teamId: "TeamA",
+    hp: 100,
+    maxHp: 100,
+    stamina: 100,
+    maxStamina: 100,
+    staminaRegen: 10,
+    weight: 10,
+    maxWeight: 50,
+    time: 0,
+    currentWeaponIndex: 0,
+    weapons,
+  };
+}
+
+function runEnemyMatchup(
+  archetypeId: string,
+  weaponIds: readonly string[],
+  runs = 20,
+): { winRate: number; avgTicks: number; overloadCount: number } {
+  const archetype = getEnemyArchetypeById(archetypeId);
+  assert.ok(archetype, `Unknown archetype: ${archetypeId}`);
+  const enemyTemplate: BattleCombatant = {
+    id: `npc:${archetype.id}`,
+    displayName: archetype.name,
+    teamId: "TeamB",
+    hp: archetype.hp,
+    maxHp: archetype.hp,
+    stamina: archetype.stamina,
+    maxStamina: archetype.stamina,
+    staminaRegen: archetype.staminaRegen,
+    weight: 10,
+    maxWeight: 50,
+    time: 0,
+    currentWeaponIndex: 0,
+    weapons: resolveEnemyArchetypeWeapons(archetype),
+  };
+
+  let wins = 0;
+  let totalTicks = 0;
+  let overloadCount = 0;
+  for (let run = 0; run < runs; run++) {
+    const log = simulateBattle([buildTestPlayer(weaponIds), enemyTemplate], {
+      random: createDeterministicRng(1000 + run),
+    });
+    if (log.result.winnerTeamId === "TeamA") wins++;
+    totalTicks += log.result.durationTicks;
+    if (log.result.durationTicks >= 40) overloadCount++;
+  }
+
+  return {
+    winRate: wins / runs,
+    avgTicks: totalTicks / runs,
+    overloadCount,
+  };
+}
+
+test("전 티어 27종 아키타입은 표준 로드아웃 기준 목표 TTK 밴드 진입률 80% 이상과 T0·T1 목표 틱을 충족한다", () => {
+  const targetTtkByTier: Record<number, readonly [number, number]> = {
+    0: [3, 10],
+    1: [5, 14],
+    2: [8, 20],
+    3: [10, 24],
+    4: [12, 28],
+    5: [12, 30],
+  };
+
+  const standardLoadoutByTier: Record<number, readonly string[]> = {
+    0: ["wpn_dagger"],
+    1: ["wpn_primary", "mat-tape"],
+    2: ["eq-log-t1", "wpn_primary", "mat-tape"],
+    3: ["eq-log-t1", "wpn_primary", "mat-tape", "mat-wire"],
+    4: ["eq-log-t2a", "eq-cul-t1", "mat-tape", "mat-wire"],
+    5: ["eq-log-t2a", "eq-cul-t2a", "wpn_primary", "mat-tape", "mat-wire"],
+  };
+
+  let inBandCount = 0;
+  for (const archetype of ENEMY_ARCHETYPES) {
+    const [minTicks, maxTicks] = targetTtkByTier[archetype.tier]!;
+    const loadout = standardLoadoutByTier[archetype.tier]!;
+    const stats = runEnemyMatchup(archetype.id, loadout, 20);
+
+    if (stats.avgTicks >= minTicks && stats.avgTicks <= maxTicks) {
+      inBandCount++;
+    }
+
+    if (archetype.tier === 0) {
+      assert.equal(
+        stats.winRate,
+        1,
+        `Tier 0 ${archetype.id} should have 100% dagger win rate`,
+      );
+      assert.ok(
+        stats.avgTicks >= 3 && stats.avgTicks <= 10,
+        `Tier 0 ${archetype.id} avgTicks=${stats.avgTicks.toFixed(1)} out of 3~10`,
+      );
+    }
+
+    if (archetype.tier === 1) {
+      assert.ok(
+        stats.winRate >= 0.8,
+        `Tier 1 ${archetype.id} winRate=${stats.winRate} should be >= 0.8`,
+      );
+      assert.ok(
+        stats.avgTicks >= 5 && stats.avgTicks <= 14,
+        `Tier 1 ${archetype.id} avgTicks=${stats.avgTicks.toFixed(1)} out of 5~14`,
+      );
+    }
+
+    assert.equal(
+      stats.overloadCount,
+      0,
+      `${archetype.id} should not stall into 40-tick overload`,
+    );
+  }
+
+  const complianceRate = inBandCount / ENEMY_ARCHETYPES.length;
+  assert.ok(
+    complianceRate >= 0.8,
+    `Expected >= 80% TTK compliance, got ${(complianceRate * 100).toFixed(1)}% (${inBandCount}/${ENEMY_ARCHETYPES.length})`,
+  );
+});
+
+test("Tier 2~5 주요 벽·교착 아키타입은 일반 및 비메타 4~5슬롯 로드아웃으로 0% 전멸 벽·40틱 교착 없이 공략 가능하다", () => {
+  const alternativeLoadoutsByTier: Record<
+    number,
+    ReadonlyArray<{ name: string; weaponIds: readonly string[] }>
+  > = {
+    2: [
+      { name: "Std-T2", weaponIds: ["eq-log-t1", "wpn_primary", "mat-tape"] },
+      { name: "Com-T2", weaponIds: ["mat-lens", "eq-com-t1", "mat-battery"] },
+      { name: "Blade-T2", weaponIds: ["eq-cul-t1", "wpn_dagger", "mat-wire"] },
+    ],
+    3: [
+      {
+        name: "Std-T3",
+        weaponIds: ["eq-log-t1", "wpn_primary", "mat-tape", "mat-wire"],
+      },
+      {
+        name: "Full4-T3",
+        weaponIds: ["eq-log-t1", "eq-cul-t1", "mat-stimulant", "mat-ceramic"],
+      },
+      {
+        name: "Com4-T3",
+        weaponIds: [
+          "mat-lens",
+          "eq-com-t1",
+          "mat-battery",
+          "hanlim-relief-carbine",
+        ],
+      },
+    ],
+    4: [
+      {
+        name: "Std-T4",
+        weaponIds: ["eq-log-t2a", "eq-cul-t1", "mat-tape", "mat-wire"],
+      },
+      {
+        name: "Full4-T4",
+        weaponIds: ["eq-log-t2a", "eq-cul-t1", "mat-stimulant", "mat-ceramic"],
+      },
+      {
+        name: "Com4-T4",
+        weaponIds: ["eq-com-t2a", "eq-com-t1", "mat-lens", "mat-battery"],
+      },
+    ],
+    5: [
+      {
+        name: "Std-T5",
+        weaponIds: [
+          "eq-log-t2a",
+          "eq-cul-t2a",
+          "wpn_primary",
+          "mat-tape",
+          "mat-wire",
+        ],
+      },
+      {
+        name: "Full5-T5",
+        weaponIds: [
+          "eq-log-t2a",
+          "eq-cul-t2a",
+          "eq-cul-t1",
+          "mat-stimulant",
+          "mat-ceramic",
+        ],
+      },
+      {
+        name: "Com5-T5",
+        weaponIds: [
+          "eq-com-t2a",
+          "eq-com-t2b",
+          "eq-com-t1",
+          "mat-lens",
+          "mat-battery",
+        ],
+      },
+    ],
+  };
+
+  const targetArchetypeIds = [
+    "npc-ind-t2-early",
+    "npc-med-medic",
+    "npc-ind-enforcer",
+    "npc-med-quarantine",
+    "npc-ind-t4",
+    "npc-med-t4",
+    "npc-patrol-late",
+    "npc-ind-juggernaut",
+    "npc-med-swarm",
+  ] as const;
+
+  for (const archetypeId of targetArchetypeIds) {
+    const archetype = getEnemyArchetypeById(archetypeId);
+    assert.ok(archetype, `Missing archetype ${archetypeId}`);
+    const loadouts = alternativeLoadoutsByTier[archetype.tier]!;
+
+    for (const loadout of loadouts) {
+      const stats = runEnemyMatchup(archetypeId, loadout.weaponIds, 20);
+      assert.ok(
+        stats.winRate > 0,
+        `${archetypeId} vs ${loadout.name} hit 0% wipe wall`,
+      );
+      assert.equal(
+        stats.overloadCount,
+        0,
+        `${archetypeId} vs ${loadout.name} stalled into 40-tick overload (avgTicks=${stats.avgTicks.toFixed(1)})`,
+      );
+    }
+  }
+});
+
+test("장비 슬롯 경량화 후에도 구역별 핵심 파밍 보상(rewardIds) 매핑은 보존된다", () => {
+  const expectedRewards: ReadonlyArray<readonly [string, readonly string[]]> = [
+    ["npc-ind-t2-early", ["eq-pub-t1", "mat-titanium", "mat-tape"]],
+    ["npc-med-medic", ["wpn_lifesaver", "mat-biogel"]],
+    ["npc-ind-enforcer", ["eq-pub-t1", "wpn_giant_slayer"]],
+    ["npc-med-quarantine", ["eq-med-t1", "mat-biogel"]],
+    ["npc-ind-t4", ["eq-pub-t2a", "mat-titanium", "mat-core"]],
+    ["npc-med-t4", ["eq-med-t2b", "mat-anticoagulant", "mat-nanosuture"]],
+    ["npc-patrol-late", ["eq-cul-t2a", "eq-log-t2a"]],
+    ["npc-ind-juggernaut", ["eq-pub-t2b", "mat-core", "eq-summon-turret"]],
+    ["npc-med-swarm", ["eq-mono-katana", "eq-summon-swarm", "eq-med-t2a"]],
+  ];
+
+  for (const [archetypeId, requiredRewards] of expectedRewards) {
+    const archetype = getEnemyArchetypeById(archetypeId);
+    assert.ok(archetype, `Missing archetype ${archetypeId}`);
+    for (const rewardId of requiredRewards) {
+      assert.ok(
+        archetype.rewardIds.includes(rewardId),
+        `${archetypeId} should retain ${rewardId} in rewardIds`,
+      );
+    }
+  }
+});
