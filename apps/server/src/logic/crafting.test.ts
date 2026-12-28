@@ -817,3 +817,297 @@ describe("제작 트리 아키타입 커버리지 및 메커니즘 발동 검증
     );
   });
 });
+
+const TIER4_ENEMIES = ENEMY_ARCHETYPES.filter((enemy) => enemy.tier === 4);
+
+function evaluateLoadoutVsTier4(
+  weaponIds: readonly string[],
+  runsPerEnemy = 20,
+  resolveItem: ItemResolver = getCatalogItemById,
+): SoloBenchmarkResult {
+  let wins = 0;
+  let totalTicks = 0;
+  let totalBattles = 0;
+
+  for (const enemy of TIER4_ENEMIES) {
+    const enemyTemplate: BattleCombatant = {
+      id: `npc:${enemy.id}`,
+      displayName: enemy.name,
+      teamId: "Enemy",
+      hp: enemy.hp,
+      maxHp: enemy.hp,
+      stamina: enemy.stamina,
+      maxStamina: enemy.stamina,
+      staminaRegen: enemy.staminaRegen,
+      weight: 10,
+      maxWeight: 50,
+      time: 0,
+      currentWeaponIndex: 0,
+      weapons: resolveEnemyArchetypeWeapons(enemy),
+    };
+
+    for (let run = 0; run < runsPerEnemy; run++) {
+      const log = simulateBattle(
+        [
+          buildCombatant("player", "Player", weaponIds, resolveItem),
+          enemyTemplate,
+        ],
+        { random: createDeterministicRng(1000 + run) },
+      );
+      if (log.result.winnerTeamId === "Player") wins++;
+      totalTicks += log.result.durationTicks;
+      totalBattles++;
+    }
+  }
+
+  return {
+    winRate: wins / totalBattles,
+    avgTicks: totalTicks / totalBattles,
+  };
+}
+
+function computeMinRecipeMaterialCost(recipeId: string): number {
+  const recipe = getRecipeById(recipeId);
+  assert.ok(recipe, `Unknown recipe: ${recipeId}`);
+  const stock = CRAFTING_MATERIALS.map((mat) => ({
+    id: mat.id,
+    quantity: 2,
+    value: mat.value,
+  }));
+  const picked = pickDefaultCraftMaterials(recipe, stock);
+  assert.ok(picked, `Could not pick materials for ${recipeId}`);
+  return picked.reduce(
+    (sum, id) => sum + (getCatalogItemById(id)?.value ?? 0),
+    0,
+  );
+}
+
+describe("4슬롯 의료 T2 업그레이드 단조성 및 메타 다양성 회귀 검증", () => {
+  it("4슬롯 PvE T4([eq-cul-t1, X, eq-log-t1, mat-wire])에서 의료 T2 3분기 모두 eq-med-t1 대비 승률 하락이 없다", () => {
+    assert.ok(TIER4_ENEMIES.length > 0);
+    const buildSlots = (id: string) => [
+      "eq-cul-t1",
+      id,
+      "eq-log-t1",
+      "mat-wire",
+    ];
+    const baseStats = evaluateLoadoutVsTier4(buildSlots("eq-med-t1"), 20);
+
+    for (const t2Id of ["eq-med-t2a", "eq-med-t2b", "eq-med-t2c"]) {
+      const resultStats = evaluateLoadoutVsTier4(buildSlots(t2Id), 20);
+      assert.ok(
+        resultStats.winRate >= baseStats.winRate,
+        `4슬롯 PvE T4에서 ${t2Id} 승률(${(resultStats.winRate * 100).toFixed(1)}%)이 eq-med-t1(${(baseStats.winRate * 100).toFixed(1)}%)보다 하락했습니다.`,
+      );
+    }
+  });
+
+  it("4슬롯 대칭 PvP(소환 특화 배치 포함)에서 의료 T2 업그레이드가 eq-med-t1 대비 승률 50% 이상을 달성한다", () => {
+    const cases: ReadonlyArray<{
+      label: string;
+      t2Ids: readonly string[];
+      buildSlots: (itemId: string) => readonly string[];
+    }> = [
+      {
+        label: "소환 특화 4슬롯",
+        t2Ids: ["eq-med-t2a", "eq-med-t2c"],
+        buildSlots: (id) => [id, "eq-summon-swarm", "eq-inf-t2b", "eq-cul-t2a"],
+      },
+      {
+        label: "표준 4슬롯",
+        t2Ids: ["eq-med-t2a", "eq-med-t2b", "eq-med-t2c"],
+        buildSlots: (id) => ["eq-cul-t1", id, "eq-log-t1", "mat-wire"],
+      },
+    ];
+
+    for (const testCase of cases) {
+      for (const t2Id of testCase.t2Ids) {
+        const stats = evaluateSymmetric3SlotMatchup(
+          "eq-med-t1",
+          t2Id,
+          testCase.buildSlots,
+          20,
+        );
+        const effectiveScore = stats.resultWinRate + stats.drawRate * 0.5;
+        assert.ok(
+          effectiveScore >= 0.5 && stats.resultWinRate >= stats.baseWinRate,
+          `[${testCase.label}] eq-med-t1 -> ${t2Id}: score ${(effectiveScore * 100).toFixed(1)}% ` +
+            `(result ${(stats.resultWinRate * 100).toFixed(1)}%, base ${(stats.baseWinRate * 100).toFixed(1)}%)`,
+        );
+      }
+    }
+  });
+
+  it("동일 예산 올-T2 4슬롯 PvP 라운드로빈에서 eq-med-t2a 독점이 완화되고 비채용·타 의료 분기가 상위권(승률 50% 이상)에 진입한다", () => {
+    const builds: ReadonlyArray<{
+      name: string;
+      group: "med2a" | "med2b" | "med2c" | "noMed";
+      ids: readonly string[];
+    }> = [
+      {
+        name: "med2a+cul2b+log2b+pub2b",
+        group: "med2a",
+        ids: ["eq-med-t2a", "eq-cul-t2b", "eq-log-t2b", "eq-pub-t2b"],
+      },
+      {
+        name: "med2a+cul2a+log2a+inf2a",
+        group: "med2a",
+        ids: ["eq-med-t2a", "eq-cul-t2a", "eq-log-t2a", "eq-inf-t2a"],
+      },
+      {
+        name: "med2a+com2a+inf2b+pub2a",
+        group: "med2a",
+        ids: ["eq-med-t2a", "eq-com-t2a", "eq-inf-t2b", "eq-pub-t2a"],
+      },
+      {
+        name: "med2b+cul2b+log2b+pub2b",
+        group: "med2b",
+        ids: ["eq-med-t2b", "eq-cul-t2b", "eq-log-t2b", "eq-pub-t2b"],
+      },
+      {
+        name: "med2b+cul2a+log2a+inf2a",
+        group: "med2b",
+        ids: ["eq-med-t2b", "eq-cul-t2a", "eq-log-t2a", "eq-inf-t2a"],
+      },
+      {
+        name: "med2c+inf2b+cul2a+pub2a",
+        group: "med2c",
+        ids: ["eq-med-t2c", "eq-inf-t2b", "eq-cul-t2a", "eq-pub-t2a"],
+      },
+      {
+        name: "med2c+cul2b+log2b+pub2b",
+        group: "med2c",
+        ids: ["eq-med-t2c", "eq-cul-t2b", "eq-log-t2b", "eq-pub-t2b"],
+      },
+      {
+        name: "noMed:com2a+com2b+inf2a+pub2a",
+        group: "noMed",
+        ids: ["eq-com-t2a", "eq-com-t2b", "eq-inf-t2a", "eq-pub-t2a"],
+      },
+      {
+        name: "noMed:cul2a+log2a+inf2a+pub2a",
+        group: "noMed",
+        ids: ["eq-cul-t2a", "eq-log-t2a", "eq-inf-t2a", "eq-pub-t2a"],
+      },
+      {
+        name: "noMed:cul2b+log2b+inf2b+pub2b",
+        group: "noMed",
+        ids: ["eq-cul-t2b", "eq-log-t2b", "eq-inf-t2b", "eq-pub-t2b"],
+      },
+    ];
+
+    const scores = builds.map((b) => ({
+      name: b.name,
+      group: b.group,
+      totalScore: 0,
+      matchups: 0,
+    }));
+
+    for (let i = 0; i < builds.length; i++) {
+      for (let j = i + 1; j < builds.length; j++) {
+        let iWins = 0;
+        let draws = 0;
+        const pairs = 10;
+        for (let pair = 0; pair < pairs; pair++) {
+          const r1 = simulateBattle(
+            [
+              buildCombatant("a", "A", builds[i]!.ids),
+              buildCombatant("b", "B", builds[j]!.ids),
+            ],
+            { random: createDeterministicRng(4000 + pair) },
+          );
+          if (r1.result.winnerTeamId === "A") iWins++;
+          else if (r1.result.winnerTeamId === null) draws++;
+
+          const r2 = simulateBattle(
+            [
+              buildCombatant("b", "B", builds[j]!.ids),
+              buildCombatant("a", "A", builds[i]!.ids),
+            ],
+            { random: createDeterministicRng(5000 + pair) },
+          );
+          if (r2.result.winnerTeamId === "A") iWins++;
+          else if (r2.result.winnerTeamId === null) draws++;
+        }
+        const iScore = (iWins + draws * 0.5) / (pairs * 2);
+        scores[i]!.totalScore += iScore;
+        scores[i]!.matchups += 1;
+        scores[j]!.totalScore += 1 - iScore;
+        scores[j]!.matchups += 1;
+      }
+    }
+
+    const ranked = scores
+      .map((s) => ({
+        name: s.name,
+        group: s.group,
+        winRate: s.totalScore / s.matchups,
+      }))
+      .sort((a, b) => b.winRate - a.winRate);
+
+    const bestByGroup = (group: "med2a" | "med2b" | "med2c" | "noMed") =>
+      Math.max(
+        ...ranked.filter((r) => r.group === group).map((r) => r.winRate),
+      );
+
+    assert.ok(
+      bestByGroup("med2b") >= 0.5,
+      `eq-med-t2b 최고 빌드가 승률 50% 이상이어야 합니다: ${(bestByGroup("med2b") * 100).toFixed(1)}%`,
+    );
+    assert.ok(
+      bestByGroup("med2c") >= 0.5,
+      `eq-med-t2c 최고 빌드가 승률 50% 이상이어야 합니다: ${(bestByGroup("med2c") * 100).toFixed(1)}%`,
+    );
+    assert.ok(
+      bestByGroup("noMed") >= 0.5,
+      `의료 T2 미채용 빌드가 승률 50% 이상에 진입해야 합니다: ${(bestByGroup("noMed") * 100).toFixed(1)}%`,
+    );
+    assert.ok(
+      ranked.slice(0, 5).some((r) => r.group !== "med2a"),
+      `상위 5개 빌드를 eq-med-t2a가 독점하면 안 됩니다: ${JSON.stringify(ranked.slice(0, 5))}`,
+    );
+    assert.ok(
+      bestByGroup("med2a") - bestByGroup("med2c") <= 0.25 &&
+        bestByGroup("med2a") - bestByGroup("med2b") <= 0.25,
+      `의료 T2 3분기 최고 승률 편차가 과도합니다: med2a=${(bestByGroup("med2a") * 100).toFixed(1)}%, med2b=${(bestByGroup("med2b") * 100).toFixed(1)}%, med2c=${(bestByGroup("med2c") * 100).toFixed(1)}%`,
+    );
+  });
+
+  it("eq-med-t2c 소환수 스탯은 동급 유니크 소환 장비 상한을 넘지 않으며 rcp-med-2a와 rcp-med-2c의 재료 비용 역전이 해소된다", () => {
+    const medT2c = getCatalogItemById("eq-med-t2c")!;
+    const summonDrone = STANDALONE_EQUIPMENTS.find(
+      (item) => item.id === "eq-summon-drone",
+    )!;
+    const summonTurret = STANDALONE_EQUIPMENTS.find(
+      (item) => item.id === "eq-summon-turret",
+    )!;
+    const summonSwarm = STANDALONE_EQUIPMENTS.find(
+      (item) => item.id === "eq-summon-swarm",
+    )!;
+
+    assert.ok(medT2c.effect.summon!.hp <= summonDrone.effect.summon!.hp);
+    assert.ok(
+      medT2c.effect.summon!.damage <= summonDrone.effect.summon!.damage,
+    );
+    assert.ok(medT2c.effect.summon!.hp <= summonTurret.effect.summon!.hp);
+    assert.ok(
+      medT2c.effect.summon!.damage <= summonTurret.effect.summon!.damage,
+    );
+    assert.ok(
+      medT2c.effect.summon!.cooldownTicks >=
+        summonSwarm.effect.summon!.cooldownTicks,
+    );
+
+    const cost2a = computeMinRecipeMaterialCost("rcp-med-2a");
+    const cost2b = computeMinRecipeMaterialCost("rcp-med-2b");
+    const cost2c = computeMinRecipeMaterialCost("rcp-med-2c");
+    assert.ok(
+      cost2a >= cost2c,
+      `rcp-med-2a 최소 재료 비용(${cost2a})이 rcp-med-2c(${cost2c})보다 낮아 역전되었습니다.`,
+    );
+    assert.ok(
+      Math.max(cost2a, cost2b, cost2c) - Math.min(cost2a, cost2b, cost2c) <= 30,
+      `의료 T2 3분기 최소 재료 비용 편차가 과도합니다: 2a=${cost2a}, 2b=${cost2b}, 2c=${cost2c}`,
+    );
+  });
+});

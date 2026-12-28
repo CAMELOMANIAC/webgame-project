@@ -10,6 +10,7 @@ import FieldCharacterInfo from "@/components/field/FieldCharacterInfo";
 import { FieldFatigueWidget } from "@/components/field/FieldFatigueWidget";
 import { resolveWeightStatus } from "@/utils/fieldStatus";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
+import { STAT_LABELS } from "@/utils/uiCopy";
 
 import * as styles from "./FieldStatusSection.css";
 
@@ -69,7 +70,7 @@ const FieldStatusSection = ({
           aria-hidden={discardMode}
         >
           <div className={styles.cellHeader}>
-            <p className={styles.widgetLabel}>WGT</p>
+            <p className={styles.widgetLabel}>{STAT_LABELS.weight}</p>
             {weightStatus.badge && weightStatus.tone !== "default" && (
               <span className={styles.statusBadge({ tone: weightStatus.tone })}>
                 {weightStatus.badge}
