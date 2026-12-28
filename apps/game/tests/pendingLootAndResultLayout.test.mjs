@@ -16,6 +16,32 @@ let pendingLootPanelMod;
 let pendingLootCssMod;
 let resultRouteMod;
 let resultCssMod;
+let prevSessionStorage;
+let prevLocalStorage;
+
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    get length() {
+      return map.size;
+    },
+    key(index) {
+      return Array.from(map.keys())[index] ?? null;
+    },
+    getItem(key) {
+      return map.has(key) ? map.get(key) : null;
+    },
+    setItem(key, value) {
+      map.set(key, String(value));
+    },
+    removeItem(key) {
+      map.delete(key);
+    },
+    clear() {
+      map.clear();
+    },
+  };
+}
 
 const samplePendingLoot = [
   {
@@ -81,6 +107,15 @@ const makeSummary = (overrides = {}) => ({
 });
 
 before(async () => {
+  prevSessionStorage = globalThis.sessionStorage;
+  prevLocalStorage = globalThis.localStorage;
+  if (!globalThis.sessionStorage) {
+    globalThis.sessionStorage = createMemoryStorage();
+  }
+  if (!globalThis.localStorage) {
+    globalThis.localStorage = createMemoryStorage();
+  }
+
   viteServer = await createServer({
     root: gameRoot,
     logLevel: "error",
@@ -92,7 +127,7 @@ before(async () => {
         ),
       },
     },
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, hmr: false },
     appType: "custom",
     optimizeDeps: { noDiscovery: true },
   });
@@ -115,6 +150,10 @@ after(async () => {
   if (viteServer) {
     await viteServer.close();
   }
+  if (prevSessionStorage === undefined) delete globalThis.sessionStorage;
+  else globalThis.sessionStorage = prevSessionStorage;
+  if (prevLocalStorage === undefined) delete globalThis.localStorage;
+  else globalThis.localStorage = prevLocalStorage;
 });
 
 describe("PendingLootPanel 경량화 및 배지 단순화 회귀 검증", () => {
