@@ -19,7 +19,6 @@ export interface FieldDiscardConfirmationCheckInput {
 export interface FieldExtractionConfirmationCheckInput {
   confirmingLootKey: string | null;
   currentLootKey: string;
-  pendingLootCount: number;
   isCombat: boolean;
   isMoving: boolean;
   canExtract: boolean;
@@ -65,23 +64,15 @@ export function formatFieldDiscardNotice({
   return `${name} (${meta})을(를) 영구 폐기합니다. 폐기한 아이템은 되돌릴 수 없습니다.`;
 }
 
-export function shouldConfirmFieldExtraction(
-  pendingLootCount: number,
-): boolean {
-  return pendingLootCount > 0;
-}
-
 export function isFieldExtractionConfirmationActive({
   confirmingLootKey,
   currentLootKey,
-  pendingLootCount,
   isCombat,
   isMoving,
   canExtract,
 }: FieldExtractionConfirmationCheckInput): boolean {
   return Boolean(
     confirmingLootKey !== null &&
-    pendingLootCount > 0 &&
     confirmingLootKey === currentLootKey &&
     !isCombat &&
     !isMoving &&

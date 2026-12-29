@@ -34,7 +34,6 @@ import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
-  RiAlertLine,
   RiBuilding2Line,
   RiCloseLine,
   RiCompass3Line,
@@ -69,17 +68,14 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { RecipeBrowser } from "@/components/common/RecipeBrowser";
+import ExtractionConfirmSheet from "@/components/field/ExtractionConfirmSheet";
 import { NavigationTelemetryTimeCells } from "@/components/field/NavigationTelemetryTimeCells";
 import { PendingLootPanel } from "@/components/field/PendingLootPanel";
 import { PinnedRecipeTrackerBar } from "@/components/field/PinnedRecipeTrackerBar";
 import ItemDetailModal, {
   type InspectedItem,
 } from "@/components/itemSlot/ItemDetailModal";
-import {
-  formatExtractionLootLossWarning,
-  isFieldExtractionConfirmationActive,
-  shouldConfirmFieldExtraction,
-} from "@/utils/fieldConfirmations";
+import { isFieldExtractionConfirmationActive } from "@/utils/fieldConfirmations";
 import { useFieldNavDestinations } from "@/utils/fieldNavRoutes";
 import { selectVisibleRecommendedDestinations } from "@/utils/fieldRecommendList";
 import { useBuildingAction } from "@/utils/hooks/useBuildingAction";
@@ -193,7 +189,9 @@ const FieldNavTargetSection = () => {
   const locationName =
     nodeId === (rules?.startNodeId ?? 0)
       ? "임시 대피 구역"
-      : (MISSION_NODE_LABELS[nodeId] ?? "현재 위치");
+      : rules?.extractionNodeIds.includes(nodeId)
+        ? "탈출 구역"
+        : (MISSION_NODE_LABELS[nodeId] ?? "현재 위치");
   const hasPending =
     !!pending[pendingNavigationKey(character?.userId, character?.id)];
   const canAct =
@@ -603,20 +601,22 @@ const FieldNavTargetSection = () => {
   const currentWeight = character?.weight ?? 0;
   const maxWeight = character?.maxWeight ?? 0;
 
-  const leave = () => {
+  const openExtractConfirm = () => {
     if (!character || !canAct) return;
-    if (shouldConfirmFieldExtraction(pendingLoot.length)) {
-      setConfirmingExtractKey(pendingLootKey);
-      return;
-    }
-    setConfirmingExtractKey(null);
-    extractRaid.mutate(character.id);
+    setConfirmingExtractKey(pendingLootKey);
   };
 
-  const confirmLeave = () => {
+  const confirmExtract = () => {
     if (!character || !canAct) return;
-    setConfirmingExtractKey(null);
-    extractRaid.mutate(character.id);
+    extractRaid.mutate(character.id, {
+      onSettled: () => setConfirmingExtractKey(null),
+    });
+  };
+
+  const openDestinationList = () => {
+    setNavListMode("BUILDING");
+    setIsRecommendOpen(true);
+    recommendToggleRef.current?.focus({ preventScroll: true });
   };
 
   const claimableCount = useMemo(() => {
@@ -660,7 +660,6 @@ const FieldNavTargetSection = () => {
   const isConfirmingExtract = isFieldExtractionConfirmationActive({
     confirmingLootKey: confirmingExtractKey,
     currentLootKey: pendingLootKey,
-    pendingLootCount: pendingLoot.length,
     isCombat,
     isMoving,
     canExtract: canExtractAtLocation,
@@ -701,6 +700,16 @@ const FieldNavTargetSection = () => {
 
   return (
     <>
+      <ExtractionConfirmSheet
+        isOpen={isConfirmingExtract}
+        isPending={extractRaid.isPending}
+        elapsedTime={currentTime}
+        weight={currentWeight}
+        maxWeight={maxWeight}
+        pendingLootCount={pendingLoot.length}
+        onConfirm={confirmExtract}
+        onClose={() => setConfirmingExtractKey(null)}
+      />
       <div className={styles.cardDeck}>
         <AnimatePresence initial={false} mode="popLayout">
           {currentCard === "nav" ? (
@@ -722,7 +731,9 @@ const FieldNavTargetSection = () => {
                       : targetNodeId !== null
                         ? (targetLandmark?.name ??
                           MISSION_NODE_LABELS[targetNodeId] ??
-                          "선택한 목적지")
+                          (rules?.extractionNodeIds.includes(targetNodeId)
+                            ? "탈출 구역"
+                            : "선택한 목적지"))
                         : (currentLandmark?.name ?? locationName)}
                   </strong>
                 </div>
@@ -986,11 +997,28 @@ const FieldNavTargetSection = () => {
                                           <span
                                             className={styles.recommendTime}
                                           >
-                                            {isCurrent
-                                              ? "현재 위치"
-                                              : dest.fatigueCost > 0
-                                                ? `+${formatRaidTime(dest.travelMinutes)} · -${dest.fatigueCost} ${STAT_LABELS.fatigue}`
-                                                : `+${formatRaidTime(dest.travelMinutes)}`}
+                                            {isCurrent ? (
+                                              "현재 위치"
+                                            ) : (
+                                              <>
+                                                <span>
+                                                  +
+                                                  {formatRaidTime(
+                                                    dest.travelMinutes,
+                                                  )}
+                                                </span>
+                                                {dest.fatigueCost > 0 && (
+                                                  <span
+                                                    className={
+                                                      styles.recommendFatigue
+                                                    }
+                                                  >
+                                                    -{dest.fatigueCost}{" "}
+                                                    {STAT_LABELS.fatigue}
+                                                  </span>
+                                                )}
+                                              </>
+                                            )}
                                           </span>
                                         </button>
                                       );
@@ -1106,56 +1134,23 @@ const FieldNavTargetSection = () => {
                     hasPending ||
                     Boolean(outro) ? (
                       canExtractAtLocation ? (
-                        isConfirmingExtract ? (
-                          <div className={styles.extractConfirmStack}>
-                            <div
-                              role="alert"
-                              className={styles.extractWarningBanner}
-                            >
-                              <RiAlertLine
-                                size={16}
-                                className={styles.extractWarningIcon}
-                                aria-hidden="true"
-                              />
-                              <span>
-                                {formatExtractionLootLossWarning(
-                                  pendingLoot.length,
-                                )}
-                              </span>
-                            </div>
-                            <div className={styles.extractConfirmActions}>
-                              <button
-                                type="button"
-                                className={styles.extractConfirmDangerBtn}
-                                disabled={!canAct}
-                                onClick={confirmLeave}
-                              >
-                                {extractRaid.isPending
-                                  ? "탈출 처리 중…"
-                                  : "전리품 포기 후 탈출"}
-                              </button>
-                              <button
-                                type="button"
-                                className={styles.extractConfirmCancelBtn}
-                                disabled={extractRaid.isPending}
-                                onClick={() => setConfirmingExtractKey(null)}
-                              >
-                                취소
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className={styles.primaryAction}
-                            disabled={!canAct}
-                            onClick={leave}
-                          >
-                            {extractRaid.isPending
-                              ? "탈출 처리 중…"
-                              : "탈출하기"}
-                          </button>
-                        )
+                        <button
+                          type="button"
+                          className={styles.primaryAction}
+                          disabled={!canAct}
+                          onClick={openExtractConfirm}
+                        >
+                          탈출하기
+                        </button>
+                      ) : !isMoving && !canMove && !canReenterBuilding ? (
+                        <button
+                          type="button"
+                          className={styles.primaryAction}
+                          disabled={!canAct}
+                          onClick={openDestinationList}
+                        >
+                          목적지 선택
+                        </button>
                       ) : (
                         (() => {
                           const isReenter =

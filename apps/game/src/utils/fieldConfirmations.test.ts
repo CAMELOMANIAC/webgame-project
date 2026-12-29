@@ -7,7 +7,6 @@ import {
   formatFieldDiscardNotice,
   isFieldDiscardConfirmationActive,
   isFieldExtractionConfirmationActive,
-  shouldConfirmFieldExtraction,
 } from "./fieldConfirmations.ts";
 
 describe("fieldConfirmations utilities", () => {
@@ -104,18 +103,11 @@ describe("fieldConfirmations utilities", () => {
   });
 
   describe("extraction confirmation", () => {
-    it("requires confirmation only when pendingLoot is non-empty", () => {
-      assert.equal(shouldConfirmFieldExtraction(0), false);
-      assert.equal(shouldConfirmFieldExtraction(1), true);
-      assert.equal(shouldConfirmFieldExtraction(3), true);
-    });
-
-    it("activates only when loot signature matches and resets on combat, movement, or loot changes", () => {
+    it("always confirms and resets on combat, movement, or loot changes", () => {
       assert.equal(
         isFieldExtractionConfirmationActive({
           confirmingLootKey: "loot-1:1|loot-2:2",
           currentLootKey: "loot-1:1|loot-2:2",
-          pendingLootCount: 2,
           isCombat: false,
           isMoving: false,
           canExtract: true,
@@ -127,7 +119,6 @@ describe("fieldConfirmations utilities", () => {
         isFieldExtractionConfirmationActive({
           confirmingLootKey: "loot-1:1|loot-2:2",
           currentLootKey: "loot-2:2",
-          pendingLootCount: 1,
           isCombat: false,
           isMoving: false,
           canExtract: true,
@@ -137,21 +128,20 @@ describe("fieldConfirmations utilities", () => {
 
       assert.equal(
         isFieldExtractionConfirmationActive({
-          confirmingLootKey: "loot-1:1",
-          currentLootKey: "loot-1:1",
-          pendingLootCount: 0,
+          confirmingLootKey: "",
+          currentLootKey: "",
           isCombat: false,
           isMoving: false,
           canExtract: true,
         }),
-        false,
+        true,
+        "미수령 전리품이 없어도 탈출 확인을 거친다",
       );
 
       assert.equal(
         isFieldExtractionConfirmationActive({
           confirmingLootKey: "loot-1:1",
           currentLootKey: "loot-1:1",
-          pendingLootCount: 1,
           isCombat: true,
           isMoving: false,
           canExtract: true,
@@ -163,7 +153,6 @@ describe("fieldConfirmations utilities", () => {
         isFieldExtractionConfirmationActive({
           confirmingLootKey: "loot-1:1",
           currentLootKey: "loot-1:1",
-          pendingLootCount: 1,
           isCombat: false,
           isMoving: true,
           canExtract: true,
@@ -175,7 +164,6 @@ describe("fieldConfirmations utilities", () => {
         isFieldExtractionConfirmationActive({
           confirmingLootKey: "loot-1:1",
           currentLootKey: "loot-1:1",
-          pendingLootCount: 1,
           isCombat: false,
           isMoving: false,
           canExtract: false,
