@@ -98,7 +98,7 @@ export interface ScanPulse3DController {
  * - 0.16초 지연 보조 에코 링(#a1a1aa)
  * - 최대 스캔 반경 점선 경계 잔상(1.2s 페이드 아웃)
  * - 파동이 탐색 불가 일반 건물 중심을 지나갈 때 배치 단위로 비활성화(딤) 콜백 호출
- * - 파동이 탐색 가능 일반 건물에 닿으면 발견 콜백 호출(외부에서 옥상 단발 핑 연결)
+ * - 파동이 탐색 가능 일반 건물에 닿으면 발견 콜백 호출(외부에서 점등 전환 연결)
  */
 export function createScanPulse3D(): ScanPulse3DController {
   const group = new Group();
@@ -328,7 +328,7 @@ export function createScanPulse3D(): ScanPulse3DController {
       callbacks.onDimBatch?.(newlyDimmed);
     }
 
-    // 5. 파동에 닿은 탐색 가능 건물 배치 발견 알림 (옥상 윤곽 단발 핑 연결)
+    // 5. 파동에 닿은 탐색 가능 건물 배치 발견 알림 (점등 전환 연결)
     const newlyRevealed: number[] = [];
     while (pendingReveals.length > 0) {
       const next = pendingReveals[0]!;

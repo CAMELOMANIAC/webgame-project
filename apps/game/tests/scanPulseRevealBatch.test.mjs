@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Color, DynamicDrawUsage } from "three";
+import { Color } from "three";
 import { createServer } from "vite";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -133,136 +133,16 @@ describe("createScanPulse3D onRevealBatch", () => {
   });
 });
 
-describe("buildBuildingsResources dynamic discoveredOutlineGeo & partial colorAttr uploads", () => {
-  it("appends discovered outlines incrementally without reallocating BufferAttribute and uploads partial color ranges", () => {
-    const { buildBuildingsResources } = geometryBuildersMod;
+describe("buildBuildingsResources scan states & partial colorAttr uploads", () => {
+  const ROOF = {
+    normal: "#41414a",
+    discovered: "#bdbdc6",
+    dimmed: "#26262c",
+    flash: "#6c6c77",
+    peak: "#ffffff",
+  };
 
-    // 40 normal buildings (each square has 4 edges -> 8 outline vertices = 24 floats)
-    const buildings = Array.from({ length: 40 }, (_, idx) =>
-      makeSquareBuilding(idx + 1, idx * 30, 0, { size: 16, height: 25 }),
-    );
-    const res = buildBuildingsResources(buildings);
-
-    try {
-      const colorAttr = res.solidMesh.geometry.getAttribute("color");
-      const totalCityColorFloats = colorAttr.array.length;
-      const perBuildingColorFloats = totalCityColorFloats / buildings.length;
-
-      const outlineGeo = res.discoveredOutlines.geometry;
-      const initialOutlineAttr = outlineGeo.getAttribute("position");
-
-      // Visual & rendering parity checks
-      assert.equal(res.discoveredOutlines.visible, false);
-      assert.equal(res.discoveredOutlines.frustumCulled, false);
-      assert.equal(res.discoveredOutlines.renderOrder, 7);
-      assert.equal(res.discoveredOutlines.material.color.getHex(), 0xa1a1aa);
-      assert.equal(res.discoveredOutlines.material.opacity, 0.48);
-      assert.equal(outlineGeo.drawRange.count, 0);
-      assert.equal(initialOutlineAttr.usage, DynamicDrawUsage);
-
-      // Discover 20 buildings in one batch (160 vertices < 1024 initial capacity)
-      const firstBatch = Array.from({ length: 20 }, (_, i) => i + 1);
-      res.markDiscoveredBatch(firstBatch);
-
-      assert.equal(res.discoveredOutlines.visible, true);
-      assert.equal(
-        outlineGeo.getAttribute("position"),
-        initialOutlineAttr,
-        "discoveredOutlineGeo position BufferAttribute must not be reallocated before capacity is exceeded",
-      );
-      assert.equal(outlineGeo.drawRange.count, 20 * 8);
-      assert.deepEqual(initialOutlineAttr.updateRanges, [
-        { start: 0, count: 20 * 24 },
-      ]);
-
-      // colorAttr.updateRanges should only include the 20 discovered buildings (half of 40)
-      assert.equal(colorAttr.updateRanges.length, 20);
-      const firstColorFloats = colorAttr.updateRanges.reduce(
-        (sum, r) => sum + r.count,
-        0,
-      );
-      assert.equal(firstColorFloats, 20 * perBuildingColorFloats);
-      assert.ok(firstColorFloats < totalCityColorFloats);
-
-      // Verify outline height matches h + 0.1 and discovered roof color matches #2d2d37
-      const expectedOutlineY = 25 * 0.28 + 0.1;
-      assert.ok(
-        Math.abs(initialOutlineAttr.array[1] - expectedOutlineY) < 1e-5,
-      );
-      const expectedDiscoveredRoof = new Color("#2d2d37");
-      assert.ok(Math.abs(colorAttr.array[0] - expectedDiscoveredRoof.r) < 1e-5);
-      assert.ok(Math.abs(colorAttr.array[1] - expectedDiscoveredRoof.g) < 1e-5);
-      assert.ok(Math.abs(colorAttr.array[2] - expectedDiscoveredRoof.b) < 1e-5);
-
-      // Discover 5 more buildings in a second batch -> incremental append only
-      const secondBatch = [21, 22, 23, 24, 25];
-      res.markDiscoveredBatch(secondBatch);
-
-      assert.equal(outlineGeo.getAttribute("position"), initialOutlineAttr);
-      assert.equal(outlineGeo.drawRange.count, 25 * 8);
-      assert.deepEqual(initialOutlineAttr.updateRanges, [
-        { start: 20 * 24, count: 5 * 24 },
-      ]);
-      assert.equal(colorAttr.updateRanges.length, 5);
-      assert.deepEqual(
-        colorAttr.updateRanges.map((r) => r.start),
-        secondBatch.map((id) => (id - 1) * perBuildingColorFloats),
-      );
-    } finally {
-      res.dispose();
-    }
-  });
-
-  it("grows capacity by doubling when exceeding initial capacity while preserving existing outline vertices", () => {
-    const { buildBuildingsResources } = geometryBuildersMod;
-
-    // 140 square buildings * 8 outline vertices = 1120 vertices (> 1024 initial capacity)
-    const buildings = Array.from({ length: 140 }, (_, idx) =>
-      makeSquareBuilding(idx + 1, idx * 25, 0, { size: 10, height: 20 }),
-    );
-    const res = buildBuildingsResources(buildings);
-
-    try {
-      const outlineGeo = res.discoveredOutlines.geometry;
-      const initialAttr = outlineGeo.getAttribute("position");
-
-      // First discover 120 buildings (960 vertices <= 1024)
-      res.markDiscoveredBatch(Array.from({ length: 120 }, (_, i) => i + 1));
-      assert.equal(outlineGeo.getAttribute("position"), initialAttr);
-      assert.equal(outlineGeo.drawRange.count, 120 * 8);
-      const snapshotBeforeGrow = new Float32Array(
-        initialAttr.array.subarray(0, 120 * 24),
-      );
-
-      // Discover 15 more (total 135 * 8 = 1080 > 1024) -> triggers 1 capacity expansion to 2048
-      res.markDiscoveredBatch(Array.from({ length: 15 }, (_, i) => 121 + i));
-      const grownAttr = outlineGeo.getAttribute("position");
-      assert.notEqual(grownAttr, initialAttr);
-      assert.equal(grownAttr.count, 2048);
-      assert.equal(grownAttr.usage, DynamicDrawUsage);
-      assert.equal(outlineGeo.drawRange.count, 135 * 8);
-      assert.deepEqual(grownAttr.updateRanges, [{ start: 0, count: 135 * 24 }]);
-
-      // Existing 120 buildings' vertices must be preserved identically
-      for (let i = 0; i < snapshotBeforeGrow.length; i++) {
-        assert.equal(grownAttr.array[i], snapshotBeforeGrow[i]);
-      }
-
-      // Subsequent discovery fits in grown 2048-vertex buffer without reallocating
-      res.markDiscoveredBatch([136, 137, 138, 139, 140]);
-      assert.equal(outlineGeo.getAttribute("position"), grownAttr);
-      assert.equal(outlineGeo.drawRange.count, 140 * 8);
-      assert.deepEqual(grownAttr.updateRanges, [
-        { start: 135 * 24, count: 5 * 24 },
-      ]);
-    } finally {
-      res.dispose();
-    }
-  });
-
-  it("enforces duplicate, special, and dimmed guards and compacts outlines on markDimmed and updateTint", () => {
-    const { buildBuildingsResources } = geometryBuildersMod;
-
+  function setup() {
     const buildings = [
       makeSquareBuilding(1, 0, 0),
       makeSquareBuilding(2, 40, 0),
@@ -270,68 +150,109 @@ describe("buildBuildingsResources dynamic discoveredOutlineGeo & partial colorAt
       makeSquareBuilding(4, 120, 0, { isSpecial: true }),
       makeSquareBuilding(5, 160, 0),
     ];
-    const res = buildBuildingsResources(buildings);
+    const res = geometryBuildersMod.buildBuildingsResources(buildings);
+    const colorAttr = res.solidMesh.geometry.getAttribute("color");
+    const floatsPerBuilding = colorAttr.array.length / buildings.length;
+    const assertRoof = (id, hex) => {
+      const expected = new Color(hex).toArray();
+      const start = (id - 1) * floatsPerBuilding;
+      expected.forEach((value, channel) => {
+        assert.ok(
+          Math.abs(colorAttr.array[start + channel] - value) < 1e-5,
+          `building ${id} roof should be ${hex}`,
+        );
+      });
+    };
+    const uploadedIds = () =>
+      colorAttr.updateRanges.map((r) => {
+        assert.equal(r.count, floatsPerBuilding);
+        return r.start / floatsPerBuilding + 1;
+      });
+    return { res, colorAttr, assertRoof, uploadedIds };
+  }
 
+  it("keeps dimmed buildings queued for upload when a reveal lands in the same frame", () => {
+    const { res, assertRoof, uploadedIds } = setup();
     try {
-      const colorAttr = res.solidMesh.geometry.getAttribute("color");
-      const totalCityColorFloats = colorAttr.array.length;
-      const perBuildingColorFloats = totalCityColorFloats / buildings.length;
-      const outlineGeo = res.discoveredOutlines.geometry;
-      const outlineAttr = outlineGeo.getAttribute("position");
+      res.markDimmed([1, 2]);
+      res.markDiscoveredBatch([3]);
+      assert.deepEqual(uploadedIds(), [1, 2, 3]);
+      assertRoof(1, ROOF.dimmed);
+      assertRoof(2, ROOF.dimmed);
+      assertRoof(3, ROOF.discovered);
+    } finally {
+      res.dispose();
+    }
+  });
 
-      // Dim building #5 first
+  it("enforces duplicate, special, and dimmed guards and uploads only changed buildings", () => {
+    const { res, colorAttr, assertRoof, uploadedIds } = setup();
+    try {
       res.markDimmed([5]);
-      assert.deepEqual(colorAttr.updateRanges, [
-        { start: 4 * perBuildingColorFloats, count: perBuildingColorFloats },
-      ]);
+      colorAttr.clearUpdateRanges();
 
-      // Batch with duplicates (1, 1), special (4), dimmed (5), and valid (1, 2, 3)
       res.markDiscoveredBatch([1, 1, 2, 4, 5, 3]);
-      assert.equal(outlineGeo.getAttribute("position"), outlineAttr);
-      assert.equal(outlineGeo.drawRange.count, 3 * 8);
-      assert.equal(colorAttr.updateRanges.length, 3);
+      assert.deepEqual(uploadedIds(), [1, 2, 3]);
+      assertRoof(5, ROOF.dimmed);
+      colorAttr.clearUpdateRanges();
 
-      // Capture building #3's outline floats (stored at index 2 -> floats [48, 72))
-      const building3Outline = new Float32Array(
-        outlineAttr.array.subarray(2 * 24, 3 * 24),
-      );
-
-      // Dim building #2 -> must compact outlines in-place (reusing BufferAttribute)
       res.markDimmed([2]);
-      assert.equal(outlineGeo.getAttribute("position"), outlineAttr);
-      assert.equal(outlineGeo.drawRange.count, 2 * 8);
-      assert.deepEqual(outlineAttr.updateRanges, [{ start: 0, count: 2 * 24 }]);
-      assert.deepEqual(colorAttr.updateRanges, [
-        { start: 1 * perBuildingColorFloats, count: perBuildingColorFloats },
-      ]);
+      assert.deepEqual(uploadedIds(), [2]);
+      colorAttr.clearUpdateRanges();
 
-      // Building #3's outline should now be compacted into slot 1 (floats [24, 48))
-      for (let i = 0; i < 24; i++) {
-        assert.equal(outlineAttr.array[24 + i], building3Outline[i]);
-      }
-
-      // updateTint removes building #1 from discovered (keeping only #3)
+      // Only building #1 changes state (discovered -> normal)
       res.updateTint(new Set([2, 5]), new Set(), new Set(), new Set([3]));
-      assert.equal(outlineGeo.getAttribute("position"), outlineAttr);
-      assert.equal(outlineGeo.drawRange.count, 1 * 8);
-      assert.deepEqual(outlineAttr.updateRanges, [{ start: 0, count: 24 }]);
-      // Only building #1 changed state (discovered -> normal)
-      assert.deepEqual(colorAttr.updateRanges, [
-        { start: 0, count: perBuildingColorFloats },
-      ]);
-      for (let i = 0; i < 24; i++) {
-        assert.equal(outlineAttr.array[i], building3Outline[i]);
-      }
+      assert.deepEqual(uploadedIds(), [1]);
+      assertRoof(1, ROOF.normal);
+      assertRoof(3, ROOF.discovered);
+    } finally {
+      res.dispose();
+    }
+  });
 
-      // updateTint removes all remaining discovered buildings -> hidden & drawRange 0
-      res.updateTint(new Set([2, 5]), new Set(), new Set(), new Set());
-      assert.equal(res.discoveredOutlines.visible, false);
-      assert.equal(outlineGeo.drawRange.count, 0);
-      assert.equal(outlineGeo.getAttribute("position"), outlineAttr);
-      // Only building #3 changed state (discovered -> normal)
-      assert.deepEqual(colorAttr.updateRanges, [
-        { start: 2 * perBuildingColorFloats, count: perBuildingColorFloats },
-      ]);
+  it("animates scanned buildings through a flash before settling on their final color", () => {
+    const { res, assertRoof } = setup();
+    try {
+      res.markDimmed([1], 1000);
+      res.markDiscoveredBatch([3], 1000);
+      assertRoof(1, ROOF.normal);
+      assertRoof(3, ROOF.normal);
+
+      // rAF timestamps can precede the performance.now() captured by the callback
+      assert.equal(res.updateScanTransitions(995), true);
+      assertRoof(1, ROOF.normal);
+
+      res.updateScanTransitions(1090);
+      assertRoof(1, ROOF.flash);
+      res.updateScanTransitions(1130);
+      assertRoof(3, ROOF.peak);
+
+      assert.equal(res.updateScanTransitions(1520), true);
+      assertRoof(1, ROOF.dimmed);
+      assert.equal(res.updateScanTransitions(1800), false);
+      assertRoof(3, ROOF.discovered);
+    } finally {
+      res.dispose();
+    }
+  });
+
+  it("settles running transitions on finish and lets updateTint override them", () => {
+    const { res, assertRoof } = setup();
+    try {
+      res.markDimmed([1, 2], 1000);
+      res.markDiscoveredBatch([3], 1000);
+      res.updateScanTransitions(1050);
+
+      // Same state keeps animating; building #2 returns to normal immediately
+      res.updateTint(new Set(), new Set(), new Set([1]), new Set([3]));
+      assertRoof(2, ROOF.normal);
+      assert.equal(res.updateScanTransitions(1060), true);
+      assertRoof(2, ROOF.normal);
+
+      res.finishScanTransitions();
+      assertRoof(1, ROOF.dimmed);
+      assertRoof(3, ROOF.discovered);
+      assert.equal(res.updateScanTransitions(1070), false);
     } finally {
       res.dispose();
     }
@@ -339,29 +260,14 @@ describe("buildBuildingsResources dynamic discoveredOutlineGeo & partial colorAt
 });
 
 describe("Scan pulse batch reveal regression guard", () => {
-  it("connects onRevealBatch and markDiscoveredBatch in MapGraphCanvas and avoids per-discovery VBO reallocation in geometryBuilders", () => {
+  it("connects scan pulse batches to building transitions in MapGraphCanvas", () => {
     const canvasSource = readFileSync(
       resolve(gameRoot, "src/components/field/MapGraphCanvas.tsx"),
-      "utf8",
-    );
-    const builderSource = readFileSync(
-      resolve(gameRoot, "src/utils/map3d/geometryBuilders.ts"),
       "utf8",
     );
 
     assert.match(canvasSource, /onRevealBatch:\s*\(buildingIds\)\s*=>/);
     assert.match(canvasSource, /handles\.buildings\.markDiscoveredBatch\(/);
-    assert.doesNotMatch(canvasSource, /handles\.buildings\.markDiscovered\(/);
-
-    assert.doesNotMatch(builderSource, /rebuildDiscoveredOutlines/);
-    assert.doesNotMatch(
-      builderSource,
-      /discoveredOutlineGeo\.computeBoundingSphere\(/,
-    );
-    assert.match(builderSource, /ensureDiscoveredOutlineCapacity/);
-    assert.match(
-      builderSource,
-      /discoveredOutlines\.frustumCulled\s*=\s*false/,
-    );
+    assert.match(canvasSource, /handles\.buildings\.updateScanTransitions\(/);
   });
 });
