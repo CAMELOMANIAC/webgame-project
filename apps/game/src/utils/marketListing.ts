@@ -72,16 +72,44 @@ export function resolveAuctionTagLabels(tags: readonly WeaponTag[]): string[] {
     .filter((label) => label.length > 0);
 }
 
+export function canBuyoutListing(
+  listing: Pick<MarketAuctionListing, "buyoutPrice" | "currentBid" | "isMine">,
+): listing is typeof listing & { buyoutPrice: number } {
+  return (
+    !listing.isMine &&
+    listing.buyoutPrice != null &&
+    (listing.currentBid === null || listing.currentBid < listing.buyoutPrice)
+  );
+}
+
+/** 최고 입찰자가 즉시 구매하면 걸어 둔 입찰금이 먼저 환불된다. */
+export function resolveBuyoutBalance(
+  listing: Pick<
+    MarketAuctionListing,
+    "buyoutPrice" | "currentBid" | "isHighestBidder"
+  >,
+  credits: number,
+): { refund: number; remaining: number } {
+  const refund = listing.isHighestBidder ? (listing.currentBid ?? 0) : 0;
+  return { refund, remaining: credits + refund - (listing.buyoutPrice ?? 0) };
+}
+
+/** 목록에서 크게 보여주는 가격. 정렬도 같은 값을 기준으로 한다. */
 export function resolveListingTotalPrice(
-  listing: Pick<MarketAuctionListing, "currentBid" | "startingBid">,
+  listing: Pick<
+    MarketAuctionListing,
+    "buyoutPrice" | "currentBid" | "isMine" | "startingBid"
+  >,
 ): number {
-  return listing.currentBid ?? listing.startingBid;
+  return canBuyoutListing(listing)
+    ? listing.buyoutPrice
+    : (listing.currentBid ?? listing.startingBid);
 }
 
 export function resolveListingUnitPrice(
   listing: Pick<
     MarketAuctionListing,
-    "currentBid" | "startingBid" | "quantity"
+    "buyoutPrice" | "currentBid" | "isMine" | "startingBid" | "quantity"
   >,
 ): number {
   return resolveListingTotalPrice(listing) / Math.max(1, listing.quantity);
@@ -90,7 +118,13 @@ export function resolveListingUnitPrice(
 export function sortMarketListings<
   T extends Pick<
     MarketAuctionListing,
-    "id" | "currentBid" | "startingBid" | "quantity" | "endsAt"
+    | "id"
+    | "buyoutPrice"
+    | "currentBid"
+    | "isMine"
+    | "startingBid"
+    | "quantity"
+    | "endsAt"
   >,
 >(listings: readonly T[], sortMode: AuctionSortMode): T[] {
   return [...listings].sort((a, b) => {

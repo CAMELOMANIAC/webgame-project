@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
-import { sortMarketListings, validateMarketSearch } from "../marketListing.ts";
+import {
+  canBuyoutListing,
+  resolveBuyoutBalance,
+  sortMarketListings,
+  validateMarketSearch,
+} from "../marketListing.ts";
 import {
   buildListingOutbidMap,
   buildListingStatusMap,
@@ -140,6 +145,49 @@ describe("sortMarketListings", () => {
     assert.deepEqual(
       sorted.map((item) => item.id),
       ["l-bulk-cheap-unit", "l-single-cheap-total", "l-soonest"],
+    );
+  });
+
+  test("즉시 구매가 가능하면 화면에 보이는 즉시 구매가로 정렬한다", () => {
+    const base = {
+      currentBid: null,
+      quantity: 1,
+      isMine: false,
+      endsAt: "2026-01-01T00:05:00.000Z",
+    };
+    const sorted = sortMarketListings(
+      [
+        { ...base, id: "low-start", startingBid: 30, buyoutPrice: 60 },
+        { ...base, id: "low-buyout", startingBid: 40, buyoutPrice: 45 },
+        { ...base, id: "bid-only", startingBid: 50, buyoutPrice: null },
+        {
+          ...base,
+          id: "bid-over",
+          startingBid: 10,
+          currentBid: 70,
+          buyoutPrice: 20,
+        },
+      ],
+      "TOTAL_PRICE_ASC",
+    );
+    assert.deepEqual(
+      sorted.map((item) => item.id),
+      ["low-buyout", "bid-only", "low-start", "bid-over"],
+    );
+  });
+
+  test("즉시 구매 가능 여부와 최고 입찰자 환불을 반영한 잔액을 계산한다", () => {
+    const listing = { buyoutPrice: 60, currentBid: 50, isMine: false };
+    assert.equal(canBuyoutListing(listing), true);
+    assert.equal(canBuyoutListing({ ...listing, isMine: true }), false);
+    assert.equal(canBuyoutListing({ ...listing, currentBid: 60 }), false);
+    assert.deepEqual(
+      resolveBuyoutBalance({ ...listing, isHighestBidder: true }, 20),
+      { refund: 50, remaining: 10 },
+    );
+    assert.deepEqual(
+      resolveBuyoutBalance({ ...listing, isHighestBidder: false }, 20),
+      { refund: 0, remaining: -40 },
     );
   });
 

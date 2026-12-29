@@ -242,12 +242,16 @@ describe("거래소 무기 태그 분리 및 스타일 회귀 검증", () => {
         isPending: false,
         onClose: () => {},
         onSubmitBid: () => {},
+        onBuyout: () => {},
         onCreateListing: () => {},
         onInstantSell: () => {},
       }),
     );
     assert.match(bidHtml, /<dialog\b/);
-    assert.ok(bidHtml.includes("기업 구호용 카빈 입찰"));
+    assert.ok(bidHtml.includes("기업 구호용 카빈 입찰가"));
+    assert.ok(bidHtml.includes("-10"));
+    // 즉시 구매가가 없는 매물은 입찰만 보여준다.
+    assert.ok(!bidHtml.includes("즉시 구매"));
     assert.ok(bidHtml.includes("+10"));
     assert.ok(bidHtml.includes("+50"));
     assert.ok(bidHtml.includes("입찰 후 잔액"));
@@ -273,6 +277,7 @@ describe("거래소 무기 태그 분리 및 스타일 회귀 검증", () => {
         isPending: false,
         onClose: () => {},
         onSubmitBid: () => {},
+        onBuyout: () => {},
         onCreateListing: () => {},
         onInstantSell: () => {},
       }),
@@ -281,6 +286,56 @@ describe("거래소 무기 태그 분리 및 스타일 회귀 검증", () => {
     assert.ok(sellHtml.includes("응급 키트 거래"));
     assert.ok(sellHtml.includes("경매 등록"));
     assert.ok(sellHtml.includes("즉시 매각"));
+  });
+
+  test("즉시 구매 가능한 매물은 구매 시트로 열리고, 최고 입찰자는 환불을 포함한 잔액만 보고 입찰 탭은 보지 않는다", () => {
+    const render = (listing, credits) =>
+      renderToStaticMarkup(
+        React.createElement(marketActionSheetMod.default, {
+          payload: {
+            kind: "BID",
+            isRebid: false,
+            listing: {
+              id: "listing-2",
+              name: "고열량 에너지 바",
+              quantity: 1,
+              startingBid: 30,
+              currentBid: null,
+              buyoutPrice: 60,
+              minNextBid: 30,
+              bidCount: 0,
+              status: "ACTIVE",
+              isMine: false,
+              isHighestBidder: false,
+              endsAt: new Date(Date.now() + 60_000).toISOString(),
+              ...listing,
+            },
+          },
+          credits,
+          serverClockOffsetMs: 0,
+          isPending: false,
+          onClose: () => {},
+          onSubmitBid: () => {},
+          onBuyout: () => {},
+          onCreateListing: () => {},
+          onInstantSell: () => {},
+        }),
+      );
+
+    const buyHtml = render({}, 100);
+    assert.ok(buyHtml.includes("구매 후 잔액"));
+    assert.ok(buyHtml.includes("40 CR"));
+    assert.match(buyHtml, /role="tab"/);
+
+    const highestHtml = render(
+      { currentBid: 50, isHighestBidder: true, bidCount: 1 },
+      20,
+    );
+    assert.ok(highestHtml.includes("입찰금 50 CR 환불 포함"));
+    assert.ok(highestHtml.includes("10 CR"));
+    assert.doesNotMatch(highestHtml, /role="tab"/);
+
+    assert.ok(render({}, 59).includes("크레딧 부족"));
   });
 });
 

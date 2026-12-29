@@ -128,43 +128,28 @@ export const filterTab = recipe({
   },
 });
 
-export const searchToggleBtn = recipe({
-  base: {
-    width: "32px",
-    height: "32px",
-    flexShrink: 0,
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: vars.radius.control,
-    border: `1px solid ${vars.border.grid}`,
-    backgroundColor: vars.surface.low,
-    color: vars.text.secondary,
-    fontSize: "15px",
-    cursor: "pointer",
-    transition:
-      "border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease",
-    ":hover": {
-      borderColor: vars.text.primary,
-      color: vars.text.primary,
-    },
-    ":focus-visible": {
-      outline: `1px solid ${vars.text.primary}`,
-      outlineOffset: "1px",
-    },
+export const searchToggleBtn = style({
+  width: "32px",
+  height: "32px",
+  flexShrink: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.grid}`,
+  backgroundColor: vars.surface.low,
+  color: vars.text.secondary,
+  fontSize: "15px",
+  cursor: "pointer",
+  transition:
+    "border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease",
+  ":hover": {
+    borderColor: vars.text.primary,
+    color: vars.text.primary,
   },
-  variants: {
-    active: {
-      true: {
-        borderColor: vars.text.primary,
-        backgroundColor: vars.surface.high,
-        color: vars.text.primary,
-      },
-      false: {},
-    },
-  },
-  defaultVariants: {
-    active: false,
+  ":focus-visible": {
+    outline: `1px solid ${vars.text.primary}`,
+    outlineOffset: "1px",
   },
 });
 
@@ -174,6 +159,31 @@ export const searchBar = style({
   gap: "6px",
   flex: 1,
   minWidth: 0,
+});
+
+export const searchCloseBtn = style({
+  height: "32px",
+  flexShrink: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+  padding: "0 10px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.control}`,
+  backgroundColor: vars.surface.high,
+  color: vars.text.primary,
+  fontSize: "12px",
+  fontWeight: 600,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: "border-color 0.12s ease",
+  ":hover": {
+    borderColor: vars.text.primary,
+  },
+  ":focus-visible": {
+    outline: `1px solid ${vars.text.primary}`,
+    outlineOffset: "1px",
+  },
 });
 
 export const searchInput = style({
@@ -322,6 +332,13 @@ export const rowStatSummary = style({
   flexShrink: 0,
 });
 
+export const statLabel = style({
+  marginRight: "4px",
+  fontSize: vars.fontSize.micro,
+  fontWeight: 400,
+  color: vars.text.secondary,
+});
+
 export const statSub = style({
   fontSize: vars.fontSize.micro,
   color: vars.text.muted,
@@ -437,20 +454,6 @@ export const badge = recipe({
   },
 });
 
-export const disabledStatusBtn = style({
-  height: "32px",
-  padding: "0 10px",
-  borderRadius: vars.radius.badge,
-  border: `1px solid ${vars.border.grid}`,
-  backgroundColor: vars.surface.low,
-  color: vars.text.muted,
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  fontWeight: 600,
-  whiteSpace: "nowrap",
-  cursor: "not-allowed",
-});
-
 export const secondaryBtn = style({
   height: "32px",
   padding: "0 10px",
@@ -550,35 +553,6 @@ export const sortLabel = style({
   marginRight: "2px",
 });
 
-export const buyoutBtn = style({
-  height: "32px",
-  padding: "0 10px",
-  borderRadius: vars.radius.badge,
-  border: `1px solid ${vars.color.ctaBg}`,
-  backgroundColor: vars.color.ctaBg,
-  color: vars.color.ctaFg,
-  fontFamily: vars.font.mono,
-  fontSize: "11px",
-  fontWeight: 700,
-  fontVariantNumeric: "tabular-nums",
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "background-color 0.12s ease",
-  ":hover": {
-    backgroundColor: vars.color.ctaHover,
-  },
-  ":focus-visible": {
-    outline: `1px solid ${vars.text.primary}`,
-    outlineOffset: "2px",
-  },
-  ":disabled": {
-    borderColor: vars.border.grid,
-    backgroundColor: vars.surface.low,
-    color: vars.text.disabled,
-    cursor: "not-allowed",
-  },
-});
-
 export const dangerBtn = style({
   height: "32px",
   padding: "0 10px",
@@ -629,6 +603,17 @@ export const bulkSelectLabel = style({
   ":hover": {
     color: vars.text.primary,
   },
+});
+
+/** 보이는 크기는 그대로 두고 행 왼쪽 여백까지 누를 수 있게 넓힌다. */
+export const bulkCheckboxHit = style({
+  display: "flex",
+  alignItems: "center",
+  alignSelf: "stretch",
+  flexShrink: 0,
+  margin: "-11px -10px -8px -12px",
+  padding: "11px 10px 8px 12px",
+  cursor: "pointer",
 });
 
 export const bulkCheckbox = style({

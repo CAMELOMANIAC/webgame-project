@@ -7,7 +7,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { RiCloseLine } from "react-icons/ri";
 
 import { formatRemainingTime } from "@/utils/marketClock";
-import { getBidSheetValidation } from "@/utils/marketListing";
+import {
+  canBuyoutListing,
+  getBidSheetValidation,
+  resolveBuyoutBalance,
+} from "@/utils/marketListing";
 import { useSharedSecondClock } from "@/utils/sharedClock";
 
 import * as styles from "./MarketActionSheet.css";
@@ -45,7 +49,7 @@ interface MarketActionSheetProps {
   isPending: boolean;
   onClose: () => void;
   onSubmitBid: (listing: MarketAuctionListing, amount: number) => void;
-  onBuyout?: (listing: MarketAuctionListing) => void;
+  onBuyout: (listing: MarketAuctionListing) => void;
   onCreateListing: (
     weaponMasterId: string,
     quantity: number,
@@ -55,6 +59,7 @@ interface MarketActionSheetProps {
   onInstantSell: (weaponMasterId: string, quantity: number) => void;
 }
 
+type BuySheetMode = "BUYOUT" | "BID";
 type SellSheetMode = "LIST" | "INSTANT_SELL";
 
 export default function MarketActionSheet({
@@ -83,6 +88,7 @@ export default function MarketActionSheet({
         ? `BID:${payload.listing.id}:${payload.isRebid ? "1" : "0"}`
         : `SELL:${payload.item.weaponMasterId}`;
 
+  const [buyMode, setBuyMode] = useState<BuySheetMode>("BUYOUT");
   const [bidInput, setBidInput] = useState("");
   const [hasCustomBid, setHasCustomBid] = useState(false);
 
@@ -106,6 +112,7 @@ export default function MarketActionSheet({
   useEffect(() => {
     if (!payload) return;
     if (payload.kind === "BID") {
+      setBuyMode(payload.isRebid ? "BID" : "BUYOUT");
       setBidInput(String(payload.listing.minNextBid));
       setHasCustomBid(false);
     } else {
@@ -227,23 +234,22 @@ export default function MarketActionSheet({
         Number.isFinite(parsedBid) && parsedBid > 0
           ? parsedBid
           : listing.minNextBid;
-      setBidInput(String(base + delta));
+      setBidInput(String(Math.max(listing.minNextBid, base + delta)));
       setHasCustomBid(true);
     };
 
-    const canBuyout =
-      Boolean(onBuyout) &&
-      !listing.isMine &&
-      listing.buyoutPrice !== null &&
-      (listing.currentBid === null || listing.currentBid < listing.buyoutPrice);
-    const buyoutInsufficient =
-      listing.buyoutPrice !== null && credits < listing.buyoutPrice;
+    const canBuyout = canBuyoutListing(listing);
+    const canBid = !listing.isHighestBidder;
+    const isBuyout = canBuyout && (buyMode === "BUYOUT" || !canBid);
+    const buyoutPrice = listing.buyoutPrice ?? 0;
+    const buyoutBalance = resolveBuyoutBalance(listing, credits);
 
     return (
       <div className={styles.content}>
         <div className={styles.header}>
           <h2 id={titleId} className={styles.title}>
-            {listing.name} {isRebid ? "재입찰" : "입찰"}
+            {listing.name}
+            {listing.quantity > 1 && ` ×${listing.quantity}`}
           </h2>
           <button
             type="button"
@@ -256,117 +262,192 @@ export default function MarketActionSheet({
           </button>
         </div>
 
-        <div className={styles.summaryCard}>
-          <div className={styles.summaryCol}>
-            <span className={styles.summaryLabel}>
-              {listing.currentBid !== null ? "현재 입찰가" : "시작가"}
-            </span>
-            <span className={styles.summaryValue}>
-              {(listing.currentBid ?? listing.startingBid).toLocaleString()} CR
-            </span>
-            <span className={styles.summarySub}>
-              최소 입찰 {listing.minNextBid.toLocaleString()} CR
-            </span>
-          </div>
-          <div className={styles.summaryColRight}>
-            <span className={styles.summaryLabel}>남은 시간</span>
-            <span className={styles.summaryValue}>
-              <AuctionCountdown
-                endsAt={listing.endsAt}
-                serverClockOffsetMs={serverClockOffsetMs}
-              />
-            </span>
-            <span className={styles.summarySub}>입찰 {listing.bidCount}건</span>
-          </div>
-        </div>
-
-        <div className={styles.fieldSection}>
-          <div className={styles.bidInputRow}>
+        {canBuyout && canBid && (
+          <div className={styles.modeSwitchRow} role="tablist">
             <button
               type="button"
-              className={styles.quickStepBtn}
+              role="tab"
+              aria-selected={isBuyout}
+              className={styles.modeSwitchBtn({ active: isBuyout })}
               disabled={isPending}
-              onClick={() => stepBid(10)}
-              aria-label="10 CR 증액"
+              onClick={() => setBuyMode("BUYOUT")}
             >
-              +10
+              즉시 구매
             </button>
-            <div className={styles.inputUnitWrap}>
-              <input
-                id={bidInputId}
-                type="number"
-                inputMode="numeric"
-                min={listing.minNextBid}
-                className={
-                  validation.invalid
-                    ? `${styles.numberInput} ${styles.numberInputInvalid}`
-                    : styles.numberInput
-                }
-                aria-invalid={validation.invalid}
-                aria-label={`${listing.name} ${isRebid ? "재입찰가" : "입찰가"}`}
-                value={bidInput}
-                onChange={(event) => {
-                  setBidInput(event.target.value);
-                  setHasCustomBid(true);
-                }}
-              />
-              <span className={styles.inputUnitSuffix} aria-hidden="true">
-                CR
-              </span>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isBuyout}
+              className={styles.modeSwitchBtn({ active: !isBuyout })}
+              disabled={isPending}
+              onClick={() => setBuyMode("BID")}
+            >
+              {isRebid ? "재입찰" : "입찰"}
+            </button>
+          </div>
+        )}
+
+        {isBuyout ? (
+          <>
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryCol}>
+                <span className={styles.summaryLabel}>즉시 구매가</span>
+                <span className={styles.summaryValue}>
+                  {buyoutPrice.toLocaleString()} CR
+                </span>
+                <span className={styles.summarySub}>
+                  바로 창고로 들어옵니다
+                </span>
+              </div>
+              <div className={styles.summaryColRight}>
+                <span className={styles.summaryLabel}>구매 후 잔액</span>
+                <span className={styles.summaryValue}>
+                  {buyoutBalance.remaining.toLocaleString()} CR
+                </span>
+                <span className={styles.summarySub}>
+                  {buyoutBalance.refund > 0
+                    ? `입찰금 ${buyoutBalance.refund.toLocaleString()} CR 환불 포함`
+                    : `보유 ${credits.toLocaleString()} CR`}
+                </span>
+              </div>
             </div>
-            <button
-              type="button"
-              className={styles.quickStepBtn}
-              disabled={isPending}
-              onClick={() => stepBid(50)}
-              aria-label="50 CR 증액"
-            >
-              +50
-            </button>
-          </div>
-          <div className={styles.balanceRow}>
-            <span
-              className={styles.balanceText({
-                negative: remainingBalance < 0,
-              })}
-            >
-              입찰 후 잔액 {remainingBalance.toLocaleString()} CR
-            </span>
-          </div>
-        </div>
 
-        <div className={styles.actionsStack}>
-          {canBuyout && listing.buyoutPrice !== null && onBuyout && (
-            <button
-              type="button"
-              className={styles.primaryCta}
-              disabled={isPending || buyoutInsufficient}
-              onClick={() => onBuyout(listing)}
-              aria-label={`${listing.name} 즉시 구매 ${listing.buyoutPrice.toLocaleString()} CR`}
-            >
-              {buyoutInsufficient
-                ? `즉시 구매 ${listing.buyoutPrice.toLocaleString()} CR (크레딧 부족)`
-                : `즉시 구매 (${listing.buyoutPrice.toLocaleString()} CR)`}
-            </button>
-          )}
-          <button
-            type="button"
-            className={canBuyout ? styles.secondaryCta : styles.primaryCta}
-            disabled={isPending || validation.invalid}
-            onClick={() => onSubmitBid(listing, parsedBid)}
-            aria-label={`${listing.name} ${isRebid ? "재입찰" : "입찰"}`}
-          >
-            {validation.label}
-          </button>
-          <button
-            type="button"
-            className={styles.secondaryCta}
-            disabled={isPending}
-            onClick={requestClose}
-          >
-            닫기
-          </button>
-        </div>
+            <div className={styles.actionsStack}>
+              <button
+                type="button"
+                className={styles.primaryCta}
+                disabled={isPending || buyoutBalance.remaining < 0}
+                onClick={() => onBuyout(listing)}
+                aria-label={`${listing.name} 즉시 구매 ${buyoutPrice.toLocaleString()} CR`}
+              >
+                {buyoutBalance.remaining < 0
+                  ? "크레딧 부족"
+                  : `즉시 구매 (${buyoutPrice.toLocaleString()} CR)`}
+              </button>
+              <button
+                type="button"
+                className={styles.secondaryCta}
+                disabled={isPending}
+                onClick={requestClose}
+              >
+                닫기
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={styles.summaryCard}>
+              <div className={styles.summaryCol}>
+                <span className={styles.summaryLabel}>
+                  {listing.currentBid !== null ? "현재 입찰가" : "시작가"}
+                </span>
+                <span className={styles.summaryValue}>
+                  {(listing.currentBid ?? listing.startingBid).toLocaleString()}{" "}
+                  CR
+                </span>
+                <span className={styles.summarySub}>
+                  최소 입찰 {listing.minNextBid.toLocaleString()} CR
+                </span>
+              </div>
+              <div className={styles.summaryColRight}>
+                <span className={styles.summaryLabel}>남은 시간</span>
+                <span className={styles.summaryValue}>
+                  <AuctionCountdown
+                    endsAt={listing.endsAt}
+                    serverClockOffsetMs={serverClockOffsetMs}
+                  />
+                </span>
+                <span className={styles.summarySub}>
+                  입찰 {listing.bidCount}건
+                </span>
+              </div>
+            </div>
+
+            <div className={styles.fieldSection}>
+              <div className={styles.bidInputRow}>
+                <button
+                  type="button"
+                  className={styles.quickStepBtn}
+                  disabled={isPending || !(parsedBid > listing.minNextBid)}
+                  onClick={() => stepBid(-10)}
+                  aria-label="10 CR 감액"
+                >
+                  -10
+                </button>
+                <div className={styles.inputUnitWrap}>
+                  <input
+                    id={bidInputId}
+                    type="number"
+                    inputMode="numeric"
+                    min={listing.minNextBid}
+                    className={
+                      validation.invalid
+                        ? `${styles.numberInput} ${styles.numberInputInvalid}`
+                        : styles.numberInput
+                    }
+                    aria-invalid={validation.invalid}
+                    aria-label={`${listing.name} ${isRebid ? "재입찰가" : "입찰가"}`}
+                    value={bidInput}
+                    onChange={(event) => {
+                      setBidInput(event.target.value);
+                      setHasCustomBid(true);
+                    }}
+                  />
+                  <span className={styles.inputUnitSuffix} aria-hidden="true">
+                    CR
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={styles.quickStepBtn}
+                  disabled={isPending}
+                  onClick={() => stepBid(10)}
+                  aria-label="10 CR 증액"
+                >
+                  +10
+                </button>
+                <button
+                  type="button"
+                  className={styles.quickStepBtn}
+                  disabled={isPending}
+                  onClick={() => stepBid(50)}
+                  aria-label="50 CR 증액"
+                >
+                  +50
+                </button>
+              </div>
+              <div className={styles.balanceRow}>
+                <span
+                  className={styles.balanceText({
+                    negative: remainingBalance < 0,
+                  })}
+                >
+                  입찰 후 잔액 {remainingBalance.toLocaleString()} CR
+                </span>
+              </div>
+            </div>
+
+            <div className={styles.actionsStack}>
+              <button
+                type="button"
+                className={styles.primaryCta}
+                disabled={isPending || validation.invalid}
+                onClick={() => onSubmitBid(listing, parsedBid)}
+                aria-label={`${listing.name} ${isRebid ? "재입찰" : "입찰"}`}
+              >
+                {validation.label}
+              </button>
+              <button
+                type="button"
+                className={styles.secondaryCta}
+                disabled={isPending}
+                onClick={requestClose}
+              >
+                닫기
+              </button>
+            </div>
+          </>
+        )}
       </div>
     );
   };
