@@ -96,18 +96,28 @@ export const slot = recipe({
   },
 });
 
-export const quantityBadge = style({
-  position: "absolute",
-  top: "2px",
-  right: "3px",
-  zIndex: 2,
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  lineHeight: 1,
-  color: vars.color.positive,
-  fontVariantNumeric: "tabular-nums",
-  textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",
-  pointerEvents: "none",
+export const quantityBadge = recipe({
+  base: {
+    position: "absolute",
+    right: "3px",
+    zIndex: 2,
+    fontFamily: vars.font.mono,
+    fontSize: vars.fontSize.micro,
+    lineHeight: 1,
+    color: vars.color.positive,
+    fontVariantNumeric: "tabular-nums",
+    textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",
+    pointerEvents: "none",
+  },
+  variants: {
+    placement: {
+      top: { top: "2px" },
+      bottom: { bottom: "3px" },
+    },
+  },
+  defaultVariants: {
+    placement: "top",
+  },
 });
 
 export const craftTagBadge = style({
@@ -145,17 +155,36 @@ export const pinnedIngredientDot = recipe({
     pointerEvents: "none",
   },
   variants: {
-    belowQuantity: {
-      true: {
-        top: "14px",
-      },
-      false: {
-        top: "3px",
-      },
+    besideQuantity: {
+      true: {},
+      false: {},
+    },
+    placement: {
+      top: {},
+      bottom: {},
     },
   },
+  compoundVariants: [
+    {
+      variants: { placement: "top", besideQuantity: false },
+      style: { top: "3px" },
+    },
+    {
+      variants: { placement: "top", besideQuantity: true },
+      style: { top: "14px" },
+    },
+    {
+      variants: { placement: "bottom", besideQuantity: false },
+      style: { bottom: "3px" },
+    },
+    {
+      variants: { placement: "bottom", besideQuantity: true },
+      style: { bottom: "16px" },
+    },
+  ],
   defaultVariants: {
-    belowQuantity: false,
+    besideQuantity: false,
+    placement: "top",
   },
 });
 
@@ -167,13 +196,6 @@ export const staticSlot = style({
   cursor: "default",
   touchAction: "pan-y",
   selectors: { "&:active": { cursor: "default" } },
-});
-
-export const button = style({
-  padding: 0,
-  selectors: {
-    "&:disabled": { opacity: 0.4, cursor: "default" },
-  },
 });
 
 export const itemImage = style({

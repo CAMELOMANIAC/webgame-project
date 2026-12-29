@@ -72,11 +72,6 @@ export default function CharacterCollection({
   if (layout === "horizontal") {
     return (
       <section className={styles.horizontalCollection} aria-label={title}>
-        <div className={styles.collectionHeader}>
-          <h2 className={styles.horizontalTitle}>
-            {title} · {characters.length}
-          </h2>
-        </div>
         {roster.isPending ? (
           <p className={styles.description}>목록을 불러오는 중입니다.</p>
         ) : (

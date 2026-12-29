@@ -445,16 +445,6 @@ export const horizontalCollection = style({
   minWidth: 0,
 });
 
-export const horizontalTitle = style({
-  margin: 0,
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  fontWeight: 500,
-  lineHeight: "14px",
-  color: vars.text.secondary,
-  fontVariantNumeric: "tabular-nums",
-});
-
 export const horizontalStrip = style({
   display: "flex",
   flexDirection: "row",

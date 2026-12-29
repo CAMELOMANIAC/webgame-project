@@ -56,7 +56,6 @@ import {
   useGetCharacter,
 } from "@/utils/hooks/useGetCharacter";
 import { useGetStash } from "@/utils/hooks/useGetStash";
-import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 import { inventoryMutationKey } from "@/utils/inventoryCache";
@@ -399,13 +398,6 @@ function ExpeditionStagingScreen() {
   useResultToast(step1Error, () => {
     setStep1Error(null);
   });
-  useQueryErrorToast(stashQuery.error, {
-    key: "staging-stash-error",
-    fallbackMessage: "창고를 불러오지 못했습니다.",
-    enabled: step === 2 && stashQuery.isError && !canEditLoadout,
-    onRetry: () => void stashQuery.refetch(),
-  });
-
   return (
     <div className={`${page} ${baseStyles.scrollPage}`}>
       <div className={styles.container}>
@@ -486,6 +478,14 @@ function ExpeditionStagingScreen() {
                 isLoading={characterQuery.isLoading}
                 isStashLoading={stashQuery.isLoading}
                 stash={effectiveStash}
+                stashRecovery={
+                  !canEditLoadout && stashQuery.errorUpdateCount > 0
+                    ? {
+                        isRetrying: stashQuery.isFetching,
+                        onRetry: () => void stashQuery.refetch(),
+                      }
+                    : undefined
+                }
                 disabled={
                   !canEditLoadout || startRaid.isPending || isMutatingInventory
                 }

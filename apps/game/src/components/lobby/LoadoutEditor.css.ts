@@ -23,7 +23,7 @@ export const equipmentRow = style({
   gap: "8px",
   paddingTop: "4px",
   "@container": {
-    [`${appShellContainerName} (max-width: 359px)`]: {
+    [`${appShellContainerName} (max-width: 319px)`]: {
       flexDirection: "column",
     },
   },
@@ -142,6 +142,128 @@ export const panelDropZone = recipe({
 
 export const slotGrid = style([equipmentStrip, { display: "flex" }]);
 
+export const stashTitle = style({
+  margin: 0,
+  fontSize: "inherit",
+  fontWeight: "inherit",
+});
+
+export const stashGrid = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+  gap: "8px",
+  paddingTop: "4px",
+  "@container": {
+    [`${appShellContainerName} (max-width: 359px)`]: {
+      gap: "6px",
+    },
+  },
+});
+
+export const stashItem = recipe({
+  base: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "stretch",
+    minWidth: 0,
+    padding: 0,
+    border: 0,
+    borderRadius: vars.radius.control,
+    backgroundColor: "transparent",
+    color: vars.text.primary,
+    // 세로로 밀면 스크롤되게 두고, 길게 누를 때 글자 선택이나 메뉴가 뜨지 않게 한다.
+    touchAction: "manipulation",
+    userSelect: "none",
+    WebkitTouchCallout: "none",
+    cursor: "grab",
+    selectors: {
+      "&:focus-visible": {
+        outline: `2px solid ${vars.text.primary}`,
+        outlineOffset: "2px",
+      },
+      "&:disabled": {
+        opacity: 0.4,
+        cursor: "default",
+      },
+    },
+  },
+  variants: {
+    dragging: {
+      true: {
+        opacity: 0.25,
+        cursor: "grabbing",
+      },
+      false: {},
+    },
+  },
+  defaultVariants: {
+    dragging: false,
+  },
+});
+
+export const stashItemTile = recipe({
+  base: [
+    cornerBrackets({ tone: "default" }),
+    {
+      position: "relative",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      boxSizing: "border-box",
+      width: "100%",
+      aspectRatio: "1 / 1",
+      borderRadius: vars.radius.control,
+      border: `1px solid ${vars.border.grid}`,
+      backgroundColor: vars.surface.low,
+      transition: "border-color 0.15s ease",
+      selectors: {
+        "button:hover:not(:disabled) > &": {
+          borderColor: vars.text.primary,
+        },
+      },
+    },
+  ],
+  variants: {
+    pinned: {
+      true: {
+        borderColor: vars.border.positive,
+      },
+      false: {},
+    },
+  },
+  defaultVariants: {
+    pinned: false,
+  },
+});
+
+// 칸 크기는 그대로 두고 이름을 그림 위쪽에 겹쳐 놓는다.
+export const stashItemName = style({
+  position: "absolute",
+  top: 0,
+  right: 0,
+  left: 0,
+  // 코너 브라켓(zIndex 2)을 가리지 않게 한 단계 아래에 둔다.
+  zIndex: 1,
+  maxHeight: "33px",
+  padding: "2px 1px 1px",
+  boxSizing: "border-box",
+  overflow: "hidden",
+  borderRadius: `${vars.radius.badge} ${vars.radius.badge} 0 0`,
+  backgroundColor: "rgba(9, 9, 11, 0.78)",
+  fontSize: "12px",
+  fontWeight: 500,
+  lineHeight: "15px",
+  letterSpacing: "-0.03em",
+  textAlign: "center",
+  wordBreak: "keep-all",
+  "@container": {
+    // 좁은 화면에서도 가장 긴 이름이 두 줄에 들어가게 한다.
+    [`${appShellContainerName} (max-width: 359px)`]: {
+      letterSpacing: "-0.05em",
+    },
+  },
+});
+
 export const emptyDropArea = recipe({
   base: {
     display: "flex",
@@ -175,29 +297,44 @@ export const emptyDropArea = recipe({
   },
 });
 
+export const dragOverlay = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "5px",
+  width: "72px",
+  touchAction: "none",
+  cursor: "grabbing",
+  pointerEvents: "none",
+});
+
 export const slotOverlay = style([
   cornerBrackets({ tone: "default" }),
   {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    textAlign: "center",
-    width: "72px",
-    aspectRatio: "1 / 1",
-    padding: "8px",
-    border: `1px solid ${vars.border.strong}`,
+    boxSizing: "border-box",
+    width: "64px",
+    height: "64px",
+    border: `1px solid ${vars.text.primary}`,
     borderRadius: vars.radius.control,
-    color: vars.text.primary,
-    fontSize: "12px",
-    fontWeight: 600,
-    touchAction: "none",
-    cursor: "grabbing",
-    backgroundColor: "rgba(16, 16, 20, 0.94)",
+    backgroundColor: vars.surface.high,
     boxShadow: "0 12px 24px rgba(0, 0, 0, 0.45)",
-    pointerEvents: "none",
-    zIndex: 1000,
   },
 ]);
+
+export const dragOverlayName = style({
+  padding: "2px 7px",
+  borderRadius: vars.radius.badge,
+  backgroundColor: vars.text.primary,
+  color: vars.surface.base,
+  fontSize: "12px",
+  fontWeight: 700,
+  lineHeight: "17px",
+  whiteSpace: "nowrap",
+});
 
 export const stashToolbar = style({
   display: "flex",
@@ -312,6 +449,13 @@ export const skeletonSlot = style({
   animation: `${skeletonPulse} 1.4s ease-in-out infinite`,
 });
 
+export const stashSkeleton = style({
+  aspectRatio: "1 / 1",
+  borderRadius: vars.radius.control,
+  backgroundColor: vars.border.grid,
+  animation: `${skeletonPulse} 1.4s ease-in-out infinite`,
+});
+
 export const stickySplitArea = style({
   display: "flex",
   flexDirection: "column",
@@ -321,7 +465,7 @@ export const stickySplitArea = style({
 
 export const stickyDock = style({
   position: "sticky",
-  top: "52px",
+  top: "73px",
   zIndex: 9,
   display: "flex",
   flexDirection: "column",

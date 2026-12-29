@@ -224,6 +224,21 @@ describe("인라인 얼럿·배너·복구 패널·검증 힌트 축소 회귀 �
     assert.doesNotMatch(html, /role="alert"/);
   });
 
+  test("창고 격자는 재료 태그 대신 이름을 표시하고 길게 눌러야 드래그된다", () => {
+    const source = readFileSync(
+      resolve(gameRoot, "src/components/lobby/LoadoutEditor.tsx"),
+      "utf8",
+    );
+    const css = readFileSync(
+      resolve(gameRoot, "src/components/lobby/LoadoutEditor.css.ts"),
+      "utf8",
+    );
+    assert.match(source, /stashItemName}>{item\.weaponMaster\.name}/);
+    assert.match(source, /useSensor\(TouchSensor,[\s\S]*?delay:/);
+    assert.doesNotMatch(source, /PointerSensor/);
+    assert.match(css, /repeat\(4, minmax\(0, 1fr\)\)/);
+  });
+
   test("base/lab.tsx와 field/result.tsx는 인라인 QueryRecoveryPanel과 missionBanner를 제거한다", () => {
     const labSource = readFileSync(
       resolve(gameRoot, "src/routes/base/lab.tsx"),

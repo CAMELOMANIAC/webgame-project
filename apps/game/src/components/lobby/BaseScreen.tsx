@@ -9,14 +9,12 @@ export function BaseScreen({
   description,
   portraitSrc,
   headerExtra,
-  compactHeader = false,
   children,
 }: {
   title: string;
   description?: string;
   portraitSrc?: string;
   headerExtra?: ReactNode;
-  compactHeader?: boolean;
   children?: ReactNode;
 }) {
   const [isScrolled, setIsScrolled] = useState(false);
@@ -25,7 +23,6 @@ export function BaseScreen({
     <div
       className={`${page} ${styles.scrollPage}`}
       onScroll={(event) => {
-        if (compactHeader) return;
         const nextScrolled = event.currentTarget.scrollTop > 8;
         if (nextScrolled !== isScrolled) {
           setIsScrolled(nextScrolled);
@@ -34,13 +31,12 @@ export function BaseScreen({
     >
       <div className={styles.lobbyContainer}>
         <header
-          className={`${styles.headerArea} ${compactHeader ? styles.headerAreaCompact : isScrolled ? styles.headerAreaScrolled : ""}`}
+          className={`${styles.headerArea} ${isScrolled ? styles.headerAreaScrolled : ""}`}
         >
           {portraitSrc && (
             <div
               className={styles.headerPortraitWrap({
-                hidden: !compactHeader && isScrolled,
-                compact: compactHeader,
+                hidden: isScrolled,
               })}
               aria-hidden="true"
             >
@@ -53,13 +49,11 @@ export function BaseScreen({
           )}
           <div
             className={styles.headerContent({
-              withPortrait:
-                Boolean(portraitSrc) && (compactHeader || !isScrolled),
-              compact: compactHeader,
+              withPortrait: Boolean(portraitSrc) && !isScrolled,
             })}
           >
             <h1
-              className={`${styles.mainTitle} ${compactHeader || isScrolled ? styles.mainTitleCompact : ""}`}
+              className={`${styles.mainTitle} ${isScrolled ? styles.mainTitleCompact : ""}`}
             >
               {title}
             </h1>

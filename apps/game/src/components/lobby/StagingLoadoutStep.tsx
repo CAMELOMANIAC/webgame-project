@@ -86,6 +86,7 @@ export interface StagingLoadoutStepProps {
   isLoading: boolean;
   isStashLoading: boolean;
   stash: StashItemResponse[];
+  stashRecovery?: { isRetrying: boolean; onRetry: () => void };
   disabled: boolean;
   onSetDraft: (nextDraft: StagingLoadoutDraft) => void;
   onUpdateDraft: (
@@ -101,6 +102,7 @@ export default function StagingLoadoutStep({
   isLoading,
   isStashLoading,
   stash,
+  stashRecovery,
   disabled,
   onSetDraft,
   onUpdateDraft,
@@ -113,6 +115,7 @@ export default function StagingLoadoutStep({
         isLoading={isLoading}
         isStashLoading={isStashLoading}
         stash={stash}
+        stashRecovery={stashRecovery}
         disabled={disabled}
         commitMode="deferred"
         onDraftChange={(nextCharacterData, nextStash) => {

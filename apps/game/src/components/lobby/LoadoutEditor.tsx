@@ -5,9 +5,10 @@ import {
   type DragOverEvent,
   DragOverlay,
   type DragStartEvent,
-  PointerSensor,
+  MouseSensor,
   pointerWithin,
   rectIntersection,
+  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
@@ -40,13 +41,13 @@ import {
   isNavigatingAtom,
   pinnedRecipeIdAtom,
 } from "@/atoms/raidAtom";
+import { QueryRecoverySheet } from "@/components/common/QueryRecoverySheet";
 import BackpackSlot from "@/components/itemSlot/BackpackSlot";
 import Equipment from "@/components/itemSlot/Equipment";
 import ItemDetailModal, {
   type InspectedItem,
   type ItemDetailAction,
 } from "@/components/itemSlot/ItemDetailModal";
-import * as slotStyles from "@/components/itemSlot/ItemSlot.css";
 import ItemSlotContent from "@/components/itemSlot/ItemSlotContent";
 import { SlotInteractionProvider } from "@/components/itemSlot/SlotInteractionContext";
 import SlotManager from "@/components/itemSlot/SlotManager";
@@ -94,7 +95,7 @@ const EQUIPMENT_TAB_DROPZONE_ID = "dock-tab-equipment";
 const BACKPACK_TAB_DROPZONE_ID = "dock-tab-backpack";
 const DOCK_TAB_AUTO_SWITCH_MS = 220;
 const BACKPACK_SKELETON_SLOTS = [0, 1, 2, 3] as const;
-const STASH_SKELETON_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+const STASH_SKELETON_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 
 type StashCategoryFilter = "ALL" | ItemKind;
 
@@ -182,6 +183,8 @@ interface LoadoutEditorProps {
   isLoading: boolean;
   isStashLoading?: boolean;
   stash: StashItemResponse[];
+  /** 창고를 불러오지 못했을 때만 전달한다. */
+  stashRecovery?: { isRetrying: boolean; onRetry: () => void };
   disabled?: boolean;
   commitMode?: "immediate" | "deferred";
   layout?: "stacked" | "sticky-split";
@@ -222,19 +225,24 @@ function StashItemCard({
     <motion.button
       ref={setNodeRef}
       type="button"
-      className={`${slotStyles.slot({ state: isPinnedIngredient ? "pinned" : "occupied" })} ${slotStyles.button} ${isDragging ? slotStyles.dragging : ""}`}
+      className={styles.stashItem({ dragging: isDragging })}
       onClick={() => onInspect(item)}
       {...attributes}
       {...listeners}
       aria-label={formatSlotAriaLabel(item.weaponMaster.name, item.quantity)}
     >
-      <ItemSlotContent
-        name={item.weaponMaster.name}
-        itemId={item.weaponMasterId}
-        iconKey={item.weaponMaster.iconKey}
-        quantity={item.quantity}
-        isPinnedIngredient={isPinnedIngredient}
-      />
+      <span className={styles.stashItemTile({ pinned: isPinnedIngredient })}>
+        <ItemSlotContent
+          name={item.weaponMaster.name}
+          itemId={item.weaponMasterId}
+          iconKey={item.weaponMaster.iconKey}
+          quantity={item.quantity}
+          isPinnedIngredient={isPinnedIngredient}
+          showCraftTags={false}
+          badgePlacement="bottom"
+        />
+        <span className={styles.stashItemName}>{item.weaponMaster.name}</span>
+      </span>
     </motion.button>
   );
 }
@@ -247,6 +255,7 @@ export function LoadoutEditor({
   isLoading,
   isStashLoading = false,
   stash,
+  stashRecovery,
   disabled = false,
   commitMode = "immediate",
   layout = "stacked",
@@ -313,6 +322,8 @@ export function LoadoutEditor({
         unequipAllMutation.isPending)),
   );
 
+  const isStashPending = isStashLoading || Boolean(stashRecovery);
+
   const totalStashQuantity = useMemo(
     () => stash.reduce((sum, item) => sum + item.quantity, 0),
     [stash],
@@ -355,8 +366,12 @@ export function LoadoutEditor({
   };
 
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: { distance: 6 },
+    }),
+    // 손가락으로 밀면 스크롤되고, 길게 눌러야 드래그가 시작된다.
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 250, tolerance: 8 },
     }),
   );
 
@@ -821,8 +836,19 @@ export function LoadoutEditor({
   const activeSlotItem =
     characterData?.equipment.find((item) => item.id === activeId) ||
     characterData?.inventory.find((item) => item.id === activeId);
-  const activeOverlayName =
-    activeSlotItem?.name || activeStashItem?.weaponMaster.name;
+  const activeOverlayItem = activeSlotItem
+    ? {
+        name: activeSlotItem.name,
+        itemId: activeSlotItem.masterId,
+        iconKey: activeSlotItem.iconKey,
+      }
+    : activeStashItem
+      ? {
+          name: activeStashItem.weaponMaster.name,
+          itemId: activeStashItem.weaponMasterId,
+          iconKey: activeStashItem.weaponMaster.iconKey,
+        }
+      : null;
 
   const isSlotAnimating = animatingSlotIds.length > 0;
   useResultToast(localError, clearErrors, "negative", {
@@ -1065,14 +1091,22 @@ export function LoadoutEditor({
       over={isStashOver}
       ready={canDropInStash && !isStashOver}
     >
-      <h2 className={baseStyles.sectionHeader}>
-        <span>거점 공용 창고</span>
-        <span className={baseStyles.sectionCode}>
-          {isStashLoading
-            ? "—"
-            : `${stash.length.toLocaleString()}종 · 총 ${totalStashQuantity.toLocaleString()}개`}
-        </span>
-      </h2>
+      <div className={baseStyles.sectionHeader}>
+        <h2 className={styles.stashTitle}>거점 공용 창고</h2>
+        {stashRecovery ? (
+          <QueryRecoverySheet
+            title="창고를 불러오지 못했습니다"
+            isRetrying={stashRecovery.isRetrying}
+            onRetry={stashRecovery.onRetry}
+          />
+        ) : (
+          <span className={baseStyles.sectionCode}>
+            {isStashLoading
+              ? "—"
+              : `${stash.length.toLocaleString()}종 · 총 ${totalStashQuantity.toLocaleString()}개`}
+          </span>
+        )}
+      </div>
       <div className={styles.stashToolbar}>
         <div
           className={styles.filterTabGroup}
@@ -1085,7 +1119,7 @@ export function LoadoutEditor({
               type="button"
               role="tab"
               aria-selected={stashCategory === filter.id}
-              disabled={isStashLoading}
+              disabled={isStashPending}
               className={styles.filterTab({
                 active: stashCategory === filter.id,
               })}
@@ -1100,21 +1134,25 @@ export function LoadoutEditor({
           className={styles.searchInput}
           placeholder="품목명 검색..."
           value={stashSearchText}
-          disabled={isStashLoading}
+          disabled={isStashPending}
           onChange={(event) => setStashSearchText(event.target.value)}
           aria-label="창고 품목명 검색"
         />
       </div>
-      {isStashLoading ? (
+      {isStashPending ? (
         <div
-          className={styles.slotGrid}
-          aria-busy="true"
-          aria-label="거점 공용 창고 불러오는 중"
+          className={styles.stashGrid}
+          aria-busy={isStashLoading || stashRecovery?.isRetrying}
+          aria-label={
+            stashRecovery && !stashRecovery.isRetrying
+              ? "거점 공용 창고를 불러오지 못함"
+              : "거점 공용 창고 불러오는 중"
+          }
         >
           {STASH_SKELETON_SLOTS.map((slotIndex) => (
             <div
               key={slotIndex}
-              className={styles.skeletonSlot}
+              className={styles.stashSkeleton}
               aria-hidden="true"
             />
           ))}
@@ -1137,7 +1175,7 @@ export function LoadoutEditor({
           )}
         </div>
       ) : (
-        <div className={styles.slotGrid}>
+        <div className={styles.stashGrid}>
           {filteredStash.map((item) => (
             <StashItemCard
               key={item.id}
@@ -1284,8 +1322,18 @@ export function LoadoutEditor({
             )}
 
             <DragOverlay zIndex={1000} dropAnimation={null}>
-              {activeOverlayName && (
-                <div className={styles.slotOverlay}>{activeOverlayName}</div>
+              {activeOverlayItem && (
+                <div className={styles.dragOverlay}>
+                  <span className={styles.slotOverlay}>
+                    <ItemSlotContent
+                      {...activeOverlayItem}
+                      showCraftTags={false}
+                    />
+                  </span>
+                  <span className={styles.dragOverlayName}>
+                    {activeOverlayItem.name}
+                  </span>
+                </div>
               )}
             </DragOverlay>
           </LayoutGroup>
