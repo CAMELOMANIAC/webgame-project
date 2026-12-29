@@ -1,12 +1,8 @@
 import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import {
-  appShellContainerName,
-  cornerBrackets,
-  fieldWidget,
-  vars,
-} from "@/styles/theme.css";
+import { itemSlotSize } from "@/components/itemSlot/ItemSlot.css";
+import { cornerBrackets, fieldWidget, vars } from "@/styles/theme.css";
 
 export const container = recipe({
   base: [
@@ -17,7 +13,7 @@ export const container = recipe({
       alignItems: "stretch",
       height: "auto",
       boxSizing: "border-box",
-      padding: "12px 14px",
+      padding: "12px 10px",
       gap: "10px",
       color: vars.text.primary,
       transition: "border-color 0.15s ease, background-color 0.15s ease",
@@ -54,13 +50,6 @@ export const title = style({
   whiteSpace: "nowrap",
 });
 
-export const headerMeta = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  flexShrink: 0,
-});
-
 export const weightSummary = style({
   fontSize: "12px",
   lineHeight: "18px",
@@ -75,52 +64,19 @@ export const weightValue = style({
   fontVariantNumeric: "tabular-nums",
 });
 
-export const backpackButton = recipe({
-  base: {
-    height: "32px",
-    padding: "0 12px",
-    borderRadius: vars.radius.control,
-    border: `1px solid ${vars.border.strong}`,
-    backgroundColor: vars.surface.high,
-    color: vars.text.primary,
-    fontSize: "12px",
-    fontWeight: 600,
-    lineHeight: 1,
-    whiteSpace: "nowrap",
-    cursor: "pointer",
-    transition: "border-color 0.15s ease",
-    selectors: {
-      "&:hover, &:focus-visible": {
-        borderColor: vars.text.primary,
-      },
-    },
-  },
-  variants: {
-    open: {
-      true: { borderColor: vars.text.primary },
-      false: {},
-    },
-  },
-  defaultVariants: {
-    open: false,
-  },
-});
-
 export const grid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-  gap: "8px",
+  // 가방·장착 칸과 같은 크기로 두고, 화면 폭에 맞춰 칸 수만 바뀐다.
+  gridTemplateColumns: `repeat(auto-fill, ${itemSlotSize})`,
+  justifyContent: "space-between",
+  gap: "6px 4px",
   // 두 줄까지 그대로 보이고, 더 많으면 세 번째 줄이 걸쳐 보이며 스크롤된다.
-  maxHeight: "200px",
+  maxHeight: "138px",
   overflowY: "auto",
+  overscrollBehavior: "contain",
   // 스크롤 영역이 칸의 코너 브래킷을 자르지 않게 1px 여유를 둔다.
   margin: "-1px",
   padding: "1px",
-  "@container": {
-    [`${appShellContainerName} (max-width: 359px)`]: {
-      gap: "6px",
-    },
-  },
 });
 
 export const cell = recipe({
@@ -130,9 +86,8 @@ export const cell = recipe({
     alignItems: "center",
     justifyContent: "center",
     boxSizing: "border-box",
-    minWidth: 0,
-    width: "100%",
-    aspectRatio: "1 / 1",
+    width: itemSlotSize,
+    height: itemSlotSize,
     padding: 0,
     borderRadius: vars.radius.control,
     backgroundColor: vars.surface.low,
@@ -193,47 +148,10 @@ export const cellImage = recipe({
   },
 });
 
-export const cellName = recipe({
-  base: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    left: 0,
-    // 코너 브래킷(zIndex 2)을 가리지 않게 한 단계 아래에 둔다.
-    zIndex: 1,
-    maxHeight: "33px",
-    padding: "2px 1px 1px",
-    boxSizing: "border-box",
-    overflow: "hidden",
-    borderRadius: `${vars.radius.badge} ${vars.radius.badge} 0 0`,
-    backgroundColor: "rgba(9, 9, 11, 0.78)",
-    fontSize: "12px",
-    fontWeight: 500,
-    lineHeight: "15px",
-    letterSpacing: "-0.03em",
-    textAlign: "center",
-    wordBreak: "keep-all",
-    "@container": {
-      [`${appShellContainerName} (max-width: 359px)`]: {
-        letterSpacing: "-0.05em",
-      },
-    },
-  },
-  variants: {
-    dimmed: {
-      true: { color: vars.text.secondary },
-      false: {},
-    },
-  },
-  defaultVariants: {
-    dimmed: false,
-  },
-});
-
 export const cellWeight = recipe({
   base: {
     position: "absolute",
-    right: "4px",
+    right: "3px",
     bottom: "3px",
     zIndex: 2,
     fontFamily: vars.font.mono,
@@ -257,19 +175,23 @@ export const cellWeight = recipe({
 });
 
 export const cellQuantity = style({
-  marginRight: "4px",
+  position: "absolute",
+  top: "3px",
+  right: "3px",
+  zIndex: 2,
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  fontWeight: 600,
+  lineHeight: 1,
   color: vars.color.positive,
-});
-
-export const actionRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
+  fontVariantNumeric: "tabular-nums",
+  textShadow: "0 1px 2px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.95)",
+  pointerEvents: "none",
 });
 
 export const actionButton = recipe({
   base: {
+    alignSelf: "flex-start",
     height: "40px",
     padding: "0 16px",
     borderRadius: vars.radius.control,
@@ -313,14 +235,6 @@ export const actionButton = recipe({
   defaultVariants: {
     tone: "primary",
   },
-});
-
-export const leftCount = style({
-  fontSize: "12px",
-  lineHeight: "18px",
-  color: vars.text.secondary,
-  fontVariantNumeric: "tabular-nums",
-  whiteSpace: "nowrap",
 });
 
 export const backpackDropArea = style({

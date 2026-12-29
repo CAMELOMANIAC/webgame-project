@@ -35,7 +35,6 @@ export interface PendingLootPanelProps {
   acceptsDrop?: boolean;
   onClaimSelected: (lootIds: string[]) => void;
   onAbandonAll: () => void;
-  onToggleBackpack: () => void;
 }
 
 export function PendingLootPanel({
@@ -47,7 +46,6 @@ export function PendingLootPanel({
   acceptsDrop = false,
   onClaimSelected,
   onAbandonAll,
-  onToggleBackpack,
 }: PendingLootPanelProps) {
   const toast = useToast();
   const { onInspectSlot } = useSlotInteraction();
@@ -78,7 +76,11 @@ export function PendingLootPanel({
     maxWeight,
   );
   const selectedCount = selection.selectedIds.length;
-  const leftCount = pendingLoot.length - selectedCount;
+  // 지도에서는 고른 전리품까지 챙긴 뒤에 남는 무게를 보여준다.
+  const freeWeight = Math.max(
+    0,
+    maxWeight - (isBackpackOpen ? currentWeight : selection.totalWeight),
+  );
 
   const inspect = (item: PendingLootItem) => {
     onInspectSlot?.({
@@ -122,25 +124,12 @@ export function PendingLootPanel({
     >
       <div className={styles.header}>
         <h2 className={styles.title}>전리품</h2>
-        <div className={styles.headerMeta}>
-          <span className={styles.weightSummary}>
-            {isBackpackOpen ? "적재" : "챙기면"}{" "}
-            <strong className={styles.weightValue}>
-              {formatWeight(
-                isBackpackOpen ? currentWeight : selection.totalWeight,
-              )}
-              /{formatWeight(maxWeight)}kg
-            </strong>
-          </span>
-          <button
-            type="button"
-            className={styles.backpackButton({ open: isBackpackOpen })}
-            aria-pressed={isBackpackOpen}
-            onClick={onToggleBackpack}
-          >
-            가방
-          </button>
-        </div>
+        <span className={styles.weightSummary}>
+          여유 무게{" "}
+          <strong className={styles.weightValue}>
+            {formatWeight(freeWeight)}kg
+          </strong>
+        </span>
       </div>
 
       <div className={styles.grid}>
@@ -160,25 +149,20 @@ export function PendingLootPanel({
       </div>
 
       {!isBackpackOpen && (
-        <div className={styles.actionRow}>
-          <button
-            type="button"
-            className={styles.actionButton({
-              tone: selectedCount > 0 ? "primary" : "secondary",
-            })}
-            disabled={!canAct}
-            onClick={() =>
-              selectedCount > 0
-                ? onClaimSelected(selection.selectedIds)
-                : onAbandonAll()
-            }
-          >
-            {selectedCount > 0 ? `${selectedCount}개 챙기기` : "두고 가기"}
-          </button>
-          {leftCount > 0 && (
-            <span className={styles.leftCount}>두고 갈 물건 {leftCount}개</span>
-          )}
-        </div>
+        <button
+          type="button"
+          className={styles.actionButton({
+            tone: selectedCount > 0 ? "primary" : "secondary",
+          })}
+          disabled={!canAct}
+          onClick={() =>
+            selectedCount > 0
+              ? onClaimSelected(selection.selectedIds)
+              : onAbandonAll()
+          }
+        >
+          {selectedCount > 0 ? `${selectedCount}개 챙기기` : "두고 가기"}
+        </button>
       )}
     </section>
   );
@@ -325,12 +309,11 @@ function LootCell({
           title="고정 레시피 재료"
         />
       )}
-      <span
-        className={styles.cellName({ dimmed: state === "unselected" })}
-        aria-hidden="true"
-      >
-        {item.name}
-      </span>
+      {item.quantity > 1 && (
+        <span className={styles.cellQuantity} aria-hidden="true">
+          ×{item.quantity}
+        </span>
+      )}
       <span
         className={styles.cellWeight({
           tone:
@@ -342,9 +325,6 @@ function LootCell({
         })}
         aria-hidden="true"
       >
-        {item.quantity > 1 && (
-          <span className={styles.cellQuantity}>×{item.quantity}</span>
-        )}
         {formatWeight(itemWeight)}kg
       </span>
     </button>

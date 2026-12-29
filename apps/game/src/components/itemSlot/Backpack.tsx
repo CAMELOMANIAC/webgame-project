@@ -31,25 +31,11 @@ const Backpack = memo(
     const statusExit = { opacity: 0, y: reduceMotion ? 0 : 12 };
     const animatingSlotIds = useAtomValue(animatingSlotIdsAtom);
     const isSlotAnimating = animatingSlotIds.length > 0;
-    const inventory = characterData?.inventory;
-    const totalSlots = inventory?.length ?? 0;
-    const usedSlots = inventory
-      ? inventory.filter((item) => !String(item.id).includes("empty")).length
-      : 0;
-    const showSlotUsage = Boolean(characterData && !isLoading && !isError);
 
     return (
       <div className={styles.container}>
         <div className={styles.header}>
           <h3 className={styles.title}>배치 가방</h3>
-          {showSlotUsage && (
-            <span
-              className={styles.slotUsage}
-              aria-label={`가방 슬롯 ${usedSlots}/${totalSlots} 사용 중`}
-            >
-              {usedSlots}/{totalSlots}
-            </span>
-          )}
         </div>
         <AnimatePresence>
           {isLoading && (

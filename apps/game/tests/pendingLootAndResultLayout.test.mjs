@@ -167,18 +167,16 @@ describe("PendingLootPanel 고르기와 드래그 전환", () => {
         isBackpackOpen: false,
         onClaimSelected: () => {},
         onAbandonAll: () => {},
-        onToggleBackpack: () => {},
         ...props,
       }),
     );
 
-  test("처음에는 무게가 되는 전리품을 모두 골라 두고 챙긴 뒤의 무게를 보여준다", () => {
+  test("처음에는 무게가 되는 전리품을 모두 골라 두고 챙긴 뒤의 여유 무게를 보여준다", () => {
     const html = renderPanel();
 
     assert.equal(html.match(/aria-checked="true"/g).length, 2);
-    assert.match(html, /16\/55/);
+    assert.match(html, /여유 무게 <strong[^>]*>39kg/);
     assert.match(html, /2개 챙기기/);
-    assert.doesNotMatch(html, /두고 갈 물건/);
     assert.match(html, /×2/);
     assert.match(html, /aria-label="티타늄 방탄판 2개 5kg"/);
   });
@@ -187,7 +185,6 @@ describe("PendingLootPanel 고르기와 드래그 전환", () => {
     const partial = renderPanel({ currentWeight: 53.5 });
     assert.equal(partial.match(/aria-checked="true"/g).length, 1);
     assert.match(partial, /1개 챙기기/);
-    assert.match(partial, /두고 갈 물건 1개/);
 
     const none = renderPanel({ currentWeight: 55 });
     assert.doesNotMatch(none, /aria-checked="true"/);
@@ -199,8 +196,8 @@ describe("PendingLootPanel 고르기와 드래그 전환", () => {
     const html = renderPanel({ isBackpackOpen: true });
 
     assert.doesNotMatch(html, /role="checkbox"/);
-    assert.doesNotMatch(html, /챙기기|두고 가기|챙기면/);
-    assert.match(html, /aria-pressed="true"/);
+    assert.doesNotMatch(html, /챙기기|두고 가기/);
+    assert.match(html, /여유 무게 <strong[^>]*>45kg/);
     const dragClass = pendingLootCssMod.cell({ state: "drag" });
     assert.ok(html.includes(dragClass));
   });
