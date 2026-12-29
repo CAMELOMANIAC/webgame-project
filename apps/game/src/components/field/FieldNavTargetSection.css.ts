@@ -190,6 +190,7 @@ export const pathRiskSwatch = recipe({
 
 export const primaryAction = style({
   width: "100%",
+  minHeight: "44px",
   padding: "10px 12px",
   border: 0,
   borderRadius: vars.radius.control,
@@ -219,102 +220,6 @@ export const primaryActionWithCost = style([
     justifyContent: "space-between",
   },
 ]);
-
-export const extractConfirmStack = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  width: "100%",
-});
-
-export const extractWarningBanner = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  padding: "8px 10px",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.negative}`,
-  backgroundColor: vars.color.negativeBg,
-  color: vars.color.negative,
-  fontSize: vars.fontSize.ui,
-  fontWeight: 500,
-  lineHeight: 1.35,
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const extractWarningIcon = style({
-  flexShrink: 0,
-  color: vars.color.negative,
-});
-
-export const extractConfirmActions = style({
-  display: "grid",
-  gridTemplateColumns: "1fr 1fr",
-  gap: "8px",
-  width: "100%",
-});
-
-export const extractConfirmDangerBtn = style({
-  width: "100%",
-  padding: "10px 8px",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.negative}`,
-  backgroundColor: vars.color.negativeBg,
-  color: vars.color.negative,
-  fontSize: vars.fontSize.ui,
-  fontWeight: 700,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  textAlign: "center",
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "border-color 0.15s ease, opacity 0.15s ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: vars.color.negative,
-    },
-    "&:focus-visible": {
-      outline: `1px solid ${vars.text.primary}`,
-      outlineOffset: "1px",
-    },
-    "&:disabled": {
-      opacity: 0.4,
-      cursor: "default",
-    },
-  },
-});
-
-export const extractConfirmCancelBtn = style({
-  width: "100%",
-  padding: "10px 8px",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.strong}`,
-  backgroundColor: vars.surface.high,
-  color: vars.text.primary,
-  fontSize: vars.fontSize.ui,
-  fontWeight: 600,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  textAlign: "center",
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "border-color 0.15s ease, color 0.15s ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: vars.text.primary,
-    },
-    "&:focus-visible": {
-      outline: `1px solid ${vars.text.primary}`,
-      outlineOffset: "1px",
-    },
-    "&:disabled": {
-      opacity: 0.4,
-      cursor: "default",
-    },
-  },
-});
 
 export const actionCode = style({
   fontFamily: vars.font.mono,
@@ -459,6 +364,10 @@ export const recommendItem = recipe({
   },
 });
 
+/** 오른쪽 끝의 이동 비용이 사진에 묻히지 않도록 양쪽을 흐린다. */
+const recommendBackdropMask =
+  "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.6) 32%, black 55%, transparent 88%)";
+
 export const recommendBackdrop = style({
   position: "absolute",
   top: 0,
@@ -472,10 +381,8 @@ export const recommendBackdrop = style({
   opacity: 0.45,
   pointerEvents: "none",
   zIndex: 0,
-  maskImage:
-    "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.35) 38%, black 100%)",
-  WebkitMaskImage:
-    "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.35) 38%, black 100%)",
+  maskImage: recommendBackdropMask,
+  WebkitMaskImage: recommendBackdropMask,
 });
 
 export const recommendInfo = style({
@@ -527,11 +434,21 @@ export const recommendTime = style({
   position: "relative",
   zIndex: 1,
   flexShrink: 0,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-end",
+  gap: "2px",
   fontFamily: vars.font.mono,
-  fontSize: "12px",
-  fontWeight: 600,
-  color: vars.text.secondary,
+  fontSize: "13px",
+  fontWeight: 700,
+  color: vars.text.primary,
   fontVariantNumeric: "tabular-nums",
+});
+
+export const recommendFatigue = style({
+  fontSize: vars.fontSize.micro,
+  fontWeight: 500,
+  color: vars.text.secondary,
 });
 
 export const recommendEmpty = style({
