@@ -20,14 +20,11 @@ import {
 
 import {
   combatForegroundSignalAtom,
+  combatPlaybackRateAtom,
   selectedCombatantIdAtom,
 } from "@/atoms/battleLayoutAtom";
 import { combatUnitsByIdAtom } from "@/atoms/combatProjectionAtom";
-import {
-  battlePlaybackSpeedAtom,
-  displayEventsAtom,
-  processedEventsAtom,
-} from "@/atoms/globalAtom";
+import { displayEventsAtom, processedEventsAtom } from "@/atoms/globalAtom";
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
 import { CombatUnitDetailModal } from "@/components/combat/CombatUnitDetailModal";
 import { WebGLFallbackCard } from "@/components/common/WebGLFallbackCard";
@@ -183,7 +180,7 @@ export function CombatSandboxStage({
   const processedEvents = useAtomValue(processedEventsAtom);
   const displayEvents = useAtomValue(displayEventsAtom);
   const unitsById = useAtomValue(combatUnitsByIdAtom);
-  const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
+  const playbackSpeed = useAtomValue(combatPlaybackRateAtom);
   const [selectedUnitId, setSelectedUnitId] = useAtom(selectedCombatantIdAtom);
   const setForegroundSignal = useSetAtom(combatForegroundSignalAtom);
   const signalSeqRef = useRef(0);
@@ -368,10 +365,7 @@ export function CombatSandboxStage({
         playerMaxHp={playerMaxHp}
         bottomOffsetPx={24}
       />
-      <CombatUnitDetailModal
-        isCombat={Boolean(battleLog)}
-        characterId={characterId}
-      />
+      <CombatUnitDetailModal isCombat={Boolean(battleLog)} />
       {webglFault && (
         <WebGLFallbackCard
           variant="combat"

@@ -35,6 +35,7 @@ function createMockDocument() {
               lineWidth: 1,
               translate() {},
               rotate() {},
+              scale() {},
               beginPath() {},
               arc() {},
               stroke() {},

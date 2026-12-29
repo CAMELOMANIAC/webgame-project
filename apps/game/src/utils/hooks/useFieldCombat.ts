@@ -11,6 +11,7 @@ import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
+import { combatPlaybackRateAtom } from "@/atoms/battleLayoutAtom";
 import {
   appendCombatEventAtom,
   clearCombatPlaybackStateAtom,
@@ -106,7 +107,7 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
   const startFieldCombat = useStartFieldCombat();
 
   const [time, setTime] = useAtom(currentTimeAtom);
-  const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
+  const playbackSpeed = useAtomValue(combatPlaybackRateAtom);
   const battleLog = useAtomValue(battleLogAtom);
   const timelineIndex = useAtomValue(battleTimelineIndexAtom);
   const setDisplayEvents = useSetAtom(displayEventsAtom);

@@ -97,7 +97,6 @@ export class CombatScene3DController {
   private readonly deadIds = new Set<string>();
   private readonly summonedUnits: PlayerState[] = [];
   private readonly unitById = new Map<string, PlayerState>();
-  private readonly lastFocusRankByUnitId = new Map<string, number>();
   private seenEventIds = new Set<string>();
   private lastAnchor: CombatAnchor3D = { originX: 0, originZ: 0, yawRad: 0 };
   private lastPlaybackSpeed = 1;
@@ -174,12 +173,6 @@ export class CombatScene3DController {
         this.summonedUnits.push(ev.combatant);
         this.unitById.set(ev.combatant.id, ev.combatant);
       }
-      if ("targetId" in ev) {
-        this.lastFocusRankByUnitId.set(ev.targetId, i * 2);
-      }
-      if ("actorId" in ev && ev.actorId) {
-        this.lastFocusRankByUnitId.set(ev.actorId, i * 2 + 1);
-      }
     }
     this.lastProcessedIndex = processedEvents.length;
     this.isPlaybackComplete =
@@ -204,22 +197,8 @@ export class CombatScene3DController {
     for (const [unitId, slot] of formation.entries()) {
       const unit = this.unitById.get(unitId);
       if (!unit) continue;
-      const projected = unitsById?.get(unitId);
-      const vitals: CombatUnitVitals = projected
-        ? {
-            hp: projected.hp,
-            maxHp: projected.maxHp,
-            shield: projected.shield,
-            activeStatuses: projected.activeStatuses,
-            isCasting: projected.castingSlots.size > 0,
-          }
-        : {
-            hp: unit.hp,
-            maxHp: unit.maxHp,
-            shield: unit.shield ?? 0,
-            activeStatuses: [],
-            isCasting: false,
-          };
+      const { hp, maxHp } = unitsById?.get(unitId) ?? unit;
+      const vitals: CombatUnitVitals = { hp, maxHp };
 
       let standee = this.standees.get(unitId);
       if (!standee) {
@@ -253,30 +232,9 @@ export class CombatScene3DController {
       }
     }
 
-    // Resolve focused combatant ID (selected or latest alive actor/target)
-    const aliveIds = new Set(formation.keys());
-    let focusedId: string | null =
-      selectedUnitId && aliveIds.has(selectedUnitId) ? selectedUnitId : null;
-    if (!focusedId && aliveIds.size > 0) {
-      let bestRank = -1;
-      for (const unitId of aliveIds) {
-        const rank = this.lastFocusRankByUnitId.get(unitId);
-        if (rank !== undefined && rank > bestRank) {
-          bestRank = rank;
-          focusedId = unitId;
-        }
-      }
-    }
-    if (!focusedId) {
-      for (const [id, slot] of formation.entries()) {
-        if (!slot.isAlly) {
-          focusedId = id;
-          break;
-        }
-      }
-    }
+    // 브래킷은 직접 고른 유닛에만 붙인다.
     for (const [unitId, standee] of this.standees.entries()) {
-      standee.setSelected(unitId === focusedId);
+      standee.setSelected(unitId === selectedUnitId);
     }
 
     // Trigger VFX & signals for newly arrived display events
@@ -599,7 +557,6 @@ export class CombatScene3DController {
     this.deadIds.clear();
     this.summonedUnits.length = 0;
     this.unitById.clear();
-    this.lastFocusRankByUnitId.clear();
     if (battleLog) {
       for (const player of battleLog.initialState.players) {
         this.unitById.set(player.id, player);

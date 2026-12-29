@@ -701,6 +701,18 @@ export function getSlotProjection(
   return state.slotsByActorId.get(actorId)?.[slotIndex] ?? null;
 }
 
+// 가속으로 줄어든 만큼을 뺀 남은 재사용 틱. 쓸 수 있으면 0
+export function getRemainingCooldownTicks(
+  slot: SlotCombatProjection | null,
+  currentTime: number,
+): number {
+  if (!slot?.lastCooldown) return 0;
+  const { timestamp, duration } = slot.lastCooldown;
+  const elapsed =
+    currentTime - timestamp + slot.hasteReductionSinceLastCooldown;
+  return Math.max(0, duration - elapsed);
+}
+
 export function resolveAutoFocusedUnitId(
   state: Pick<
     CombatProjectionState,

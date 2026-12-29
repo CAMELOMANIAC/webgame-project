@@ -18,15 +18,15 @@ import {
 } from "motion/react";
 import { useEffect, useMemo } from "react";
 
+import { combatPlaybackRateAtom } from "@/atoms/battleLayoutAtom";
 import { combatProjectionAtom } from "@/atoms/combatProjectionAtom";
-import {
-  battlePlaybackSpeedAtom,
-  battleTimelineIndexAtom,
-  currentTimeAtom,
-} from "@/atoms/globalAtom";
+import { battleTimelineIndexAtom, currentTimeAtom } from "@/atoms/globalAtom";
 import { activeDragIdAtom, isCombatAtom } from "@/atoms/raidAtom";
 import { getIndexedTickTransitionDuration } from "@/utils/battleTimelineIndex";
-import { getSlotProjection } from "@/utils/combatProjection";
+import {
+  getRemainingCooldownTicks,
+  getSlotProjection,
+} from "@/utils/combatProjection";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
 import { formatSlotAriaLabel } from "@/utils/itemSlotLabel";
@@ -97,7 +97,7 @@ const EquipmentSlot = ({
   const isCombat = useAtomValue(isCombatAtom);
   const activeDragId = useAtomValue(activeDragIdAtom);
   const currentTime = useAtomValue(currentTimeAtom);
-  const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
+  const playbackSpeed = useAtomValue(combatPlaybackRateAtom);
   const timelineIndex = useAtomValue(battleTimelineIndexAtom);
   const actorId = characterData?.raw.id;
   const slotProjectionAtom = useMemo(
@@ -236,12 +236,14 @@ const EquipmentSlot = ({
 
     if (lastCooldown) {
       const hasteReduction = slotProjection.hasteReductionSinceLastCooldown;
-      const elapsed = currentTime - lastCooldown.timestamp + hasteReduction;
       const cooldownDuration = lastCooldown.duration;
-      if (cooldownDuration > 0 && elapsed < cooldownDuration) {
+      remainingCooldown = getRemainingCooldownTicks(
+        slotProjection,
+        currentTime,
+      );
+      if (remainingCooldown > 0) {
         isOnCooldown = true;
         cooldownKey = lastCooldown.id;
-        remainingCooldown = cooldownDuration - elapsed;
 
         const endTick =
           lastCooldown.timestamp + cooldownDuration - hasteReduction;

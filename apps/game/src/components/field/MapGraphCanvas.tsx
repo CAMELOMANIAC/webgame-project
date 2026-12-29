@@ -28,9 +28,10 @@ import compass from "@/assets/compass.svg";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import {
   combatForegroundSignalAtom,
+  combatPlaybackRateAtom,
   selectedCombatantIdAtom,
 } from "@/atoms/battleLayoutAtom";
-import { battleLogAtom, battlePlaybackSpeedAtom } from "@/atoms/globalAtom";
+import { battleLogAtom } from "@/atoms/globalAtom";
 import {
   pendingNavigationAtom,
   pendingNavigationKey,
@@ -543,7 +544,7 @@ const MapGraphCanvas = ({
   }, []);
   const focusPlayerTrigger = useAtomValue(focusPlayerTriggerAtom);
   const battleLog = useAtomValue(battleLogAtom);
-  const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
+  const playbackSpeed = useAtomValue(combatPlaybackRateAtom);
   const [selectedCombatantId, setSelectedCombatantId] = useAtom(
     selectedCombatantIdAtom,
   );

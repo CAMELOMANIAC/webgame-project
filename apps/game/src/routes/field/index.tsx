@@ -694,10 +694,7 @@ function RouteComponent() {
               fallbackHp={characterData?.raw.hp}
               fallbackMaxHp={characterData?.raw.maxHp}
             />
-            <CombatUnitDetailModal
-              isCombat={isCombat}
-              characterId={characterData?.raw.id}
-            />
+            <CombatUnitDetailModal isCombat={isCombat} />
             <motion.div
               className={styles.fieldPanels}
               data-backpack={showBackpack}

@@ -15,66 +15,16 @@ import { formatDeathCauseDetails } from "./combatSummary.ts";
 
 export type CombatPlaybackSpeed = 0 | 0.5 | 1 | 2;
 
-export const PLAYBACK_SPEED_CYCLE: readonly CombatPlaybackSpeed[] = [
-  1, 2, 0, 0.5,
-];
-
-export interface PlaybackSpeedMeta {
+export const PLAYBACK_SPEED_OPTIONS: readonly {
   value: CombatPlaybackSpeed;
   label: string;
-  description: string;
-  active: boolean;
-}
-
-const PLAYBACK_SPEED_META_MAP: Record<CombatPlaybackSpeed, PlaybackSpeedMeta> =
-  {
-    1: {
-      value: 1,
-      label: "1x",
-      description: "1배속 재생",
-      active: false,
-    },
-    2: {
-      value: 2,
-      label: "2x",
-      description: "2배속 재생",
-      active: true,
-    },
-    0: {
-      value: 0,
-      label: "||",
-      description: "전투 일시정지",
-      active: true,
-    },
-    0.5: {
-      value: 0.5,
-      label: "0.5x",
-      description: "0.5배속 재생",
-      active: true,
-    },
-  };
-
-export function getNextPlaybackSpeed(
-  current: CombatPlaybackSpeed,
-): CombatPlaybackSpeed {
-  const index = PLAYBACK_SPEED_CYCLE.indexOf(current);
-  if (index === -1) return PLAYBACK_SPEED_CYCLE[0];
-  return PLAYBACK_SPEED_CYCLE[(index + 1) % PLAYBACK_SPEED_CYCLE.length];
-}
-
-export function getPlaybackSpeedMeta(
-  speed: CombatPlaybackSpeed,
-): PlaybackSpeedMeta {
-  return PLAYBACK_SPEED_META_MAP[speed];
-}
-
-export function getPlaybackSpeedAriaLabel(
-  current: CombatPlaybackSpeed,
-): string {
-  const currentMeta = getPlaybackSpeedMeta(current);
-  const nextMeta = getPlaybackSpeedMeta(getNextPlaybackSpeed(current));
-  return `전투 속도 ${currentMeta.label} (${currentMeta.description}) · 탭하여 ${nextMeta.label}(${nextMeta.description}) 전환`;
-}
+  ariaLabel: string;
+}[] = [
+  { value: 0, label: "||", ariaLabel: "전투 일시정지" },
+  { value: 0.5, label: "0.5x", ariaLabel: "0.5배속 재생" },
+  { value: 1, label: "1x", ariaLabel: "1배속 재생" },
+  { value: 2, label: "2x", ariaLabel: "2배속 재생" },
+];
 
 export interface FormattedCombatLogItem {
   key: string;

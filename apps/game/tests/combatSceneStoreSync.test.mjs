@@ -41,6 +41,7 @@ function createStubCanvasContext() {
     strokeText() {},
     translate() {},
     rotate() {},
+    scale() {},
     measureText(text) {
       return { width: String(text).length * 10 };
     },
@@ -230,32 +231,6 @@ function makeBattleLog(id, players) {
   };
 }
 
-function referenceFocusedUnitId(
-  processedEvents,
-  aliveIds,
-  formation,
-  selectedUnitId,
-) {
-  if (selectedUnitId && aliveIds.has(selectedUnitId)) {
-    return selectedUnitId;
-  }
-  for (let i = processedEvents.length - 1; i >= 0; i--) {
-    const ev = processedEvents[i];
-    if ("actorId" in ev && aliveIds.has(ev.actorId)) {
-      return ev.actorId;
-    }
-    if ("targetId" in ev && aliveIds.has(ev.targetId)) {
-      return ev.targetId;
-    }
-  }
-  for (const [id, slot] of formation.entries()) {
-    if (!slot.isAlly) {
-      return id;
-    }
-  }
-  return null;
-}
-
 function createIndexAccessCounterProxy(arr, counter) {
   return new Proxy(arr, {
     get(target, prop, receiver) {
@@ -271,7 +246,6 @@ const DEFAULT_ANCHOR = { originX: 10, originZ: 20, yawRad: 0.4 };
 
 let viteServer;
 let controllerModule;
-let formationModule;
 let hookModule;
 let globalAtomModule;
 
@@ -294,9 +268,6 @@ before(async () => {
 
   controllerModule = await viteServer.ssrLoadModule(
     "/src/utils/combat3d/combatSceneController.ts",
-  );
-  formationModule = await viteServer.ssrLoadModule(
-    "/src/utils/combat3d/formation.ts",
   );
   hookModule = await viteServer.ssrLoadModule(
     "/src/utils/combat3d/useCombatSceneStoreSync.ts",
@@ -374,11 +345,10 @@ test("CombatScene3DController.syncState는 E개 이벤트를 1개씩 누적 전�
   }
 });
 
-test("CombatScene3DController.syncState는 SUMMON/DEATH/포커스 우선순위/시그널/battleLog 교체 및 배열 축소 복구를 정확히 처리한다", () => {
+test("CombatScene3DController.syncState는 SUMMON/DEATH/선택 브래킷/시그널/battleLog 교체 및 배열 축소 복구를 정확히 처리한다", () => {
   const dom = createMinimalDomEnvironment();
   try {
     const { CombatScene3DController } = controllerModule;
-    const { computeCombatFormation } = formationModule;
     const signals = [];
     const controller = new CombatScene3DController({
       onForegroundSignal: (type) => signals.push(type),
@@ -406,42 +376,26 @@ test("CombatScene3DController.syncState는 SUMMON/DEATH/포커스 우선순위/�
       });
 
       const deadIds = new Set();
-      const summons = [];
       for (const ev of processed) {
         if (ev.type === "DEATH") deadIds.add(ev.playerId);
-        if (ev.type === "SUMMON") summons.push(ev.combatant);
       }
-      const formation = computeCombatFormation(
-        DEFAULT_ANCHOR,
-        log,
-        "p1",
-        summons,
-        deadIds,
-      );
-      const expectedFocus = referenceFocusedUnitId(
-        processed,
-        new Set(formation.keys()),
-        formation,
-        selectedUnitId,
-      );
-
-      // 선택된 스탠디(reticleSprite.visible)가 기준 구현과 정확히 일치하는지 검증
+      // 브래킷(reticleSprite)은 직접 고른 살아 있는 유닛에만 보인다
       for (const [id, standee] of controller.standees.entries()) {
-        const shouldBeSelected = id === expectedFocus && !deadIds.has(id);
+        const shouldBeSelected = id === selectedUnitId && !deadIds.has(id);
         assert.equal(
           standee.reticleSprite.visible,
           shouldBeSelected,
-          `unit ${id} selection mismatch (expectedFocus=${expectedFocus})`,
+          `unit ${id} selection mismatch (selectedUnitId=${selectedUnitId})`,
         );
       }
     };
 
-    // 1. 초기 상태: 첫 번째 적(e1)에 포커스
+    // 1. 초기 상태: 고른 유닛이 없으면 브래킷도 없다
     syncTick(null, null);
     assert.equal(controller.standees.has("e1"), true);
     assert.equal(controller.standees.has("e2"), true);
 
-    // 2. 플레이어가 e2를 공격 -> LUNGE 시그널 + e2 포커스
+    // 2. 플레이어가 e2를 공격 -> LUNGE 시그널
     syncTick({
       id: "ev-1",
       timestamp: 1,
@@ -461,7 +415,7 @@ test("CombatScene3DController.syncState는 SUMMON/DEATH/포커스 우선순위/�
     });
     assert.equal(controller.standees.has("s1"), true);
 
-    // 4. 소환수 공격 -> unitById 조회 및 s1 포커스
+    // 4. 소환수 공격 -> unitById 조회
     syncTick({
       id: "ev-3",
       timestamp: 3,
@@ -471,7 +425,7 @@ test("CombatScene3DController.syncState는 SUMMON/DEATH/포커스 우선순위/�
       weaponIndex: 0,
     });
 
-    // 5. 명시적 selectedUnitId가 최우선
+    // 5. 직접 고른 e1에만 브래킷
     syncTick(null, "e1");
 
     // 6. e2 사망 + 플레이어 피격 -> deadIds 반영 및 HIT 시그널
@@ -558,7 +512,6 @@ test("CombatScene3DController.syncState는 SUMMON/DEATH/포커스 우선순위/�
     assert.equal(controller.deadIds.size, 0);
     assert.equal(controller.summonedUnits.length, 0);
     assert.equal(controller.unitById.size, 0);
-    assert.equal(controller.lastFocusRankByUnitId.size, 0);
 
     controller.dispose();
   } finally {
