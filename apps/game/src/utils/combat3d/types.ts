@@ -1,4 +1,3 @@
-import type { StatusId } from "@webgame/types";
 import type { CanvasTexture } from "three";
 
 export interface CombatAnchor3D {
@@ -21,9 +20,6 @@ export interface CombatCameraOffsets {
 export interface CombatUnitVitals {
   hp: number;
   maxHp: number;
-  shield: number;
-  activeStatuses: readonly [StatusId, number][];
-  isCasting: boolean;
 }
 
 export interface CombatUnitDescriptor {

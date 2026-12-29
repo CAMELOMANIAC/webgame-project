@@ -1,4 +1,3 @@
-import { STATUS_LABELS, type StatusId } from "@webgame/types";
 import {
   CanvasTexture,
   Color,
@@ -12,27 +11,23 @@ import {
   RingGeometry,
   Sprite,
   SpriteMaterial,
+  SRGBColorSpace,
 } from "three";
 
 import { rawColors } from "@/styles/tokens";
 
-import {
-  buildNameplateSignature,
-  MAX_NAMEPLATE_STATUS_BADGES,
-} from "./nameplateSignature";
+import { COMBAT_PITCH_RAD } from "./formation";
+import { buildNameplateSignature } from "./nameplateSignature";
 import type {
   CombatUnitDescriptor,
   CombatUnitVisualAdapter,
   CombatUnitVitals,
 } from "./types";
 
-export { buildNameplateSignature };
-
 const cachedTextures: {
   enemySilhouette?: CanvasTexture;
   allyDrone?: CanvasTexture;
   enemyDrone?: CanvasTexture;
-  reticle?: CanvasTexture;
 } = {};
 
 function createCanvas(
@@ -187,36 +182,28 @@ export function getSummonSilhouetteTexture(isAlly: boolean): CanvasTexture {
   return tex;
 }
 
+// 전투 카메라 기준 화면 1px에 해당하는 월드 크기
+const WORLD_PER_SCREEN_PX = 0.25;
+
 /**
- * DESIGN.md 선택 코너 리틱클 브래킷 ⌜ ⌟ (#fafafa)
+ * DESIGN.md 선택 코너 브래킷 ⌜ ⌟ (#fafafa). 크기가 달라도 선 굵기와 길이가 같도록 유닛마다 만든다.
  */
-export function getReticleTexture(): CanvasTexture {
-  if (cachedTextures.reticle) return cachedTextures.reticle;
-  const [canvas, ctx] = createCanvas(160, 200);
-  const pad = 12;
-  const arm = 30;
-  const right = 160 - pad;
-  const bottom = 200 - pad;
-
-  // Faint frame
-  ctx.strokeStyle = "rgba(250, 250, 250, 0.2)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(pad, pad, right - pad, bottom - pad);
-
-  // Crisp ⌜ ⌟ corners
-  ctx.strokeStyle = rawColors.textPrimary;
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(pad, pad + arm);
-  ctx.lineTo(pad, pad);
-  ctx.lineTo(pad + arm, pad);
-  ctx.moveTo(right - arm, bottom);
-  ctx.lineTo(right, bottom);
-  ctx.lineTo(right, bottom - arm);
-  ctx.stroke();
-
-  cachedTextures.reticle = finalizeTexture(canvas);
-  return cachedTextures.reticle;
+function createReticleTexture(
+  worldWidth: number,
+  worldHeight: number,
+): CanvasTexture {
+  const scale = 2;
+  const w = Math.round((worldWidth / WORLD_PER_SCREEN_PX) * scale);
+  const h = Math.round((worldHeight / WORLD_PER_SCREEN_PX) * scale);
+  const line = 2 * scale;
+  const arm = 14 * scale;
+  const [canvas, ctx] = createCanvas(w, h);
+  ctx.fillStyle = rawColors.textPrimary;
+  ctx.fillRect(0, 0, arm, line);
+  ctx.fillRect(0, 0, line, arm);
+  ctx.fillRect(w - arm, h - line, arm, line);
+  ctx.fillRect(w - line, h - arm, line, arm);
+  return finalizeTexture(canvas);
 }
 
 export const defaultCombatUnitVisualAdapter: CombatUnitVisualAdapter = {
@@ -231,30 +218,6 @@ export const defaultCombatUnitVisualAdapter: CombatUnitVisualAdapter = {
 const DEFAULT_UNIT_VITALS: CombatUnitVitals = {
   hp: 1,
   maxHp: 1,
-  shield: 0,
-  activeStatuses: [],
-  isCasting: false,
-};
-
-const STATUS_BADGE_THEME: Record<
-  StatusId,
-  { bg: string; border: string; text: string }
-> = {
-  OVERHEAT: {
-    bg: "rgba(245, 158, 11, 0.18)",
-    border: "rgba(251, 191, 36, 0.55)",
-    text: "#fcd34d",
-  },
-  CORROSION: {
-    bg: "rgba(16, 185, 129, 0.18)",
-    border: "rgba(52, 211, 153, 0.52)",
-    text: "#6ee7b7",
-  },
-  JAM: {
-    bg: "rgba(255, 113, 98, 0.16)",
-    border: "rgba(255, 113, 98, 0.52)",
-    text: "#ff9b90",
-  },
 };
 
 function drawRoundedRect(
@@ -279,174 +242,92 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+const NAMEPLATE_OFFSET_Y = -3.7;
+
+// 이름과 체력만 보여준다. 무장과 상태 이상은 유닛을 눌러 여는 시트에서 확인한다.
 function createNameplateTexture(
   name: string,
   isAlly: boolean,
   vitals: CombatUnitVitals,
-  isSelected: boolean,
 ): {
   texture: CanvasTexture;
-  aspect: number;
+  worldWidth: number;
   worldHeight: number;
-  offsetY: number;
 } {
-  const visibleStatuses = vitals.activeStatuses.slice(
-    0,
-    MAX_NAMEPLATE_STATUS_BADGES,
-  );
-  const hasFooterRow = visibleStatuses.length > 0 || vitals.isCasting;
+  // 화면 px 기준 크기에 배율을 곱해 그린다.
+  const scale = 3;
+  const height = 41;
+  const padX = 6;
+  const minTextWidth = 46;
+  const maxTextWidth = 82;
+  const nameFont = '600 11px "Pretendard Variable", "Inter", sans-serif';
+  const hpFont = '700 12px "JetBrains Mono", "Fira Code", monospace';
 
-  const w = 228;
-  const h = hasFooterRow ? 92 : 62;
-  const padX = 12;
-  const [canvas, ctx] = createCanvas(w, h);
-
-  // Obsidian tactical card background
-  drawRoundedRect(ctx, 2, 2, w - 4, h - 4, 10);
-  ctx.fillStyle = "rgba(13, 14, 18, 0.96)";
-  ctx.fill();
-
-  ctx.strokeStyle = isSelected
-    ? "rgba(250, 250, 250, 0.9)"
-    : "rgba(255, 255, 255, 0.24)";
-  ctx.lineWidth = isSelected ? 3 : 2;
-  ctx.stroke();
-
-  // Row 1: Unit name (left) + tabular HP numeric readout (right)
-  const hpText = `${Math.max(0, vitals.hp)}/${Math.max(0, vitals.maxHp)}`;
-  const hpFont = '700 15px "JetBrains Mono", "Fira Code", monospace';
-  ctx.font = hpFont;
-  const hpTextW = ctx.measureText(hpText).width;
-
-  const nameFont = '700 18px "Pretendard Variable", "Inter", sans-serif';
-  ctx.font = nameFont;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = isAlly ? rawColors.positive : rawColors.negative;
-
-  const maxNameW = Math.max(56, w - padX * 2 - hpTextW - 8);
+  const [, measureCtx] = createCanvas(1, 1);
+  measureCtx.font = nameFont;
   let displayName = name;
-  if (ctx.measureText(displayName).width > maxNameW) {
-    while (
-      displayName.length > 1 &&
-      ctx.measureText(`${displayName}…`).width > maxNameW
-    ) {
-      displayName = displayName.slice(0, -1);
-    }
-    displayName = `${displayName}…`;
+  while (
+    displayName.length > 1 &&
+    measureCtx.measureText(displayName === name ? name : `${displayName}…`)
+      .width > maxTextWidth
+  ) {
+    displayName = displayName.slice(0, -1).trimEnd();
   }
-  ctx.fillText(displayName, padX, 22);
+  if (displayName !== name) displayName = `${displayName}…`;
+  const nameWidth = measureCtx.measureText(displayName).width;
 
-  ctx.font = hpFont;
-  ctx.textAlign = "right";
-  ctx.fillStyle = rawColors.textPrimary;
-  ctx.fillText(hpText, w - padX, 22);
+  const maxHp = Math.max(1, vitals.maxHp);
+  const hp = Math.max(0, Math.min(maxHp, vitals.hp));
+  measureCtx.font = hpFont;
+  // 체력이 줄어도 카드 폭이 바뀌지 않도록 최대 체력 자릿수로 잰다.
+  const hpWidth = measureCtx.measureText(`${maxHp}/${maxHp}`).width;
 
-  // Row 2: HP bar + Shield overlay bar
-  const barX = padX;
-  const barY = 39;
-  const barW = w - padX * 2;
-  const barH = 11;
+  const textWidth = Math.max(
+    minTextWidth,
+    Math.ceil(Math.max(nameWidth, hpWidth)),
+  );
+  const width = textWidth + padX * 2;
+  const [canvas, ctx] = createCanvas(width * scale, height * scale);
+  ctx.scale(scale, scale);
 
-  drawRoundedRect(ctx, barX, barY, barW, barH, 6);
-  ctx.fillStyle = "#07080a";
+  drawRoundedRect(ctx, 0.5, 0.5, width - 1, height - 1, 4);
+  ctx.fillStyle = "rgba(13, 13, 16, 0.96)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
+  ctx.strokeStyle = "#3f3f46";
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  const safeMaxHp = Math.max(1, vitals.maxHp);
-  const clampedHp = Math.max(0, Math.min(safeMaxHp, vitals.hp));
-  const clampedShield = Math.max(0, vitals.shield);
-  const totalPool = Math.max(safeMaxHp, clampedHp + clampedShield);
-  const hpFillW = (clampedHp / totalPool) * barW;
-  const shieldFillW = (clampedShield / totalPool) * barW;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  ctx.font = nameFont;
+  ctx.fillStyle = rawColors.textPrimary;
+  ctx.fillText(displayName, width / 2, 11.5);
 
-  ctx.save();
-  drawRoundedRect(ctx, barX + 1, barY + 1, barW - 2, barH - 2, 5);
-  if (typeof ctx.clip === "function") {
-    ctx.clip();
-  }
+  const hpText = String(hp);
+  const maxHpText = `/${maxHp}`;
+  ctx.font = hpFont;
+  ctx.textAlign = "left";
+  const hpTextWidth = ctx.measureText(hpText).width;
+  const hpX = (width - hpTextWidth - ctx.measureText(maxHpText).width) / 2;
+  ctx.fillText(hpText, hpX, 25);
+  ctx.fillStyle = rawColors.textSecondary;
+  ctx.fillText(maxHpText, hpX + hpTextWidth, 25);
 
-  if (hpFillW > 0) {
-    ctx.fillStyle = isAlly ? rawColors.positive : rawColors.negative;
-    ctx.fillRect(barX, barY, hpFillW, barH);
-  }
+  const barY = 33;
+  const barHeight = 4;
+  ctx.fillStyle = rawColors.borderGrid;
+  ctx.fillRect(padX, barY, textWidth, barHeight);
+  ctx.fillStyle = isAlly ? rawColors.positive : rawColors.negative;
+  ctx.fillRect(padX, barY, (hp / maxHp) * textWidth, barHeight);
 
-  if (shieldFillW > 0) {
-    const shieldW = Math.max(4, shieldFillW);
-    const shieldStartX = Math.min(barX + barW - shieldW, barX + hpFillW);
-    ctx.fillStyle = "#38bdf8";
-    ctx.fillRect(shieldStartX, barY, shieldW, barH);
-  }
-  ctx.restore();
+  const texture = finalizeTexture(canvas);
+  // 지정하지 않으면 카드 배경과 글자색이 토큰보다 밝게 나온다.
+  texture.colorSpace = SRGBColorSpace;
 
-  // Row 3: Abbreviated status badges + Casting highlight
-  if (hasFooterRow) {
-    const chipY = 60;
-    const chipH = 22;
-    const chipGap = 6;
-    let cursorX = padX;
-
-    const chipFont = '600 13px "Pretendard Variable", "Inter", sans-serif';
-    ctx.font = chipFont;
-    ctx.textBaseline = "middle";
-
-    // Reserve space for casting badge on the right when casting
-    const castLabel = "시전 중";
-    const castBadgeW = vitals.isCasting
-      ? Math.max(66, Math.ceil(ctx.measureText(castLabel).width + 18))
-      : 0;
-    const maxStatusRightX = vitals.isCasting
-      ? w - padX - castBadgeW - chipGap
-      : w - padX;
-
-    for (const [statusId, count] of visibleStatuses) {
-      const label = `${STATUS_LABELS[statusId]} ${count}`;
-      const badgeW = Math.ceil(ctx.measureText(label).width + 14);
-      if (cursorX + badgeW > maxStatusRightX && cursorX > padX) {
-        break;
-      }
-      const theme = STATUS_BADGE_THEME[statusId];
-      drawRoundedRect(ctx, cursorX, chipY, badgeW, chipH, 5);
-      ctx.fillStyle = theme.bg;
-      ctx.fill();
-      ctx.strokeStyle = theme.border;
-      ctx.lineWidth = 1.25;
-      ctx.stroke();
-
-      ctx.textAlign = "center";
-      ctx.fillStyle = theme.text;
-      ctx.fillText(label, cursorX + badgeW / 2, chipY + chipH / 2 + 0.5);
-      cursorX += badgeW + chipGap;
-    }
-
-    if (vitals.isCasting) {
-      const castX = w - padX - castBadgeW;
-      ctx.save();
-      ctx.shadowColor = "rgba(133, 173, 255, 0.45)";
-      ctx.shadowBlur = 8;
-      drawRoundedRect(ctx, castX, chipY, castBadgeW, chipH, 5);
-      ctx.fillStyle = "rgba(59, 130, 246, 0.24)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(133, 173, 255, 0.72)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#dbeafe";
-      ctx.fillText(castLabel, castX + castBadgeW / 2, chipY + chipH / 2 + 0.5);
-    }
-  }
-
-  const worldHeight = hasFooterRow ? 7.0 : 4.9;
-  const offsetY = hasFooterRow ? -4.8 : -3.7;
   return {
-    texture: finalizeTexture(canvas),
-    aspect: w / h,
-    worldHeight,
-    offsetY,
+    texture,
+    worldWidth: width * WORLD_PER_SCREEN_PX,
+    worldHeight: height * WORLD_PER_SCREEN_PX,
   };
 }
 
@@ -455,7 +336,6 @@ export function disposeSharedStandeeTextures(): void {
   delete cachedTextures.enemySilhouette;
   delete cachedTextures.allyDrone;
   delete cachedTextures.enemyDrone;
-  delete cachedTextures.reticle;
 }
 
 export class CombatStandee3D {
@@ -478,7 +358,10 @@ export class CombatStandee3D {
   private readonly tintNormal = new Color(0xffffff);
   private readonly tintFlash = new Color(0xffffff);
 
+  private readonly reticleTexture: CanvasTexture;
   private readonly reticleMat: SpriteMaterial;
+  private readonly reticleWidth: number;
+  private readonly reticleHeight: number;
   private readonly reticleSprite: Sprite;
 
   private nameplateTexture: CanvasTexture;
@@ -564,34 +447,10 @@ export class CombatStandee3D {
     this.standeeSprite.renderOrder = 30;
     this.group.add(this.standeeSprite);
 
-    // Selection corner reticle ⌜ ⌟
-    this.reticleMat = new SpriteMaterial({
-      map: getReticleTexture(),
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      fog: false,
-    });
-    this.reticleSprite = new Sprite(this.reticleMat);
-    this.reticleSprite.scale.set(
-      this.baseScaleW * 1.18,
-      this.baseScaleH * 1.08,
-      1,
-    );
-    this.reticleSprite.position.set(0, this.baseScaleH * 0.5, 0);
-    this.reticleSprite.visible = false;
-    this.reticleSprite.renderOrder = 31;
-    this.group.add(this.reticleSprite);
-
     // Nameplate sprite
     this.vitals = descriptor.vitals ?? DEFAULT_UNIT_VITALS;
-    this.nameplateSignature = buildNameplateSignature(this.vitals, false);
-    const np = createNameplateTexture(
-      this.unitName,
-      this.isAlly,
-      this.vitals,
-      false,
-    );
+    this.nameplateSignature = buildNameplateSignature(this.vitals);
+    const np = createNameplateTexture(this.unitName, this.isAlly, this.vitals);
     this.nameplateTexture = np.texture;
     this.nameplateMat = new SpriteMaterial({
       map: this.nameplateTexture,
@@ -601,15 +460,41 @@ export class CombatStandee3D {
       fog: false,
     });
     this.nameplateSprite = new Sprite(this.nameplateMat);
-    this.nameplateSprite.scale.set(
-      np.worldHeight * np.aspect,
-      np.worldHeight,
-      1,
-    );
-    this.nameplateSprite.position.set(0, np.offsetY, 0);
+    this.nameplateSprite.scale.set(np.worldWidth, np.worldHeight, 1);
+    this.nameplateSprite.position.set(0, NAMEPLATE_OFFSET_Y, 0);
     this.nameplateSprite.userData.combatantId = descriptor.id;
     this.nameplateSprite.renderOrder = 32;
     this.group.add(this.nameplateSprite);
+
+    // Selection corner reticle ⌜ ⌟: 유닛과 이름표를 함께 감싸고 이름표 위에 그린다.
+    // 스프라이트의 위치는 카메라 기울기만큼 눌려 보이지만 크기는 그대로라, 화면 기준으로 위아래를 맞춘다.
+    const pitchScale = Math.cos(COMBAT_PITCH_RAD);
+    const reticleTop = this.baseScaleH * (0.5 * pitchScale + 0.48);
+    const reticleBottom =
+      NAMEPLATE_OFFSET_Y * pitchScale - np.worldHeight / 2 - 1.5;
+    this.reticleWidth = Math.max(this.baseScaleW * 1.1, np.worldWidth + 3);
+    this.reticleHeight = reticleTop - reticleBottom;
+    this.reticleTexture = createReticleTexture(
+      this.reticleWidth,
+      this.reticleHeight,
+    );
+    this.reticleMat = new SpriteMaterial({
+      map: this.reticleTexture,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+    });
+    this.reticleSprite = new Sprite(this.reticleMat);
+    this.reticleSprite.scale.set(this.reticleWidth, this.reticleHeight, 1);
+    this.reticleSprite.position.set(
+      0,
+      (reticleTop + reticleBottom) / 2 / pitchScale,
+      0,
+    );
+    this.reticleSprite.visible = false;
+    this.reticleSprite.renderOrder = 33;
+    this.group.add(this.reticleSprite);
 
     // Invisible raycast hit target (billboard-ish sphere/plane)
     this.hitGeo = new PlaneGeometry(
@@ -650,7 +535,7 @@ export class CombatStandee3D {
   }
 
   private refreshNameplateIfChanged(): void {
-    const nextSignature = buildNameplateSignature(this.vitals, this.isSelected);
+    const nextSignature = buildNameplateSignature(this.vitals);
     if (nextSignature === this.nameplateSignature) return;
     this.nameplateSignature = nextSignature;
 
@@ -659,17 +544,11 @@ export class CombatStandee3D {
       this.unitName,
       this.isAlly,
       this.vitals,
-      this.isSelected,
     );
     this.nameplateTexture = next.texture;
     this.nameplateMat.map = this.nameplateTexture;
     this.nameplateMat.needsUpdate = true;
-    this.nameplateSprite.scale.set(
-      next.worldHeight * next.aspect,
-      next.worldHeight,
-      1,
-    );
-    this.nameplateSprite.position.y = next.offsetY;
+    this.nameplateSprite.scale.set(next.worldWidth, next.worldHeight, 1);
     prevTex.dispose();
   }
 
@@ -682,7 +561,6 @@ export class CombatStandee3D {
     if (this.isSelected === selected) return;
     this.isSelected = selected;
     this.reticleSprite.visible = selected && !this.isDead;
-    this.refreshNameplateIfChanged();
   }
 
   public getPickTargets(): Object3D[] {
@@ -838,12 +716,10 @@ export class CombatStandee3D {
     this.reticleMat.opacity = opacity;
     this.reticleSprite.visible = this.isSelected && !this.isDead;
     if (this.reticleSprite.visible) {
-      const pulse = animateAmbient
-        ? 1.02 + Math.sin(nowSec * 4.2) * 0.04
-        : 1.02;
+      const pulse = animateAmbient ? 1 + Math.sin(nowSec * 4.2) * 0.02 : 1;
       this.reticleSprite.scale.set(
-        this.baseScaleW * 1.18 * pulse,
-        this.baseScaleH * 1.08 * pulse,
+        this.reticleWidth * pulse,
+        this.reticleHeight * pulse,
         1,
       );
     }
@@ -868,6 +744,7 @@ export class CombatStandee3D {
     this.ringGeo.dispose();
     this.ringMat.dispose();
     this.standeeMat.dispose();
+    this.reticleTexture.dispose();
     this.reticleMat.dispose();
     this.nameplateTexture.dispose();
     this.nameplateMat.dispose();
