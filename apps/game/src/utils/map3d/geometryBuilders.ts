@@ -65,6 +65,7 @@ import {
   SPECIAL_HEIGHT_SCALE,
   type WaterGeometryBuffers,
 } from "./geometryBufferBuilders.ts";
+import { applyStreetFacade } from "./streetFacade.ts";
 
 export {
   getBuildingExtrudedHeight,
@@ -113,6 +114,8 @@ export interface BuildingsResources {
   /** 진행 중인 스캔 전환을 최종 색으로 즉시 마무리한다. */
   finishScanTransitions: () => void;
   setCombatXRayBuildings: (buildingIds: ReadonlySet<number>) => void;
+  /** 0(지도) ~ 1(눈높이)에 맞춰 건물 높이와 창문을 바꾼다. */
+  setStreetView: (amount: number) => void;
   dispose: () => void;
 }
 
@@ -167,6 +170,9 @@ interface ScanTransition {
   startedAtMs: number;
 }
 
+/** 눈높이 시점에서 건물이 사람보다 충분히 높아 보이게 하는 높이 배율 */
+const STREET_HEIGHT_SCALE = 1.6;
+
 function easeOutQuad(t: number): number {
   return 1 - (1 - t) * (1 - t);
 }
@@ -205,6 +211,7 @@ export function assembleBuildingsResources(
     vertexColors: true,
     side: FrontSide,
   });
+  const setFacadeAmount = applyStreetFacade(solidMat);
   const solidMesh = new Mesh(solidGeo, solidMat);
   solidMesh.renderOrder = 5;
 
@@ -534,6 +541,11 @@ export function assembleBuildingsResources(
     xrayLines.visible = true;
   };
 
+  const setStreetView = (amount: number) => {
+    group.scale.y = 1 + (STREET_HEIGHT_SCALE - 1) * amount;
+    setFacadeAmount(amount);
+  };
+
   const dispose = () => {
     activeTransitions.clear();
     solidGeo.dispose();
@@ -551,6 +563,7 @@ export function assembleBuildingsResources(
     updateScanTransitions,
     finishScanTransitions,
     setCombatXRayBuildings,
+    setStreetView,
     dispose,
   };
 }
