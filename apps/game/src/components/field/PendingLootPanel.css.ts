@@ -1,7 +1,7 @@
 import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import { fieldWidget, vars } from "@/styles/theme.css";
+import { appShellContainerName, fieldWidget, vars } from "@/styles/theme.css";
 
 export const container = recipe({
   base: {
@@ -424,8 +424,8 @@ export const actionRow = recipe({
   base: {
     display: "flex",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: "8px",
+    justifyContent: "flex-end",
+    gap: "12px",
     borderTop: `1px solid ${vars.border.subtle}`,
   },
   variants: {
@@ -495,8 +495,10 @@ export const abandonGroup = style({
   display: "flex",
   alignItems: "center",
   gap: "6px",
-  marginLeft: "auto",
 });
+
+// 포기를 연달아 눌러도 확인되지 않게, 취소가 포기 버튼과 같은 자리·폭을 차지한다.
+const abandonSwapWidth = { card: "88px", docked: "80px" };
 
 export const abandonTriggerBtn = recipe({
   base: {
@@ -526,10 +528,12 @@ export const abandonTriggerBtn = recipe({
   variants: {
     variant: {
       card: {
+        minWidth: abandonSwapWidth.card,
         height: "36px",
         padding: "0 12px",
       },
       docked: {
+        minWidth: abandonSwapWidth.docked,
         height: "30px",
         padding: "0 10px",
       },
@@ -539,6 +543,9 @@ export const abandonTriggerBtn = recipe({
     variant: "card",
   },
 });
+
+// 세 버튼이 한 줄에 들어가지 않는 폭에서는 확인 버튼의 개수를 숨긴다.
+const narrowPanel = `${appShellContainerName} (max-width: 389px)`;
 
 export const abandonConfirmBtn = recipe({
   base: {
@@ -556,6 +563,14 @@ export const abandonConfirmBtn = recipe({
     whiteSpace: "nowrap",
     cursor: "pointer",
     transition: "border-color 0.15s ease, opacity 0.15s ease",
+    "@container": {
+      // variants의 padding보다 우선하도록 선택자를 한 번 더 겹친다.
+      [narrowPanel]: {
+        selectors: {
+          "&&": { padding: "0 6px" },
+        },
+      },
+    },
     selectors: {
       "&:hover:not(:disabled)": {
         borderColor: vars.color.negative,
@@ -583,6 +598,12 @@ export const abandonConfirmBtn = recipe({
   },
 });
 
+export const abandonConfirmCount = style({
+  "@container": {
+    [narrowPanel]: { display: "none" },
+  },
+});
+
 export const abandonCancelBtn = recipe({
   base: {
     display: "inline-flex",
@@ -607,10 +628,12 @@ export const abandonCancelBtn = recipe({
   variants: {
     variant: {
       card: {
+        minWidth: abandonSwapWidth.card,
         height: "36px",
         padding: "0 10px",
       },
       docked: {
+        minWidth: abandonSwapWidth.docked,
         height: "30px",
         padding: "0 8px",
       },

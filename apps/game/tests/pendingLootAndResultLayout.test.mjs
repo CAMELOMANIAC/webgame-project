@@ -226,6 +226,28 @@ describe("PendingLootPanel 경량화 및 배지 단순화 회귀 검증", () => 
     assert.doesNotMatch(html, /×1/);
   });
 
+  test("전리품 포기와 모두 회수 버튼을 오른쪽에 모으고 취소는 포기 버튼과 같은 폭을 쓴다", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(pendingLootPanelMod.PendingLootPanel, {
+        variant: "docked",
+        pendingLoot: samplePendingLoot,
+        currentWeight: 0,
+        maxWeight: 55,
+        canAct: true,
+        onClaimAll: () => {},
+        onAbandonAll: () => {},
+      }),
+    );
+    const cssSource = readFileSync(
+      resolve(gameRoot, "src/components/field/PendingLootPanel.css.ts"),
+      "utf8",
+    );
+
+    assert.ok(html.indexOf("전리품 포기") < html.indexOf("모두 회수"));
+    assert.match(cssSource, /actionRow[\s\S]*?justifyContent: "flex-end"/);
+    assert.equal(cssSource.match(/minWidth: abandonSwapWidth/g).length, 4);
+  });
+
   test("docked 변형은 슬롯 하단 이름을 생략하고, 접힘 상태에서 1줄 요약과 모두 회수 버튼만 표시한다", () => {
     const expandedHtml = renderToStaticMarkup(
       React.createElement(pendingLootPanelMod.PendingLootPanel, {

@@ -249,15 +249,6 @@ export function PendingLootPanel({
           </div>
 
           <div className={styles.actionRow({ variant })}>
-            <button
-              type="button"
-              className={styles.claimAllBtn({ size: variant })}
-              disabled={!canAct || metrics.claimableCount === 0}
-              onClick={onClaimAll}
-            >
-              모두 회수 ({metrics.claimableCount})
-            </button>
-
             <div className={styles.abandonGroup}>
               {isConfirmingAbandon ? (
                 <>
@@ -270,7 +261,10 @@ export function PendingLootPanel({
                       onAbandonAll();
                     }}
                   >
-                    포기 확인 ({pendingLoot.length})
+                    포기 확인
+                    <span className={styles.abandonConfirmCount}>
+                      &nbsp;({pendingLoot.length})
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -291,6 +285,15 @@ export function PendingLootPanel({
                 </button>
               )}
             </div>
+
+            <button
+              type="button"
+              className={styles.claimAllBtn({ size: variant })}
+              disabled={!canAct || metrics.claimableCount === 0}
+              onClick={onClaimAll}
+            >
+              모두 회수 ({metrics.claimableCount})
+            </button>
           </div>
         </>
       )}
