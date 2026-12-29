@@ -1,7 +1,10 @@
 import { keyframes, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import { itemSlotSize } from "@/components/itemSlot/ItemSlot.css";
+import {
+  itemLabelBadge,
+  itemSlotSize,
+} from "@/components/itemSlot/ItemSlot.css";
 import {
   appShellContainerName,
   cornerBrackets,
@@ -150,14 +153,9 @@ export const stashTitle = style({
 
 export const stashGrid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-  gap: "8px",
+  gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+  gap: "6px",
   paddingTop: "4px",
-  "@container": {
-    [`${appShellContainerName} (max-width: 359px)`]: {
-      gap: "6px",
-    },
-  },
 });
 
 export const stashItem = recipe({
@@ -236,33 +234,24 @@ export const stashItemTile = recipe({
   },
 });
 
-// 칸 크기는 그대로 두고 이름을 그림 위쪽에 겹쳐 놓는다.
-export const stashItemName = style({
-  position: "absolute",
-  top: 0,
-  right: 0,
-  left: 0,
-  // 코너 브라켓(zIndex 2)을 가리지 않게 한 단계 아래에 둔다.
-  zIndex: 1,
-  maxHeight: "33px",
-  padding: "2px 1px 1px",
-  boxSizing: "border-box",
-  overflow: "hidden",
-  borderRadius: `${vars.radius.badge} ${vars.radius.badge} 0 0`,
-  backgroundColor: "rgba(9, 9, 11, 0.78)",
-  fontSize: "12px",
-  fontWeight: 500,
-  lineHeight: "15px",
-  letterSpacing: "-0.03em",
-  textAlign: "center",
-  wordBreak: "keep-all",
-  "@container": {
-    // 좁은 화면에서도 가장 긴 이름이 두 줄에 들어가게 한다.
-    [`${appShellContainerName} (max-width: 359px)`]: {
-      letterSpacing: "-0.05em",
-    },
+// 가방·장착 칸의 재료 라벨과 같은 모양으로 이름을 붙인다.
+export const stashItemName = style([
+  itemLabelBadge,
+  {
+    // 이름은 재료 라벨보다 길어서 자르지 않고 두 줄까지 보여준다.
+    maxWidth: "calc(100% - 4px)",
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
+    whiteSpace: "normal",
+    // 띄어쓰기에서만 줄을 바꾸면 긴 이름이 두 줄에 다 들어가지 않는다.
+    wordBreak: "normal",
+    overflowWrap: "anywhere",
+    fontFamily: "inherit",
+    letterSpacing: "-0.06em",
+    textAlign: "left",
   },
-});
+]);
 
 export const emptyDropArea = recipe({
   base: {

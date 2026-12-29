@@ -120,7 +120,7 @@ export const quantityBadge = recipe({
   },
 });
 
-export const craftTagBadge = style({
+export const itemLabelBadge = style({
   position: "absolute",
   top: "2px",
   left: "2px",
