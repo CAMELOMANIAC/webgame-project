@@ -218,24 +218,14 @@ export const fallbackIcon = style({
   zIndex: 1,
 });
 
-export const tierMark = recipe({
-  base: {
-    position: "absolute",
-    left: "5px",
-    zIndex: 2,
-    display: "flex",
-    gap: "3px",
-    pointerEvents: "none",
-  },
-  variants: {
-    placement: {
-      top: { top: "5px" },
-      bottom: { bottom: "6px" },
-    },
-  },
-  defaultVariants: {
-    placement: "bottom",
-  },
+export const tierMark = style({
+  position: "absolute",
+  left: "5px",
+  bottom: "6px",
+  zIndex: 2,
+  display: "flex",
+  gap: "3px",
+  pointerEvents: "none",
 });
 
 // 밝은 그림 위에서도 눈금이 읽히게 어두운 테두리를 두른다.

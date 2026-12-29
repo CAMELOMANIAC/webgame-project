@@ -156,133 +156,53 @@ after(async () => {
   else globalThis.localStorage = prevLocalStorage;
 });
 
-describe("PendingLootPanel 경량화 및 배지 단순화 회귀 검증", () => {
-  test("헤더가 flexWrap: nowrap을 사용하고 중복 적재 문구 없이 잔여 중량만 표시한다", () => {
-    const cssSource = readFileSync(
-      resolve(gameRoot, "src/components/field/PendingLootPanel.css.ts"),
-      "utf8",
-    );
-    assert.match(cssSource, /flexWrap:\s*"nowrap"/);
-    assert.equal("lootSlotWeight" in pendingLootCssMod, false);
-
-    const html = renderToStaticMarkup(
+describe("PendingLootPanel 고르기와 드래그 전환", () => {
+  const renderPanel = (props = {}) =>
+    renderToStaticMarkup(
       React.createElement(pendingLootPanelMod.PendingLootPanel, {
-        variant: "card",
         pendingLoot: samplePendingLoot,
-        currentWeight: 53.5,
-        maxWeight: 55,
-        canAct: true,
-        onClaimAll: () => {},
-        onAbandonAll: () => {},
-      }),
-    );
-
-    assert.match(html, /잔여/);
-    assert.match(html, /1\.5kg/);
-    assert.doesNotMatch(html, /적재/);
-  });
-
-  test("잔여 중량이 0 이하이면 negative 톤을 적용하고 슬롯별 단일 하단 배지와 수량 배지만 렌더링한다", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(pendingLootPanelMod.PendingLootPanel, {
-        variant: "card",
-        pendingLoot: samplePendingLoot,
-        currentWeight: 55,
-        maxWeight: 55,
-        canAct: true,
-        onClaimAll: () => {},
-        onAbandonAll: () => {},
-      }),
-    );
-
-    const negativeWeightClass = pendingLootCssMod.weightValue({
-      tone: "negative",
-    });
-    assert.ok(html.includes(negativeWeightClass));
-    // stacked overweight item (quantity 2, weight 2.5 => 5kg, deficit +5kg) shows ×2 and +5kg only
-    assert.match(html, /×2/);
-    assert.match(html, /\+5kg/);
-    assert.match(html, /\+1kg/);
-    assert.match(html, /aria-label="티타늄 방탄판 5kg 무게 초과 \+5kg"/);
-    // card variant preserves slotName below the slot
-    assert.match(html, />응급 키트</);
-    assert.match(html, />티타늄 방탄판</);
-  });
-
-  test("적재 가능한 아이템은 하단에 무게 단일 배지를 표시하고 수량 1이면 ×1을 숨긴다", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(pendingLootPanelMod.PendingLootPanel, {
-        variant: "card",
-        pendingLoot: [samplePendingLoot[0]],
         currentWeight: 10,
         maxWeight: 55,
         canAct: true,
-        onClaimAll: () => {},
+        isBackpackOpen: false,
+        onClaimSelected: () => {},
         onAbandonAll: () => {},
+        onToggleBackpack: () => {},
+        ...props,
       }),
     );
 
-    assert.match(html, />1kg</);
-    assert.doesNotMatch(html, /×1/);
+  test("처음에는 무게가 되는 전리품을 모두 골라 두고 챙긴 뒤의 무게를 보여준다", () => {
+    const html = renderPanel();
+
+    assert.equal(html.match(/aria-checked="true"/g).length, 2);
+    assert.match(html, /16\/55/);
+    assert.match(html, /2개 챙기기/);
+    assert.doesNotMatch(html, /두고 갈 물건/);
+    assert.match(html, /×2/);
+    assert.match(html, /aria-label="티타늄 방탄판 2개 5kg"/);
   });
 
-  test("전리품 포기와 모두 회수 버튼을 오른쪽에 모으고 취소는 포기 버튼과 같은 폭을 쓴다", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(pendingLootPanelMod.PendingLootPanel, {
-        variant: "docked",
-        pendingLoot: samplePendingLoot,
-        currentWeight: 0,
-        maxWeight: 55,
-        canAct: true,
-        onClaimAll: () => {},
-        onAbandonAll: () => {},
-      }),
-    );
-    const cssSource = readFileSync(
-      resolve(gameRoot, "src/components/field/PendingLootPanel.css.ts"),
-      "utf8",
-    );
+  test("한도를 넘는 전리품은 처음부터 빼고, 하나도 못 챙기면 두고 가기 버튼이 된다", () => {
+    const partial = renderPanel({ currentWeight: 53.5 });
+    assert.equal(partial.match(/aria-checked="true"/g).length, 1);
+    assert.match(partial, /1개 챙기기/);
+    assert.match(partial, /두고 갈 물건 1개/);
 
-    assert.ok(html.indexOf("전리품 포기") < html.indexOf("모두 회수"));
-    assert.match(cssSource, /actionRow[\s\S]*?justifyContent: "flex-end"/);
-    assert.equal(cssSource.match(/minWidth: abandonSwapWidth/g).length, 4);
+    const none = renderPanel({ currentWeight: 55 });
+    assert.doesNotMatch(none, /aria-checked="true"/);
+    assert.match(none, /두고 가기/);
+    assert.doesNotMatch(none, /챙기기/);
   });
 
-  test("docked 변형은 슬롯 하단 이름을 생략하고, 접힘 상태에서 1줄 요약과 모두 회수 버튼만 표시한다", () => {
-    const expandedHtml = renderToStaticMarkup(
-      React.createElement(pendingLootPanelMod.PendingLootPanel, {
-        variant: "docked",
-        pendingLoot: samplePendingLoot,
-        currentWeight: 53.5,
-        maxWeight: 55,
-        canAct: true,
-        onClaimAll: () => {},
-        onAbandonAll: () => {},
-      }),
-    );
+  test("가방을 열면 고르기 버튼 없이 코너 브래킷이 붙은 드래그 칸으로 바뀐다", () => {
+    const html = renderPanel({ isBackpackOpen: true });
 
-    assert.match(expandedHtml, /aria-expanded="true"/);
-    assert.doesNotMatch(expandedHtml, />응급 키트</);
-    assert.match(expandedHtml, /aria-label="응급 키트 1kg"/);
-
-    const collapsedHtml = renderToStaticMarkup(
-      React.createElement(pendingLootPanelMod.PendingLootPanel, {
-        variant: "docked",
-        pendingLoot: samplePendingLoot,
-        currentWeight: 53.5,
-        maxWeight: 55,
-        canAct: true,
-        defaultCollapsed: true,
-        onClaimAll: () => {},
-        onAbandonAll: () => {},
-      }),
-    );
-
-    assert.match(collapsedHtml, /aria-expanded="false"/);
-    assert.match(collapsedHtml, /전리품 회수 2건/);
-    assert.match(collapsedHtml, /모두 회수 \(1\)/);
-    assert.doesNotMatch(collapsedHtml, /전리품 포기/);
-    assert.doesNotMatch(collapsedHtml, /aria-label="응급 키트 1kg"/);
+    assert.doesNotMatch(html, /role="checkbox"/);
+    assert.doesNotMatch(html, /챙기기|두고 가기|챙기면/);
+    assert.match(html, /aria-pressed="true"/);
+    const dragClass = pendingLootCssMod.cell({ state: "drag" });
+    assert.ok(html.includes(dragClass));
   });
 });
 

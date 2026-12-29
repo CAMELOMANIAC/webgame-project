@@ -2114,6 +2114,90 @@ test("executeRaidLootAction의 5개 분기는 중복 인벤토리 조회 없이 
   assert.equal(discardBp.result.weight, 7);
   assert.equal(discardBp.persistedWeight, 7);
   assert.equal(discardBp.result.characterSnapshot?.inventory[0]?.quantity, 1);
+
+  const lootOf = (id: string, item: typeof catalogLoot, quantity = 1) => ({
+    id,
+    weaponMasterId: item.id,
+    name: item.name,
+    weight: item.weight,
+    value: item.value,
+    iconKey: item.iconKey,
+    quantity,
+    source: "BUILDING" as const,
+  });
+  const twoLoot = {
+    equipment: sampleEquip,
+    inventory: sampleInv,
+    pendingLoot: [lootOf("loot-1", catalogLoot), lootOf("loot-2", heavyLoot)],
+  };
+
+  // 6) CLAIM_SELECTED: 고른 전리품만 배낭에 넣는다
+  const claimSelected = await runLootScenario(
+    { ...baseReq, action: "CLAIM_SELECTED", lootIds: ["loot-1"] },
+    twoLoot,
+  );
+  assert.equal(claimSelected.result.weight, 10 + catalogLoot.weight);
+  assert.deepEqual(
+    claimSelected.result.claimedItems?.map((item) => item.weaponMasterId),
+    [catalogLoot.id],
+  );
+  assert.match(claimSelected.result.message, /1개 두고 감/);
+
+  // 고른 것 중 하나라도 무게를 넘거나 이미 없으면 전부 거절한다
+  await assert.rejects(
+    runLootScenario(
+      { ...baseReq, action: "CLAIM_SELECTED", lootIds: ["loot-1", "loot-2"] },
+      { ...twoLoot, maxWeight: 10 + catalogLoot.weight },
+    ),
+    /중량 한도/,
+  );
+  await assert.rejects(
+    runLootScenario(
+      { ...baseReq, action: "CLAIM_SELECTED", lootIds: ["loot-1", "gone"] },
+      twoLoot,
+    ),
+    /찾을 수 없습니다/,
+  );
+  await assert.rejects(
+    runLootScenario({ ...baseReq, action: "CLAIM_SELECTED" }, twoLoot),
+    /ID가 필요합니다/,
+  );
+
+  // 7) DROP_ITEM: 가방 묶음은 통째로, 장비는 1개를 내려놓는다
+  const dropBp = await runLootScenario(
+    { ...baseReq, action: "DROP_ITEM", backpackSlotIndex: 0 },
+    { equipment: sampleEquip, inventory: sampleInv },
+  );
+  assert.equal(dropBp.result.weight, 4);
+  assert.equal(dropBp.persistedWeight, 4);
+  assert.equal(dropBp.result.characterSnapshot?.inventory.length, 0);
+  assert.equal(dropBp.result.characterSnapshot?.equipment.length, 1);
+  const dropEq = await runLootScenario(
+    { ...baseReq, action: "DROP_ITEM", equipmentSlotIndex: 0 },
+    { equipment: sampleEquip, inventory: sampleInv },
+  );
+  assert.equal(dropEq.result.weight, 6);
+  assert.equal(dropEq.result.characterSnapshot?.equipment.length, 0);
+  assert.equal(dropEq.result.characterSnapshot?.inventory.length, 1);
+  await assert.rejects(
+    runLootScenario(
+      { ...baseReq, action: "DROP_ITEM", backpackSlotIndex: 5 },
+      { equipment: sampleEquip, inventory: sampleInv },
+    ),
+    /내려놓을 아이템이 없습니다/,
+  );
+  await assert.rejects(
+    runLootScenario(
+      {
+        ...baseReq,
+        action: "DROP_ITEM",
+        backpackSlotIndex: 0,
+        equipmentSlotIndex: 0,
+      },
+      { equipment: sampleEquip, inventory: sampleInv },
+    ),
+    /슬롯 하나가 필요합니다/,
+  );
 });
 
 test("건물 CRAFT 경로는 스냅샷 재사용·재료 소모 배치 쓰기와 최신 characterSnapshot을 반환한다", async (t) => {

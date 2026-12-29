@@ -545,7 +545,7 @@ export interface BuildingEventState {
   eventId?: string;
 }
 
-export type LootSourceKind = "SEARCH" | "EVENT" | "COMBAT";
+export type LootSourceKind = "SEARCH" | "EVENT" | "COMBAT" | "DROP";
 
 export interface PendingLootItem {
   id: string;
@@ -572,10 +572,15 @@ export interface RaidLootActionInput extends RaidActionInput {
   action:
     | "CLAIM_ITEM"
     | "CLAIM_ALL"
+    | "CLAIM_SELECTED"
+    | "DROP_ITEM"
     | "DISCARD_BACKPACK"
     | "DISCARD_EQUIPMENT"
     | "ABANDON_ALL";
   lootId?: string;
+  /** CLAIM_SELECTED: 챙길 전리품 ID. 나머지는 그 자리에 두고 간다. */
+  lootIds?: string[];
+  /** DROP_ITEM은 가방·장비 슬롯 중 하나만 받는다. */
   backpackSlotIndex?: number;
   equipmentSlotIndex?: number;
   equipment?: { weaponMasterId: string; slotIndex: number }[];
@@ -587,6 +592,8 @@ export interface RaidLootActionResult {
   action:
     | "CLAIM_ITEM"
     | "CLAIM_ALL"
+    | "CLAIM_SELECTED"
+    | "DROP_ITEM"
     | "DISCARD_BACKPACK"
     | "DISCARD_EQUIPMENT"
     | "ABANDON_ALL";

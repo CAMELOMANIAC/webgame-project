@@ -1,9 +1,13 @@
 import {
+  type CollisionDetection,
   DndContext,
   type DragEndEvent,
   DragOverlay,
   type DragStartEvent,
-  PointerSensor,
+  MouseSensor,
+  pointerWithin,
+  rectIntersection,
+  TouchSensor,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
@@ -36,6 +40,10 @@ import {
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
 import { CombatUnitDetailModal } from "@/components/combat/CombatUnitDetailModal";
 import { WebGLCanvasErrorBoundary } from "@/components/common/WebGLCanvasErrorBoundary";
+import {
+  BackpackDropArea,
+  FIELD_BACKPACK_DROP_ID,
+} from "@/components/field/BackpackDropArea";
 import { FieldBackground } from "@/components/field/FieldBackground";
 import { FieldCombatController } from "@/components/field/FieldCombatController";
 import { FieldHeader } from "@/components/field/FieldHeader";
@@ -43,8 +51,12 @@ import FieldStatusSection, {
   FIELD_DISCARD_DROP_ID,
 } from "@/components/field/FieldStatusSection";
 import NavigationRecovery from "@/components/field/NavigationRecovery";
-import { PendingLootPanel } from "@/components/field/PendingLootPanel";
+import {
+  FIELD_LOOT_DROP_ID,
+  PendingLootPanel,
+} from "@/components/field/PendingLootPanel";
 import Backpack from "@/components/itemSlot/Backpack";
+import DragItemOverlay from "@/components/itemSlot/DragItemOverlay";
 import Equipment from "@/components/itemSlot/Equipment";
 import ItemDetailModal, {
   type InspectedItem,
@@ -72,7 +84,11 @@ import {
 import { useToast } from "@/utils/hooks/useToast";
 import { CONSUMABLE_EQUIP_ERROR_MESSAGE } from "@/utils/loadoutDraft";
 import { triggerMapGeometryPreload } from "@/utils/mapGeometryLoader";
-import { calculatePendingLootMetrics, formatWeight } from "@/utils/pendingLoot";
+import {
+  calculatePendingLootMetrics,
+  formatWeight,
+  parseLootDragId,
+} from "@/utils/pendingLoot";
 import { OUTRO_HUD_FADE_SECONDS } from "@/utils/raidOutroConstants";
 import { getLocalizedErrorMessage } from "@/utils/request";
 
@@ -139,6 +155,7 @@ function RouteComponent() {
         setDragError(CONSUMABLE_EQUIP_ERROR_MESSAGE),
     },
   );
+  const toast = useToast();
   const lootAction = useLootAction();
   const modalLootAction = useLootAction({ suppressErrorToast: true });
   const raidConsumable = useRaidConsumable({
@@ -163,8 +180,12 @@ function RouteComponent() {
   const isLootActionPending = lootAction.isPending || modalLootAction.isPending;
   const suppressClickRef = useRef(false);
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: { distance: 6 },
+    }),
+    // 창고와 같이 손가락으로는 길게 눌러야 드래그가 시작된다.
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 250, tolerance: 8 },
     }),
   );
   const animatingSlotIds = useAtomValue(animatingSlotIdsAtom);
@@ -213,8 +234,6 @@ function RouteComponent() {
   }, [isCombat, isNavigating, characterData?.raw.isRaiding]);
 
   const hideFieldInfo = isRecommendOpen && !isCombat && tab !== "backpack";
-  const showDiscardDropZone =
-    showBackpack && Boolean(activeId) && !isCombat && !isNavigating;
   const pendingLoot =
     characterData?.raw.activeRaid?.exploration?.pendingLoot ?? [];
   const currentWeight = characterData?.raw.weight ?? 0;
@@ -225,6 +244,16 @@ function RouteComponent() {
     !isCombat &&
     characterData?.raw.isRaiding,
   );
+  const activeLootId = activeId ? parseLootDragId(String(activeId)) : null;
+  const isDraggingOwnItem =
+    showBackpack &&
+    Boolean(activeId) &&
+    !activeLootId &&
+    !isCombat &&
+    !isNavigating;
+  // 가방을 열면 능력치 카드는 전리품 창 뒤로 들어가 장착 슬롯과 가방에 자리를 내준다.
+  const isStatusCovered = showBackpack && hasPendingLoot;
+  const showDiscardDropZone = isDraggingOwnItem && !isStatusCovered;
   const canActLoot = Boolean(
     characterData && !isCombat && !isNavigating && !isLootActionPending,
   );
@@ -245,8 +274,87 @@ function RouteComponent() {
     resetSuppressClick();
   };
 
+  // 전리품 창과 가방은 넓어서 손끝이 들어온 곳을 기준으로 판정한다.
+  // 전리품은 가방에만 들어가므로 장착 슬롯이나 다른 영역은 반응하지 않게 한다.
+  const detectFieldCollision: CollisionDetection = (args) => {
+    if (!parseLootDragId(String(args.active.id))) {
+      const lootPanel = pointerWithin(args).filter(
+        ({ id }) => id === FIELD_LOOT_DROP_ID,
+      );
+      if (lootPanel.length > 0) return lootPanel;
+      return rectIntersection({
+        ...args,
+        droppableContainers: args.droppableContainers.filter(
+          ({ id }) => id !== FIELD_LOOT_DROP_ID,
+        ),
+      });
+    }
+    const backpackSlotIds = new Set<string>([
+      FIELD_BACKPACK_DROP_ID,
+      ...(characterData?.raw.inventory.map((slot) => slot.id) ?? []),
+    ]);
+    return pointerWithin({
+      ...args,
+      droppableContainers: args.droppableContainers.filter((container) =>
+        backpackSlotIds.has(String(container.id)),
+      ),
+    });
+  };
+
+  const claimDraggedLoot = (lootId: string) => {
+    const loot = pendingLoot.find((item) => item.id === lootId);
+    if (!loot || !canActLoot || !characterData) return;
+    const [metric] = calculatePendingLootMetrics(
+      [loot],
+      currentWeight,
+      maxWeight,
+    ).items;
+    if (metric && !metric.canFitWeight) {
+      toast.negative(
+        `${formatWeight(metric.deficitWeight)}kg을 더 비워야 챙길 수 있습니다.`,
+        { key: "loot-overweight" },
+      );
+      return;
+    }
+    lootAction.mutate({
+      characterId: characterData.raw.id,
+      action: "CLAIM_ITEM",
+      lootId,
+    });
+  };
+
+  const dropDraggedItem = (itemId: string) => {
+    if (!canActLoot || !characterData) return;
+    const { inventory, equipment } = characterData.raw;
+    const backpackSlot = inventory.find(
+      (slot) => slot.id === itemId && slot.weaponMaster,
+    );
+    const equipmentSlot = equipment.find(
+      (slot) => slot.id === itemId && slot.weaponMaster,
+    );
+    if (!backpackSlot && !equipmentSlot) return;
+    lootAction.mutate({
+      characterId: characterData.raw.id,
+      action: "DROP_ITEM",
+      ...(backpackSlot
+        ? { backpackSlotIndex: backpackSlot.slotIndex }
+        : { equipmentSlotIndex: equipmentSlot?.slotIndex }),
+    });
+  };
+
   const handleFieldDragEnd = (event: DragEndEvent) => {
     resetSuppressClick();
+    const draggedLootId = parseLootDragId(String(event.active.id));
+    if (draggedLootId) {
+      setActiveId(null);
+      if (event.over) claimDraggedLoot(draggedLootId);
+      return;
+    }
+    if (event.over?.id === FIELD_LOOT_DROP_ID) {
+      setActiveId(null);
+      dropDraggedItem(String(event.active.id));
+      return;
+    }
     if (
       showDiscardDropZone &&
       event.over?.id === FIELD_DISCARD_DROP_ID &&
@@ -314,7 +422,6 @@ function RouteComponent() {
     return defaultLabel;
   };
 
-  const toast = useToast();
   const inspectedItem: InspectedItem | null = (() => {
     if (!inspectedTarget) return null;
     const { baseItem, rawSlotIndex, firstEmptyEquipId, firstEmptyBackpackId } =
@@ -329,6 +436,8 @@ function RouteComponent() {
       const targetLootId = inspectedTarget.lootId ?? inspectedTarget.item.id;
       const liveLoot = pendingLoot.find((item) => item.id === targetLootId);
       if (!liveLoot || !characterData) return null;
+      // 지도에서는 전리품 창에서 골라 챙기므로 상세에는 정보만 보여준다.
+      if (!showBackpack) return { ...baseItem, actions };
 
       const metrics = calculatePendingLootMetrics(
         [liveLoot],
@@ -388,28 +497,15 @@ function RouteComponent() {
         onClick: () => {},
       });
 
-      if (!showBackpack) {
-        actions.push({
-          label: "가방 열기",
-          tone: "primary",
-          disabled: isModalActionPending,
-          onClick: () => {
-            setModalActionError(null);
-            setInspectedTarget(null);
-            void navigate({ to: "/field", search: { tab: "backpack" } });
-          },
-        });
-      } else {
-        actions.push({
-          label: "닫기",
-          tone: "primary",
-          disabled: isModalActionPending,
-          onClick: () => {
-            setModalActionError(null);
-            setInspectedTarget(null);
-          },
-        });
-      }
+      actions.push({
+        label: "닫기",
+        tone: "primary",
+        disabled: isModalActionPending,
+        onClick: () => {
+          setModalActionError(null);
+          setInspectedTarget(null);
+        },
+      });
 
       return { ...baseItem, overweight: true, actions };
     }
@@ -634,9 +730,25 @@ function RouteComponent() {
 
   const isClickSuppressed = useCallback(() => suppressClickRef.current, []);
 
-  const activeItem =
+  const activeSlotItem =
     characterData?.equipment.find((item) => item.id === activeId) ||
     characterData?.inventory.find((item) => item.id === activeId);
+  const activeLoot = activeLootId
+    ? pendingLoot.find((item) => item.id === activeLootId)
+    : undefined;
+  const activeOverlayItem = activeSlotItem
+    ? {
+        name: activeSlotItem.name,
+        itemId: activeSlotItem.masterId,
+        iconKey: activeSlotItem.iconKey,
+      }
+    : activeLoot
+      ? {
+          name: activeLoot.name,
+          itemId: activeLoot.weaponMasterId,
+          iconKey: activeLoot.iconKey,
+        }
+      : null;
 
   return (
     <div
@@ -680,6 +792,7 @@ function RouteComponent() {
       </AnimatePresence>
       <DndContext
         sensors={sensors}
+        collisionDetection={detectFieldCollision}
         onDragStart={handleFieldDragStart}
         onDragEnd={handleFieldDragEnd}
         onDragCancel={handleFieldDragCancel}
@@ -706,6 +819,50 @@ function RouteComponent() {
               style={outro ? { pointerEvents: "none" } : undefined}
             >
               <AnimatePresence initial={false}>
+                {hasPendingLoot && characterData && (
+                  <motion.div
+                    className={`${inheritMotionDiv} ${styles.fieldLoot}`}
+                    key="pendingLoot"
+                    initial={{ x: reduceMotion ? 0 : "100%", opacity: 0 }}
+                    animate={{ x: 0, opacity: 1 }}
+                    exit={{ x: reduceMotion ? 0 : "100%", opacity: 0 }}
+                    transition={{
+                      type: "spring",
+                      duration: reduceMotion ? 0 : 0.35,
+                      bounce: 0,
+                    }}
+                  >
+                    <PendingLootPanel
+                      pendingLoot={pendingLoot}
+                      currentWeight={currentWeight}
+                      maxWeight={maxWeight}
+                      canAct={canActLoot}
+                      isBackpackOpen={showBackpack}
+                      acceptsDrop={isDraggingOwnItem}
+                      onClaimSelected={(lootIds) => {
+                        if (!canActLoot) return;
+                        lootAction.mutate({
+                          characterId: characterData.raw.id,
+                          action: "CLAIM_SELECTED",
+                          lootIds,
+                        });
+                      }}
+                      onAbandonAll={() => {
+                        if (!canActLoot) return;
+                        lootAction.mutate({
+                          characterId: characterData.raw.id,
+                          action: "ABANDON_ALL",
+                        });
+                      }}
+                      onToggleBackpack={() =>
+                        void navigate({
+                          to: "/field",
+                          search: showBackpack ? {} : { tab: "backpack" },
+                        })
+                      }
+                    />
+                  </motion.div>
+                )}
                 {!showBackpack && (
                   <motion.div
                     className={`${inheritMotionDiv} ${styles.fieldHeader}`}
@@ -736,7 +893,22 @@ function RouteComponent() {
                     }}
                   >
                     <FieldCombatController characterData={characterData} />
-                    <FieldStatusSection discardMode={showDiscardDropZone} />
+                    <motion.div
+                      className={styles.fieldStatus}
+                      initial={false}
+                      animate={
+                        isStatusCovered
+                          ? { height: 0, opacity: 0 }
+                          : { height: "auto", opacity: 1 }
+                      }
+                      transition={{
+                        duration: reduceMotion ? 0 : 0.45,
+                        ease: [0.4, 0, 0.2, 1],
+                      }}
+                      inert={isStatusCovered}
+                    >
+                      <FieldStatusSection discardMode={showDiscardDropZone} />
+                    </motion.div>
                     <AnimatePresence initial={false}>
                       {(isCombat || showBackpack) && (
                         <motion.div
@@ -780,44 +952,21 @@ function RouteComponent() {
                     style={{ overflow: isSlotAnimating ? "visible" : "hidden" }}
                     key="stash"
                   >
-                    {hasPendingLoot && characterData && (
-                      <PendingLootPanel
-                        variant="docked"
-                        pendingLoot={pendingLoot}
-                        currentWeight={currentWeight}
-                        maxWeight={maxWeight}
-                        canAct={canActLoot}
-                        onClaimAll={() => {
-                          if (!canActLoot) return;
-                          lootAction.mutate({
-                            characterId: characterData.raw.id,
-                            action: "CLAIM_ALL",
-                          });
-                        }}
-                        onAbandonAll={() => {
-                          if (!canActLoot) return;
-                          lootAction.mutate({
-                            characterId: characterData.raw.id,
-                            action: "ABANDON_ALL",
-                          });
-                        }}
+                    <BackpackDropArea enabled={Boolean(activeLootId)}>
+                      <Backpack
+                        characterData={characterData}
+                        isLoading={isLoading}
+                        isError={isError}
+                        isRetrying={isFetching}
+                        onRetry={() => void refetch()}
                       />
-                    )}
-                    <Backpack
-                      characterData={characterData}
-                      isLoading={isLoading}
-                      isError={isError}
-                      isRetrying={isFetching}
-                      onRetry={() => void refetch()}
-                    />
+                    </BackpackDropArea>
                   </motion.div>
                 )}
               </AnimatePresence>
             </motion.div>
             <DragOverlay dropAnimation={null}>
-              {activeId && (
-                <div className={styles.slotOverlay}>{activeItem?.name}</div>
-              )}
+              {activeOverlayItem && <DragItemOverlay {...activeOverlayItem} />}
             </DragOverlay>
           </LayoutGroup>
         </SlotInteractionProvider>

@@ -166,11 +166,14 @@ export const RaidLootActionSchema = RaidActionSchema.extend({
   action: z.enum([
     "CLAIM_ITEM",
     "CLAIM_ALL",
+    "CLAIM_SELECTED",
+    "DROP_ITEM",
     "DISCARD_BACKPACK",
     "DISCARD_EQUIPMENT",
     "ABANDON_ALL",
   ]),
   lootId: z.string().trim().min(1).optional(),
+  lootIds: z.array(z.string().trim().min(1)).min(1).max(200).optional(),
   backpackSlotIndex: z.number().int().min(0).optional(),
   equipmentSlotIndex: z.number().int().min(0).max(15).optional(),
   equipment: SlotsSchema.shape.equipment.optional(),
@@ -3314,6 +3317,8 @@ export async function executeRaidLootAction(
     {
       action: parsed.action,
       lootId: parsed.lootId ?? null,
+      // 이 필드가 없던 때의 요청과 fingerprint가 같도록 있을 때만 넣는다.
+      ...(parsed.lootIds ? { lootIds: parsed.lootIds } : {}),
       backpackSlotIndex: parsed.backpackSlotIndex ?? null,
       equipmentSlotIndex: parsed.equipmentSlotIndex ?? null,
       equipment: parsed.equipment ?? null,
@@ -3414,9 +3419,104 @@ export async function executeRaidLootAction(
         };
       }
 
-      if (parsed.action === "CLAIM_ALL") {
+      if (parsed.action === "DROP_ITEM") {
+        if (
+          (parsed.backpackSlotIndex === undefined) ===
+          (parsed.equipmentSlotIndex === undefined)
+        ) {
+          throw new InventoryError(
+            "내려놓을 가방 또는 장비 슬롯 하나가 필요합니다.",
+            400,
+          );
+        }
+        const initialSnapshot = await getInitialSnapshot();
+        const equipItem =
+          parsed.equipmentSlotIndex !== undefined
+            ? initialSnapshot.equipment.find(
+                (item) => item.slotIndex === parsed.equipmentSlotIndex,
+              )
+            : undefined;
+        const backpackItem =
+          parsed.backpackSlotIndex !== undefined
+            ? initialSnapshot.inventory.find(
+                (item) => item.slotIndex === parsed.backpackSlotIndex,
+              )
+            : undefined;
+        const source = equipItem ?? backpackItem;
+        if (!source?.weaponMaster) {
+          throw new InventoryError("내려놓을 아이템이 없습니다.", 404);
+        }
+        const master = source.weaponMaster;
+        const quantity = backpackItem?.quantity ?? 1;
+
+        if (equipItem) {
+          await tx
+            .delete(characterWeapons)
+            .where(eq(characterWeapons.id, equipItem.id));
+        } else {
+          await tx
+            .delete(raidInventoryItems)
+            .where(eq(raidInventoryItems.id, source.id));
+        }
+
+        const finalWeight = Math.max(
+          0,
+          initialSnapshot.weight - master.weight * quantity,
+        );
+        const finalSnapshot = {
+          weight: finalWeight,
+          equipment: initialSnapshot.equipment.filter(
+            (item) => item.id !== equipItem?.id,
+          ),
+          inventory: initialSnapshot.inventory.filter(
+            (item) => item.id !== backpackItem?.id,
+          ),
+        };
+        await tx
+          .update(characters)
+          .set({ weight: finalWeight })
+          .where(eq(characters.id, characterId));
+
+        exp.pendingLoot.push({
+          id: randomUUID(),
+          weaponMasterId: master.id,
+          name: master.name,
+          quantity,
+          weight: master.weight,
+          value: master.value,
+          iconKey: master.iconKey,
+          source: "DROP",
+        });
+        const payload: Omit<RaidLootActionResult, "raid"> = {
+          action: "DROP_ITEM",
+          weight: finalWeight,
+          message: `${master.name} x${quantity}을(를) 내려놓았습니다.`,
+          characterSnapshot: buildRaidCharacterSnapshot(
+            character.hp,
+            character.fatigue,
+            finalSnapshot,
+          ),
+        };
+        return {
+          payload,
+          encounterTravel: writeExplorationState(raid, exp),
+        };
+      }
+
+      if (parsed.action === "CLAIM_ALL" || parsed.action === "CLAIM_SELECTED") {
         if (exp.pendingLoot.length === 0) {
           throw new InventoryError("회수할 전리품이 없습니다.", 404);
+        }
+        const isSelected = parsed.action === "CLAIM_SELECTED";
+        const selectedIds = new Set(parsed.lootIds ?? []);
+        if (isSelected) {
+          if (selectedIds.size === 0) {
+            throw new InventoryError("회수할 전리품 ID가 필요합니다.", 400);
+          }
+          const pendingIds = new Set(exp.pendingLoot.map((item) => item.id));
+          if ([...selectedIds].some((id) => !pendingIds.has(id))) {
+            throw new InventoryError("회수할 전리품을 찾을 수 없습니다.", 404);
+          }
         }
 
         const initialSnapshot = await getInitialSnapshot();
@@ -3425,8 +3525,19 @@ export async function executeRaidLootAction(
         const remainingLoot: PendingLootItem[] = [];
 
         for (const item of exp.pendingLoot) {
+          if (isSelected && !selectedIds.has(item.id)) {
+            remainingLoot.push(item);
+            continue;
+          }
           const addWeight = item.weight * item.quantity;
           const fitsWeight = currentWeight + addWeight <= character.maxWeight;
+          // 고른 것이 하나라도 안 들어가면 일부만 챙기고 나머지를 버리지 않는다.
+          if (isSelected && !fitsWeight) {
+            throw new InventoryError(
+              "중량 한도를 초과하여 회수할 수 없습니다.",
+              409,
+            );
+          }
 
           if (fitsWeight) {
             currentWeight += addWeight;
@@ -3479,15 +3590,16 @@ export async function executeRaidLootAction(
           .set({ weight: finalWeight })
           .where(eq(characters.id, characterId));
 
-        exp.pendingLoot = remainingLoot;
+        // 골라서 챙기면 고르지 않은 전리품은 두고 간다.
+        exp.pendingLoot = isSelected ? [] : remainingLoot;
         const claimedItems = [...claimedMap.values()];
         const payload: Omit<RaidLootActionResult, "raid"> = {
-          action: "CLAIM_ALL",
+          action: parsed.action,
           claimedItems,
           weight: finalWeight,
           message:
             remainingLoot.length > 0
-              ? `${claimedItems.map((i) => `${i.name} x${i.quantity}`).join(", ")} 회수 완료 (${remainingLoot.length}개 미회수)`
+              ? `${claimedItems.map((i) => `${i.name} x${i.quantity}`).join(", ")} 회수 완료 (${remainingLoot.length}개 ${isSelected ? "두고 감" : "미회수"})`
               : `${claimedItems.map((i) => `${i.name} x${i.quantity}`).join(", ")} 모두 회수 완료`,
           characterSnapshot: buildRaidCharacterSnapshot(
             character.hp,

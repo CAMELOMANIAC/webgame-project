@@ -5,8 +5,12 @@ import type { PendingLootItem } from "@webgame/types";
 
 import {
   calculatePendingLootMetrics,
+  createLootDragId,
   createPendingLootSignature,
   formatWeight,
+  parseLootDragId,
+  pickFittingLootIds,
+  resolveLootSelection,
 } from "./pendingLoot.ts";
 
 const makeLoot = (
@@ -113,5 +117,38 @@ describe("pendingLoot utilities", () => {
     assert.equal(metrics.items[0]?.itemWeight, 4.5);
     assert.equal(metrics.items[0]?.canFitWeight, false);
     assert.equal(metrics.items[0]?.deficitWeight, 4.5);
+  });
+
+  it("picks loot that fits in order and skips items the player dropped", () => {
+    const loot = [
+      makeLoot({ id: "heavy", weight: 30 }),
+      makeLoot({ id: "a", weight: 2, quantity: 2 }),
+      makeLoot({ id: "dropped", weight: 1, source: "DROP" }),
+      makeLoot({ id: "b", weight: 1 }),
+    ];
+    assert.deepEqual(pickFittingLootIds(loot, 40, 45), ["a", "b"]);
+  });
+
+  it("resolves the selection total and the deficit of unselected loot", () => {
+    const loot = [
+      makeLoot({ id: "a", weight: 3 }),
+      makeLoot({ id: "b", weight: 6 }),
+    ];
+    const selection = resolveLootSelection(loot, ["a", "gone"], 45, 50);
+    assert.deepEqual(selection.selectedIds, ["a"]);
+    assert.equal(selection.totalWeight, 48);
+    assert.equal(selection.items[0]?.deficitWeight, 0);
+    assert.equal(selection.items[1]?.deficitWeight, 4);
+
+    // 가방이 무거워져 더는 들어가지 않으면 고른 것에서 빠진다.
+    assert.deepEqual(
+      resolveLootSelection(loot, ["a", "b"], 45, 50).selectedIds,
+      ["a"],
+    );
+  });
+
+  it("round-trips loot drag ids and ignores bag slot ids", () => {
+    assert.equal(parseLootDragId(createLootDragId("x-1")), "x-1");
+    assert.equal(parseLootDragId("empty-inv-0"), null);
   });
 });
