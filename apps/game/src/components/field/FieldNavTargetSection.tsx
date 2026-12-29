@@ -70,7 +70,6 @@ import {
 import { RecipeBrowser } from "@/components/common/RecipeBrowser";
 import ExtractionConfirmSheet from "@/components/field/ExtractionConfirmSheet";
 import { NavigationTelemetryTimeCells } from "@/components/field/NavigationTelemetryTimeCells";
-import { PendingLootPanel } from "@/components/field/PendingLootPanel";
 import { PinnedRecipeTrackerBar } from "@/components/field/PinnedRecipeTrackerBar";
 import ItemDetailModal, {
   type InspectedItem,
@@ -82,7 +81,6 @@ import { useBuildingAction } from "@/utils/hooks/useBuildingAction";
 import { useExtractRaid } from "@/utils/hooks/useExtractRaid";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useJournal } from "@/utils/hooks/useJournal";
-import { useLootAction } from "@/utils/hooks/useLootAction";
 import { useRaidRules } from "@/utils/hooks/useRaidRules";
 import { useToast } from "@/utils/hooks/useToast";
 import {
@@ -166,7 +164,6 @@ const FieldNavTargetSection = () => {
   );
   const setPendingBuildingCombat = useSetAtom(pendingBuildingCombatAtom);
   const buildingAction = useBuildingAction();
-  const lootAction = useLootAction();
   const toast = useToast();
   const [dismissedBuildingKeys, setDismissedBuildingKeys] = useAtom(
     dismissedBuildingKeysAtom,
@@ -201,8 +198,7 @@ const FieldNavTargetSection = () => {
     !isCombat &&
     !hasPending &&
     !extractRaid.isPending &&
-    !buildingAction.isPending &&
-    !lootAction.isPending;
+    !buildingAction.isPending;
 
   const ownedItemCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -619,20 +615,6 @@ const FieldNavTargetSection = () => {
     recommendToggleRef.current?.focus({ preventScroll: true });
   };
 
-  const claimableCount = useMemo(() => {
-    let simulatedWeight = currentWeight;
-    let claimable = 0;
-    for (const item of pendingLoot) {
-      const addWeight = item.weight * item.quantity;
-      const fitsWeight = simulatedWeight + addWeight <= maxWeight;
-      if (fitsWeight) {
-        claimable += 1;
-        simulatedWeight += addWeight;
-      }
-    }
-    return claimable;
-  }, [pendingLoot, currentWeight, maxWeight]);
-
   const activeBuildingDismissKey =
     raidId && activeBuildingId !== null
       ? `${raidId}:${activeBuildingId}`
@@ -681,16 +663,6 @@ const FieldNavTargetSection = () => {
     type: "spring" as const,
     duration: reduceMotion ? 0 : 0.35,
     bounce: 0,
-  };
-
-  const handleClaimAll = () => {
-    if (!character || !canAct || claimableCount === 0) return;
-    lootAction.mutate({ characterId: character.id, action: "CLAIM_ALL" });
-  };
-
-  const handleAbandonAll = () => {
-    if (!character || !canAct) return;
-    lootAction.mutate({ characterId: character.id, action: "ABANDON_ALL" });
   };
 
   const pinnedRecipe = useMemo(
@@ -1242,29 +1214,8 @@ const FieldNavTargetSection = () => {
                 </div>
               </div>
             </motion.div>
-          ) : currentCard === "loot" && character ? (
-            <motion.div
-              key="loot"
-              initial={{ x: reduceMotion ? 0 : "100%", opacity: 0 }}
-              animate={{ x: 0, opacity: 1 }}
-              exit={{ x: reduceMotion ? 0 : "100%", opacity: 0 }}
-              transition={cardTransition}
-              style={{ width: "100%" }}
-            >
-              <PendingLootPanel
-                variant="card"
-                pendingLoot={pendingLoot}
-                currentWeight={currentWeight}
-                maxWeight={maxWeight}
-                canAct={canAct}
-                onClaimAll={handleClaimAll}
-                onAbandonAll={handleAbandonAll}
-                onOpenBackpack={() =>
-                  void navigate({ to: "/field", search: { tab: "backpack" } })
-                }
-              />
-            </motion.div>
           ) : (
+            currentCard === "building" &&
             activeBuilding &&
             activeDistrict &&
             character && (
