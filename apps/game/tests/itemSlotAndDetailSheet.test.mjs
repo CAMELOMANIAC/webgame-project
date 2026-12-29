@@ -156,7 +156,7 @@ describe("ItemDetailModal 모바일 하단 시트, 44px 터치 타깃, 2탭 및 
     );
   });
 
-  test("field/index.tsx는 적재 초과 시 notice 대신 비활성 문맥형 CTA 라벨을 전달한다", () => {
+  test("field/index.tsx는 무게 초과 시 notice 대신 비활성 문맥형 CTA 라벨을 전달한다", () => {
     const fieldSource = readFileSync(
       resolve(gameRoot, "src/routes/field/index.tsx"),
       "utf8",
@@ -164,7 +164,7 @@ describe("ItemDetailModal 모바일 하단 시트, 44px 터치 타깃, 2탭 및 
     assert.doesNotMatch(fieldSource, /notice:/);
     assert.match(
       fieldSource,
-      /적재 불가 · \+\$\{formatWeight\(deficitWeight\)\}kg 초과/,
+      /무게 초과 · \+\$\{formatWeight\(deficitWeight\)\}kg/,
     );
   });
 });

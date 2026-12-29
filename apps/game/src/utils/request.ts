@@ -38,7 +38,7 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   INSUFFICIENT_RESOURCES: "요청에 필요한 자원 또는 수량이 부족합니다.",
 
   // Inventory, Stash & Consumables
-  INVENTORY_WEIGHT_EXCEEDED: "최대 적재 중량을 초과했습니다.",
+  INVENTORY_WEIGHT_EXCEEDED: "최대 무게를 초과했습니다.",
   INVENTORY_QUANTITY_INVALID: "아이템 수량이 올바르지 않습니다.",
   INVENTORY_QUANTITY_MISMATCH:
     "보유 수량이 일치하지 않습니다. 최신 상태를 확인하세요.",
@@ -82,7 +82,7 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   RAID_BUILDING_ACTION_UNAVAILABLE:
     "현재 건물에서는 해당 행동을 수행할 수 없습니다.",
   RAID_LOOT_NOT_FOUND: "회수할 전리품을 찾을 수 없습니다.",
-  RAID_LOOT_FULL: "가방 공간 또는 적재 한도가 부족해 회수할 수 없습니다.",
+  RAID_LOOT_FULL: "무게 한도를 넘어 회수할 수 없습니다.",
   RAID_CREATE_FAILED:
     "탐사 세션을 시작하지 못했습니다. 잠시 후 다시 시도하세요.",
   RAID_UPDATE_FAILED:

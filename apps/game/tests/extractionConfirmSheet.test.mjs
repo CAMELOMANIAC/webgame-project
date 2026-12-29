@@ -47,7 +47,7 @@ const render = (props) =>
     }),
   );
 
-test("탈출 확인 시트는 경과 시간·적재와 확정·취소 버튼을 보여준다", () => {
+test("탈출 확인 시트는 경과 시간·무게와 확정·취소 버튼을 보여준다", () => {
   const html = render();
   assert.match(html, /<dialog\b/);
   assert.ok(html.includes("07:30"));

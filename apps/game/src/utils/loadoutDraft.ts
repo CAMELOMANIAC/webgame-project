@@ -79,7 +79,7 @@ function checkWeightLimit(
   maxWeight: number,
 ): string | null {
   if (deltaWeight > 0 && currentWeight + deltaWeight > maxWeight) {
-    return "최대 적재 중량을 초과했습니다.";
+    return "최대 무게를 초과했습니다.";
   }
   return null;
 }
