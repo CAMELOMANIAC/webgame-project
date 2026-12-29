@@ -22,7 +22,10 @@ import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import CharacterCollection from "@/components/lobby/CharacterCollection";
 import { LoadoutEditor } from "@/components/lobby/LoadoutEditor";
 import { BUILDING_CATEGORY_LABELS } from "@/utils/buildingCategoryLabels";
-import { characterSelectionKey } from "@/utils/hooks/useCharacterCollection";
+import {
+  characterSelectionKey,
+  useCharacterRoster,
+} from "@/utils/hooks/useCharacterCollection";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { useGetStash } from "@/utils/hooks/useGetStash";
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
@@ -42,13 +45,17 @@ function StashScreen() {
     useIsMutating({ mutationKey: characterSelectionKey(userId) }) > 0;
   const isSavingInventory =
     useIsMutating({ mutationKey: inventoryMutationKey(userId) }) > 0;
+  const roster = useCharacterRoster();
   const characterQuery = useGetCharacter();
   const stashQuery = useGetStash();
   const stash = useMemo(() => stashQuery.data ?? [], [stashQuery.data]);
-  const error = stashQuery.error ?? characterQuery.error;
-  useQueryErrorToast(error, {
+  const hasStash = stashQuery.data !== undefined;
+  // 재시도 중에도 복구 시트를 유지하도록 누적 실패 횟수로 판정한다.
+  const isStashUnavailable = !hasStash && stashQuery.errorUpdateCount > 0;
+  const refreshError = hasStash ? stashQuery.error : null;
+  useQueryErrorToast(refreshError ?? characterQuery.error, {
     key: "base-stash-error",
-    onRetry: stashQuery.isError ? () => void stashQuery.refetch() : undefined,
+    onRetry: refreshError ? () => void stashQuery.refetch() : undefined,
   });
 
   const characterRaw = characterQuery.data?.raw;
@@ -144,7 +151,16 @@ function StashScreen() {
       : null;
 
   return (
-    <BaseScreen title="거점" portraitSrc={choPortrait} compactHeader>
+    <BaseScreen
+      title="거점"
+      portraitSrc={choPortrait}
+      headerExtra={
+        <span className={baseStyles.headerChip}>
+          <span className={baseStyles.headerChipLabel}>탐사 가능 인원</span>
+          {roster.data?.characters.length ?? "—"}
+        </span>
+      }
+    >
       <CharacterCollection
         layout="horizontal"
         disabled={isSavingInventory || isSelecting}
@@ -155,9 +171,15 @@ function StashScreen() {
         isLoading={characterQuery.isLoading}
         isStashLoading={stashQuery.isLoading}
         stash={stash}
-        disabled={
-          isSelecting || isSavingInventory || stashQuery.data === undefined
+        stashRecovery={
+          isStashUnavailable
+            ? {
+                isRetrying: stashQuery.isFetching,
+                onRetry: () => void stashQuery.refetch(),
+              }
+            : undefined
         }
+        disabled={isSelecting || isSavingInventory || !hasStash}
         onSearchMarket={handleSearchMarket}
       />
       <section
@@ -197,6 +219,7 @@ function StashScreen() {
           <RecipeBrowser
             ownedWeapons={ownedWeapons}
             materialStock={materialStock}
+            isStockUnknown={!hasStash}
             pinnedRecipeId={pinnedRecipeId}
             defaultShowAll
             onSelectRecipe={handleSelectRecipe}

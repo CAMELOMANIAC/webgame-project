@@ -6,7 +6,7 @@ import {
 } from "@webgame/types";
 import { useMemo } from "react";
 
-import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
+import { QueryRecoverySheet } from "@/components/common/QueryRecoverySheet";
 import * as styles from "@/routes/base/staging.css";
 import { useJournal } from "@/utils/hooks/useJournal";
 import { getLocalizedErrorMessage } from "@/utils/request";
@@ -28,6 +28,7 @@ function entryMapPosition(point: { x: number; y: number }) {
 
 export interface StagingEntryStepProps {
   rulesPending: boolean;
+  rulesUnavailable: boolean;
   rulesError: unknown;
   rulesFetching: boolean;
   onRetryRules: () => void;
@@ -44,6 +45,7 @@ export interface StagingEntryStepProps {
 
 export default function StagingEntryStep({
   rulesPending,
+  rulesUnavailable,
   rulesError,
   rulesFetching,
   onRetryRules,
@@ -95,12 +97,15 @@ export default function StagingEntryStep({
 
   return (
     <div className={styles.contentArea}>
-      {rulesPending && <p>진입 지점을 불러오는 중입니다.</p>}
-      {Boolean(rulesError) && (
-        <QueryRecoveryPanel
-          title="진입 지점 정보를 불러오지 못했습니다."
-          description={getLocalizedErrorMessage(rulesError)}
-          retryLabel="진입 지점 다시 불러오기"
+      {rulesPending && !rulesUnavailable && (
+        <p>진입 지점을 불러오는 중입니다.</p>
+      )}
+      {rulesUnavailable && (
+        <QueryRecoverySheet
+          title="진입 지점 정보를 불러오지 못했습니다"
+          description={
+            rulesError ? getLocalizedErrorMessage(rulesError) : undefined
+          }
           isRetrying={rulesFetching}
           onRetry={onRetryRules}
         />

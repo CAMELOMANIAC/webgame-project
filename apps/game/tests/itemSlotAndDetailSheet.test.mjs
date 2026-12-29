@@ -4,6 +4,8 @@ import { dirname, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -13,6 +15,7 @@ let viteServer;
 let itemSlotContentMod;
 let itemSlotCssMod;
 let itemDetailModalCssMod;
+let TierMark;
 
 before(async () => {
   viteServer = await createServer({
@@ -40,6 +43,9 @@ before(async () => {
   itemDetailModalCssMod = await viteServer.ssrLoadModule(
     "/src/components/itemSlot/ItemDetailModal.css.ts",
   );
+  TierMark = (
+    await viteServer.ssrLoadModule("/src/components/itemSlot/TierMark.tsx")
+  ).default;
 });
 
 after(async () => {
@@ -49,6 +55,19 @@ after(async () => {
 });
 
 describe("아이콘 전용 슬롯 및 접근성 라벨 검증", () => {
+  test("TierMark는 티어를 막대 개수로, 유니크와 소모품은 다른 모양으로 표시한다", () => {
+    const render = (tier) =>
+      renderToStaticMarkup(createElement(TierMark, { tier }));
+    const count = (html, className) => html.split(`"${className}"`).length - 1;
+    const { tierBar, tierDiamond, tierRing } = itemSlotCssMod;
+
+    assert.equal(count(render("T1"), tierBar), 1);
+    assert.equal(count(render("T2"), tierBar), 2);
+    assert.equal(count(render("UNIQUE"), tierDiamond), 1);
+    assert.equal(count(render("CONSUMABLE"), tierRing), 1);
+    assert.equal(render("MATERIAL"), "");
+  });
+
   test("ItemSlotContent는 itemNameLabel을 렌더링하지 않고 formatSlotAriaLabel을 제공한다", () => {
     const contentSource = readFileSync(
       resolve(gameRoot, "src/components/itemSlot/ItemSlotContent.tsx"),
@@ -127,8 +146,14 @@ describe("ItemDetailModal 모바일 하단 시트, 44px 터치 타깃, 2탭 및 
     assert.match(modalSource, /hasCraftOrSource/);
 
     assert.match(modalCssSource, /margin:\s*"auto auto 0"/);
-    assert.match(modalCssSource, /backBtn[\s\S]*?minWidth:\s*"44px"[\s\S]*?height:\s*"44px"/);
-    assert.match(modalCssSource, /closeBtn[\s\S]*?width:\s*"44px"[\s\S]*?height:\s*"44px"/);
+    assert.match(
+      modalCssSource,
+      /backBtn[\s\S]*?minWidth:\s*"44px"[\s\S]*?height:\s*"44px"/,
+    );
+    assert.match(
+      modalCssSource,
+      /closeBtn[\s\S]*?width:\s*"44px"[\s\S]*?height:\s*"44px"/,
+    );
   });
 
   test("field/index.tsx는 적재 초과 시 notice 대신 비활성 문맥형 CTA 라벨을 전달한다", () => {
@@ -137,6 +162,9 @@ describe("ItemDetailModal 모바일 하단 시트, 44px 터치 타깃, 2탭 및 
       "utf8",
     );
     assert.doesNotMatch(fieldSource, /notice:/);
-    assert.match(fieldSource, /적재 불가 · \+\$\{formatWeight\(deficitWeight\)\}kg 초과/);
+    assert.match(
+      fieldSource,
+      /적재 불가 · \+\$\{formatWeight\(deficitWeight\)\}kg 초과/,
+    );
   });
 });

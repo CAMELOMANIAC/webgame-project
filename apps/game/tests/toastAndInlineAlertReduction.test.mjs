@@ -4,6 +4,8 @@ import { dirname, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -197,6 +199,44 @@ describe("인라인 얼럿·배너·복구 패널·검증 힌트 축소 회귀 �
     assert.match(source, /persistent:\s*true/);
     assert.match(source, /dismissByKey\(NAV_RECOVERY_TOAST_KEY\)/);
     assert.match(source, /return null;/);
+  });
+
+  test("조회 실패는 인라인 패널 대신 바텀시트로 알리고, 닫은 뒤에도 다시 불러올 수 있다", async () => {
+    assert.equal(
+      existsSync(
+        resolve(gameRoot, "src/components/common/QueryRecoveryPanel.tsx"),
+      ),
+      false,
+    );
+    const { QueryRecoverySheet } = await viteServer.ssrLoadModule(
+      "/src/components/common/QueryRecoverySheet.tsx",
+    );
+    const html = renderToStaticMarkup(
+      createElement(QueryRecoverySheet, {
+        title: "창고를 불러오지 못했습니다",
+        onRetry: () => {},
+      }),
+    );
+    const [inPlace, dialog] = html.split("<dialog");
+    assert.match(inPlace, /다시 불러오기/);
+    assert.match(dialog, /창고를 불러오지 못했습니다/);
+    assert.match(dialog, /다시 불러오기/);
+    assert.doesNotMatch(html, /role="alert"/);
+  });
+
+  test("창고 격자는 재료 태그 대신 이름을 표시하고 길게 눌러야 드래그된다", () => {
+    const source = readFileSync(
+      resolve(gameRoot, "src/components/lobby/LoadoutEditor.tsx"),
+      "utf8",
+    );
+    const css = readFileSync(
+      resolve(gameRoot, "src/components/lobby/LoadoutEditor.css.ts"),
+      "utf8",
+    );
+    assert.match(source, /stashItemName}>{item\.weaponMaster\.name}/);
+    assert.match(source, /useSensor\(TouchSensor,[\s\S]*?delay:/);
+    assert.doesNotMatch(source, /PointerSensor/);
+    assert.match(css, /repeat\(4, minmax\(0, 1fr\)\)/);
   });
 
   test("base/lab.tsx와 field/result.tsx는 인라인 QueryRecoveryPanel과 missionBanner를 제거한다", () => {

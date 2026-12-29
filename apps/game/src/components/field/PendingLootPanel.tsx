@@ -8,8 +8,8 @@ import { useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
 
 import { pinnedRecipeIdAtom } from "@/atoms/raidAtom";
-import * as slotStyles from "@/components/itemSlot/ItemSlot.css";
 import { ItemSlotIcon } from "@/components/itemSlot/ItemSlotContent";
+import TierMark from "@/components/itemSlot/TierMark";
 import { useSlotInteraction } from "@/utils/hooks/useSlotInteraction";
 import {
   calculatePendingLootMetrics,
@@ -192,10 +192,7 @@ export function PendingLootPanel({
                         pinned: isPinned,
                       })}
                     >
-                      <div
-                        className={slotStyles.tierPattern({ tier })}
-                        aria-hidden="true"
-                      />
+                      <TierMark tier={tier} placement="top" />
                       {item.quantity > 1 && (
                         <span className={styles.lootSlotQty}>
                           ×{item.quantity}

@@ -17,6 +17,7 @@ import {
 import { resolveItemImageSrc } from "@/assets/items";
 
 import * as styles from "./ItemSlot.css";
+import TierMark from "./TierMark";
 
 const icons = {
   DAGGER: GiBowieKnife,
@@ -70,6 +71,8 @@ interface ItemSlotContentProps {
   quantity?: number;
   isPinnedIngredient?: boolean;
   showCraftTags?: boolean;
+  /** 위쪽에 이름을 겹쳐 놓는 칸에서는 수량·고정 표시를 아래로 내린다. */
+  badgePlacement?: "top" | "bottom";
 }
 
 export default function ItemSlotContent({
@@ -79,6 +82,7 @@ export default function ItemSlotContent({
   quantity = 1,
   isPinnedIngredient = false,
   showCraftTags = true,
+  badgePlacement = "top",
 }: ItemSlotContentProps) {
   const tier = resolveItemVisualTier({ id: itemId, name });
   const craftTags = showCraftTags ? getItemCraftTags({ id: itemId, name }) : [];
@@ -89,7 +93,7 @@ export default function ItemSlotContent({
 
   return (
     <>
-      <div className={styles.tierPattern({ tier })} aria-hidden="true" />
+      <TierMark tier={tier} />
       {craftTagText && (
         <span className={styles.craftTagBadge} data-testid="craft-tag-badge">
           {craftTagText}
@@ -98,7 +102,8 @@ export default function ItemSlotContent({
       {isPinnedIngredient && (
         <span
           className={styles.pinnedIngredientDot({
-            belowQuantity: quantity > 1,
+            besideQuantity: quantity > 1,
+            placement: badgePlacement,
           })}
           data-testid="pinned-ingredient-badge"
           aria-label="고정 레시피 재료"
@@ -107,7 +112,10 @@ export default function ItemSlotContent({
       )}
       <ItemSlotIcon itemId={itemId} name={name} iconKey={iconKey} size={38} />
       {quantity > 1 && (
-        <span className={styles.quantityBadge} aria-hidden="true">
+        <span
+          className={styles.quantityBadge({ placement: badgePlacement })}
+          aria-hidden="true"
+        >
           ×{quantity}
         </span>
       )}

@@ -23,6 +23,8 @@ export interface RecipeBrowserProps {
   pinnedRecipeId: string | null;
   selectedMaterialId?: string | null;
   defaultShowAll?: boolean;
+  /** 보유량을 아직 모를 때 재료를 '없음'으로 표시하지 않는다. */
+  isStockUnknown?: boolean;
   onSelectRecipe: (recipe: CraftingRecipe) => void;
   onSelectBaseEquipment?: (
     e: MouseEvent<HTMLButtonElement>,
@@ -42,6 +44,7 @@ export function RecipeBrowser({
   pinnedRecipeId,
   selectedMaterialId = null,
   defaultShowAll = false,
+  isStockUnknown = false,
   onSelectRecipe,
   onSelectBaseEquipment,
   onSelectIngredient,
@@ -166,7 +169,7 @@ export function RecipeBrowser({
                   <button
                     type="button"
                     className={styles.recipeBaseBadge({
-                      owned: hasBase,
+                      owned: hasBase || isStockUnknown,
                       selected:
                         isCardSelected &&
                         selectedMaterialId === recipe.baseEquipmentId,
@@ -196,7 +199,7 @@ export function RecipeBrowser({
                         key={`${tag}-${slotIndex}`}
                         type="button"
                         className={styles.ingredientChip({
-                          owned: hasMat,
+                          owned: hasMat || isStockUnknown,
                           selected: isMatSelected,
                         })}
                         onClick={(e) => {

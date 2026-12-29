@@ -36,16 +36,6 @@ export const headerAreaScrolled = style({
   paddingBottom: "10px",
 });
 
-export const headerAreaCompact = style({
-  display: "flex",
-  alignItems: "center",
-  height: "52px",
-  boxSizing: "border-box",
-  marginBottom: "10px",
-  paddingTop: "8px",
-  paddingBottom: "8px",
-});
-
 export const headerContent = recipe({
   base: {
     position: "relative",
@@ -70,25 +60,9 @@ export const headerContent = recipe({
       },
       false: {},
     },
-    compact: {
-      true: {
-        minHeight: "32px",
-      },
-      false: {},
-    },
   },
-  compoundVariants: [
-    {
-      variants: { withPortrait: true, compact: true },
-      style: {
-        minHeight: "32px",
-        paddingRight: "56px",
-      },
-    },
-  ],
   defaultVariants: {
     withPortrait: false,
-    compact: false,
   },
 });
 
@@ -122,16 +96,9 @@ export const headerPortraitWrap = recipe({
         opacity: 1,
       },
     },
-    compact: {
-      true: {
-        width: "64px",
-      },
-      false: {},
-    },
   },
   defaultVariants: {
     hidden: false,
-    compact: false,
   },
 });
 
