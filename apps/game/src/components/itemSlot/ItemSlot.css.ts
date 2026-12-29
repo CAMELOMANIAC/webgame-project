@@ -218,39 +218,51 @@ export const fallbackIcon = style({
   zIndex: 1,
 });
 
-export const tierPattern = recipe({
+export const tierMark = recipe({
   base: {
     position: "absolute",
-    inset: 0,
-    borderRadius: "inherit",
+    left: "5px",
+    zIndex: 2,
+    display: "flex",
+    gap: "3px",
     pointerEvents: "none",
-    zIndex: 0,
   },
   variants: {
-    tier: {
-      MATERIAL: {
-        backgroundImage: "none",
-      },
-      CONSUMABLE: {
-        backgroundImage:
-          "radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px)",
-        backgroundSize: "6px 6px",
-      },
-      T1: {
-        backgroundImage:
-          "repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.045) 0px, rgba(255, 255, 255, 0.045) 1px, transparent 1px, transparent 6px)",
-      },
-      T2: {
-        backgroundImage:
-          "repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.04) 0px, rgba(255, 255, 255, 0.04) 1px, transparent 1px, transparent 6px), repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.04) 0px, rgba(255, 255, 255, 0.04) 1px, transparent 1px, transparent 6px)",
-      },
-      UNIQUE: {
-        backgroundImage:
-          "repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0px, rgba(255, 255, 255, 0.05) 1px, transparent 1px, transparent 6px), repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0px, rgba(255, 255, 255, 0.05) 1px, transparent 1px, transparent 6px)",
-      },
+    placement: {
+      top: { top: "5px" },
+      bottom: { bottom: "6px" },
     },
   },
   defaultVariants: {
-    tier: "T1",
+    placement: "bottom",
   },
+});
+
+// 밝은 그림 위에서도 눈금이 읽히게 어두운 테두리를 두른다.
+const tierMarkOutline = "0 0 0 1.5px rgba(9, 9, 11, 0.85)";
+
+export const tierBar = style({
+  width: "3px",
+  height: "9px",
+  backgroundColor: vars.text.primary,
+  boxShadow: tierMarkOutline,
+});
+
+export const tierDiamond = style({
+  width: "8px",
+  height: "8px",
+  margin: "0 1px",
+  transform: "rotate(45deg)",
+  backgroundColor: vars.text.primary,
+  boxShadow: tierMarkOutline,
+});
+
+export const tierRing = style({
+  boxSizing: "border-box",
+  width: "9px",
+  height: "9px",
+  borderRadius: "50%",
+  border: `2px solid ${vars.text.primary}`,
+  backgroundColor: vars.surface.base,
+  boxShadow: tierMarkOutline,
 });

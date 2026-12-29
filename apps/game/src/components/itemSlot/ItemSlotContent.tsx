@@ -17,6 +17,7 @@ import {
 import { resolveItemImageSrc } from "@/assets/items";
 
 import * as styles from "./ItemSlot.css";
+import TierMark from "./TierMark";
 
 const icons = {
   DAGGER: GiBowieKnife,
@@ -92,7 +93,7 @@ export default function ItemSlotContent({
 
   return (
     <>
-      <div className={styles.tierPattern({ tier })} aria-hidden="true" />
+      <TierMark tier={tier} />
       {craftTagText && (
         <span className={styles.craftTagBadge} data-testid="craft-tag-badge">
           {craftTagText}
