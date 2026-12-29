@@ -524,7 +524,10 @@ function ExpeditionStagingScreen() {
             >
               <LazyStagingEntryStep
                 rulesPending={rulesQuery.isPending}
-                rulesError={rulesQuery.isError ? rulesQuery.error : null}
+                rulesUnavailable={
+                  !rulesQuery.data && rulesQuery.errorUpdateCount > 0
+                }
+                rulesError={rulesQuery.error}
                 rulesFetching={rulesQuery.isFetching}
                 onRetryRules={() => void rulesQuery.refetch()}
                 defaultStartNodeId={defaultStartNodeId}

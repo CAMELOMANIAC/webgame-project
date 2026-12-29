@@ -12,7 +12,7 @@ import { RiCloseLine, RiSearchLine } from "react-icons/ri";
 import choiPortrait from "@/assets/choi-portrait.png";
 import { resolveItemImageSrc } from "@/assets/items";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
+import { QueryRecoverySheet } from "@/components/common/QueryRecoverySheet";
 import { type InspectedItem } from "@/components/itemSlot/ItemDetailModal";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
@@ -700,7 +700,7 @@ function MarketScreen() {
   };
 
   const activeQuery = tab === "SELL" ? stashQuery : auctionsQuery;
-  // 재시도 중에도 복구 패널을 유지하도록 누적 실패 횟수로 판정한다.
+  // 재시도 중에도 복구 시트를 유지하도록 누적 실패 횟수로 판정한다.
   const isUnavailable =
     activeQuery.data === undefined && activeQuery.errorUpdateCount > 0;
   const formatCount = (isLoaded: boolean, count: number) =>
@@ -815,7 +815,7 @@ function MarketScreen() {
         </div>
 
         {isUnavailable ? (
-          <QueryRecoveryPanel
+          <QueryRecoverySheet
             title="거래소를 불러오지 못했습니다"
             description="연결을 확인하고 다시 시도해 주세요."
             isRetrying={activeQuery.isFetching}

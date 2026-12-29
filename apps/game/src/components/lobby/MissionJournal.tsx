@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { pendingNavigationAtom } from "@/atoms/pendingNavigationAtom";
 import { selectedQuestIdAtom } from "@/atoms/toastAtom";
-import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
+import { QueryRecoverySheet } from "@/components/common/QueryRecoverySheet";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import { page } from "@/styles/theme.css";
 import { useJournal } from "@/utils/hooks/useJournal";
@@ -26,6 +26,9 @@ export function MissionJournal() {
   const userId = useAtomValue(selectedUserIdAtom);
   const pending = useAtomValue(pendingNavigationAtom);
   const journal = useJournal();
+  // 재시도 중에도 복구 시트를 유지하도록 누적 실패 횟수로 판정한다.
+  const isUnavailable =
+    journal.data === undefined && journal.errorUpdateCount > 0;
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [selectedQuestId, setSelectedQuestId] = useAtom(selectedQuestIdAtom);
@@ -166,22 +169,26 @@ export function MissionJournal() {
           </div>
         </div>
 
-        {journal.isPending && (
+        {journal.isPending && !isUnavailable && (
           <div className={styles.panelBox}>
             <p className={styles.emptyState}>통신 기록을 불러오는 중입니다.</p>
           </div>
         )}
 
-        {journal.isError && (
-          <QueryRecoveryPanel
-            title="임무 통신 기록을 불러오지 못했습니다."
-            description={getLocalizedErrorMessage(journal.error)}
+        {isUnavailable && (
+          <QueryRecoverySheet
+            title="임무 통신 기록을 불러오지 못했습니다"
+            description={
+              journal.error
+                ? getLocalizedErrorMessage(journal.error)
+                : undefined
+            }
             isRetrying={journal.isFetching}
             onRetry={() => void journal.refetch()}
           />
         )}
 
-        {!journal.isPending && !journal.isError && listTab === "chats" && (
+        {!journal.isPending && !isUnavailable && listTab === "chats" && (
           <div className={styles.npcCardList} aria-label="담당자 목록">
             {npcThreads.map((thread) => (
               <button
@@ -239,7 +246,7 @@ export function MissionJournal() {
           </div>
         )}
 
-        {!journal.isPending && !journal.isError && listTab === "active" && (
+        {!journal.isPending && !isUnavailable && listTab === "active" && (
           <div className={styles.recordsGrid} aria-label="진행 중인 임무 목록">
             {activeMissions.length === 0 ? (
               <div className={styles.emptyPanelBox}>

@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from "react";
 
-import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
+import { QueryRecoverySheet } from "@/components/common/QueryRecoverySheet";
 import * as styles from "@/routes/base/staging.css";
 
 interface StagingStepBoundaryProps {
@@ -39,7 +39,7 @@ export class StagingStepBoundary extends Component<
     if (this.state.hasError) {
       return (
         <div className={styles.contentArea}>
-          <QueryRecoveryPanel
+          <QueryRecoverySheet
             title={this.props.errorTitle}
             description="네트워크 상태를 확인한 뒤 다시 시도해 주세요."
             retryLabel="다시 불러오기"
