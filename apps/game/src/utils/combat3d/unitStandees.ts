@@ -16,7 +16,7 @@ import {
 
 import { rawColors } from "@/styles/tokens";
 
-import { COMBAT_PITCH_RAD } from "./formation";
+import { COMBAT_LOOK_DOWN_RAD } from "./combatCamera";
 import { buildNameplateSignature } from "./nameplateSignature";
 import type {
   CombatUnitDescriptor,
@@ -182,8 +182,10 @@ export function getSummonSilhouetteTexture(isAlly: boolean): CanvasTexture {
   return tex;
 }
 
-// 전투 카메라 기준 화면 1px에 해당하는 월드 크기
-const WORLD_PER_SCREEN_PX = 0.25;
+// 앞줄 적의 위치에서 화면 1px에 해당하는 전투 좌표 크기 (화면 높이 844px 기준)
+const WORLD_PER_SCREEN_PX = 0.205;
+// 카메라와 앞줄 적의 거리. 이보다 가까운 유닛의 이름 카드는 커지지 않게 줄인다.
+const NAMEPLATE_REFERENCE_DISTANCE = 150;
 
 /**
  * DESIGN.md 선택 코너 브래킷 ⌜ ⌟ (#fafafa). 크기가 달라도 선 굵기와 길이가 같도록 유닛마다 만든다.
@@ -242,7 +244,7 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-const NAMEPLATE_OFFSET_Y = -3.7;
+const NAMEPLATE_OFFSET_Y = -5.2;
 
 // 이름과 체력만 보여준다. 무장과 상태 이상은 유닛을 눌러 여는 시트에서 확인한다.
 function createNameplateTexture(
@@ -366,6 +368,8 @@ export class CombatStandee3D {
 
   private nameplateTexture: CanvasTexture;
   private nameplateSignature: string;
+  private nameplateWidth: number;
+  private nameplateHeight: number;
   private vitals: CombatUnitVitals;
   private readonly nameplateMat: SpriteMaterial;
   public readonly nameplateSprite: Sprite;
@@ -460,6 +464,8 @@ export class CombatStandee3D {
       fog: false,
     });
     this.nameplateSprite = new Sprite(this.nameplateMat);
+    this.nameplateWidth = np.worldWidth;
+    this.nameplateHeight = np.worldHeight;
     this.nameplateSprite.scale.set(np.worldWidth, np.worldHeight, 1);
     this.nameplateSprite.position.set(0, NAMEPLATE_OFFSET_Y, 0);
     this.nameplateSprite.userData.combatantId = descriptor.id;
@@ -468,7 +474,7 @@ export class CombatStandee3D {
 
     // Selection corner reticle ⌜ ⌟: 유닛과 이름표를 함께 감싸고 이름표 위에 그린다.
     // 스프라이트의 위치는 카메라 기울기만큼 눌려 보이지만 크기는 그대로라, 화면 기준으로 위아래를 맞춘다.
-    const pitchScale = Math.cos(COMBAT_PITCH_RAD);
+    const pitchScale = Math.cos(COMBAT_LOOK_DOWN_RAD);
     const reticleTop = this.baseScaleH * (0.5 * pitchScale + 0.48);
     const reticleBottom =
       NAMEPLATE_OFFSET_Y * pitchScale - np.worldHeight / 2 - 1.5;
@@ -548,7 +554,8 @@ export class CombatStandee3D {
     this.nameplateTexture = next.texture;
     this.nameplateMat.map = this.nameplateTexture;
     this.nameplateMat.needsUpdate = true;
-    this.nameplateSprite.scale.set(next.worldWidth, next.worldHeight, 1);
+    this.nameplateWidth = next.worldWidth;
+    this.nameplateHeight = next.worldHeight;
     prevTex.dispose();
   }
 
@@ -625,7 +632,7 @@ export class CombatStandee3D {
   public update(
     dt: number,
     nowSec: number,
-    cameraWorldPos: { x: number; z: number },
+    cameraPos: { x: number; z: number },
     animateAmbient = true,
   ): void {
     // Intro slide-in
@@ -731,10 +738,18 @@ export class CombatStandee3D {
     );
 
     // Orient invisible raycast hit plane toward camera horizontally
-    this.hitMesh.lookAt(
-      cameraWorldPos.x,
-      this.currentY + this.baseScaleH * 0.5,
-      cameraWorldPos.z,
+    const toCameraX = cameraPos.x - this.group.position.x;
+    const toCameraZ = cameraPos.z - this.group.position.z;
+    this.hitMesh.rotation.y = Math.atan2(toCameraX, toCameraZ);
+
+    const nameplateScale = Math.min(
+      1,
+      Math.hypot(toCameraX, toCameraZ) / NAMEPLATE_REFERENCE_DISTANCE,
+    );
+    this.nameplateSprite.scale.set(
+      this.nameplateWidth * nameplateScale,
+      this.nameplateHeight * nameplateScale,
+      1,
     );
     this.hitMesh.visible = !this.isDead;
     this.ringMesh.position.y = 0.25 - this.currentY;

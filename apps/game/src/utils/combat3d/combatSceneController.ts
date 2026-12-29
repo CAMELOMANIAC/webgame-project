@@ -22,6 +22,7 @@ import {
 import type { UnitCombatProjection } from "@/utils/combatProjection";
 import { yawToForwardXZ } from "@/utils/map3d/cameraController";
 
+import { COMBAT_WORLD_SCALE } from "./combatCamera";
 import { CombatVfx3D } from "./combatVfx3d";
 import {
   computeCombatFormation,
@@ -89,6 +90,7 @@ export class CombatScene3DController {
 
   private readonly raycaster = new Raycaster();
   private readonly ndc = new Vector2();
+  private readonly cameraLocal = new Vector3();
 
   private activeBattleRef: BattleLog | null | undefined = null;
   private totalEventCount = 0;
@@ -130,6 +132,14 @@ export class CombatScene3DController {
     } = params;
 
     this.lastAnchor = anchor;
+    // 배치와 이펙트는 전투 좌표로 두고 그룹만 앵커를 중심으로 줄인다.
+    this.group.scale.setScalar(COMBAT_WORLD_SCALE);
+    this.group.position.set(
+      anchor.originX * (1 - COMBAT_WORLD_SCALE),
+      0,
+      anchor.originZ * (1 - COMBAT_WORLD_SCALE),
+    );
+    this.group.updateMatrixWorld();
     this.lastPlaybackSpeed = playbackSpeed;
 
     if (!isCombat || !battleLog) {
@@ -461,7 +471,9 @@ export class CombatScene3DController {
         : Math.min(2.5, this.lastPlaybackSpeed));
 
     const animateAmbient = this.shouldAnimateAmbient();
-    const camPos = { x: camera.position.x, z: camera.position.z };
+    const camPos = this.group.worldToLocal(
+      this.cameraLocal.copy(camera.position),
+    );
     for (const [id, standee] of this.standees.entries()) {
       standee.update(dt, nowSec, camPos, animateAmbient);
       if (standee.isFullyGone()) {
@@ -547,7 +559,11 @@ export class CombatScene3DController {
       { x: this.lastAnchor.originX, z: this.lastAnchor.originZ },
     ];
     for (const standee of this.standees.values()) {
-      pts.push(standee.getGroundPosition());
+      const { x, z } = standee.getGroundPosition();
+      pts.push({
+        x: this.group.position.x + x * COMBAT_WORLD_SCALE,
+        z: this.group.position.z + z * COMBAT_WORLD_SCALE,
+      });
     }
     return pts;
   }

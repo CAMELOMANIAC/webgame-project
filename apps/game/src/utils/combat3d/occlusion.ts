@@ -1,10 +1,6 @@
 import type { MapPoint } from "@webgame/types";
 import type RBush from "rbush";
 
-import {
-  type CameraState3D,
-  yawToForwardXZ,
-} from "@/utils/map3d/cameraController";
 import type { Building3D } from "@/utils/map3d/geometryBuilders";
 import { type RTreeBBoxItem, searchRTreeIndex } from "@/utils/rtreeCulling";
 
@@ -166,31 +162,6 @@ export function areSetsEqual(
     if (!b.has(val)) return false;
   }
   return true;
-}
-
-export interface CombatCameraBaseOffsets {
-  offsetX: number;
-  offsetZ: number;
-  zoomMultiplier: number;
-}
-
-/**
- * 카메라 셰이크(shakeX, shakeY)를 제외한 기준 전투 카메라의 월드 XZ 좌표를 계산한다.
- */
-export function computeBaseCombatCameraXZ(
-  state: CameraState3D,
-  offsets: CombatCameraBaseOffsets,
-): { x: number; z: number } {
-  const { fwdX, fwdZ } = yawToForwardXZ(state.yaw);
-  const distance = state.distance / Math.max(1, offsets.zoomMultiplier);
-  const horizDist = distance * Math.sin(state.pitch);
-  const baseTargetX = state.targetX + offsets.offsetX;
-  const baseTargetZ = state.targetZ + offsets.offsetZ;
-
-  return {
-    x: baseTargetX - fwdX * horizDist,
-    z: baseTargetZ - fwdZ * horizDist,
-  };
 }
 
 export interface CombatOcclusionUpdateResult {
