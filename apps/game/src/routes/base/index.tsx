@@ -1,15 +1,23 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useAtomValue } from "jotai";
 
 import choPortrait from "@/assets/cho-portrait.png";
 import choiPortrait from "@/assets/choi-portrait.png";
 import { resolveSurvivorPortrait } from "@/assets/survivorPortraits";
 import yoonPortrait from "@/assets/yoon-portrait.png";
+import { selectedUserIdAtom } from "@/atoms/authAtom";
+import { stagingSessionAtom } from "@/atoms/stagingAtom";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as styles from "@/components/lobby/BaseScreen.css";
 import { CharacterCard } from "@/components/lobby/CharacterCard";
 import { useStartRaid } from "@/utils/hooks/raidSessionUtils";
 import { useBaseRecovery } from "@/utils/hooks/useBaseRecovery";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
+import {
+  resolveStagingStep,
+  STAGING_STEP_LABELS,
+  STAGING_TOTAL_STEPS,
+} from "@/utils/stagingSession";
 
 export const Route = createFileRoute("/base/")({ component: BaseHome });
 
@@ -18,6 +26,12 @@ function BaseHome() {
   const { data } = useGetCharacter();
   const startRaid = useStartRaid();
   const character = data?.raw;
+  const selectedUserId = useAtomValue(selectedUserIdAtom);
+  const stagingStep = resolveStagingStep(
+    useAtomValue(stagingSessionAtom),
+    selectedUserId,
+    character?.id,
+  );
   const recovery = useBaseRecovery(character);
   const isZeroHp = Boolean(
     character && !character.isRaiding && recovery.hp <= 0,
@@ -47,6 +61,14 @@ function BaseHome() {
           onRaidAction={handleRaidAction}
           onHealAction={handleHealAction}
           disabled={startRaid.isPending || isZeroHp}
+          resumeStep={
+            stagingStep > 1
+              ? {
+                  label: STAGING_STEP_LABELS[stagingStep],
+                  progress: `${stagingStep}/${STAGING_TOTAL_STEPS}`,
+                }
+              : undefined
+          }
           portraitSrc={
             resolvedPortrait?.kind === "image"
               ? resolvedPortrait.src

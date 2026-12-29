@@ -48,6 +48,8 @@ export const dialog = style({
   color: vars.text.primary,
   boxShadow: "0 -12px 36px rgba(0, 0, 0, 0.65)",
   overscrollBehavior: "contain",
+  // 누름을 막아 둔 영역(떠 있는 진행 버튼 등) 안에 놓여도 눌리게 한다.
+  pointerEvents: "auto",
   selectors: {
     "&::backdrop": {
       backgroundColor: "rgba(9, 9, 11, 0.78)",
@@ -116,7 +118,13 @@ export const description = style({
   wordBreak: "keep-all",
 });
 
+export const actions = style({
+  display: "flex",
+  gap: "8px",
+});
+
 export const retryButton = style({
+  flex: 1,
   minHeight: "44px",
   borderRadius: vars.radius.control,
   border: `1px solid ${vars.text.primary}`,
@@ -131,5 +139,23 @@ export const retryButton = style({
       opacity: 0.5,
       cursor: "not-allowed",
     },
+  },
+});
+
+export const secondaryButton = style({
+  flex: 1,
+  minHeight: "44px",
+  borderRadius: vars.radius.control,
+  border: `1px solid ${vars.border.strong}`,
+  backgroundColor: vars.surface.high,
+  color: vars.text.primary,
+  fontSize: "13px",
+  fontWeight: 600,
+  cursor: "pointer",
+  selectors: {
+    "&:hover": {
+      borderColor: vars.text.primary,
+    },
+    "&:focus-visible": focusRing,
   },
 });

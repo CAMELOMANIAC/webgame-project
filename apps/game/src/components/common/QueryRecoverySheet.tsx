@@ -10,6 +10,10 @@ export interface QueryRecoverySheetProps {
   isRetrying?: boolean;
   retryLabel?: string;
   retryingLabel?: string;
+  /** 시트 밖에 남는 버튼을 그 화면의 진행 버튼처럼 보여줄 때 쓴다. */
+  trigger?: { label: string; className: string };
+  /** 불러오지 않고도 계속할 수 있을 때 보여주는 두 번째 버튼. */
+  secondaryAction?: { label: string; onClick: () => void };
 }
 
 /**
@@ -23,6 +27,8 @@ export function QueryRecoverySheet({
   isRetrying = false,
   retryLabel = "다시 불러오기",
   retryingLabel = "불러오는 중...",
+  trigger,
+  secondaryAction,
 }: QueryRecoverySheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -51,11 +57,11 @@ export function QueryRecoverySheet({
     <>
       <button
         type="button"
-        className={styles.inlineRetryButton}
+        className={trigger?.className ?? styles.inlineRetryButton}
         disabled={isRetrying}
         onClick={handleRetry}
       >
-        {buttonLabel}
+        {isRetrying ? retryingLabel : (trigger?.label ?? retryLabel)}
       </button>
       <dialog
         ref={dialogRef}
@@ -86,14 +92,28 @@ export function QueryRecoverySheet({
             </button>
           </div>
           {description && <p className={styles.description}>{description}</p>}
-          <button
-            type="button"
-            className={styles.retryButton}
-            disabled={isRetrying}
-            onClick={handleRetry}
-          >
-            {buttonLabel}
-          </button>
+          <div className={styles.actions}>
+            <button
+              type="button"
+              className={styles.retryButton}
+              disabled={isRetrying}
+              onClick={handleRetry}
+            >
+              {buttonLabel}
+            </button>
+            {secondaryAction && (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  dialogRef.current?.close();
+                  secondaryAction.onClick();
+                }}
+              >
+                {secondaryAction.label}
+              </button>
+            )}
+          </div>
         </div>
       </dialog>
     </>

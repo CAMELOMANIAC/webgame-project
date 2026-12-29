@@ -19,6 +19,11 @@ export function setCachedInventory(
   characterId: string,
   snapshot: InventorySnapshot,
 ) {
+  // 거점 창고에서 장비를 직접 바꾸면, 탐사 준비에 보관해 둔 편성은 더 이상 맞지 않는다.
+  queryClient.removeQueries({
+    queryKey: ["staging-loadout", userId, characterId],
+    exact: true,
+  });
   const updated = queryClient.setQueryData<CharacterData>(
     characterKey(userId, characterId),
     (current) =>

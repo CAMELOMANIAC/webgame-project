@@ -183,6 +183,10 @@ export const footerCode = style({
   fontVariantNumeric: "tabular-nums",
 });
 
+export const footerStep = style({
+  marginRight: "8px",
+});
+
 export const recoveryCard = style({
   position: "relative",
   overflow: "hidden",
