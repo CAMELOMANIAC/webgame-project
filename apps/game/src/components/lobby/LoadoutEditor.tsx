@@ -43,6 +43,7 @@ import {
 } from "@/atoms/raidAtom";
 import { QueryRecoverySheet } from "@/components/common/QueryRecoverySheet";
 import BackpackSlot from "@/components/itemSlot/BackpackSlot";
+import DragItemOverlay from "@/components/itemSlot/DragItemOverlay";
 import Equipment from "@/components/itemSlot/Equipment";
 import ItemDetailModal, {
   type InspectedItem,
@@ -1322,19 +1323,7 @@ export function LoadoutEditor({
             )}
 
             <DragOverlay zIndex={1000} dropAnimation={null}>
-              {activeOverlayItem && (
-                <div className={styles.dragOverlay}>
-                  <span className={styles.slotOverlay}>
-                    <ItemSlotContent
-                      {...activeOverlayItem}
-                      showCraftTags={false}
-                    />
-                  </span>
-                  <span className={styles.dragOverlayName}>
-                    {activeOverlayItem.name}
-                  </span>
-                </div>
-              )}
+              {activeOverlayItem && <DragItemOverlay {...activeOverlayItem} />}
             </DragOverlay>
           </LayoutGroup>
         </SlotInteractionProvider>
