@@ -36,6 +36,7 @@ function createMockDocument() {
               restore() {},
               translate() {},
               rotate() {},
+              scale() {},
               beginPath() {},
               closePath() {},
               moveTo() {},
