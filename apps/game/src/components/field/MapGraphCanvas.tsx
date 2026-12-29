@@ -16,6 +16,7 @@ import {
 import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from "jotai";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Color,
   DirectionalLight,
   FogExp2,
   HemisphereLight,
@@ -67,16 +68,20 @@ import {
   type SerializedLoadoutSlots,
   serializeLoadoutSlots,
 } from "@/utils/characterData";
-import { CombatScene3DController } from "@/utils/combat3d/combatSceneController";
 import {
-  COMBAT_NAV_SCALE,
-  COMBAT_PITCH_RAD,
-  computeCombatCameraTarget,
-} from "@/utils/combat3d/formation";
-import {
+  applyCombatCamera,
+  COMBAT_FOG_COLOR,
   computeBaseCombatCameraXZ,
-  createCombatOcclusionTracker,
-} from "@/utils/combat3d/occlusion";
+  computeCombatFogDensity,
+  createCombatViewTransition,
+  restoreMapCameraProjection,
+} from "@/utils/combat3d/combatCamera";
+import { CombatScene3DController } from "@/utils/combat3d/combatSceneController";
+import { createCombatOcclusionTracker } from "@/utils/combat3d/occlusion";
+import {
+  chooseStreetYaw,
+  collectRoadYaws,
+} from "@/utils/combat3d/streetDirection";
 import type { CombatAnchor3D } from "@/utils/combat3d/types";
 import { useCombatSceneStoreSync } from "@/utils/combat3d/useCombatSceneStoreSync";
 import { getBuildingCenter } from "@/utils/getBuildingCenter";
@@ -518,6 +523,7 @@ const MapGraphCanvas = ({
     originZ: 0,
     yawRad: 0,
   });
+  const combatViewRef = useRef(createCombatViewTransition());
   const lastXRayIdsRef = useRef<Set<number>>(new Set());
   const combatOcclusionTrackerRef = useRef(createCombatOcclusionTracker());
   const combatSignalSeqRef = useRef(0);
@@ -735,11 +741,6 @@ const MapGraphCanvas = ({
       } else {
         handles.combatController.reset();
         setSelectedCombatantId(null);
-        combatOcclusionTrackerRef.current.reset();
-        if (lastXRayIdsRef.current.size > 0) {
-          lastXRayIdsRef.current = new Set();
-          handles.buildings?.setCombatXRayBuildings(lastXRayIdsRef.current);
-        }
       }
       requestRender();
     }
@@ -1033,6 +1034,8 @@ const MapGraphCanvas = ({
     host.appendChild(renderer.domElement);
 
     const scene = new Scene();
+    const mapFogColor = new Color(0x09090b);
+    const combatFogColor = new Color(COMBAT_FOG_COLOR);
     const fog = new FogExp2(0x09090b, 0.0005);
     scene.fog = fog;
 
@@ -1315,20 +1318,19 @@ const MapGraphCanvas = ({
       }
 
       // 5. 카메라·안개·오버레이 크기 동기화
-      if (isCombatRef.current) {
+      const combatView = combatViewRef.current;
+      const streetAmount = combatView.update(now);
+      if (streetAmount > 0 || combatView.isActive()) {
+        const anchor = combatAnchorRef.current;
         const offsets = combatController.update(dt, now / 1000, camera);
-        applyCameraStateToPerspectiveCamera(camera, {
-          targetX: state.targetX + offsets.offsetX + offsets.shakeX,
-          targetZ: state.targetZ + offsets.offsetZ + offsets.shakeY,
-          distance: state.distance / Math.max(1, offsets.zoomMultiplier),
-          pitch: state.pitch,
-          yaw: state.yaw,
+        applyCombatCamera(camera, anchor, offsets, vh, {
+          mapState: state,
+          amount: streetAmount,
         });
         const currentBuildingId =
           characterDataRef.current?.raw.activeRaid?.currentBuildingId ?? null;
-        const baseCameraPos = computeBaseCombatCameraXZ(state, offsets);
         const occlusionResult = combatOcclusionTrackerRef.current.update(
-          baseCameraPos,
+          computeBaseCombatCameraXZ(anchor),
           combatController.getFocusWorldPoints(),
           buildingsRTreeRef.current,
           currentBuildingId,
@@ -1345,11 +1347,22 @@ const MapGraphCanvas = ({
           lastXRayIdsRef.current = new Set();
           handles.buildings?.setCombatXRayBuildings(lastXRayIdsRef.current);
         }
+        restoreMapCameraProjection(camera);
         applyCameraStateToPerspectiveCamera(camera, state);
       }
+      handles.buildings?.setStreetView(streetAmount);
+      // 바닥에 깔리는 지도용 표시는 눈높이에서 알아볼 수 없어 숨긴다.
+      districts.group.visible = streetAmount < 0.3;
+      lockdownWarning.mesh.visible = streetAmount < 0.3;
 
       const eqScale = scaleForDistance(state.distance, vh);
-      fog.density = computeFogDensity(state.distance, state.pitch);
+      fog.density = computeCombatFogDensity(
+        computeFogDensity(state.distance, state.pitch),
+        camera.position.y,
+        streetAmount,
+      );
+      fog.color.lerpColors(mapFogColor, combatFogColor, streetAmount);
+      renderer.setClearColor(fog.color, 1);
       fogOverlay.setVisible(
         !isCombatRef.current &&
           Boolean(playerCoordsRef.current) &&
@@ -1362,6 +1375,7 @@ const MapGraphCanvas = ({
 
       const keepRunning =
         cameraTweenRef.current !== null ||
+        combatView.isActive() ||
         (isNavigatingBoolRef.current && !isCombatRef.current) ||
         scanPulseActive ||
         scanTransitionsActive ||
@@ -2225,7 +2239,7 @@ const MapGraphCanvas = ({
     requestRender,
   ]);
 
-  // 2.1. 교전 진입 시 42° 전방 대치 3D 구도 전환 / 종료 시 52° 내비게이션 구도 복귀
+  // 2.1. 교전 진입 시 도로를 바라보는 눈높이 구도로 내려가고, 종료 시 52° 내비게이션 구도로 복귀
   useEffect(() => {
     if (!isSceneReady || dimensions.width === 0 || dimensions.height === 0)
       return;
@@ -2236,54 +2250,55 @@ const MapGraphCanvas = ({
       (nodes[currentNodeId]
         ? { x: nodes[currentNodeId]!.x, y: nodes[currentNodeId]!.y }
         : { x: 0, y: 0 });
-
-    if (isCombat) {
-      wasCombatRef.current = true;
-      manualOverrideRef.current = false;
-      manualIdleSinceRef.current = null;
-      const yaw = degToRad(playerRotationRef.current);
-      const anchor: CombatAnchor3D = {
-        originX: playerPos.x,
-        originZ: playerPos.y,
-        yawRad: yaw,
-      };
-      combatAnchorRef.current = anchor;
-
-      const dist = distanceForScale(COMBAT_NAV_SCALE, dimensions.height);
-      const target = computeCombatCameraTarget(anchor, dist, -0.05);
-      startCameraTween(
-        {
-          targetX: target.targetX,
-          targetZ: target.targetZ,
-          distance: dist,
-          pitch: COMBAT_PITCH_RAD,
-          yaw,
-        },
-        580,
-        syncTelemetry,
-      );
-    } else if (wasCombatRef.current && !outroActive) {
-      wasCombatRef.current = false;
-      const yaw = degToRad(playerRotationRef.current);
-      const dist = distanceForScale(DEFAULT_NAV_SCALE, dimensions.height);
-      const target = computeNavigationTargetXZ(
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const yaw = degToRad(playerRotationRef.current);
+    const dist = distanceForScale(DEFAULT_NAV_SCALE, dimensions.height);
+    const navState: CameraState3D = {
+      ...computeNavigationTargetXZ(
         playerPos.x,
         playerPos.y,
         yaw,
         DEFAULT_NAV_PITCH_RAD,
         dist,
+      ),
+      distance: dist,
+      pitch: DEFAULT_NAV_PITCH_RAD,
+      yaw,
+    };
+
+    if (isCombat) {
+      const enteredFromMap = !wasCombatRef.current;
+      wasCombatRef.current = true;
+      manualOverrideRef.current = false;
+      manualIdleSinceRef.current = null;
+      combatAnchorRef.current = {
+        originX: playerPos.x,
+        originZ: playerPos.y,
+        yawRad: chooseStreetYaw({
+          origin: playerPos,
+          preferredYaw: yaw,
+          roadYaws: collectRoadYaws(playerPos, nodes, edges),
+          buildingsRTree: buildingsRTreeRef.current,
+          ignoredBuildingId:
+            characterDataRef.current?.raw.activeRaid?.currentBuildingId ?? null,
+        }),
+      };
+
+      cancelCameraTween();
+      const viewChanged = combatViewRef.current.setCombat(
+        true,
+        performance.now(),
+        !enteredFromMap || reduceMotion,
       );
-      startCameraTween(
-        {
-          targetX: target.targetX,
-          targetZ: target.targetZ,
-          distance: dist,
-          pitch: DEFAULT_NAV_PITCH_RAD,
-          yaw,
-        },
-        600,
-        syncTelemetry,
-      );
+      // 전투 중인 화면을 다시 열면 돌아갈 지도 시점이 없으므로 플레이어 위치로 맞춘다.
+      if (viewChanged && !enteredFromMap) cameraStateRef.current = navState;
+      requestRender();
+    } else if (wasCombatRef.current && !outroActive) {
+      wasCombatRef.current = false;
+      combatViewRef.current.setCombat(false, performance.now(), reduceMotion);
+      startCameraTween(navState, 600, syncTelemetry);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [

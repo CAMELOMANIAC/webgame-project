@@ -218,7 +218,6 @@ export function CombatForegroundOverlay({
             animate={{ opacity: 1 }}
             transition={{ duration: reduceMotion ? 0 : 0.28 }}
           />
-          <div className={styles.billboardFade} />
         </motion.div>
       )}
     </div>

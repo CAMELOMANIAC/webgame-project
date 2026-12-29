@@ -97,9 +97,10 @@ export const hitFlash = recipe({
 
 export const billboardActor = style({
   position: "absolute",
-  left: "4px",
-  width: "104px",
-  height: "130px",
+  left: "clamp(28px, 16vw, 62px)",
+  // 적과 같은 비율로 화면 높이에 맞춰 커진다.
+  height: "clamp(120px, 23.6dvh, 216px)",
+  aspectRatio: "560 / 767",
   transformOrigin: "bottom center",
   pointerEvents: "none",
   filter: `brightness(0.9) contrast(1.06) drop-shadow(0 -2px 10px rgba(133, 173, 255, 0.2))`,
@@ -121,14 +122,6 @@ export const billboardImage = style({
   objectFit: "contain",
   objectPosition: "bottom center",
   userSelect: "none",
-});
-
-export const billboardFade = style({
-  position: "absolute",
-  left: 0,
-  right: 0,
-  bottom: 0,
-  height: "44%",
-  background: `linear-gradient(to top, ${rawColors.surfaceBase} 0%, rgba(9, 9, 11, 0.55) 45%, rgba(9, 9, 11, 0) 100%)`,
-  pointerEvents: "none",
+  // 잘린 그림 아래쪽이 배경 위에 네모나게 드러나지 않게 한다.
+  maskImage: "linear-gradient(to top, transparent 0%, #000 42%)",
 });

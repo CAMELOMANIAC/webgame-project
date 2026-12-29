@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import RBush from "rbush";
-import { InstancedMesh, Sprite, Vector3 } from "three";
+import { InstancedMesh, PerspectiveCamera, Sprite, Vector3 } from "three";
 import { createServer } from "vite";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -121,6 +121,7 @@ function buildRTree(buildings) {
 let viteServer;
 let combatVfxMod;
 let occlusionMod;
+let combatCameraMod;
 let geometryBuildersMod;
 
 before(async () => {
@@ -132,6 +133,9 @@ before(async () => {
   });
   combatVfxMod = await viteServer.ssrLoadModule(
     "/src/utils/combat3d/combatVfx3d.ts",
+  );
+  combatCameraMod = await viteServer.ssrLoadModule(
+    "/src/utils/combat3d/combatCamera.ts",
   );
   occlusionMod = await viteServer.ssrLoadModule(
     "/src/utils/combat3d/occlusion.ts",
@@ -322,11 +326,9 @@ describe("CombatVfx3D spark InstancedMesh batching", () => {
 
 describe("Shake-isolated combat occlusion tracker", () => {
   it("does not re-run findOccludingBuildingIds or setCombatXRayBuildings when only shakeX/shakeY change", () => {
-    const {
-      computeBaseCombatCameraXZ,
-      createCombatOcclusionTracker,
-      findOccludingBuildingIds,
-    } = occlusionMod;
+    const { createCombatOcclusionTracker, findOccludingBuildingIds } =
+      occlusionMod;
+    const { applyCombatCamera, computeBaseCombatCameraXZ } = combatCameraMod;
 
     const buildings = [
       makeSquareBuilding(1, 0, 50, 30, 40),
@@ -334,13 +336,8 @@ describe("Shake-isolated combat occlusion tracker", () => {
     ];
     const rtree = buildRTree(buildings);
     const focusPoints = [{ x: 0, z: 0 }];
-    const cameraState = {
-      targetX: 0,
-      targetZ: 0,
-      distance: 150,
-      pitch: 0.9,
-      yaw: 0,
-    };
+    const anchor = { originX: 0, originZ: 0, yawRad: 0 };
+    const camera = new PerspectiveCamera();
 
     let findCalls = 0;
     let xrayApplyCalls = 0;
@@ -360,7 +357,8 @@ describe("Shake-isolated combat occlusion tracker", () => {
         shakeX: Math.sin(frame * 1.7) * 8,
         shakeY: Math.cos(frame * 2.3) * 8,
       };
-      const baseCam = computeBaseCombatCameraXZ(cameraState, offsets);
+      applyCombatCamera(camera, anchor, offsets, 844);
+      const baseCam = computeBaseCombatCameraXZ(anchor);
       const res = tracker.update(baseCam, focusPoints, rtree, null);
       if (res.changed) {
         xrayApplyCalls += 1;
@@ -372,11 +370,7 @@ describe("Shake-isolated combat occlusion tracker", () => {
     assert.equal(xrayApplyCalls, 1);
 
     // Changing currentBuildingId forces recomputation
-    const baseCam = computeBaseCombatCameraXZ(cameraState, {
-      offsetX: 0,
-      offsetZ: 0,
-      zoomMultiplier: 1.1,
-    });
+    const baseCam = computeBaseCombatCameraXZ(anchor);
     const resAfterBuildingChange = tracker.update(
       baseCam,
       focusPoints,
@@ -388,10 +382,7 @@ describe("Shake-isolated combat occlusion tracker", () => {
     assert.equal(resAfterBuildingChange.occludedIds.has(2), true);
 
     // Moving base camera beyond threshold forces recomputation
-    const movedCam = computeBaseCombatCameraXZ(
-      { ...cameraState, targetX: 25 },
-      { offsetX: 0, offsetZ: 0, zoomMultiplier: 1.1 },
-    );
+    const movedCam = computeBaseCombatCameraXZ({ ...anchor, originX: 25 });
     const resAfterMove = tracker.update(movedCam, focusPoints, rtree, 2);
     assert.equal(findCalls, 3);
     assert.equal(resAfterMove.recomputed, true);

@@ -28,18 +28,15 @@ import { displayEventsAtom, processedEventsAtom } from "@/atoms/globalAtom";
 import { CombatForegroundOverlay } from "@/components/combat/CombatForegroundOverlay";
 import { CombatUnitDetailModal } from "@/components/combat/CombatUnitDetailModal";
 import { WebGLFallbackCard } from "@/components/common/WebGLFallbackCard";
+import {
+  applyCombatCamera,
+  COMBAT_FOG_COLOR,
+  COMBAT_FOG_DENSITY,
+  COMBAT_FOV_DEG,
+} from "@/utils/combat3d/combatCamera";
 import { CombatScene3DController } from "@/utils/combat3d/combatSceneController";
-import {
-  COMBAT_NAV_SCALE,
-  COMBAT_PITCH_RAD,
-  computeCombatCameraTarget,
-} from "@/utils/combat3d/formation";
 import type { CombatAnchor3D } from "@/utils/combat3d/types";
-import {
-  applyCameraStateToPerspectiveCamera,
-  CAMERA_FOV_DEG,
-  distanceForScale,
-} from "@/utils/map3d/cameraController";
+import { applyStreetFacade } from "@/utils/map3d/streetFacade";
 import {
   bindWebGLContextEvents,
   createSafeWebGLRenderer,
@@ -127,6 +124,7 @@ function buildMiniStreetStage(): { group: Group; dispose: () => void } {
 
   // Buildings
   const solidMat = new MeshLambertMaterial({ color: 0x1d1d24 });
+  applyStreetFacade(solidMat)(1);
   const edgeMat = new LineBasicMaterial({
     color: 0x71717a,
     transparent: true,
@@ -157,6 +155,9 @@ function buildMiniStreetStage(): { group: Group; dispose: () => void } {
       group.add(mesh, wire);
     }
   }
+
+  // 사람 크기에 맞춘 도로 폭과 건물 높이
+  group.scale.set(0.14, 0.4, 0.25);
 
   return {
     group,
@@ -217,17 +218,17 @@ export function CombatSandboxStage({
     setWebglFault(null);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(initW, initH);
-    renderer.setClearColor(0x09090b, 1);
+    renderer.setClearColor(COMBAT_FOG_COLOR, 1);
     renderer.domElement.style.display = "block";
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
     host.appendChild(renderer.domElement);
 
     const scene = new Scene();
-    scene.fog = new FogExp2(0x09090b, 0.0055);
+    scene.fog = new FogExp2(COMBAT_FOG_COLOR, COMBAT_FOG_DENSITY);
 
     const camera = new PerspectiveCamera(
-      CAMERA_FOV_DEG,
+      COMBAT_FOV_DEG,
       initW / initH,
       1,
       2000,
@@ -281,22 +282,13 @@ export function CombatSandboxStage({
       const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
 
-      const vh = Math.max(1, container.clientHeight || 1);
-      const baseDist = distanceForScale(COMBAT_NAV_SCALE, vh);
-      const baseTarget = computeCombatCameraTarget(
-        SANDBOX_ANCHOR,
-        baseDist,
-        -0.04,
-      );
-
       const offsets = controller.update(dt, now / 1000, camera);
-      applyCameraStateToPerspectiveCamera(camera, {
-        targetX: baseTarget.targetX + offsets.offsetX + offsets.shakeX,
-        targetZ: baseTarget.targetZ + offsets.offsetZ + offsets.shakeY,
-        distance: baseDist / Math.max(1, offsets.zoomMultiplier),
-        pitch: COMBAT_PITCH_RAD,
-        yaw: SANDBOX_ANCHOR.yawRad,
-      });
+      applyCombatCamera(
+        camera,
+        SANDBOX_ANCHOR,
+        offsets,
+        Math.max(1, container.clientHeight),
+      );
 
       renderer.render(scene, camera);
     };
