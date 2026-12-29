@@ -132,8 +132,7 @@ describe("컨트롤 접근성 라벨 및 상태 속성 회귀 검증", () => {
     );
     assert.doesNotMatch(marketSource, /aria-label="수량 감소"/);
     assert.doesNotMatch(marketSource, /aria-label="수량 증가"/);
-    assert.match(marketSource, /aria-label=\{`\$\{listing\.name\} 입찰`\}/);
-    assert.match(marketSource, /aria-label=\{`\$\{listing\.name\} 재입찰`\}/);
+    assert.match(marketSource, /aria-label=\{`\$\{listing\.name\} 거래`\}/);
     assert.match(
       marketSource,
       /aria-label=\{`\$\{listing\.name\} 출품 취소`\}/,
@@ -141,6 +140,14 @@ describe("컨트롤 접근성 라벨 및 상태 속성 회귀 검증", () => {
     assert.match(marketSource, /aria-label=\{`\$\{item\.name\} 거래`\}/);
     assert.doesNotMatch(sheetSource, /aria-label="수량 감소"/);
     assert.doesNotMatch(sheetSource, /aria-label="수량 증가"/);
+    assert.match(
+      sheetSource,
+      /aria-label=\{`\$\{listing\.name\} 즉시 구매 \$\{buyoutPrice/,
+    );
+    assert.match(
+      sheetSource,
+      /\$\{listing\.name\} \$\{isRebid \? "재입찰" : "입찰"\}/,
+    );
     assert.match(sheetSource, /aria-label=\{`\$\{item\.name\} 수량 감소`\}/);
     assert.match(sheetSource, /aria-label=\{`\$\{item\.name\} 수량 증가`\}/);
     assert.match(sheetSource, /aria-label=\{`\$\{item\.name\} 경매 등록`\}/);

@@ -12,6 +12,7 @@ import { RiCloseLine, RiSearchLine } from "react-icons/ri";
 import choiPortrait from "@/assets/choi-portrait.png";
 import { resolveItemImageSrc } from "@/assets/items";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
+import { QueryRecoveryPanel } from "@/components/common/QueryRecoveryPanel";
 import { type InspectedItem } from "@/components/itemSlot/ItemDetailModal";
 import { BaseScreen } from "@/components/lobby/BaseScreen";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
@@ -38,10 +39,13 @@ import {
 } from "@/utils/marketClock";
 import {
   type AuctionSortMode,
+  canBuyoutListing,
   formatAuctionItemMeta,
   type MarketCategoryFilter,
   type MarketTab,
   resolveAuctionTagLabels,
+  resolveBuyoutBalance,
+  resolveListingTotalPrice,
   resolveListingUnitPrice,
   sortMarketListings,
   validateMarketSearch,
@@ -63,7 +67,12 @@ type FilterableMarketTab = "AUCTIONS" | "SELL";
 type CategoryFilter = MarketCategoryFilter;
 
 type MarketActionSheetTarget =
-  | { kind: "BID"; listingId: string; isRebid: boolean }
+  | {
+      kind: "BID";
+      listingId: string;
+      isRebid: boolean;
+      openedAsHighestBidder: boolean;
+    }
   | { kind: "SELL"; weaponMasterId: string };
 
 interface TabFilterState {
@@ -123,10 +132,12 @@ function MarketScreen() {
   const stashQuery = useMarketStash();
   useQueryErrorToast(auctionsQuery.error, {
     key: "market-query-error",
+    enabled: auctionsQuery.data !== undefined,
     onRetry: () => void auctionsQuery.refetch(),
   });
   useQueryErrorToast(stashQuery.error, {
     key: "market-stash-query-error",
+    enabled: stashQuery.data !== undefined,
     onRetry: () => void stashQuery.refetch(),
   });
   const createListingMutation = useCreateMarketListing();
@@ -315,6 +326,13 @@ function MarketScreen() {
       if (!liveListing || liveListing.status !== "ACTIVE") {
         return null;
       }
+      // 최고 입찰자가 되면 더 입찰할 수 없고, 즉시 구매로 저절로 바뀌면 오터치 위험이 있다.
+      if (
+        liveListing.isHighestBidder &&
+        (!sheetTarget.openedAsHighestBidder || !canBuyoutListing(liveListing))
+      ) {
+        return null;
+      }
       return {
         kind: "BID",
         listing: liveListing,
@@ -409,7 +427,10 @@ function MarketScreen() {
 
   const handleTabChange = (nextTab: MarketTab) => {
     setTab(nextTab);
-    setIsSearchOpen(false);
+    setIsSearchOpen(
+      nextTab !== "MY_TRADES" &&
+        tabFilters[nextTab].searchText.trim().length > 0,
+    );
     setArmedBulkSell(false);
     if (nextTab === "SELL" && tab !== "SELL") {
       void queryClient.invalidateQueries({
@@ -427,6 +448,11 @@ function MarketScreen() {
         ...patch,
       },
     }));
+  };
+
+  const closeSearch = () => {
+    updateActiveFilter({ searchText: "" });
+    setIsSearchOpen(false);
   };
 
   const resetTabFilter = (targetTab: FilterableMarketTab) => {
@@ -494,10 +520,11 @@ function MarketScreen() {
   const handleBuyout = (listing: MarketAuctionListing) => {
     if (listing.buyoutPrice === null) return;
     setFeedback(null);
-    if (credits < listing.buyoutPrice) {
+    const { refund, remaining } = resolveBuyoutBalance(listing, credits);
+    if (remaining < 0) {
       setFeedback({
         tone: "negative",
-        message: `보유 크레딧이 부족합니다. (보유 ${credits.toLocaleString()} CR / 필요 ${listing.buyoutPrice.toLocaleString()} CR)`,
+        message: `보유 크레딧이 부족합니다. (보유 ${(credits + refund).toLocaleString()} CR / 필요 ${listing.buyoutPrice.toLocaleString()} CR)`,
       });
       return;
     }
@@ -672,6 +699,14 @@ function MarketScreen() {
     });
   };
 
+  const activeQuery = tab === "SELL" ? stashQuery : auctionsQuery;
+  // 재시도 중에도 복구 패널을 유지하도록 누적 실패 횟수로 판정한다.
+  const isUnavailable =
+    activeQuery.data === undefined && activeQuery.errorUpdateCount > 0;
+  const formatCount = (isLoaded: boolean, count: number) =>
+    isLoaded ? count.toLocaleString() : "—";
+  const hasAuctionData = auctionsQuery.data !== undefined;
+
   return (
     <BaseScreen
       title="거래소"
@@ -679,7 +714,7 @@ function MarketScreen() {
       headerExtra={
         <span className={baseStyles.headerChip}>
           <span className={baseStyles.headerChipLabel}>보유 크레딧</span>
-          {credits.toLocaleString()} CR
+          {formatCount(hasAuctionData, credits)} CR
         </span>
       }
     >
@@ -691,21 +726,21 @@ function MarketScreen() {
               className={styles.modeTab({ active: tab === "AUCTIONS" })}
               onClick={() => handleTabChange("AUCTIONS")}
             >
-              입찰 ({listings.length})
+              입찰 ({formatCount(hasAuctionData, listings.length)})
             </button>
             <button
               type="button"
               className={styles.modeTab({ active: tab === "SELL" })}
               onClick={() => handleTabChange("SELL")}
             >
-              매각 ({stash.length})
+              매각 ({formatCount(stashQuery.data !== undefined, stash.length)})
             </button>
             <button
               type="button"
               className={styles.modeTab({ active: tab === "MY_TRADES" })}
               onClick={() => handleTabChange("MY_TRADES")}
             >
-              내 거래 ({myListings.length})
+              내 거래 ({formatCount(hasAuctionData, myListings.length)})
               {activeOutbidCount > 0 && (
                 <span
                   className={styles.outbidCountPill}
@@ -717,7 +752,7 @@ function MarketScreen() {
             </button>
           </div>
 
-          {tab !== "MY_TRADES" && (
+          {tab !== "MY_TRADES" && !isUnavailable && (
             <div className={styles.filterRow}>
               {isSearchOpen ? (
                 <div className={styles.searchBar}>
@@ -732,18 +767,18 @@ function MarketScreen() {
                     }
                     onKeyDown={(event) => {
                       if (event.key === "Escape") {
-                        setIsSearchOpen(false);
+                        closeSearch();
                       }
                     }}
                     aria-label="품목명 검색"
                   />
                   <button
                     type="button"
-                    className={styles.searchToggleBtn({ active: true })}
-                    onClick={() => setIsSearchOpen(false)}
-                    aria-label="검색 닫기"
+                    className={styles.searchCloseBtn}
+                    onClick={closeSearch}
                   >
                     <RiCloseLine aria-hidden="true" />
+                    {activeFilter.searchText ? "지우고 닫기" : "닫기"}
                   </button>
                 </div>
               ) : (
@@ -766,9 +801,7 @@ function MarketScreen() {
                   </div>
                   <button
                     type="button"
-                    className={styles.searchToggleBtn({
-                      active: activeFilter.searchText.trim().length > 0,
-                    })}
+                    className={styles.searchToggleBtn}
                     onClick={() => setIsSearchOpen(true)}
                     aria-label="품목명 검색 열기"
                     aria-expanded={isSearchOpen}
@@ -781,7 +814,14 @@ function MarketScreen() {
           )}
         </div>
 
-        {(tab === "SELL" ? stashQuery.isLoading : auctionsQuery.isLoading) ? (
+        {isUnavailable ? (
+          <QueryRecoveryPanel
+            title="거래소를 불러오지 못했습니다"
+            description="연결을 확인하고 다시 시도해 주세요."
+            isRetrying={activeQuery.isFetching}
+            onRetry={() => void activeQuery.refetch()}
+          />
+        ) : activeQuery.isLoading ? (
           <div className={styles.tableShell}>
             <div className={styles.emptyState}>
               거래소 데이터를 불러오는 중...
@@ -840,14 +880,14 @@ function MarketScreen() {
                 const itemMetaText = formatAuctionItemMeta(listing);
                 const tagLabels = resolveAuctionTagLabels(listing.tags);
                 const unitPrice = Math.round(resolveListingUnitPrice(listing));
-                const canBuyout =
-                  !listing.isMine &&
-                  listing.buyoutPrice !== null &&
-                  (listing.currentBid === null ||
-                    listing.currentBid < listing.buyoutPrice);
-                const buyoutInsufficient =
-                  listing.buyoutPrice !== null && credits < listing.buyoutPrice;
-                const hasInsufficientCredits = credits < listing.minNextBid;
+                const canBuyout = canBuyoutListing(listing);
+                const bidLabel =
+                  listing.currentBid !== null ? "현재가" : "시작가";
+                const bidPriceText = `${bidLabel} ${(
+                  listing.currentBid ?? listing.startingBid
+                ).toLocaleString()} CR`;
+                const bidCountText =
+                  listing.bidCount > 0 ? `${listing.bidCount}건` : null;
 
                 return (
                   <div key={listing.id} className={styles.auctionRow}>
@@ -889,26 +929,33 @@ function MarketScreen() {
 
                       <div className={styles.rowStatSummary}>
                         <span className={styles.statVal()}>
-                          {(
-                            listing.currentBid ?? listing.startingBid
-                          ).toLocaleString()}{" "}
+                          <span className={styles.statLabel}>
+                            {canBuyout ? "즉시 구매" : bidLabel}
+                          </span>
+                          {resolveListingTotalPrice(listing).toLocaleString()}{" "}
                           CR
                         </span>
                         <span className={styles.statSub}>
-                          {listing.quantity > 1 && (
-                            <>단가 {unitPrice.toLocaleString()} CR · </>
-                          )}
-                          <AuctionCountdown
-                            endsAt={listing.endsAt}
-                            serverClockOffsetMs={serverClockOffsetMs}
-                          />
+                          {canBuyout
+                            ? [bidPriceText, bidCountText]
+                                .filter(Boolean)
+                                .join(" · ")
+                            : bidCountText && `입찰 ${bidCountText}`}
                         </span>
                       </div>
                     </div>
 
                     <div className={styles.rowFooter}>
                       <div className={styles.rowMetaGroup}>
-                        <span className={styles.itemMeta}>{itemMetaText}</span>
+                        <span className={styles.itemMeta}>
+                          {itemMetaText} ·{" "}
+                          {listing.quantity > 1 &&
+                            `단가 ${unitPrice.toLocaleString()} CR · `}
+                          <AuctionCountdown
+                            endsAt={listing.endsAt}
+                            serverClockOffsetMs={serverClockOffsetMs}
+                          />
+                        </span>
                         {tagLabels.length > 0 && (
                           <div
                             className={styles.itemTagRow}
@@ -941,69 +988,32 @@ function MarketScreen() {
                           >
                             {listing.bidCount > 0 ? "입찰 진행중" : "출품 취소"}
                           </button>
-                        ) : listing.isHighestBidder ? (
-                          <>
-                            <span
-                              className={styles.badge({ tone: "positive" })}
-                            >
-                              낙찰 대기중
-                            </span>
-                            {canBuyout && listing.buyoutPrice !== null && (
-                              <button
-                                type="button"
-                                className={styles.buyoutBtn}
-                                disabled={isBusy}
-                                onClick={() => handleBuyout(listing)}
-                                aria-label={`${listing.name} 즉시 구매 ${listing.buyoutPrice.toLocaleString()} CR`}
-                              >
-                                즉시 구매 {listing.buyoutPrice.toLocaleString()}{" "}
-                                CR
-                              </button>
-                            )}
-                          </>
                         ) : (
                           <>
-                            {canBuyout && listing.buyoutPrice !== null && (
-                              <button
-                                type="button"
-                                className={styles.buyoutBtn}
-                                disabled={isBusy || buyoutInsufficient}
-                                onClick={() => handleBuyout(listing)}
-                                aria-label={`${listing.name} 즉시 구매 ${listing.buyoutPrice.toLocaleString()} CR`}
+                            {listing.isHighestBidder && (
+                              <span
+                                className={styles.badge({ tone: "positive" })}
                               >
-                                {buyoutInsufficient
-                                  ? `즉구 ${listing.buyoutPrice.toLocaleString()} CR (부족)`
-                                  : `즉시 구매 ${listing.buyoutPrice.toLocaleString()} CR`}
-                              </button>
+                                낙찰 대기중
+                              </span>
                             )}
-                            {hasInsufficientCredits ? (
+                            {(canBuyout || !listing.isHighestBidder) && (
                               <button
                                 type="button"
-                                className={styles.disabledStatusBtn}
-                                disabled
-                                aria-label={`${listing.name} 크레딧 부족`}
-                              >
-                                크레딧 부족
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className={
-                                  canBuyout
-                                    ? styles.secondaryBtn
-                                    : styles.primaryBtn
-                                }
+                                className={styles.primaryBtn}
                                 disabled={isBusy}
                                 onClick={() =>
                                   setSheetTarget({
                                     kind: "BID",
                                     listingId: listing.id,
                                     isRebid: false,
+                                    openedAsHighestBidder:
+                                      listing.isHighestBidder,
                                   })
                                 }
-                                aria-label={`${listing.name} 입찰`}
+                                aria-label={`${listing.name} 거래`}
                               >
-                                입찰
+                                거래
                               </button>
                             )}
                           </>
@@ -1108,14 +1118,16 @@ function MarketScreen() {
                   <div key={item.weaponMasterId} className={styles.auctionRow}>
                     <div className={styles.rowHeader}>
                       <div className={styles.rowItemGroup}>
-                        <input
-                          type="checkbox"
-                          className={styles.bulkCheckbox}
-                          checked={isBulkSelected}
-                          disabled={isBusy}
-                          onChange={() => toggleBulkItem(item.weaponMasterId)}
-                          aria-label={`${item.name} 일괄 매각 선택`}
-                        />
+                        <label className={styles.bulkCheckboxHit}>
+                          <input
+                            type="checkbox"
+                            className={styles.bulkCheckbox}
+                            checked={isBulkSelected}
+                            disabled={isBusy}
+                            onChange={() => toggleBulkItem(item.weaponMasterId)}
+                            aria-label={`${item.name} 일괄 매각 선택`}
+                          />
+                        </label>
                         <button
                           type="button"
                           className={styles.thumbBtn}
@@ -1205,13 +1217,6 @@ function MarketScreen() {
                   listing.status === "ACTIVE" &&
                   (listing.wasOutbid ||
                     (!listing.isMine && !listing.isHighestBidder));
-                const canOutbidBuyout =
-                  isOutbidActive &&
-                  listing.buyoutPrice !== null &&
-                  (listing.currentBid === null ||
-                    listing.currentBid < listing.buyoutPrice);
-                const hasInsufficientCredits = credits < listing.minNextBid;
-
                 return (
                   <div key={listing.id} className={styles.auctionRow}>
                     <div className={styles.rowHeader}>
@@ -1268,6 +1273,13 @@ function MarketScreen() {
                                 : "default",
                           })}
                         >
+                          {listing.status === "ACTIVE" && (
+                            <span className={styles.statLabel}>
+                              {listing.currentBid !== null
+                                ? "현재가"
+                                : "시작가"}
+                            </span>
+                          )}
                           {price.toLocaleString()} CR
                         </span>
                         <span className={styles.statSub}>
@@ -1303,53 +1315,22 @@ function MarketScreen() {
                             출품 취소
                           </button>
                         ) : isOutbidActive ? (
-                          <>
-                            {canOutbidBuyout &&
-                              listing.buyoutPrice !== null && (
-                                <button
-                                  type="button"
-                                  className={styles.buyoutBtn}
-                                  disabled={
-                                    isBusy || credits < listing.buyoutPrice
-                                  }
-                                  onClick={() => handleBuyout(listing)}
-                                  aria-label={`${listing.name} 즉시 구매 ${listing.buyoutPrice.toLocaleString()} CR`}
-                                >
-                                  즉시 구매{" "}
-                                  {listing.buyoutPrice.toLocaleString()} CR
-                                </button>
-                              )}
-                            {hasInsufficientCredits ? (
-                              <button
-                                type="button"
-                                className={styles.disabledStatusBtn}
-                                disabled
-                                aria-label={`${listing.name} 크레딧 부족`}
-                              >
-                                크레딧 부족
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className={
-                                  canOutbidBuyout
-                                    ? styles.secondaryBtn
-                                    : styles.primaryBtn
-                                }
-                                disabled={isBusy}
-                                onClick={() =>
-                                  setSheetTarget({
-                                    kind: "BID",
-                                    listingId: listing.id,
-                                    isRebid: true,
-                                  })
-                                }
-                                aria-label={`${listing.name} 재입찰`}
-                              >
-                                재입찰
-                              </button>
-                            )}
-                          </>
+                          <button
+                            type="button"
+                            className={styles.primaryBtn}
+                            disabled={isBusy}
+                            onClick={() =>
+                              setSheetTarget({
+                                kind: "BID",
+                                listingId: listing.id,
+                                isRebid: true,
+                                openedAsHighestBidder: listing.isHighestBidder,
+                              })
+                            }
+                            aria-label={`${listing.name} 거래`}
+                          >
+                            거래
+                          </button>
                         ) : (
                           <span
                             className={styles.badge({ tone: statusInfo.tone })}

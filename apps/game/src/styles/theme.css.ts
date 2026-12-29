@@ -14,7 +14,8 @@ export const appShellContainerName = createContainer();
 export const vars = createGlobalTheme(":root", {
   font: {
     sans: '"Pretendard Variable", "Inter", -apple-system, BlinkMacSystemFont, sans-serif',
-    mono: '"JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, monospace',
+    // 앞의 고정폭 글꼴에는 한글이 없어, 한글은 Pretendard로 받는다.
+    mono: '"JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, "Pretendard Variable", monospace',
   },
   fontSize: {
     micro: rawFontSizes.micro,
