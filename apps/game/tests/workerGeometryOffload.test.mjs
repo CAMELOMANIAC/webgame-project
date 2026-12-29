@@ -44,7 +44,10 @@ before(async () => {
     logLevel: "error",
     resolve: {
       alias: {
-        "@webgame/types": resolve(gameRoot, "../../packages/types/src/index.ts"),
+        "@webgame/types": resolve(
+          gameRoot,
+          "../../packages/types/src/index.ts",
+        ),
       },
     },
     server: { middlewareMode: true, hmr: false },
@@ -91,15 +94,10 @@ describe("geometryBufferBuilders pure buffer computation & transferables", () =>
     assert.equal(bBuffers.colors.length, bBuffers.positions.length);
     assert.equal(bBuffers.roofFlags.length, bBuffers.positions.length / 3);
     assert.equal(bBuffers.topWallFlags.length, bBuffers.positions.length / 3);
-    // Normal building has outline segments; special building has 0
-    assert.ok(bBuffers.outlineLengths[0] > 0);
-    assert.equal(bBuffers.outlineLengths[1], 0);
-    assert.ok(bBuffers.normalOutlinePositions.length > 0);
-    assert.ok(bBuffers.specialOutlinePositions.length > 0);
 
     const bTransferables = collectBuildingsTransferables(bBuffers);
-    assert.equal(bTransferables.length, 15);
-    assert.equal(new Set(bTransferables).size, 15);
+    assert.equal(bTransferables.length, 10);
+    assert.equal(new Set(bTransferables).size, 10);
 
     const water = [
       { x: 0, y: 0 },
@@ -209,10 +207,8 @@ describe("assembleBuildingsResources lazy X-Ray & extrudedHeight Y restoration",
 
 describe("createMapGeometryBufferCache worker offload, cache hit & fallback", () => {
   it("offloads to Worker once, deduplicates concurrent calls, and hits cache synchronously on re-entry", async () => {
-    const {
-      computeBuildingsGeometryBuffers,
-      computeWaterGeometryBuffers,
-    } = bufferBuildersMod;
+    const { computeBuildingsGeometryBuffers, computeWaterGeometryBuffers } =
+      bufferBuildersMod;
     const { createMapGeometryBufferCache } = bufferCacheMod;
 
     let workerCreations = 0;
@@ -259,7 +255,10 @@ describe("createMapGeometryBufferCache worker offload, cache hit & fallback", ()
       },
     });
 
-    const buildings = [makeSquareBuilding(1, 0, 0), makeSquareBuilding(2, 30, 0)];
+    const buildings = [
+      makeSquareBuilding(1, 0, 0),
+      makeSquareBuilding(2, 30, 0),
+    ];
     const water = [
       { x: 0, y: 0 },
       { x: 50, y: 0 },

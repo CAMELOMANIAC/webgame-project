@@ -8,6 +8,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  Color,
   DoubleSide,
   DynamicDrawUsage,
   FrontSide,
@@ -24,7 +25,6 @@ import {
   Plane,
   type Raycaster,
   RepeatWrapping,
-  ShaderMaterial,
   ShapeUtils,
   Sphere,
   Sprite,
@@ -46,6 +46,12 @@ import {
   COLOR_NORMAL_ROOF,
   COLOR_NORMAL_WALL_BOTTOM,
   COLOR_NORMAL_WALL_TOP,
+  COLOR_SCAN_FLASH_ROOF,
+  COLOR_SCAN_FLASH_WALL_BOTTOM,
+  COLOR_SCAN_FLASH_WALL_TOP,
+  COLOR_SCAN_PEAK_ROOF,
+  COLOR_SCAN_PEAK_WALL_BOTTOM,
+  COLOR_SCAN_PEAK_WALL_TOP,
   COLOR_SPECIAL_ROOF,
   COLOR_SPECIAL_WALL_BOTTOM,
   COLOR_SPECIAL_WALL_TOP,
@@ -83,35 +89,87 @@ export interface Building3D extends MapBuilding {
   isSpecial: boolean;
 }
 
-interface BuildingVertexRange {
-  startVertex: number;
-  vertexCount: number;
-}
-
 export interface BuildingsResources {
   group: Group;
   solidMesh: Mesh<BufferGeometry, MeshLambertMaterial>;
-  normalOutlines: LineSegments<BufferGeometry, LineBasicMaterial>;
-  discoveredOutlines: LineSegments<BufferGeometry, LineBasicMaterial>;
-  specialOutlines: LineSegments<BufferGeometry, LineBasicMaterial>;
   updateTint: (
     lootedIds: ReadonlySet<number>,
     lockedIds: ReadonlySet<number>,
     inactiveIds?: ReadonlySet<number>,
     discoveredIds?: ReadonlySet<number>,
   ) => void;
-  markDimmed: (buildingIds: readonly number[]) => void;
-  markDiscovered: (buildingId: number) => void;
-  markDiscoveredBatch: (buildingIds: readonly number[]) => void;
-  triggerRevealPing: (buildingId: number, nowMs: number) => void;
-  updateRevealPings: (nowMs: number) => boolean;
-  hasActiveRevealPings: () => boolean;
-  clearRevealPings: () => void;
+  /** `transitionStartMs`를 주면 즉시 칠하지 않고 스캔 전환으로 재생한다. */
+  markDimmed: (
+    buildingIds: readonly number[],
+    transitionStartMs?: number,
+  ) => void;
+  /** `transitionStartMs`를 주면 즉시 칠하지 않고 스캔 전환으로 재생한다. */
+  markDiscoveredBatch: (
+    buildingIds: readonly number[],
+    transitionStartMs?: number,
+  ) => void;
+  /** 진행 중인 스캔 전환을 한 프레임 진행하고, 남은 전환이 있으면 true를 반환한다. */
+  updateScanTransitions: (nowMs: number) => boolean;
+  /** 진행 중인 스캔 전환을 최종 색으로 즉시 마무리한다. */
+  finishScanTransitions: () => void;
   setCombatXRayBuildings: (buildingIds: ReadonlySet<number>) => void;
   dispose: () => void;
 }
 
-const REVEAL_PING_DURATION_MS = 480;
+type TintState = "normal" | "discovered" | "dimmed";
+
+interface BuildingFaceColors {
+  roof: Color;
+  wallTop: Color;
+  wallBottom: Color;
+}
+
+const NORMAL_COLORS: BuildingFaceColors = {
+  roof: COLOR_NORMAL_ROOF,
+  wallTop: COLOR_NORMAL_WALL_TOP,
+  wallBottom: COLOR_NORMAL_WALL_BOTTOM,
+};
+const DISCOVERED_COLORS: BuildingFaceColors = {
+  roof: COLOR_DISCOVERED_ROOF,
+  wallTop: COLOR_DISCOVERED_WALL_TOP,
+  wallBottom: COLOR_DISCOVERED_WALL_BOTTOM,
+};
+const SPECIAL_COLORS: BuildingFaceColors = {
+  roof: COLOR_SPECIAL_ROOF,
+  wallTop: COLOR_SPECIAL_WALL_TOP,
+  wallBottom: COLOR_SPECIAL_WALL_BOTTOM,
+};
+const DIMMED_COLORS: BuildingFaceColors = {
+  roof: COLOR_DIMMED_ROOF,
+  wallTop: COLOR_DIMMED_WALL_TOP,
+  wallBottom: COLOR_DIMMED_WALL_BOTTOM,
+};
+const SCAN_FLASH_COLORS: BuildingFaceColors = {
+  roof: COLOR_SCAN_FLASH_ROOF,
+  wallTop: COLOR_SCAN_FLASH_WALL_TOP,
+  wallBottom: COLOR_SCAN_FLASH_WALL_BOTTOM,
+};
+const SCAN_PEAK_COLORS: BuildingFaceColors = {
+  roof: COLOR_SCAN_PEAK_ROOF,
+  wallTop: COLOR_SCAN_PEAK_WALL_TOP,
+  wallBottom: COLOR_SCAN_PEAK_WALL_BOTTOM,
+};
+
+/** 파동이 건물에 닿은 뒤 `peakMs`까지 밝아졌다가 `durationMs`에 최종 색으로 안정된다. */
+const SCAN_TRANSITIONS = {
+  dimmed: { peak: SCAN_FLASH_COLORS, peakMs: 90, durationMs: 520 },
+  discovered: { peak: SCAN_PEAK_COLORS, peakMs: 130, durationMs: 800 },
+} as const;
+
+interface ScanTransition {
+  from: BuildingFaceColors;
+  to: keyof typeof SCAN_TRANSITIONS;
+  startedAtMs: number;
+}
+
+function easeOutQuad(t: number): number {
+  return 1 - (1 - t) * (1 - t);
+}
 
 export function assembleBuildingsResources(
   buffers: BuildingsGeometryBuffers,
@@ -150,151 +208,6 @@ export function assembleBuildingsResources(
   const solidMesh = new Mesh(solidGeo, solidMat);
   solidMesh.renderOrder = 5;
 
-  const normalOutlineGeo = new BufferGeometry();
-  normalOutlineGeo.setAttribute(
-    "position",
-    new BufferAttribute(buffers.normalOutlinePositions, 3),
-  );
-  const normalOutlineMat = new LineBasicMaterial({
-    color: 0x52525b,
-    transparent: true,
-    opacity: 0.16,
-    depthWrite: false,
-  });
-  const normalOutlines = new LineSegments(normalOutlineGeo, normalOutlineMat);
-  normalOutlines.renderOrder = 6;
-
-  // 발견된 탐사 가능 일반 건물 정착 윤곽선 (무채색 헤어라인, 사전 할당 동적 VBO)
-  const INITIAL_DISCOVERED_OUTLINE_VERTICES = 1024;
-  let discoveredOutlineCapacityVertices = INITIAL_DISCOVERED_OUTLINE_VERTICES;
-  let discoveredOutlinePosArray = new Float32Array(
-    discoveredOutlineCapacityVertices * 3,
-  );
-  let discoveredOutlinePosAttr = new BufferAttribute(
-    discoveredOutlinePosArray,
-    3,
-  );
-  discoveredOutlinePosAttr.setUsage(DynamicDrawUsage);
-  let discoveredOutlineFloatCount = 0;
-
-  const discoveredOutlineGeo = new BufferGeometry();
-  discoveredOutlineGeo.setAttribute("position", discoveredOutlinePosAttr);
-  discoveredOutlineGeo.setDrawRange(0, 0);
-
-  const ensureDiscoveredOutlineCapacity = (
-    neededVertices: number,
-    preserveExisting: boolean,
-  ): boolean => {
-    if (neededVertices <= discoveredOutlineCapacityVertices) return false;
-    let nextCapacity = discoveredOutlineCapacityVertices;
-    while (nextCapacity < neededVertices) {
-      nextCapacity *= 2;
-    }
-    const nextArray = new Float32Array(nextCapacity * 3);
-    if (preserveExisting && discoveredOutlineFloatCount > 0) {
-      nextArray.set(
-        discoveredOutlinePosArray.subarray(0, discoveredOutlineFloatCount),
-        0,
-      );
-    }
-    discoveredOutlineCapacityVertices = nextCapacity;
-    discoveredOutlinePosArray = nextArray;
-    discoveredOutlinePosAttr = new BufferAttribute(
-      discoveredOutlinePosArray,
-      3,
-    );
-    discoveredOutlinePosAttr.setUsage(DynamicDrawUsage);
-    discoveredOutlineGeo.setAttribute("position", discoveredOutlinePosAttr);
-    return true;
-  };
-
-  const discoveredOutlineMat = new LineBasicMaterial({
-    color: 0xa1a1aa,
-    transparent: true,
-    opacity: 0.48,
-    depthWrite: false,
-  });
-  const discoveredOutlines = new LineSegments(
-    discoveredOutlineGeo,
-    discoveredOutlineMat,
-  );
-  discoveredOutlines.visible = false;
-  discoveredOutlines.frustumCulled = false;
-  discoveredOutlines.renderOrder = 7;
-
-  // 스캔 파동 통과 순간 옥상 윤곽선 단발 핑 (1 드로우콜, 버텍스별 알파 감쇠)
-  const INITIAL_PING_VERTICES = 256;
-  let pingCapacityVertices = INITIAL_PING_VERTICES;
-  let pingPosArray = new Float32Array(pingCapacityVertices * 3);
-  let pingAlphaArray = new Float32Array(pingCapacityVertices);
-  let pingPosAttr = new BufferAttribute(pingPosArray, 3);
-  pingPosAttr.setUsage(DynamicDrawUsage);
-  let pingAlphaAttr = new BufferAttribute(pingAlphaArray, 1);
-  pingAlphaAttr.setUsage(DynamicDrawUsage);
-
-  const pingGeo = new BufferGeometry();
-  pingGeo.setAttribute("position", pingPosAttr);
-  pingGeo.setAttribute("aAlpha", pingAlphaAttr);
-  pingGeo.setDrawRange(0, 0);
-
-  const ensurePingCapacity = (neededVertices: number) => {
-    if (neededVertices <= pingCapacityVertices) return;
-    let nextCapacity = pingCapacityVertices;
-    while (nextCapacity < neededVertices) {
-      nextCapacity *= 2;
-    }
-    pingCapacityVertices = nextCapacity;
-    pingPosArray = new Float32Array(pingCapacityVertices * 3);
-    pingAlphaArray = new Float32Array(pingCapacityVertices);
-    pingPosAttr = new BufferAttribute(pingPosArray, 3);
-    pingPosAttr.setUsage(DynamicDrawUsage);
-    pingAlphaAttr = new BufferAttribute(pingAlphaArray, 1);
-    pingAlphaAttr.setUsage(DynamicDrawUsage);
-    pingGeo.setAttribute("position", pingPosAttr);
-    pingGeo.setAttribute("aAlpha", pingAlphaAttr);
-  };
-  const pingMat = new ShaderMaterial({
-    transparent: true,
-    depthTest: true,
-    depthWrite: false,
-    vertexShader: `
-      attribute float aAlpha;
-      varying float vAlpha;
-      void main() {
-        vAlpha = aAlpha;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      varying float vAlpha;
-      void main() {
-        if (vAlpha <= 0.005) discard;
-        gl_FragColor = vec4(0.98, 0.98, 0.98, vAlpha);
-      }
-    `,
-  });
-  const pingLines = new LineSegments(pingGeo, pingMat);
-  pingLines.visible = false;
-  pingLines.frustumCulled = false;
-  pingLines.renderOrder = 9;
-
-  const specialOutlineGeo = new BufferGeometry();
-  specialOutlineGeo.setAttribute(
-    "position",
-    new BufferAttribute(buffers.specialOutlinePositions, 3),
-  );
-  const specialOutlineMat = new LineBasicMaterial({
-    color: 0xfafafa,
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: false,
-  });
-  const specialOutlines = new LineSegments(
-    specialOutlineGeo,
-    specialOutlineMat,
-  );
-  specialOutlines.renderOrder = 8;
-
   const INITIAL_XRAY_VERTICES = 256;
   let xrayCapacityVertices = INITIAL_XRAY_VERTICES;
   let xrayPosArray = new Float32Array(xrayCapacityVertices * 3);
@@ -330,14 +243,7 @@ export function assembleBuildingsResources(
   xrayLines.renderOrder = 12;
 
   const group = new Group();
-  group.add(
-    solidMesh,
-    normalOutlines,
-    discoveredOutlines,
-    specialOutlines,
-    pingLines,
-    xrayLines,
-  );
+  group.add(solidMesh, xrayLines);
 
   const {
     roofFlags,
@@ -346,9 +252,6 @@ export function assembleBuildingsResources(
     vertexCounts,
     isSpecialFlags,
     extrudedHeights,
-    outlineSegments,
-    outlineStarts,
-    outlineLengths,
   } = buffers;
 
   let buildingInputById: ReadonlyMap<number, BuildingGeometryInput> | null =
@@ -384,139 +287,64 @@ export function assembleBuildingsResources(
     return idx !== undefined && isSpecialFlags[idx] === 1;
   };
 
-  const getOutlineSegmentView = (buildingId: number): Float32Array | null => {
-    const idx = buildingIndexById.get(buildingId);
-    if (idx === undefined) return null;
-    const len = outlineLengths[idx]!;
-    if (len === 0) return null;
-    const start = outlineStarts[idx]!;
-    return outlineSegments.subarray(start, start + len);
-  };
-
   let lastDimmedIds = new Set<number>();
   let lastDiscoveredIds = new Set<number>();
-  const activePings = new Map<number, number>(); // buildingId -> startTimeMs
+  const activeTransitions = new Map<number, ScanTransition>();
+  const mixedColor = new Color();
 
-  type TintState = "normal" | "discovered" | "dimmed";
-  const applyBuildingColor = (
+  const getFaceColors = (
     buildingId: number,
     state: TintState,
-  ): BuildingVertexRange | undefined => {
+  ): BuildingFaceColors => {
+    if (state === "dimmed") return DIMMED_COLORS;
+    if (isSpecialBuilding(buildingId)) return SPECIAL_COLORS;
+    return state === "discovered" ? DISCOVERED_COLORS : NORMAL_COLORS;
+  };
+
+  /**
+   * 건물 정점을 `from`→`to` 사이 `t` 지점의 색으로 칠하고 GPU 갱신 범위를 추가한다.
+   * 한 프레임에 여러 번 호출될 수 있으므로 기존 범위를 비우지 않는다(업로드 후 Three.js가 비운다).
+   */
+  const paintBuilding = (
+    buildingId: number,
+    from: BuildingFaceColors,
+    to: BuildingFaceColors = from,
+    t = 1,
+  ): void => {
     const bIdx = buildingIndexById.get(buildingId);
-    if (bIdx === undefined) return undefined;
+    if (bIdx === undefined) return;
     const startVertex = vertexStarts[bIdx]!;
     const vertexCount = vertexCounts[bIdx]!;
-    const isSpecial = isSpecialFlags[bIdx] === 1;
-    const roofC =
-      state === "dimmed"
-        ? COLOR_DIMMED_ROOF
-        : isSpecial
-          ? COLOR_SPECIAL_ROOF
-          : state === "discovered"
-            ? COLOR_DISCOVERED_ROOF
-            : COLOR_NORMAL_ROOF;
-    const topWallC =
-      state === "dimmed"
-        ? COLOR_DIMMED_WALL_TOP
-        : isSpecial
-          ? COLOR_SPECIAL_WALL_TOP
-          : state === "discovered"
-            ? COLOR_DISCOVERED_WALL_TOP
-            : COLOR_NORMAL_WALL_TOP;
-    const bottomWallC =
-      state === "dimmed"
-        ? COLOR_DIMMED_WALL_BOTTOM
-        : isSpecial
-          ? COLOR_SPECIAL_WALL_BOTTOM
-          : state === "discovered"
-            ? COLOR_DISCOVERED_WALL_BOTTOM
-            : COLOR_NORMAL_WALL_BOTTOM;
-
     const end = startVertex + vertexCount;
     for (let v = startVertex; v < end; v++) {
-      const c = roofFlags[v] ? roofC : topWallFlags[v] ? topWallC : bottomWallC;
-      const idx = v * 3;
-      colorArray[idx] = c.r;
-      colorArray[idx + 1] = c.g;
-      colorArray[idx + 2] = c.b;
+      const face = roofFlags[v]
+        ? "roof"
+        : topWallFlags[v]
+          ? "wallTop"
+          : "wallBottom";
+      mixedColor.lerpColors(from[face], to[face], t);
+      mixedColor.toArray(colorArray, v * 3);
     }
-    return { startVertex, vertexCount };
+    colorAttr.addUpdateRange(startVertex * 3, vertexCount * 3);
+    colorAttr.needsUpdate = true;
   };
 
-  const appendDiscoveredOutlines = (addedIds: readonly number[]) => {
-    let appendedFloats = 0;
-    for (const id of addedIds) {
-      const cached = getOutlineSegmentView(id);
-      if (!cached || cached.length === 0) continue;
-      appendedFloats += cached.length;
-    }
-    if (appendedFloats === 0) return;
-
-    const appendFloatOffset = discoveredOutlineFloatCount;
-    const nextFloatCount = appendFloatOffset + appendedFloats;
-    const nextVertexCount = Math.floor(nextFloatCount / 3);
-    const reallocated = ensureDiscoveredOutlineCapacity(nextVertexCount, true);
-
-    let floatOffset = appendFloatOffset;
-    for (const id of addedIds) {
-      const cached = getOutlineSegmentView(id);
-      if (!cached || cached.length === 0) continue;
-      discoveredOutlinePosArray.set(cached, floatOffset);
-      floatOffset += cached.length;
-    }
-
-    discoveredOutlineFloatCount = floatOffset;
-    discoveredOutlineGeo.setDrawRange(0, Math.floor(floatOffset / 3));
-    discoveredOutlinePosAttr.clearUpdateRanges();
-    if (reallocated) {
-      discoveredOutlinePosAttr.addUpdateRange(0, floatOffset);
-    } else {
-      discoveredOutlinePosAttr.addUpdateRange(
-        appendFloatOffset,
-        appendedFloats,
-      );
-    }
-    discoveredOutlinePosAttr.needsUpdate = true;
-    discoveredOutlines.visible = true;
-  };
-
-  const compactDiscoveredOutlines = () => {
-    if (lastDiscoveredIds.size === 0) {
-      discoveredOutlineFloatCount = 0;
-      discoveredOutlineGeo.setDrawRange(0, 0);
-      discoveredOutlines.visible = false;
+  const changeState = (
+    buildingId: number,
+    from: TintState,
+    to: keyof typeof SCAN_TRANSITIONS,
+    transitionStartMs: number | undefined,
+  ): void => {
+    if (transitionStartMs === undefined) {
+      activeTransitions.delete(buildingId);
+      paintBuilding(buildingId, getFaceColors(buildingId, to));
       return;
     }
-
-    let totalFloats = 0;
-    for (const id of lastDiscoveredIds) {
-      const cached = getOutlineSegmentView(id);
-      if (!cached || cached.length === 0) continue;
-      totalFloats += cached.length;
-    }
-    const totalVertices = Math.floor(totalFloats / 3);
-    if (totalVertices === 0) {
-      discoveredOutlineFloatCount = 0;
-      discoveredOutlineGeo.setDrawRange(0, 0);
-      discoveredOutlines.visible = false;
-      return;
-    }
-
-    ensureDiscoveredOutlineCapacity(totalVertices, false);
-    let floatOffset = 0;
-    for (const id of lastDiscoveredIds) {
-      const cached = getOutlineSegmentView(id);
-      if (!cached || cached.length === 0) continue;
-      discoveredOutlinePosArray.set(cached, floatOffset);
-      floatOffset += cached.length;
-    }
-
-    discoveredOutlineFloatCount = floatOffset;
-    discoveredOutlineGeo.setDrawRange(0, Math.floor(floatOffset / 3));
-    discoveredOutlinePosAttr.clearUpdateRanges();
-    discoveredOutlinePosAttr.addUpdateRange(0, floatOffset);
-    discoveredOutlinePosAttr.needsUpdate = true;
-    discoveredOutlines.visible = true;
+    activeTransitions.set(buildingId, {
+      from: getFaceColors(buildingId, from),
+      to,
+      startedAtMs: transitionStartMs,
+    });
   };
 
   const getState = (
@@ -556,175 +384,67 @@ export function assembleBuildingsResources(
     for (const id of lastDiscoveredIds) affected.add(id);
     for (const id of nextDiscovered) affected.add(id);
 
-    let colorChanged = false;
     for (const id of affected) {
       const prevState = getState(id, lastDimmedIds, lastDiscoveredIds);
       const nextState = getState(id, nextDimmed, nextDiscovered);
       if (prevState !== nextState) {
-        const range = applyBuildingColor(id, nextState);
-        if (range) {
-          if (!colorChanged) {
-            colorAttr.clearUpdateRanges();
-            colorChanged = true;
-          }
-          colorAttr.addUpdateRange(
-            range.startVertex * 3,
-            range.vertexCount * 3,
-          );
-        }
-      }
-    }
-
-    let removedFromDiscovered = false;
-    for (const id of lastDiscoveredIds) {
-      if (!nextDiscovered.has(id)) {
-        removedFromDiscovered = true;
-        break;
-      }
-    }
-    const addedToDiscovered: number[] = [];
-    if (!removedFromDiscovered) {
-      for (const id of nextDiscovered) {
-        if (!lastDiscoveredIds.has(id)) {
-          addedToDiscovered.push(id);
-        }
+        activeTransitions.delete(id);
+        paintBuilding(id, getFaceColors(id, nextState));
       }
     }
 
     lastDimmedIds = nextDimmed;
     lastDiscoveredIds = nextDiscovered;
-
-    if (colorChanged) {
-      colorAttr.needsUpdate = true;
-    }
-    if (removedFromDiscovered) {
-      compactDiscoveredOutlines();
-    } else if (addedToDiscovered.length > 0) {
-      appendDiscoveredOutlines(addedToDiscovered);
-    }
   };
 
-  const markDimmed = (buildingIds: readonly number[]) => {
-    let colorChanged = false;
-    let discoveredChanged = false;
+  const markDimmed = (
+    buildingIds: readonly number[],
+    transitionStartMs?: number,
+  ) => {
     for (const id of buildingIds) {
       if (lastDimmedIds.has(id)) continue;
-      const range = applyBuildingColor(id, "dimmed");
+      const prevState = getState(id, lastDimmedIds, lastDiscoveredIds);
       lastDimmedIds.add(id);
-      if (range) {
-        if (!colorChanged) {
-          colorAttr.clearUpdateRanges();
-          colorChanged = true;
-        }
-        colorAttr.addUpdateRange(range.startVertex * 3, range.vertexCount * 3);
-      }
-      if (lastDiscoveredIds.delete(id)) {
-        discoveredChanged = true;
-      }
-    }
-    if (colorChanged) {
-      colorAttr.needsUpdate = true;
-    }
-    if (discoveredChanged) {
-      compactDiscoveredOutlines();
+      lastDiscoveredIds.delete(id);
+      changeState(id, prevState, "dimmed", transitionStartMs);
     }
   };
 
-  const markDiscoveredBatch = (buildingIds: readonly number[]) => {
-    let colorChanged = false;
-    const newlyDiscovered: number[] = [];
+  const markDiscoveredBatch = (
+    buildingIds: readonly number[],
+    transitionStartMs?: number,
+  ) => {
     for (const id of buildingIds) {
       if (isSpecialBuilding(id) || lastDimmedIds.has(id)) continue;
       if (lastDiscoveredIds.has(id)) continue;
       lastDiscoveredIds.add(id);
-      newlyDiscovered.push(id);
-      const range = applyBuildingColor(id, "discovered");
-      if (range) {
-        if (!colorChanged) {
-          colorAttr.clearUpdateRanges();
-          colorChanged = true;
-        }
-        colorAttr.addUpdateRange(range.startVertex * 3, range.vertexCount * 3);
-      }
-    }
-    if (colorChanged) {
-      colorAttr.needsUpdate = true;
-    }
-    if (newlyDiscovered.length > 0) {
-      appendDiscoveredOutlines(newlyDiscovered);
+      changeState(id, "normal", "discovered", transitionStartMs);
     }
   };
 
-  const markDiscovered = (buildingId: number) => {
-    markDiscoveredBatch([buildingId]);
-  };
-
-  const triggerRevealPing = (buildingId: number, nowMs: number) => {
-    if (isSpecialBuilding(buildingId) || !getOutlineSegmentView(buildingId))
-      return;
-    activePings.set(buildingId, nowMs);
-  };
-
-  const updateRevealPings = (nowMs: number): boolean => {
-    if (activePings.size === 0) {
-      pingGeo.setDrawRange(0, 0);
-      pingLines.visible = false;
-      return false;
-    }
-
-    let totalVertices = 0;
-    for (const [id, startedAt] of activePings) {
-      const elapsed = nowMs - startedAt;
-      if (elapsed >= REVEAL_PING_DURATION_MS) {
-        activePings.delete(id);
-        continue;
-      }
-      const cached = getOutlineSegmentView(id);
-      if (!cached || cached.length < 3) {
-        activePings.delete(id);
-        continue;
-      }
-      totalVertices += Math.floor(cached.length / 3);
-    }
-
-    if (totalVertices === 0) {
-      pingGeo.setDrawRange(0, 0);
-      pingLines.visible = false;
-      return false;
-    }
-
-    ensurePingCapacity(totalVertices);
-
-    let vertexOffset = 0;
-    for (const [id, startedAt] of activePings) {
-      const cached = getOutlineSegmentView(id);
-      if (!cached) continue;
-      const elapsed = nowMs - startedAt;
-      const t = Math.max(0, Math.min(1, elapsed / REVEAL_PING_DURATION_MS));
-      // 네온/점멸 없이 #fafafa 0.85에서 0으로 부드럽게 감쇠 (정착 #a1a1aa 윤곽과 자연스럽게 합류)
-      const alpha = 0.85 * Math.pow(1 - t, 1.6);
-      const len = cached.length;
-      for (let i = 0; i + 2 < len; i += 3) {
-        const posIdx = vertexOffset * 3;
-        pingPosArray[posIdx] = cached[i]!;
-        pingPosArray[posIdx + 1] = cached[i + 1]! + 0.04;
-        pingPosArray[posIdx + 2] = cached[i + 2]!;
-        pingAlphaArray[vertexOffset] = alpha;
-        vertexOffset += 1;
+  const updateScanTransitions = (nowMs: number): boolean => {
+    for (const [id, { from, to, startedAtMs }] of activeTransitions) {
+      const { peak, peakMs, durationMs } = SCAN_TRANSITIONS[to];
+      const settled = getFaceColors(id, to);
+      const elapsed = Math.max(0, nowMs - startedAtMs);
+      if (elapsed >= durationMs) {
+        activeTransitions.delete(id);
+        paintBuilding(id, settled);
+      } else if (elapsed < peakMs) {
+        paintBuilding(id, from, peak, easeOutQuad(elapsed / peakMs));
+      } else {
+        const t = (elapsed - peakMs) / (durationMs - peakMs);
+        paintBuilding(id, peak, settled, easeOutQuad(t));
       }
     }
-
-    pingGeo.setDrawRange(0, vertexOffset);
-    pingPosAttr.needsUpdate = true;
-    pingAlphaAttr.needsUpdate = true;
-    pingLines.visible = true;
-    return activePings.size > 0;
+    return activeTransitions.size > 0;
   };
 
-  const clearRevealPings = () => {
-    activePings.clear();
-    pingGeo.setDrawRange(0, 0);
-    pingLines.visible = false;
+  const finishScanTransitions = () => {
+    for (const [id, { to }] of activeTransitions) {
+      paintBuilding(id, getFaceColors(id, to));
+    }
+    activeTransitions.clear();
   };
 
   let lastXRayIds = new Set<number>();
@@ -815,17 +535,9 @@ export function assembleBuildingsResources(
   };
 
   const dispose = () => {
-    clearRevealPings();
+    activeTransitions.clear();
     solidGeo.dispose();
     solidMat.dispose();
-    normalOutlineGeo.dispose();
-    normalOutlineMat.dispose();
-    discoveredOutlineGeo.dispose();
-    discoveredOutlineMat.dispose();
-    pingGeo.dispose();
-    pingMat.dispose();
-    specialOutlineGeo.dispose();
-    specialOutlineMat.dispose();
     xrayGeo.dispose();
     xrayMat.dispose();
   };
@@ -833,17 +545,11 @@ export function assembleBuildingsResources(
   return {
     group,
     solidMesh,
-    normalOutlines,
-    discoveredOutlines,
-    specialOutlines,
     updateTint,
     markDimmed,
-    markDiscovered,
     markDiscoveredBatch,
-    triggerRevealPing,
-    updateRevealPings,
-    hasActiveRevealPings: () => activePings.size > 0,
-    clearRevealPings,
+    updateScanTransitions,
+    finishScanTransitions,
     setCombatXRayBuildings,
     dispose,
   };

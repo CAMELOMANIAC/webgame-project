@@ -19,8 +19,6 @@ export interface BuildingsGeometryBuffers {
   positions: Float32Array;
   normals: Float32Array;
   colors: Float32Array;
-  normalOutlinePositions: Float32Array;
-  specialOutlinePositions: Float32Array;
   roofFlags: Uint8Array;
   topWallFlags: Uint8Array;
   buildingIds: Int32Array;
@@ -28,9 +26,6 @@ export interface BuildingsGeometryBuffers {
   vertexCounts: Uint32Array;
   isSpecialFlags: Uint8Array;
   extrudedHeights: Float32Array;
-  outlineSegments: Float32Array;
-  outlineStarts: Uint32Array;
-  outlineLengths: Uint32Array;
   boundingSphere: BoundingSphereData;
 }
 
@@ -51,22 +46,32 @@ export function getBuildingExtrudedHeight(building: MapBuilding): number {
   );
 }
 
-// Style A — 다크 내비게이션 솔리드 (매트 징크 불투명 + 접지 AO)
-export const COLOR_NORMAL_ROOF = new Color("#222228");
-export const COLOR_NORMAL_WALL_TOP = new Color("#17171d");
-export const COLOR_NORMAL_WALL_BOTTOM = new Color("#0b0b0e");
+// 윤곽선 없이 면 밝기만으로 상태를 구분한다: 스캔된 비활성 < 스캔 전 < 진입 가능.
+// 조명을 거치면 화면에서는 아래 값보다 훨씬 어두워지므로, 비활성 옥상이 지면(#09090b)보다 밝게 유지되는지 확인하며 조정한다.
+export const COLOR_NORMAL_ROOF = new Color("#41414a");
+export const COLOR_NORMAL_WALL_TOP = new Color("#313138");
+export const COLOR_NORMAL_WALL_BOTTOM = new Color("#15151a");
 
-export const COLOR_DISCOVERED_ROOF = new Color("#2d2d37");
-export const COLOR_DISCOVERED_WALL_TOP = new Color("#202029");
-export const COLOR_DISCOVERED_WALL_BOTTOM = new Color("#0d0d12");
+export const COLOR_DISCOVERED_ROOF = new Color("#bdbdc6");
+export const COLOR_DISCOVERED_WALL_TOP = new Color("#888892");
+export const COLOR_DISCOVERED_WALL_BOTTOM = new Color("#36363e");
 
-export const COLOR_SPECIAL_ROOF = new Color("#2b2b34");
-export const COLOR_SPECIAL_WALL_TOP = new Color("#1d1d24");
-export const COLOR_SPECIAL_WALL_BOTTOM = new Color("#0c0c10");
+export const COLOR_SPECIAL_ROOF = new Color("#bdbdc6");
+export const COLOR_SPECIAL_WALL_TOP = new Color("#888892");
+export const COLOR_SPECIAL_WALL_BOTTOM = new Color("#36363e");
 
-export const COLOR_DIMMED_ROOF = new Color("#0d0d11");
-export const COLOR_DIMMED_WALL_TOP = new Color("#08080b");
-export const COLOR_DIMMED_WALL_BOTTOM = new Color("#060608");
+export const COLOR_DIMMED_ROOF = new Color("#26262c");
+export const COLOR_DIMMED_WALL_TOP = new Color("#1c1c21");
+export const COLOR_DIMMED_WALL_BOTTOM = new Color("#101013");
+
+// 스캔 파동이 닿은 순간의 색 (비활성으로 꺼지기 전 / 진입 가능으로 켜지기 전)
+export const COLOR_SCAN_FLASH_ROOF = new Color("#6c6c77");
+export const COLOR_SCAN_FLASH_WALL_TOP = new Color("#54545e");
+export const COLOR_SCAN_FLASH_WALL_BOTTOM = new Color("#1f1f25");
+
+export const COLOR_SCAN_PEAK_ROOF = new Color("#ffffff");
+export const COLOR_SCAN_PEAK_WALL_TOP = new Color("#d8d8e0");
+export const COLOR_SCAN_PEAK_WALL_BOTTOM = new Color("#62626d");
 
 /** XZ 평면 다각형의 부호 면적을 구한다. */
 function polygonSignedAreaXZ(points: readonly MapPoint[]): number {
@@ -232,10 +237,6 @@ export function computeBuildingsGeometryBuffers(
   const normals: number[] = [];
   const colors: number[] = [];
 
-  const normalOutlinePositions: number[] = [];
-  const specialOutlinePositions: number[] = [];
-  const outlineSegmentsList: number[] = [];
-
   const isRoofVertexFlags: number[] = [];
   const isTopWallVertexFlags: number[] = [];
 
@@ -244,8 +245,6 @@ export function computeBuildingsGeometryBuffers(
   const vertexCountsList: number[] = [];
   const isSpecialFlagsList: number[] = [];
   const extrudedHeightsList: number[] = [];
-  const outlineStartsList: number[] = [];
-  const outlineLengthsList: number[] = [];
 
   for (const b of buildings) {
     if (b.coordinates.length < 3) continue;
@@ -275,11 +274,6 @@ export function computeBuildingsGeometryBuffers(
     }
 
     // 2. 외벽 쿼드 (상/하단 AO 버텍스 컬러 보간)
-    const outlineArr = b.isSpecial
-      ? specialOutlinePositions
-      : normalOutlinePositions;
-    const outlineY = h + (b.isSpecial ? 0.12 : 0.06);
-    const outlineStart = outlineSegmentsList.length;
     for (let i = 0; i < pts.length; i++) {
       const p1 = pts[i]!;
       const p2 = pts[(i + 1) % pts.length]!;
@@ -371,25 +365,15 @@ export function computeBuildingsGeometryBuffers(
       );
       isRoofVertexFlags.push(0, 0, 0);
       isTopWallVertexFlags.push(0, 1, 1);
-
-      outlineArr.push(p1.x, outlineY, p1.y, p2.x, outlineY, p2.y);
-      if (!b.isSpecial) {
-        outlineSegmentsList.push(p1.x, h + 0.1, p1.y, p2.x, h + 0.1, p2.y);
-      }
     }
 
     const vertexCount = positions.length / 3 - startVertex;
-    const outlineLength = b.isSpecial
-      ? 0
-      : outlineSegmentsList.length - outlineStart;
 
     buildingIdsList.push(b.id);
     vertexStartsList.push(startVertex);
     vertexCountsList.push(vertexCount);
     isSpecialFlagsList.push(b.isSpecial ? 1 : 0);
     extrudedHeightsList.push(h);
-    outlineStartsList.push(outlineStart);
-    outlineLengthsList.push(outlineLength);
   }
 
   const positionsArray = new Float32Array(positions);
@@ -397,8 +381,6 @@ export function computeBuildingsGeometryBuffers(
     positions: positionsArray,
     normals: new Float32Array(normals),
     colors: new Float32Array(colors),
-    normalOutlinePositions: new Float32Array(normalOutlinePositions),
-    specialOutlinePositions: new Float32Array(specialOutlinePositions),
     roofFlags: new Uint8Array(isRoofVertexFlags),
     topWallFlags: new Uint8Array(isTopWallVertexFlags),
     buildingIds: new Int32Array(buildingIdsList),
@@ -406,9 +388,6 @@ export function computeBuildingsGeometryBuffers(
     vertexCounts: new Uint32Array(vertexCountsList),
     isSpecialFlags: new Uint8Array(isSpecialFlagsList),
     extrudedHeights: new Float32Array(extrudedHeightsList),
-    outlineSegments: new Float32Array(outlineSegmentsList),
-    outlineStarts: new Uint32Array(outlineStartsList),
-    outlineLengths: new Uint32Array(outlineLengthsList),
     boundingSphere: computeBoundingSphereFromPositions(positionsArray),
   };
 }
@@ -462,8 +441,6 @@ export function collectBuildingsTransferables(
       buffers.positions.buffer as ArrayBuffer,
       buffers.normals.buffer as ArrayBuffer,
       buffers.colors.buffer as ArrayBuffer,
-      buffers.normalOutlinePositions.buffer as ArrayBuffer,
-      buffers.specialOutlinePositions.buffer as ArrayBuffer,
       buffers.roofFlags.buffer as ArrayBuffer,
       buffers.topWallFlags.buffer as ArrayBuffer,
       buffers.buildingIds.buffer as ArrayBuffer,
@@ -471,9 +448,6 @@ export function collectBuildingsTransferables(
       buffers.vertexCounts.buffer as ArrayBuffer,
       buffers.isSpecialFlags.buffer as ArrayBuffer,
       buffers.extrudedHeights.buffer as ArrayBuffer,
-      buffers.outlineSegments.buffer as ArrayBuffer,
-      buffers.outlineStarts.buffer as ArrayBuffer,
-      buffers.outlineLengths.buffer as ArrayBuffer,
     ]),
   );
 }

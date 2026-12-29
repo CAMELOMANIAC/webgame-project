@@ -728,7 +728,7 @@ const MapGraphCanvas = ({
       if (isCombat) {
         handles.hoverOverlay.clear();
         handles.scanPulse.cancel();
-        handles.buildings?.clearRevealPings();
+        handles.buildings?.finishScanTransitions();
         pulseDimmedIdsRef.current.clear();
         scanMaskActiveRef.current = false;
       } else {
@@ -1298,14 +1298,14 @@ const MapGraphCanvas = ({
         lockdownWarning.setPulseAlpha(lockdownPulseScheduler.computeAlpha(now));
       }
 
-      // 4.5. 건물 스캔 펄스, 발견 단발 핑, 공용 적 소음 리플 업데이트
+      // 4.5. 건물 스캔 펄스, 스캔 전환, 공용 적 소음 리플 업데이트
       let scanPulseActive = false;
-      let revealPingsActive = false;
+      let scanTransitionsActive = false;
       let noisePulsingActive = false;
       if (!isCombatRef.current) {
         scanPulseActive = scanPulse.update(now);
-        revealPingsActive = handles.buildings
-          ? handles.buildings.updateRevealPings(now)
+        scanTransitionsActive = handles.buildings
+          ? handles.buildings.updateScanTransitions(now)
           : false;
         noisePulsingActive = noiseScheduler.update(
           now,
@@ -1363,7 +1363,7 @@ const MapGraphCanvas = ({
         cameraTweenRef.current !== null ||
         (isNavigatingBoolRef.current && !isCombatRef.current) ||
         scanPulseActive ||
-        revealPingsActive ||
+        scanTransitionsActive ||
         noisePulsingActive ||
         (isCombatRef.current && combatController.hasActiveAnimations());
       isContinuous = keepRunning;
@@ -2694,7 +2694,7 @@ const MapGraphCanvas = ({
           pulseDimmedIdsRef.current.add(id);
         }
         if (handles.buildings) {
-          handles.buildings.markDimmed(buildingIds);
+          handles.buildings.markDimmed(buildingIds, performance.now());
         }
         requestRender();
       },
@@ -2703,11 +2703,7 @@ const MapGraphCanvas = ({
           visibleDiscoveredIdsRef.current.add(id);
         }
         if (handles.buildings) {
-          handles.buildings.markDiscoveredBatch(buildingIds);
-          const nowMs = performance.now();
-          for (const id of buildingIds) {
-            handles.buildings.triggerRevealPing(id, nowMs);
-          }
+          handles.buildings.markDiscoveredBatch(buildingIds, performance.now());
         }
         requestRender();
       },
