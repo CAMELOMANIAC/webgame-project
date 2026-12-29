@@ -3,33 +3,21 @@ import { describe, it } from "node:test";
 
 import {
   formatCombatLogEntry,
-  getNextPlaybackSpeed,
-  getPlaybackSpeedAriaLabel,
-  getPlaybackSpeedMeta,
-  PLAYBACK_SPEED_CYCLE,
+  PLAYBACK_SPEED_OPTIONS,
 } from "./combatHudUtils.ts";
 import type { UnitCombatProjection } from "./combatProjection.ts";
 
 describe("combatHudUtils", () => {
-  it("cycles playback speed in 1x -> 2x -> || -> 0.5x -> 1x order", () => {
-    assert.deepEqual(PLAYBACK_SPEED_CYCLE, [1, 2, 0, 0.5]);
-    assert.equal(getNextPlaybackSpeed(1), 2);
-    assert.equal(getNextPlaybackSpeed(2), 0);
-    assert.equal(getNextPlaybackSpeed(0), 0.5);
-    assert.equal(getNextPlaybackSpeed(0.5), 1);
-  });
-
-  it("provides display labels and accessible aria-labels for each speed", () => {
-    assert.equal(getPlaybackSpeedMeta(1).label, "1x");
-    assert.equal(getPlaybackSpeedMeta(2).label, "2x");
-    assert.equal(getPlaybackSpeedMeta(0).label, "||");
-    assert.equal(getPlaybackSpeedMeta(0.5).label, "0.5x");
-
-    assert.match(getPlaybackSpeedAriaLabel(1), /1x/);
-    assert.match(getPlaybackSpeedAriaLabel(1), /2x/);
-    assert.match(getPlaybackSpeedAriaLabel(2), /\|\|/);
-    assert.match(getPlaybackSpeedAriaLabel(0), /0\.5x/);
-    assert.match(getPlaybackSpeedAriaLabel(0.5), /1x/);
+  it("lists pause and playback speeds from slow to fast", () => {
+    assert.deepEqual(
+      PLAYBACK_SPEED_OPTIONS.map(({ value, label }) => [value, label]),
+      [
+        [0, "||"],
+        [0.5, "0.5x"],
+        [1, "1x"],
+        [2, "2x"],
+      ],
+    );
   });
 
   it("formats attack combat log entries with weapon title, damage tone, and actor name", () => {

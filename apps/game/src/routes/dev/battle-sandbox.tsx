@@ -12,6 +12,7 @@ import {
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { combatPlaybackRateAtom } from "@/atoms/battleLayoutAtom";
 import {
   appendCombatEventAtom,
   combatUnitsByIdAtom,
@@ -193,7 +194,7 @@ function BattleSandboxContent() {
   const timelineIndex = useAtomValue(battleTimelineIndexAtom);
   const [time, setTime] = useAtom(currentTimeAtom);
   const setPlaybackSpeed = useSetAtom(battlePlaybackSpeedAtom);
-  const playbackSpeed = useAtomValue(battlePlaybackSpeedAtom);
+  const playbackSpeed = useAtomValue(combatPlaybackRateAtom);
   const setDisplayEvents = useSetAtom(displayEventsAtom);
   const setProcessedEvents = useSetAtom(processedEventsAtom);
   const appendCombatEvent = useSetAtom(appendCombatEventAtom);

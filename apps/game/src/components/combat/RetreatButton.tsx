@@ -44,10 +44,12 @@ export const RetreatButton = ({
 
   const countdownBarRef = useRef<HTMLDivElement | null>(null);
   const [isDepleted, setIsDepleted] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
 
   useEffect(() => {
     if (!isReady || !countdown) {
       setIsDepleted(false);
+      setRemainingSeconds(null);
       return;
     }
 
@@ -60,6 +62,7 @@ export const RetreatButton = ({
           ? Math.min(1, remaining / countdown.durationMs)
           : 0;
 
+      setRemainingSeconds(Math.ceil(remaining / 1000));
       if (remaining <= 0) {
         setIsDepleted(true);
         return;
@@ -112,6 +115,9 @@ export const RetreatButton = ({
                 })}
               />
               <span>{retreatStatus}</span>
+              {isReady && !isAwaitingServer && remainingSeconds !== null && (
+                <span className={styles.seconds}>{remainingSeconds}초</span>
+              )}
             </motion.div>
           </AnimatePresence>
         </div>

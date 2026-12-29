@@ -8,6 +8,8 @@ const pulseBlink = keyframes({
   "50%": { opacity: 0.18 },
 });
 
+const BUTTON_HEIGHT = "46px";
+
 export const container = style({
   position: "relative",
   display: "flex",
@@ -15,20 +17,25 @@ export const container = style({
   padding: "0 12px",
   justifyContent: "center",
   alignItems: "stretch",
-  gap: "6px",
+  gap: "8px",
+});
+
+// 버튼을 무장 시트 위로 옮긴 동안 원래 자리를 지켜 화면 배치가 밀리지 않게 한다
+export const placeholder = style({
+  height: BUTTON_HEIGHT,
 });
 
 export const continueButton = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  padding: "5px 12px",
+  padding: "0 16px",
   borderRadius: vars.radius.control,
   border: `1px solid ${vars.border.strong}`,
   backgroundColor: vars.surface.mid,
   color: vars.text.primary,
   fontFamily: vars.font.sans,
-  fontSize: "12px",
+  fontSize: vars.fontSize.body,
   fontWeight: 600,
   letterSpacing: "-0.01em",
   whiteSpace: "nowrap",
@@ -53,10 +60,12 @@ export const continueButton = style({
 export const button = recipe({
   base: {
     position: "relative",
-    minWidth: "164px",
+    minWidth: "172px",
+    minHeight: BUTTON_HEIGHT,
     display: "inline-flex",
     flexDirection: "column",
-    gap: "4px",
+    justifyContent: "center",
+    gap: "6px",
     padding: "5px 12px",
     borderRadius: vars.radius.control,
     borderWidth: "1px",
@@ -125,10 +134,15 @@ export const contentRow = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "7px",
-  fontSize: "12px",
+  fontSize: vars.fontSize.body,
   fontWeight: 600,
   letterSpacing: "-0.01em",
   whiteSpace: "nowrap",
+});
+
+export const seconds = style({
+  fontFamily: vars.font.mono,
+  fontVariantNumeric: "tabular-nums",
 });
 
 export const statusDot = recipe({
