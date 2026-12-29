@@ -176,7 +176,7 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     name: "골격 보강",
     grade: "COMMON",
     pool: "COMMON",
-    summary: "최대 적재 중량 +5kg",
+    summary: "최대 무게 +5kg",
     stats: { maxWeight: 5 },
   },
   {
@@ -312,7 +312,7 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     grade: "RARE",
     pool: "COMMON",
     summary:
-      "[반응] 최대 중량 +12kg · 최대 스태미나 +8 · 적재율 60% 이상 시 시작 보호막 +10 · 근접/원거리 +3 · 소환수 파괴 시 스태미나 +10 · 기계 가속 -2t",
+      "[반응] 최대 무게 +12kg · 최대 스태미나 +8 · 무게 비율 60% 이상 시 시작 보호막 +10 · 근접/원거리 +3 · 소환수 파괴 시 스태미나 +10 · 기계 가속 -2t",
     stats: { maxWeight: 12, maxStamina: 8 },
     passive: {
       weightRatioBonus: {
@@ -582,7 +582,7 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     pool: "UNIQUE",
     ownerDefinitionId: "survivor-haerin",
     summary:
-      "[서해린 고유] 최대 중량 +10kg · 피로도 +8 · 적재율 50% 이상 시 시작 보호막 +12 · 근접 +4 · 소환수 생존 시 근접 +4",
+      "[서해린 고유] 최대 무게 +10kg · 피로도 +8 · 무게 비율 50% 이상 시 시작 보호막 +12 · 근접 +4 · 소환수 생존 시 근접 +4",
     stats: { maxWeight: 10, maxFatigue: 8 },
     passive: {
       weightRatioBonus: {
@@ -625,7 +625,7 @@ export const GENE_CATALOG: readonly GeneDefinition[] = [
     pool: "UNIQUE",
     ownerDefinitionId: "survivor-haerin",
     summary:
-      "[서해린 고유·자동·반응] 중량 +12kg · 14틱마다 회수 드론 전개 · 소환수 파괴 시 쿨다운 -8t · 보호막 +10 · 스태미나 +10",
+      "[서해린 고유·자동·반응] 최대 무게 +12kg · 14틱마다 회수 드론 전개 · 소환수 파괴 시 쿨다운 -8t · 보호막 +10 · 스태미나 +10",
     stats: { maxWeight: 12 },
     active: {
       id: "gene-act-haerin-drone",

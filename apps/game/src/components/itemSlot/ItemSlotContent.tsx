@@ -95,7 +95,7 @@ export default function ItemSlotContent({
     <>
       <TierMark tier={tier} />
       {craftTagText && (
-        <span className={styles.craftTagBadge} data-testid="craft-tag-badge">
+        <span className={styles.itemLabelBadge} data-testid="craft-tag-badge">
           {craftTagText}
         </span>
       )}

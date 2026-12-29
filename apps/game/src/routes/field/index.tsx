@@ -11,11 +11,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import {
-  createFileRoute,
-  useNavigate,
-  useSearch,
-} from "@tanstack/react-router";
+import { createFileRoute, useSearch } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   AnimatePresence,
@@ -125,7 +121,6 @@ export const Route = createFileRoute("/field/")({
 });
 
 function RouteComponent() {
-  const navigate = useNavigate();
   const { tab } = useSearch({ from: "/field/" });
   const showBackpack = tab === "backpack";
   const outro = useAtomValue(raidOutroAtom);
@@ -491,7 +486,7 @@ function RouteComponent() {
       }
 
       actions.push({
-        label: `적재 불가 · +${formatWeight(deficitWeight)}kg 초과`,
+        label: `무게 초과 · +${formatWeight(deficitWeight)}kg`,
         tone: "danger",
         disabled: true,
         onClick: () => {},
@@ -854,12 +849,6 @@ function RouteComponent() {
                           action: "ABANDON_ALL",
                         });
                       }}
-                      onToggleBackpack={() =>
-                        void navigate({
-                          to: "/field",
-                          search: showBackpack ? {} : { tab: "backpack" },
-                        })
-                      }
                     />
                   </motion.div>
                 )}

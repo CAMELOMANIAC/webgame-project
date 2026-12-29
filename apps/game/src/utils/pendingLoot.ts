@@ -91,7 +91,7 @@ export function pickFittingLootIds(
 export interface LootSelection {
   /** 고른 전리품 중 지금 무게에 들어가는 것 */
   selectedIds: string[];
-  /** 고른 전리품을 모두 챙겼을 때의 적재 무게 */
+  /** 고른 전리품을 모두 챙겼을 때의 무게 */
   totalWeight: number;
   items: {
     item: PendingLootItem;

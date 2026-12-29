@@ -116,13 +116,13 @@ after(async () => {
 });
 
 describe("거래소 무기 태그 분리 및 스타일 회귀 검증", () => {
-  test("장비 매물은 itemMeta에 피해·적재만 표시하고 WEAPON_TAG_LABELS 칩 목록을 별도로 해석한다", () => {
+  test("장비 매물은 itemMeta에 피해·무게만 표시하고 WEAPON_TAG_LABELS 칩 목록을 별도로 해석한다", () => {
     const carbineMeta = marketListingMod.formatAuctionItemMeta({
       itemKind: "EQUIPMENT",
       damage: 16,
       weight: 4,
     });
-    assert.equal(carbineMeta, "피해 16 · 적재 4");
+    assert.equal(carbineMeta, "피해 16 · 무게 4");
 
     const carbineTags = marketListingMod.resolveAuctionTagLabels([
       "RANGED",
@@ -145,13 +145,13 @@ describe("거래소 무기 태그 분리 및 스타일 회귀 검증", () => {
     assert.equal(multiTags.length, 4);
   });
 
-  test("태그가 없는 소모품·재료 매물은 적재만 표시하고 빈 태그 배열을 반환한다", () => {
+  test("태그가 없는 소모품·재료 매물은 무게만 표시하고 빈 태그 배열을 반환한다", () => {
     const consumableMeta = marketListingMod.formatAuctionItemMeta({
       itemKind: "CONSUMABLE",
       damage: 0,
       weight: 1,
     });
-    assert.equal(consumableMeta, "적재 1");
+    assert.equal(consumableMeta, "무게 1");
     assert.deepEqual(marketListingMod.resolveAuctionTagLabels([]), []);
   });
 
@@ -395,6 +395,16 @@ describe("생존자 변형별 초상화 해석기 및 CharacterCard 회귀 검�
       }),
     );
     assert.match(doyunHtml, /<img\b/);
+    assert.match(doyunHtml, />탐사 준비</);
+    const resumeHtml = renderToStaticMarkup(
+      React.createElement(characterCardMod.CharacterCard, {
+        character: makeCharacter(),
+        onRaidAction: () => {},
+        resumeStep: { label: "장비 선택", progress: "2/3" },
+      }),
+    );
+    assert.match(resumeHtml, /준비 이어서 하기/);
+    assert.match(resumeHtml, /장비 선택 2\/3/);
     assert.doesNotMatch(doyunHtml, /data-portrait-fallback=/);
     assert.ok(doyunHtml.includes(characterCardCssMod.loadoutText));
     assert.ok(

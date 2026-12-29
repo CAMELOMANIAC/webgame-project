@@ -96,7 +96,7 @@ const EQUIPMENT_TAB_DROPZONE_ID = "dock-tab-equipment";
 const BACKPACK_TAB_DROPZONE_ID = "dock-tab-backpack";
 const DOCK_TAB_AUTO_SWITCH_MS = 220;
 const BACKPACK_SKELETON_SLOTS = [0, 1, 2, 3] as const;
-const STASH_SKELETON_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+const STASH_SKELETON_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 type StashCategoryFilter = "ALL" | ItemKind;
 
@@ -179,13 +179,20 @@ function DockTabButton({
   );
 }
 
+export interface StashRecovery {
+  isRetrying: boolean;
+  onRetry: () => void;
+  /** 창고 없이도 계속할 수 있는 화면에서만 전달한다. */
+  secondaryAction?: { label: string; onClick: () => void };
+}
+
 interface LoadoutEditorProps {
   characterData: CharacterData | undefined;
   isLoading: boolean;
   isStashLoading?: boolean;
   stash: StashItemResponse[];
   /** 창고를 불러오지 못했을 때만 전달한다. */
-  stashRecovery?: { isRetrying: boolean; onRetry: () => void };
+  stashRecovery?: StashRecovery;
   disabled?: boolean;
   commitMode?: "immediate" | "deferred";
   layout?: "stacked" | "sticky-split";
@@ -1099,6 +1106,7 @@ export function LoadoutEditor({
             title="창고를 불러오지 못했습니다"
             isRetrying={stashRecovery.isRetrying}
             onRetry={stashRecovery.onRetry}
+            secondaryAction={stashRecovery.secondaryAction}
           />
         ) : (
           <span className={baseStyles.sectionCode}>

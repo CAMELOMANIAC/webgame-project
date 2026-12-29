@@ -12,17 +12,9 @@ import {
   CENTRAL_EXTRACTION_NODE_ID,
   formatRaidTime,
 } from "@webgame/types";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { AnimatePresence, motion } from "motion/react";
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 import { clearCombatPlaybackStateAtom } from "@/atoms/combatProjectionAtom";
@@ -34,9 +26,11 @@ import {
   shortestPathAtom,
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
+import { stagingSessionAtom, type StagingStep } from "@/atoms/stagingAtom";
+import { QueryRecoverySheet } from "@/components/common/QueryRecoverySheet";
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import CharacterCollection from "@/components/lobby/CharacterCollection";
-import { type StagingLoadoutDraft } from "@/components/lobby/StagingLoadoutStep";
+import { StagingReadinessSheet } from "@/components/lobby/StagingReadinessSheet";
 import { StagingStepBoundary } from "@/components/lobby/StagingStepBoundary";
 import { page } from "@/styles/theme.css";
 import { serializeLoadoutSlots } from "@/utils/characterData";
@@ -60,21 +54,35 @@ import { useRaidRules } from "@/utils/hooks/useRaidRules";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 import { inventoryMutationKey } from "@/utils/inventoryCache";
 import {
+  reconcileStagingDraft,
+  type StagingLoadoutDraft,
+} from "@/utils/stagingDraft";
+import {
   evaluateStagingReadiness,
   type StagingReadinessWarning,
 } from "@/utils/stagingReadiness";
+import {
+  resolveStagingStep,
+  STAGING_STEP_LABELS,
+  STAGING_TOTAL_STEPS,
+} from "@/utils/stagingSession";
 
 import * as styles from "./staging.css";
 
 const EMPTY_START_NODE_CANDIDATES: readonly number[] = [];
 
-const STAGING_TOTAL_STEPS = 3;
+/** 받침이 있으면 "으로", 없거나 ㄹ이면 "로"를 붙인다. */
+function withDirectionParticle(name: string) {
+  const finalConsonant = (name.charCodeAt(name.length - 1) - 0xac00) % 28;
+  return `${name}${finalConsonant > 0 && finalConsonant !== 8 ? "으로" : "로"}`;
+}
 
-const STAGING_STEP_LABELS: Record<1 | 2 | 3, string> = {
-  1: "생존자 선택",
-  2: "장비 선택",
-  3: "진입 지점 선택",
-};
+const CTA_TRANSITION = {
+  type: "spring",
+  stiffness: 420,
+  damping: 32,
+  mass: 0.8,
+} as const;
 
 const createLazyStagingLoadoutStep = () =>
   lazy(() => import("@/components/lobby/StagingLoadoutStep"));
@@ -151,23 +159,18 @@ function ExpeditionStagingScreen() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const selectedUserId = useAtomValue(selectedUserIdAtom);
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [session, setSession] = useAtom(stagingSessionAtom);
   const [LazyStagingLoadoutStep, setLazyStagingLoadoutStep] = useState(
     createLazyStagingLoadoutStep,
   );
   const [LazyStagingEntryStep, setLazyStagingEntryStep] = useState(
     createLazyStagingEntryStep,
   );
-  const [selectedStartNodeId, setSelectedStartNodeId] = useState<number | null>(
-    null,
-  );
   const [isPreparingStep2, setIsPreparingStep2] = useState(false);
   const [step1Error, setStep1Error] = useState<string | null>(null);
   const [readinessWarnings, setReadinessWarnings] = useState<
     StagingReadinessWarning[] | null
   >(null);
-  const readinessDialogRef = useRef<HTMLDialogElement>(null);
-  const readinessTitleId = useId();
   const rosterQuery = useCharacterRoster();
   const { select } = useCharacterCollectionActions();
   const stagingSelectionKey = [
@@ -181,6 +184,17 @@ function ExpeditionStagingScreen() {
   });
   const effectiveSelectedId =
     draftSelectedCharacterId ?? rosterQuery.data?.selectedCharacterId ?? null;
+  const step = resolveStagingStep(session, selectedUserId, effectiveSelectedId);
+  const selectedStartNodeId = step > 1 ? (session?.startNodeId ?? null) : null;
+  const setStep = (nextStep: StagingStep) => {
+    if (!selectedUserId || !effectiveSelectedId) return;
+    setSession({
+      userId: selectedUserId,
+      characterId: effectiveSelectedId,
+      step: nextStep,
+      startNodeId: selectedStartNodeId,
+    });
+  };
   const characterQuery = useGetCharacter(undefined, effectiveSelectedId, {
     enabled: step >= 2,
   });
@@ -202,31 +216,28 @@ function ExpeditionStagingScreen() {
     selectedUserId,
     serverCharacterData?.raw.id,
   ];
-  const { data: draft, dataUpdatedAt: draftUpdatedAt } =
-    useQuery<StagingLoadoutDraft>({
-      queryKey: draftKey,
-      queryFn: skipToken,
-      gcTime: 0,
-    });
+  // 다른 화면에 다녀와도 편성이 남아 있게, 배치할 때까지 지우지 않는다.
+  const { data: storedDraft } = useQuery<StagingLoadoutDraft>({
+    queryKey: draftKey,
+    queryFn: skipToken,
+    gcTime: Infinity,
+  });
+  const draft = useMemo(
+    () =>
+      storedDraft && serverCharacterData && stashQuery.data
+        ? reconcileStagingDraft(
+            storedDraft,
+            serverCharacterData,
+            stashQuery.data,
+          )
+        : storedDraft,
+    [storedDraft, serverCharacterData, stashQuery.data],
+  );
   const effectiveCharacterData = draft?.characterData ?? serverCharacterData;
   const effectiveStash = draft?.stash ?? stashQuery.data ?? [];
   const canEditLoadout = stashQuery.data !== undefined;
+  const isStashUnavailable = !canEditLoadout && stashQuery.errorUpdateCount > 0;
   const character = effectiveCharacterData?.raw;
-  const isReadinessModalOpen = readinessWarnings !== null;
-
-  useEffect(() => {
-    const dialog = readinessDialogRef.current;
-    if (!dialog) return;
-    if (isReadinessModalOpen) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-      return;
-    }
-    if (dialog.open) {
-      dialog.close();
-    }
-  }, [isReadinessModalOpen]);
 
   const totalLoadoutValue = useMemo(() => {
     if (!effectiveCharacterData) return 0;
@@ -247,7 +258,6 @@ function ExpeditionStagingScreen() {
     if (
       !character ||
       !effectiveCharacterData ||
-      !canEditLoadout ||
       !rulesQuery.data ||
       startRaid.isPending
     )
@@ -279,6 +289,7 @@ function ExpeditionStagingScreen() {
             },
           );
           queryClient.removeQueries({ queryKey: draftKey, exact: true });
+          setSession(null);
           setNode(raid.currentNodeId);
           setIsCombat(false);
           setIsNavigating(false);
@@ -297,15 +308,11 @@ function ExpeditionStagingScreen() {
     if (
       !character ||
       !effectiveCharacterData ||
-      !canEditLoadout ||
       !rulesQuery.data ||
       startRaid.isPending
     )
       return;
-    const syncedAtMs = Math.max(
-      characterQuery.dataUpdatedAt,
-      draft ? draftUpdatedAt : 0,
-    );
+    const syncedAtMs = characterQuery.dataUpdatedAt;
     const liveRecovery = calculateLiveBaseRecovery({
       hp: character.hp,
       maxHp: character.maxHp,
@@ -394,7 +401,6 @@ function ExpeditionStagingScreen() {
       ? selectedStartNodeId
       : defaultStartNodeId;
 
-  const canDeploy = Boolean(character && canEditLoadout);
   useResultToast(step1Error, () => {
     setStep1Error(null);
   });
@@ -456,6 +462,16 @@ function ExpeditionStagingScreen() {
           </div>
         )}
 
+        {step > 1 && !character && characterQuery.isError && (
+          <div className={styles.contentArea}>
+            <QueryRecoverySheet
+              title="생존자 정보를 불러오지 못했습니다"
+              isRetrying={characterQuery.isFetching}
+              onRetry={() => void characterQuery.refetch()}
+            />
+          </div>
+        )}
+
         {/* STEP 2: 장비창 및 장비 선택 (Loadout & Inventory) */}
         {step === 2 && character && (
           <StagingStepBoundary
@@ -474,15 +490,20 @@ function ExpeditionStagingScreen() {
             >
               <LazyStagingLoadoutStep
                 character={character}
+                entryDelayLabel={formattedEntryTime}
                 characterData={effectiveCharacterData}
                 isLoading={characterQuery.isLoading}
                 isStashLoading={stashQuery.isLoading}
                 stash={effectiveStash}
                 stashRecovery={
-                  !canEditLoadout && stashQuery.errorUpdateCount > 0
+                  isStashUnavailable
                     ? {
                         isRetrying: stashQuery.isFetching,
                         onRetry: () => void stashQuery.refetch(),
+                        secondaryAction: {
+                          label: "지금 장비로 진행",
+                          onClick: () => setStep(3),
+                        },
                       }
                     : undefined
                 }
@@ -535,8 +556,34 @@ function ExpeditionStagingScreen() {
                 extractionNodeId={extractionNodeId}
                 effectiveStartNodeId={effectiveStartNodeId}
                 fatigue={character.fatigue}
+                entryDelayLabel={formattedEntryTime}
+                renderDeployCta={(districtName) => (
+                  <motion.div
+                    className={styles.floatingCtaContainer}
+                    initial={{ opacity: 0, y: 24 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={CTA_TRANSITION}
+                  >
+                    <button
+                      type="button"
+                      disabled={
+                        !rulesQuery.data ||
+                        startRaid.isPending ||
+                        isMutatingInventory
+                      }
+                      className={styles.floatingCtaButton}
+                      onClick={handleConfirmDeploy}
+                    >
+                      {startRaid.isPending
+                        ? "배치 중…"
+                        : `${withDirectionParticle(districtName)} 배치`}
+                    </button>
+                  </motion.div>
+                )}
                 disabled={startRaid.isPending}
-                onSelectStartNodeId={setSelectedStartNodeId}
+                onSelectStartNodeId={(startNodeId) =>
+                  setSession((prev) => prev && { ...prev, startNodeId })
+                }
               />
             </Suspense>
           </StagingStepBoundary>
@@ -551,12 +598,7 @@ function ExpeditionStagingScreen() {
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 20 }}
-              transition={{
-                type: "spring",
-                stiffness: 420,
-                damping: 32,
-                mass: 0.8,
-              }}
+              transition={CTA_TRANSITION}
             >
               <StagingStep1Cta
                 character={character ?? selectedRosterCharacter}
@@ -567,19 +609,14 @@ function ExpeditionStagingScreen() {
               />
             </motion.div>
           )}
-          {step === 2 && canDeploy && character && (
+          {step === 2 && character && (
             <motion.div
               key="staging-cta-step2"
               className={styles.floatingCtaContainer}
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 20 }}
-              transition={{
-                type: "spring",
-                stiffness: 420,
-                damping: 32,
-                mass: 0.8,
-              }}
+              transition={CTA_TRANSITION}
             >
               <button
                 type="button"
@@ -589,106 +626,24 @@ function ExpeditionStagingScreen() {
               >
                 {isMutatingInventory
                   ? "저장 중…"
-                  : `진입 지점 선택 → · ${formattedEntryTime} 투입`}
-              </button>
-            </motion.div>
-          )}
-          {step === 3 && canDeploy && character && (
-            <motion.div
-              key="staging-cta-step3"
-              className={styles.floatingCtaContainer}
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
-              transition={{
-                type: "spring",
-                stiffness: 420,
-                damping: 32,
-                mass: 0.8,
-              }}
-            >
-              <button
-                type="button"
-                disabled={
-                  !rulesQuery.data || startRaid.isPending || isMutatingInventory
-                }
-                className={styles.floatingCtaButton}
-                onClick={handleConfirmDeploy}
-              >
-                {startRaid.isPending
-                  ? "배치 중…"
-                  : `탐사 배치 · ${formattedEntryTime} 투입`}
+                  : isStashUnavailable
+                    ? "지금 장비로 진입 지점 선택 →"
+                    : "진입 지점 선택 →"}
               </button>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
-      <dialog
-        ref={readinessDialogRef}
-        aria-labelledby={readinessTitleId}
-        className={styles.readinessDialog}
+      <StagingReadinessSheet
+        warnings={readinessWarnings}
+        isPending={startRaid.isPending}
+        onDeploy={executeDeploy}
+        onEditLoadout={() => {
+          setReadinessWarnings(null);
+          setStep(2);
+        }}
         onClose={() => setReadinessWarnings(null)}
-      >
-        {readinessWarnings && (
-          <div className={styles.readinessContent}>
-            <div className={styles.readinessHeader}>
-              <div className={styles.readinessTitleGroup}>
-                <span className={styles.readinessBadge}>
-                  출격 준비 경고 · {readinessWarnings.length}건
-                </span>
-                <h2 id={readinessTitleId} className={styles.readinessTitle}>
-                  준비 미흡 상태로 배치하시겠습니까?
-                </h2>
-              </div>
-              <button
-                type="button"
-                className={styles.readinessCloseBtn}
-                aria-label="경고 닫기"
-                onClick={() => setReadinessWarnings(null)}
-              >
-                ×
-              </button>
-            </div>
-            <ul className={styles.readinessList}>
-              {readinessWarnings.map((warning) => (
-                <li key={warning.code} className={styles.readinessItem}>
-                  <div className={styles.readinessItemBody}>
-                    <span className={styles.readinessItemLabel}>
-                      {warning.label}
-                    </span>
-                    <span className={styles.readinessItemDetail}>
-                      {warning.detail}
-                    </span>
-                  </div>
-                  <span className={styles.readinessTelemetry}>
-                    {warning.telemetry}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className={styles.readinessActions}>
-              <button
-                type="button"
-                className={styles.readinessBackBtn}
-                onClick={() => {
-                  setReadinessWarnings(null);
-                  setStep(2);
-                }}
-              >
-                장비 선택으로 돌아가기
-              </button>
-              <button
-                type="button"
-                className={styles.readinessOverrideBtn}
-                disabled={startRaid.isPending}
-                onClick={executeDeploy}
-              >
-                {startRaid.isPending ? "배치 중…" : "경고 무시하고 강행 배치"}
-              </button>
-            </div>
-          </div>
-        )}
-      </dialog>
+      />
     </div>
   );
 }

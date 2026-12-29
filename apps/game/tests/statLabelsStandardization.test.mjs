@@ -22,7 +22,7 @@ describe("공용 한국어 스탯·전투 용어 사전 표준화", () => {
       hp: "체력",
       stamina: "스태미나",
       fatigue: "피로도",
-      weight: "적재",
+      weight: "무게",
       shield: "보호막",
       damage: "피해",
       cooldown: "재사용",
@@ -106,11 +106,11 @@ describe("공용 한국어 스탯·전투 용어 사전 표준화", () => {
       },
       {
         path: "apps/game/src/routes/base/lab.tsx",
-        forbidden: [/<span>적재\s/, /기력/],
+        forbidden: [/<span>무게\s/, /기력/],
       },
       {
         path: "apps/game/src/components/lobby/CharacterCollection.tsx",
-        forbidden: [/^\s*적재\s+\{/m, /기력/],
+        forbidden: [/^\s*무게\s+\{/m, /기력/],
       },
       {
         path: "apps/game/src/components/combat/CombatSummaryOverlay.tsx",

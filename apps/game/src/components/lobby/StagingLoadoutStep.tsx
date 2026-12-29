@@ -1,6 +1,9 @@
 import { useMemo } from "react";
 
-import { LoadoutEditor } from "@/components/lobby/LoadoutEditor";
+import {
+  LoadoutEditor,
+  type StashRecovery,
+} from "@/components/lobby/LoadoutEditor";
 import * as styles from "@/routes/base/staging.css";
 import { useBaseRecovery } from "@/utils/hooks/useBaseRecovery";
 import { type CharacterData } from "@/utils/hooks/useGetCharacter";
@@ -9,19 +12,19 @@ import {
   applyConsumableUseToDraft,
   mergeRecoveredIntoStash,
 } from "@/utils/loadoutDraft";
+import type { StagingLoadoutDraft } from "@/utils/stagingDraft";
 import { evaluateStagingReadiness } from "@/utils/stagingReadiness";
 import { formatFoodBuffLabel, STAT_LABELS } from "@/utils/uiCopy";
 
-export interface StagingLoadoutDraft {
-  characterData: CharacterData;
-  stash: StashItemResponse[];
-}
-
 interface StagingStep2VitalsProps {
   character: CharacterData["raw"];
+  entryDelayLabel: string;
 }
 
-function StagingStep2Vitals({ character }: StagingStep2VitalsProps) {
+function StagingStep2Vitals({
+  character,
+  entryDelayLabel,
+}: StagingStep2VitalsProps) {
   const liveRecovery = useBaseRecovery(character);
   const readiness = useMemo(
     () =>
@@ -60,13 +63,19 @@ function StagingStep2Vitals({ character }: StagingStep2VitalsProps) {
           </span>
         </div>
         <div className={styles.vitalCell}>
-          <span className={styles.vitalLabel}>휴대 소모품</span>
+          <span className={styles.vitalLabel}>소모품</span>
           <span
             className={styles.vitalValue({
               tone: readiness.consumableCount === 0 ? "negative" : "default",
             })}
           >
             {readiness.consumableCount}개
+          </span>
+        </div>
+        <div className={styles.vitalCell}>
+          <span className={styles.vitalLabel}>투입 지연</span>
+          <span className={styles.vitalValue({ tone: "default" })}>
+            +{entryDelayLabel}
           </span>
         </div>
       </div>
@@ -82,11 +91,12 @@ function StagingStep2Vitals({ character }: StagingStep2VitalsProps) {
 
 export interface StagingLoadoutStepProps {
   character: CharacterData["raw"];
+  entryDelayLabel: string;
   characterData: CharacterData | undefined;
   isLoading: boolean;
   isStashLoading: boolean;
   stash: StashItemResponse[];
-  stashRecovery?: { isRetrying: boolean; onRetry: () => void };
+  stashRecovery?: StashRecovery;
   disabled: boolean;
   onSetDraft: (nextDraft: StagingLoadoutDraft) => void;
   onUpdateDraft: (
@@ -98,6 +108,7 @@ export interface StagingLoadoutStepProps {
 
 export default function StagingLoadoutStep({
   character,
+  entryDelayLabel,
   characterData,
   isLoading,
   isStashLoading,
@@ -109,7 +120,10 @@ export default function StagingLoadoutStep({
 }: StagingLoadoutStepProps) {
   return (
     <div className={styles.contentArea}>
-      <StagingStep2Vitals character={character} />
+      <StagingStep2Vitals
+        character={character}
+        entryDelayLabel={entryDelayLabel}
+      />
       <LoadoutEditor
         characterData={characterData}
         isLoading={isLoading}

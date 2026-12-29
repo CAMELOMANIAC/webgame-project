@@ -4,7 +4,7 @@ import {
   MAP_DISTRICTS,
   type ShortestPathTree,
 } from "@webgame/types";
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 
 import { QueryRecoverySheet } from "@/components/common/QueryRecoverySheet";
 import * as styles from "@/routes/base/staging.css";
@@ -37,6 +37,9 @@ export interface StagingEntryStepProps {
   extractionNodeId: number;
   effectiveStartNodeId: number;
   fatigue: number | undefined;
+  entryDelayLabel?: string;
+  /** 고른 구역 이름을 넣어 배치 버튼을 그린다. */
+  renderDeployCta?: (districtName: string) => ReactNode;
   disabled: boolean;
   onSelectStartNodeId: (nodeId: number) => void;
   activeObjectivesOverride?: readonly JournalActiveObjective[];
@@ -54,6 +57,8 @@ export default function StagingEntryStep({
   extractionNodeId,
   effectiveStartNodeId,
   fatigue,
+  entryDelayLabel,
+  renderDeployCta,
   disabled,
   onSelectStartNodeId,
   activeObjectivesOverride,
@@ -82,17 +87,17 @@ export default function StagingEntryStep({
     [entryDetails, activeObjectives, fatigue, getTree],
   );
 
+  const selectedEntry = entryDetails.find(
+    (entry) => entry.nodeId === effectiveStartNodeId,
+  );
   const selectedPathPoints = useMemo(
     () =>
-      (
-        entryDetails.find((entry) => entry.nodeId === effectiveStartNodeId)
-          ?.path ?? []
-      )
+      (selectedEntry?.path ?? [])
         .map((id) => mapNodes[id])
         .filter((node) => node !== undefined)
         .map((node) => `${node.x},${node.y}`)
         .join(" "),
-    [entryDetails, effectiveStartNodeId],
+    [selectedEntry],
   );
 
   return (
@@ -101,14 +106,20 @@ export default function StagingEntryStep({
         <p>진입 지점을 불러오는 중입니다.</p>
       )}
       {rulesUnavailable && (
-        <QueryRecoverySheet
-          title="진입 지점 정보를 불러오지 못했습니다"
-          description={
-            rulesError ? getLocalizedErrorMessage(rulesError) : undefined
-          }
-          isRetrying={rulesFetching}
-          onRetry={onRetryRules}
-        />
+        <div className={styles.floatingCtaContainer}>
+          <QueryRecoverySheet
+            title="진입 지점 정보를 불러오지 못했습니다"
+            description={
+              rulesError ? getLocalizedErrorMessage(rulesError) : undefined
+            }
+            isRetrying={rulesFetching}
+            onRetry={onRetryRules}
+            trigger={{
+              label: "진입 지점 다시 불러오기",
+              className: styles.floatingCtaButton,
+            }}
+          />
+        </div>
       )}
       <div className={styles.entryMinimapWrap}>
         <svg
@@ -143,6 +154,14 @@ export default function StagingEntryStep({
             />
           ))}
         </svg>
+        {entryDelayLabel && (
+          <span className={styles.entryDelay}>
+            투입 지연{" "}
+            <strong className={styles.entryDelayValue}>
+              +{entryDelayLabel}
+            </strong>
+          </span>
+        )}
         {extractionNode && (
           <span
             className={styles.entryMinimapExtraction}
@@ -279,6 +298,9 @@ export default function StagingEntryStep({
           },
         )}
       </div>
+      {!rulesUnavailable &&
+        selectedEntry &&
+        renderDeployCta?.(selectedEntry.districtName)}
     </div>
   );
 }

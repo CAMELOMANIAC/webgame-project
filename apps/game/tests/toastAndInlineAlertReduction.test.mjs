@@ -222,6 +222,42 @@ describe("인라인 얼럿·배너·복구 패널·검증 힌트 축소 회귀 �
     assert.match(dialog, /창고를 불러오지 못했습니다/);
     assert.match(dialog, /다시 불러오기/);
     assert.doesNotMatch(html, /role="alert"/);
+
+    const withSecondary = renderToStaticMarkup(
+      createElement(QueryRecoverySheet, {
+        title: "창고를 불러오지 못했습니다",
+        onRetry: () => {},
+        trigger: { label: "진입 지점 다시 불러오기", className: "cta" },
+        secondaryAction: { label: "지금 장비로 진행", onClick: () => {} },
+      }),
+    );
+    const [trigger, sheet] = withSecondary.split("<dialog");
+    assert.match(trigger, /class="cta"[^>]*>진입 지점 다시 불러오기/);
+    assert.match(sheet, /다시 불러오기<\/button>.*지금 장비로 진행<\/button>/);
+  });
+
+  test("배치 전 경고는 바텀시트로 띄우고 배치 버튼을 왼쪽에 둔다", async () => {
+    const { StagingReadinessSheet } = await viteServer.ssrLoadModule(
+      "/src/components/lobby/StagingReadinessSheet.tsx",
+    );
+    const html = renderToStaticMarkup(
+      createElement(StagingReadinessSheet, {
+        warnings: [
+          {
+            code: "NO_CONSUMABLES",
+            label: "소모품 미휴대",
+            detail: "가방에 회복·식량 소모품이 없습니다.",
+            telemetry: "소모품 0개",
+          },
+        ],
+        isPending: false,
+        onDeploy: () => {},
+        onEditLoadout: () => {},
+        onClose: () => {},
+      }),
+    );
+    assert.match(html, /소모품 없이 배치할까요\?/);
+    assert.match(html, /그대로 배치<\/button>.*장비 고르기<\/button>/);
   });
 
   test("창고 격자는 재료 태그 대신 이름을 표시하고 길게 눌러야 드래그된다", () => {
@@ -236,7 +272,7 @@ describe("인라인 얼럿·배너·복구 패널·검증 힌트 축소 회귀 �
     assert.match(source, /stashItemName}>{item\.weaponMaster\.name}/);
     assert.match(source, /useSensor\(TouchSensor,[\s\S]*?delay:/);
     assert.doesNotMatch(source, /PointerSensor/);
-    assert.match(css, /repeat\(4, minmax\(0, 1fr\)\)/);
+    assert.match(css, /repeat\(5, minmax\(0, 1fr\)\)/);
   });
 
   test("base/lab.tsx와 field/result.tsx는 인라인 QueryRecoveryPanel과 missionBanner를 제거한다", () => {

@@ -112,7 +112,7 @@ test("식량 버프, 건물 툴팁 제목, 스탯 라벨이 한국어 규칙을 
   assert.equal(STAT_LABELS.hp, "체력");
   assert.equal(STAT_LABELS.stamina, "스태미나");
   assert.equal(STAT_LABELS.fatigue, "피로도");
-  assert.equal(STAT_LABELS.weight, "적재");
+  assert.equal(STAT_LABELS.weight, "무게");
 });
 
 test("응답 지연은 요청을 취소하고 전투 없는 성공으로 바꾸지 않는다", async () => {

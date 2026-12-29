@@ -2,7 +2,7 @@ export const STAT_LABELS = {
   hp: "체력",
   stamina: "스태미나",
   fatigue: "피로도",
-  weight: "적재",
+  weight: "무게",
   shield: "보호막",
   damage: "피해",
   cooldown: "재사용",

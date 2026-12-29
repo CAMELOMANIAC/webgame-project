@@ -19,6 +19,8 @@ interface CharacterCardProps {
   onHealAction?: () => void;
   disabled?: boolean;
   pendingResult?: boolean;
+  /** 하던 탐사 준비가 있으면 이어서 할 단계를 보여준다. */
+  resumeStep?: { label: string; progress: string };
   portraitSrc?: string;
 }
 
@@ -28,6 +30,7 @@ export function CharacterCard({
   onHealAction,
   disabled,
   pendingResult,
+  resumeStep,
   portraitSrc,
 }: CharacterCardProps) {
   const isRaiding = !!character?.isRaiding;
@@ -207,10 +210,17 @@ export function CharacterCard({
             ? "탐사 결과 확인"
             : isRaiding
               ? "진행 중인 탐사로 복귀"
-              : "탐사 준비"}
+              : resumeStep
+                ? "준비 이어서 하기"
+                : "탐사 준비"}
         </h3>
-        <span className={styles.footerCode} aria-hidden="true">
-          →
+        <span className={styles.footerCode}>
+          {resumeStep && !isRaiding && !pendingResult && (
+            <span className={styles.footerStep}>
+              {resumeStep.label} {resumeStep.progress}
+            </span>
+          )}
+          <span aria-hidden="true">→</span>
         </span>
       </div>
     </motion.button>
