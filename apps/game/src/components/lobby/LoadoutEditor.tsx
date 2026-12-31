@@ -671,10 +671,11 @@ export function LoadoutEditor({
           return fromBackpack || fromEquipment;
         }
         if (id === EQUIPMENT_TAB_DROPZONE_ID) {
-          return activeDockTab !== "equipment" && (fromStash || fromBackpack);
+          // 탭 위에 머무는 사이 탭이 바뀌어도 그대로 놓을 수 있어야 한다.
+          return fromStash || fromBackpack;
         }
         if (id === BACKPACK_TAB_DROPZONE_ID) {
-          return activeDockTab !== "backpack" && (fromStash || fromEquipment);
+          return fromStash || fromEquipment;
         }
         return true;
       }),
@@ -1182,6 +1183,8 @@ export function LoadoutEditor({
   return (
     <>
       <DndContext
+        // 자동 스크롤이 돌면 위에 고정된 장비·가방 영역의 놓기 판정이 어긋난다.
+        autoScroll={false}
         sensors={sensors}
         collisionDetection={collisionDetection}
         onDragStart={handleDragStart}
@@ -1206,7 +1209,7 @@ export function LoadoutEditor({
                 >
                   <DockTabButton
                     id={EQUIPMENT_TAB_DROPZONE_ID}
-                    droppableEnabled={!isBusy && activeDockTab !== "equipment"}
+                    droppableEnabled={!isBusy}
                     active={activeDockTab === "equipment"}
                     dropOver={isEquipmentTabOver}
                     dropReady={
@@ -1223,7 +1226,7 @@ export function LoadoutEditor({
                   </DockTabButton>
                   <DockTabButton
                     id={BACKPACK_TAB_DROPZONE_ID}
-                    droppableEnabled={!isBusy && activeDockTab !== "backpack"}
+                    droppableEnabled={!isBusy}
                     active={activeDockTab === "backpack"}
                     dropOver={isBackpackTabOver}
                     dropReady={
