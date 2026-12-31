@@ -148,131 +148,25 @@ export const cardContent = recipe({
     height: "100%",
     paddingRight: "62px",
     alignItems: "center",
-  },
-  variants: {
-    readOnly: {
-      true: {},
-      false: {},
-    },
-    expanded: {
-      true: {},
-      false: {},
-    },
-  },
-  compoundVariants: [
-    {
-      variants: { expanded: false, readOnly: false },
-      style: {
-        gridTemplateColumns: "auto minmax(0, 1fr)",
-        gridTemplateRows: "auto auto",
-        gridTemplateAreas: '"radio name" "radio stats"',
-        columnGap: "8px",
-        rowGap: "4px",
-        alignContent: "center",
-      },
-    },
-    {
-      variants: { expanded: false, readOnly: true },
-      style: {
-        gridTemplateColumns: "minmax(0, 1fr)",
-        gridTemplateRows: "auto auto",
-        gridTemplateAreas: '"name" "stats"',
-        rowGap: "4px",
-        alignContent: "center",
-      },
-    },
-    {
-      variants: { expanded: true, readOnly: false },
-      style: {
-        gridTemplateColumns: "auto minmax(0, 1fr)",
-        gridTemplateRows: "auto 1fr",
-        gridTemplateAreas: '"radio name" "stats stats"',
-        columnGap: "7px",
-        rowGap: "12px",
-        alignContent: "space-between",
-      },
-    },
-    {
-      variants: { expanded: true, readOnly: true },
-      style: {
-        gridTemplateColumns: "minmax(0, 1fr)",
-        gridTemplateRows: "auto 1fr",
-        gridTemplateAreas: '"name" "stats"',
-        rowGap: "12px",
-        alignContent: "space-between",
-      },
-    },
-  ],
-  defaultVariants: {
-    expanded: false,
-    readOnly: false,
-  },
-});
-
-export const radioIndicator = recipe({
-  base: {
-    gridArea: "radio",
-    alignSelf: "center",
-    position: "relative",
-    width: "16px",
-    height: "16px",
-    borderRadius: vars.radius.badge,
-    flexShrink: 0,
-    boxSizing: "border-box",
-    transition: "border-color 0.15s ease, background-color 0.15s ease",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateAreas: '"name" "stats"',
   },
   variants: {
     expanded: {
       true: {
-        marginRight: 0,
+        gridTemplateRows: "auto 1fr",
+        rowGap: "12px",
+        alignContent: "space-between",
       },
       false: {
-        marginRight: "4px",
-      },
-    },
-    state: {
-      selected: {
-        border: `1.5px solid ${vars.text.primary}`,
-        backgroundColor: "rgba(250, 250, 250, 0.12)",
-        selectors: {
-          "&::after": {
-            content: '""',
-            position: "absolute",
-            top: "50%",
-            left: "50%",
-            width: "7px",
-            height: "7px",
-            borderRadius: vars.radius.badge,
-            backgroundColor: vars.text.primary,
-            transform: "translate(-50%, -50%)",
-          },
-        },
-      },
-      idle: {
-        border: `1.5px solid ${vars.border.control}`,
-        backgroundColor: "transparent",
-      },
-      raiding: {
-        border: "1.5px solid rgba(255, 255, 255, 0.14)",
-        backgroundColor: "transparent",
-        selectors: {
-          "&::after": {
-            content: '""',
-            position: "absolute",
-            top: "50%",
-            left: "50%",
-            width: "8px",
-            height: "1.5px",
-            backgroundColor: vars.text.muted,
-            transform: "translate(-50%, -50%)",
-          },
-        },
+        gridTemplateRows: "auto auto",
+        rowGap: "4px",
+        alignContent: "center",
       },
     },
   },
   defaultVariants: {
     expanded: false,
-    state: "idle",
   },
 });
 
@@ -335,25 +229,10 @@ export const statBlock = recipe({
       false: {
         flexDirection: "row",
         alignItems: "center",
-        gap: "6px",
+        gap: "2px 12px",
         flexWrap: "wrap",
         color: vars.text.secondary,
       },
-    },
-  },
-  defaultVariants: {
-    expanded: false,
-  },
-});
-
-export const statDivider = recipe({
-  base: {
-    color: vars.text.muted,
-  },
-  variants: {
-    expanded: {
-      true: { display: "none" },
-      false: { display: "inline" },
     },
   },
   defaultVariants: {
