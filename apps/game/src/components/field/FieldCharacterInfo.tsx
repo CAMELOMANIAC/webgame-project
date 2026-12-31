@@ -7,6 +7,7 @@ import { playerCombatVitalsAtom } from "@/atoms/combatProjectionAtom";
 import { focusPlayerTriggerAtom, isCombatAtom } from "@/atoms/raidAtom";
 import { RollingNumber } from "@/components/common/RollingValue";
 import { SurvivorPortraitFallback } from "@/components/common/SurvivorPortraitFallback";
+import { portraitImage } from "@/styles/controls.css";
 import { useGetCharacter } from "@/utils/hooks/useGetCharacter";
 import { formatFoodBuffLabel, STAT_LABELS } from "@/utils/uiCopy";
 
@@ -79,7 +80,7 @@ const FieldCharacterInfo = memo(() => {
               <img
                 src={portrait.src}
                 alt=""
-                className={styles.portraitImage({ dead: stats.hp <= 0 })}
+                className={portraitImage({ dead: stats.hp <= 0 })}
               />
             ) : (
               <SurvivorPortraitFallback

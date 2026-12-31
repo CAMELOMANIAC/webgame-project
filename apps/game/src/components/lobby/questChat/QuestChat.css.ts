@@ -183,30 +183,3 @@ export const retryWrap = style({
   justifyContent: "center",
   padding: "24px 16px",
 });
-
-export const retryButton = style({
-  minHeight: vars.minTargetSize,
-  padding: "8px 14px",
-  border: "none",
-  borderRadius: vars.radius.control,
-  backgroundColor: "transparent",
-  color: vars.text.primary,
-  fontSize: "13px",
-  fontWeight: 600,
-  cursor: "pointer",
-  transition: "color 0.15s ease, opacity 0.15s ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      textDecoration: "underline",
-      textUnderlineOffset: "3px",
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${vars.text.primary}`,
-      outlineOffset: "2px",
-    },
-    "&:disabled": {
-      color: vars.text.disabled,
-      cursor: "not-allowed",
-    },
-  },
-});

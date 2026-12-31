@@ -18,6 +18,7 @@ import {
   targetBuildingIdAtom,
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
+import { textRetryButton } from "@/styles/controls.css";
 import { API_BASE_URL, apiFetch } from "@/utils/api";
 
 import * as styles from "./DevelopmentAccountGate.css";
@@ -105,7 +106,7 @@ export default function DevelopmentAccountGate({
           <div className={styles.retryWrap}>
             <button
               type="button"
-              className={styles.retryButton}
+              className={textRetryButton}
               disabled={users.isFetching}
               onClick={() => void users.refetch()}
             >

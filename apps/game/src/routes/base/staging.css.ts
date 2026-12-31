@@ -14,53 +14,6 @@ export const container = style({
   gap: "16px",
 });
 
-export const headerTop = style({
-  position: "sticky",
-  top: 0,
-  zIndex: 20,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-  margin: "0 -16px",
-  padding: "16px 16px 14px",
-  backgroundColor: vars.surface.base,
-  borderBottom: `1px solid ${vars.border.subtle}`,
-});
-
-export const headerTitleGroup = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  minWidth: 0,
-});
-
-export const backButton = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: "36px",
-  height: "36px",
-  border: `1px solid ${vars.border.strong}`,
-  borderRadius: vars.radius.control,
-  background: vars.surface.mid,
-  color: vars.text.primary,
-  fontSize: "16px",
-  cursor: "pointer",
-  transition: "background-color 0.15s ease, border-color 0.15s ease",
-  flexShrink: 0,
-  selectors: {
-    "&:hover": {
-      background: vars.surface.high,
-      borderColor: vars.border.subtle,
-    },
-  },
-});
-
-export const backArrow = style({
-  lineHeight: 1,
-});
-
 export const title = style({
   margin: 0,
   fontSize: "22px",

@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { RiAlertLine, RiArrowDownSLine } from "react-icons/ri";
 
+import { chevronIcon } from "@/styles/controls.css";
 import type { WebGLFaultReason } from "@/utils/webglRenderer";
 
 import * as styles from "./WebGLFallbackCard.css";
@@ -108,7 +109,7 @@ export function WebGLFallbackCard({
             <span>그래픽 도움말 보기</span>
             <RiArrowDownSLine
               aria-hidden="true"
-              className={styles.chevronIcon({ open: isHelpOpen })}
+              className={chevronIcon({ open: isHelpOpen })}
             />
           </button>
           {isHelpOpen && (

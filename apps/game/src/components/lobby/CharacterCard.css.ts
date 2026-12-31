@@ -1,5 +1,4 @@
 import { style } from "@vanilla-extract/css";
-import { recipe } from "@vanilla-extract/recipes";
 
 import { vars } from "@/styles/theme.css";
 
@@ -68,29 +67,6 @@ export const portraitWrap = style({
     "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 40%, #000 42%)",
   maskImage:
     "linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 40%, #000 42%)",
-});
-
-export const portraitImage = recipe({
-  base: {
-    width: "100%",
-    height: "100%",
-    display: "block",
-    objectFit: "cover",
-    objectPosition: "top center",
-    userSelect: "none",
-  },
-  variants: {
-    dead: {
-      true: {
-        filter: "grayscale(100%) contrast(0.95)",
-        opacity: 0.72,
-      },
-      false: {},
-    },
-  },
-  defaultVariants: {
-    dead: false,
-  },
 });
 
 // 이름과 체력 숫자를 한 줄에 균형 있게 배치 (미선택 상태용)

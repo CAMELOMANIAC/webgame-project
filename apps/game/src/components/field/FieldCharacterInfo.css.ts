@@ -74,29 +74,6 @@ export const portraitWrap = style({
   pointerEvents: "none",
 });
 
-export const portraitImage = recipe({
-  base: {
-    width: "100%",
-    height: "100%",
-    display: "block",
-    objectFit: "cover",
-    objectPosition: "top center",
-    userSelect: "none",
-  },
-  variants: {
-    dead: {
-      true: {
-        filter: "grayscale(100%) contrast(0.95)",
-        opacity: 0.72,
-      },
-      false: {},
-    },
-  },
-  defaultVariants: {
-    dead: false,
-  },
-});
-
 export const name = style({
   fontSize: "13px",
   fontWeight: 700,
