@@ -159,9 +159,15 @@ describe("buildBuildingsResources scan states & partial colorAttr uploads", () =
       });
     };
     const uploadedIds = () =>
-      colorAttr.updateRanges.map((r) => {
-        assert.equal(r.count, floatsPerBuilding);
-        return r.start / floatsPerBuilding + 1;
+      colorAttr.updateRanges.flatMap((r) => {
+        assert.equal(r.start % floatsPerBuilding, 0);
+        assert.equal(r.count % floatsPerBuilding, 0);
+        const startIdx = r.start / floatsPerBuilding;
+        const count = r.count / floatsPerBuilding;
+        return Array.from(
+          { length: count },
+          (_, offset) => startIdx + offset + 1,
+        );
       });
     return { res, colorAttr, assertRoof, uploadedIds };
   }
