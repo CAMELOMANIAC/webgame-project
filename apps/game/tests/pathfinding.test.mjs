@@ -636,6 +636,7 @@ test("@webgame/types의 TRAVEL_RULES와 도로 이동·피로도 순수 함수�
   assert.deepEqual(serverRules.gameRules.travel, {
     ...TRAVEL_RULES,
     battleActionMinutes: 10,
+    retreatActionMinutes: 5,
   });
 
   const sampleNodes = [

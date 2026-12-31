@@ -5,6 +5,7 @@ import {
   ALL_CATALOG_ITEMS,
   CRAFTING_RECIPES,
   CRAFTING_MATERIALS,
+  FATIGUE_RULES,
   getBuildingDistrict,
   getCatalogItemById,
   type MapBuilding,
@@ -2668,6 +2669,104 @@ test("useRaidConsumable은 useMinutes > 0 경로에서 시간 진행·FOOD 버�
   });
 });
 
+test("decideRaidBattle의 RETREAT 분기는 피로도 차감·레이드 시간 증가·체크포인트 스태미나 유지·returnNodeId 복귀를 수행한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const unsettled: UnsettledPendingRetreat = {
+    ...createUnsettledRetreat({ ready: true }),
+    hp: 42,
+    stamina: 37,
+    returnNodeId: 12,
+    returnBuildingId: 5,
+  };
+  const activeRaid = createBaseRaid({
+    currentNodeId: 20,
+    currentBuildingId: null,
+    time: 40,
+    pendingRetreat: unsettled,
+  });
+  const baseCharacter = {
+    ...createBaseCharacter(activeRaid),
+    fatigue: 30,
+    stamina: 80,
+    maxStamina: 100,
+  };
+
+  const characterUpdates: Record<string, unknown>[] = [];
+  const raidUpdates: Record<string, unknown>[] = [];
+
+  const mockTx = {
+    execute: async () => [{ id: "char-1" }],
+    query: {
+      characters: {
+        findFirst: async () => baseCharacter,
+      },
+      raidSessions: {
+        findFirst: async () => activeRaid,
+      },
+    },
+    update: (table: unknown) => ({
+      set: (values: Record<string, unknown>) => ({
+        where: async () => {
+          if (table === characters) {
+            characterUpdates.push(values);
+          }
+          if (table === raidSessions) {
+            raidUpdates.push(values);
+          }
+        },
+      }),
+    }),
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+  );
+
+  const result = await decideRaidBattle(
+    database,
+    "user-1",
+    "char-1",
+    activeRaid.id,
+    unsettled.id,
+    "RETREAT",
+  );
+
+  assert.ok("resolution" in result && result.resolution);
+  assert.equal(result.resolution.decision, "RETREAT");
+  assert.equal(result.resolution.hp, 42);
+  assert.equal(result.resolution.stamina, 37);
+  assert.equal(
+    result.resolution.fatigue,
+    30 - FATIGUE_RULES.retreatFatigueCost,
+  );
+  assert.equal(result.resolution.raid.currentNodeId, 12);
+  assert.equal(result.resolution.raid.currentBuildingId, 5);
+  assert.equal(
+    result.resolution.raid.time,
+    40 + gameRules.travel.retreatActionMinutes,
+  );
+
+  assert.equal(characterUpdates.length, 1);
+  assert.deepEqual(characterUpdates[0], {
+    hp: 42,
+    stamina: 37,
+    fatigue: 30 - FATIGUE_RULES.retreatFatigueCost,
+    currentNodeId: 12,
+  });
+
+  assert.equal(raidUpdates.length, 1);
+  assert.equal(raidUpdates[0]?.currentNodeId, 12);
+  assert.equal(raidUpdates[0]?.currentBuildingId, 5);
+  assert.equal(
+    raidUpdates[0]?.time,
+    40 + gameRules.travel.retreatActionMinutes,
+  );
+});
+
 test("startRaid는 활성 레이드 복귀 시 트랜잭션·User/Character 행 락 없이 응답하고 레거시 미저장 ghostRoster를 1회 영속화한다", async (t) => {
   const database = createTestDb();
   t.after(() => closeDb(database));
@@ -3038,7 +3137,7 @@ test("신규 startRaid 후 getRaidNoiseSignals·path-risk M회·첫 navigateRaid
   t.after(() => closeDb(database));
 
   const M = 5;
-  const simulatedScanDelayMs = 15;
+  const simulatedScanDelayMs = 120;
   const firstEdge = mapData.edges.find(
     (edge) => edge.source === 0 || edge.target === 0,
   );
