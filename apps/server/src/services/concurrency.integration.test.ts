@@ -1419,11 +1419,13 @@ test("실제 DB: 동시 expireRaidBattles 워커는 FOR UPDATE SKIP LOCKED로 �
 });
 
 test("실제 DB: 생존 decideRaidBattle(CONTINUE)과 expireRaidBattles는 동일 계정의 User FOR NO KEY UPDATE 락과 블로킹 없이 병행 완료된다", async (t) => {
-  const { db, user, character, weapon, monsterIds } =
-    await integrationFixture(t);
+  const { db, user, character, weapon } = await integrationFixture(t);
+  // 플레이어 무기(10~15 dmg) vs 몬스터(HP 50, 스태미나 60, 무기 20~30 dmg / 소모 30, 재생 0):
+  // 1~2틱에 몬스터가 정확히 2회 공격해 40~60 피해로 퇴각 게이지 100%를 항상 달성하고,
+  // 몬스터는 스태미나 고갈 후 플레이어에게 항상 처치되어 생존 승리가 결정론적으로 보장된다.
   await db
     .update(weaponMasters)
-    .set({ damage: 20 })
+    .set({ damage: 10, staminaCost: 1, cooldownTicks: 1, castTicks: 0 })
     .where(eq(weaponMasters.id, weapon.id));
   await db.insert(characterWeapons).values({
     characterId: character.id,
@@ -1431,165 +1433,197 @@ test("실제 DB: 생존 decideRaidBattle(CONTINUE)과 expireRaidBattles는 동�
     slotIndex: 0,
   });
 
+  const [monsterWeapon] = await db
+    .insert(weaponMasters)
+    .values({
+      name: `SurviveMobClaw-${randomUUID()}`,
+      damage: 20,
+      staminaCost: 30,
+      cooldownTicks: 1,
+      castTicks: 0,
+      weight: 1,
+      value: 0,
+    })
+    .returning();
+  assert.ok(monsterWeapon);
+
   const [weakMonster] = await db
     .insert(monsterMasters)
     .values({
       name: `SurviveMob-${randomUUID()}`,
       level: 996,
-      hp: 30,
-      maxHp: 30,
-      stamina: 100,
-      maxStamina: 100,
+      hp: 50,
+      maxHp: 50,
+      stamina: 60,
+      maxStamina: 60,
       staminaRegen: 0,
     })
     .returning();
   assert.ok(weakMonster);
-  monsterIds.push(weakMonster.id);
   await db.insert(monsterWeapons).values({
     monsterId: weakMonster.id,
-    weaponMasterId: weapon.id,
+    weaponMasterId: monsterWeapon.id,
     slotIndex: 0,
   });
 
-  const { raid } = await startRaid(db, user.id, character.id);
-
-  // 1) 생존 CONTINUE가 User FOR NO KEY UPDATE 락 점유 중에도 블로킹 없이 완료되는지 검증
-  const openingContinue = await fightRaidMonster(
-    db,
-    user.id,
-    character.id,
-    {
-      raidId: raid.id,
-      expectedVersion: raid.version,
-      requestId: randomUUID(),
-    },
-    weakMonster.level,
-  );
-  assert.ok(openingContinue.retreat);
-  await decideRaidBattle(
-    db,
-    user.id,
-    character.id,
-    raid.id,
-    openingContinue.retreat.battleId,
-    "OPEN",
-  );
-
-  let releaseUserLock1!: () => void;
-  let userLockAcquired1!: () => void;
-  const userLocked1 = new Promise<void>((resolve) => {
-    userLockAcquired1 = resolve;
-  });
-  const holdUserLock1 = new Promise<void>((resolve) => {
-    releaseUserLock1 = resolve;
-  });
-
-  const userLockHolder1 = db.transaction(async (tx) => {
-    await lockUsersWithCredits(tx, [user.id]);
-    userLockAcquired1();
-    await holdUserLock1;
-  });
-
-  let continueRaidVersion = raid.version;
   try {
-    await userLocked1;
+    const { raid } = await startRaid(db, user.id, character.id);
 
-    const continueRes = await withTimeout(
-      decideRaidBattle(
-        db,
-        user.id,
-        character.id,
-        raid.id,
-        openingContinue.retreat.battleId,
-        "CONTINUE",
-      ),
-      2_500,
-      "Surviving CONTINUE while User FOR NO KEY UPDATE is held",
-    );
-    assert.ok("resolution" in continueRes && continueRes.resolution);
-    assert.equal(continueRes.resolution.decision, "CONTINUE");
-    assert.equal(continueRes.resolution.raid.status, "ACTIVE");
-    continueRaidVersion = continueRes.resolution.raid.version;
-  } finally {
-    releaseUserLock1();
-    await userLockHolder1;
-  }
-
-  // 2) 생존 EXPIRE(expireRaidBattles)도 User FOR NO KEY UPDATE 락 점유 중 블로킹 없이 완료되는지 검증
-  const openingExpire = await fightRaidMonster(
-    db,
-    user.id,
-    character.id,
-    {
-      raidId: raid.id,
-      expectedVersion: continueRaidVersion,
-      requestId: randomUUID(),
-    },
-    weakMonster.level,
-  );
-  assert.ok(openingExpire.retreat);
-  const savedExpire = await db.query.raidSessions.findFirst({
-    where: eq(raidSessions.id, raid.id),
-  });
-  assert.ok(
-    savedExpire?.pendingRetreat && !savedExpire.pendingRetreat.resolution,
-  );
-  assert.equal(savedExpire.pendingRetreat.fullLog.playerDied, false);
-  await db
-    .update(raidSessions)
-    .set({
-      pendingRetreat: {
-        ...savedExpire.pendingRetreat,
-        ready: true,
-        deadline: Date.now() - 5_000,
+    // 1) 생존 CONTINUE가 User FOR NO KEY UPDATE 락 점유 중에도 블로킹 없이 완료되는지 검증
+    const openingContinue = await fightRaidMonster(
+      db,
+      user.id,
+      character.id,
+      {
+        raidId: raid.id,
+        expectedVersion: raid.version,
+        requestId: randomUUID(),
       },
-    })
-    .where(eq(raidSessions.id, raid.id));
-
-  let releaseUserLock2!: () => void;
-  let userLockAcquired2!: () => void;
-  const userLocked2 = new Promise<void>((resolve) => {
-    userLockAcquired2 = resolve;
-  });
-  const holdUserLock2 = new Promise<void>((resolve) => {
-    releaseUserLock2 = resolve;
-  });
-
-  const userLockHolder2 = db.transaction(async (tx) => {
-    await lockUsersWithCredits(tx, [user.id]);
-    userLockAcquired2();
-    await holdUserLock2;
-  });
-
-  try {
-    await userLocked2;
-
-    await withTimeout(
-      expireRaidBattles(db),
-      2_500,
-      "Surviving expireRaidBattles while User FOR NO KEY UPDATE is held",
+      weakMonster.level,
+    );
+    assert.ok(openingContinue.retreat);
+    await decideRaidBattle(
+      db,
+      user.id,
+      character.id,
+      raid.id,
+      openingContinue.retreat.battleId,
+      "OPEN",
     );
 
-    const settledExpireRow = await db.query.raidSessions.findFirst({
+    let releaseUserLock1!: () => void;
+    let userLockAcquired1!: () => void;
+    const userLocked1 = new Promise<void>((resolve) => {
+      userLockAcquired1 = resolve;
+    });
+    const holdUserLock1 = new Promise<void>((resolve) => {
+      releaseUserLock1 = resolve;
+    });
+
+    const userLockHolder1 = db.transaction(async (tx) => {
+      await lockUsersWithCredits(tx, [user.id]);
+      userLockAcquired1();
+      await holdUserLock1;
+    });
+
+    let continueRaidVersion = raid.version;
+    try {
+      await userLocked1;
+
+      const continueRes = await withTimeout(
+        decideRaidBattle(
+          db,
+          user.id,
+          character.id,
+          raid.id,
+          openingContinue.retreat.battleId,
+          "CONTINUE",
+        ),
+        2_500,
+        "Surviving CONTINUE while User FOR NO KEY UPDATE is held",
+      );
+      assert.ok("resolution" in continueRes && continueRes.resolution);
+      assert.equal(continueRes.resolution.decision, "CONTINUE");
+      assert.equal(continueRes.resolution.raid.status, "ACTIVE");
+      continueRaidVersion = continueRes.resolution.raid.version;
+    } finally {
+      releaseUserLock1();
+      await userLockHolder1;
+    }
+
+    // 두 번째 전투도 최대 체력에서 시작해 생존·퇴각 게이지 100% 조건을 결정론적으로 유지한다.
+    await db
+      .update(characters)
+      .set({ hp: 100 })
+      .where(eq(characters.id, character.id));
+
+    // 2) 생존 EXPIRE(expireRaidBattles)도 User FOR NO KEY UPDATE 락 점유 중 블로킹 없이 완료되는지 검증
+    const openingExpire = await fightRaidMonster(
+      db,
+      user.id,
+      character.id,
+      {
+        raidId: raid.id,
+        expectedVersion: continueRaidVersion,
+        requestId: randomUUID(),
+      },
+      weakMonster.level,
+    );
+    assert.ok(openingExpire.retreat);
+    const savedExpire = await db.query.raidSessions.findFirst({
       where: eq(raidSessions.id, raid.id),
     });
-    assert.equal(settledExpireRow?.status, "ACTIVE");
-    assert.equal(
-      settledExpireRow?.pendingRetreat?.resolution?.decision,
-      "CONTINUE",
+    assert.ok(
+      savedExpire?.pendingRetreat && !savedExpire.pendingRetreat.resolution,
     );
+    assert.equal(savedExpire.pendingRetreat.fullLog.playerDied, false);
+    await db
+      .update(raidSessions)
+      .set({
+        pendingRetreat: {
+          ...savedExpire.pendingRetreat,
+          ready: true,
+          deadline: Date.now() - 5_000,
+        },
+      })
+      .where(eq(raidSessions.id, raid.id));
+
+    let releaseUserLock2!: () => void;
+    let userLockAcquired2!: () => void;
+    const userLocked2 = new Promise<void>((resolve) => {
+      userLockAcquired2 = resolve;
+    });
+    const holdUserLock2 = new Promise<void>((resolve) => {
+      releaseUserLock2 = resolve;
+    });
+
+    const userLockHolder2 = db.transaction(async (tx) => {
+      await lockUsersWithCredits(tx, [user.id]);
+      userLockAcquired2();
+      await holdUserLock2;
+    });
+
+    try {
+      await userLocked2;
+
+      await withTimeout(
+        expireRaidBattles(db),
+        2_500,
+        "Surviving expireRaidBattles while User FOR NO KEY UPDATE is held",
+      );
+
+      const settledExpireRow = await db.query.raidSessions.findFirst({
+        where: eq(raidSessions.id, raid.id),
+      });
+      assert.equal(settledExpireRow?.status, "ACTIVE");
+      assert.equal(
+        settledExpireRow?.pendingRetreat?.resolution?.decision,
+        "CONTINUE",
+      );
+    } finally {
+      releaseUserLock2();
+      await userLockHolder2;
+    }
   } finally {
-    releaseUserLock2();
-    await userLockHolder2;
+    await db
+      .delete(monsterWeapons)
+      .where(eq(monsterWeapons.monsterId, weakMonster.id));
+    await db
+      .delete(monsterMasters)
+      .where(eq(monsterMasters.id, weakMonster.id));
+    await db
+      .delete(weaponMasters)
+      .where(eq(weaponMasters.id, monsterWeapon.id));
   }
 });
 
 test("실제 DB: expireRaidBattles는 임무 회수 승리 세션에서 USER_AND_CHARACTER로 승격해 questProgresses를 RECOVERED로 갱신한다", async (t) => {
-  const { db, user, character, weapon, monsterIds } =
-    await integrationFixture(t);
+  const { db, user, character, weapon } = await integrationFixture(t);
+  // 플레이어 무기(10~15 dmg) vs 몬스터(HP 50, 스태미나 60, 무기 20~30 dmg / 소모 30, 재생 0):
+  // 치명타 여부와 무관하게 2틱 내 퇴각 게이지 100% 도달 후 플레이어가 항상 생존 승리한다.
   await db
     .update(weaponMasters)
-    .set({ damage: 20 })
+    .set({ damage: 10, staminaCost: 1, cooldownTicks: 1, castTicks: 0 })
     .where(eq(weaponMasters.id, weapon.id));
   await db.insert(characterWeapons).values({
     characterId: character.id,
@@ -1604,70 +1638,93 @@ test("실제 DB: expireRaidBattles는 임무 회수 승리 세션에서 USER_AND
     .set({ status: "ACTIVE" })
     .where(eq(questProgresses.userId, user.id));
 
+  const [missionMobWeapon] = await db
+    .insert(weaponMasters)
+    .values({
+      name: `MissionMobClaw-${randomUUID()}`,
+      damage: 20,
+      staminaCost: 30,
+      cooldownTicks: 1,
+      castTicks: 0,
+      weight: 1,
+      value: 0,
+    })
+    .returning();
+  assert.ok(missionMobWeapon);
+
   const [missionMob] = await db
     .insert(monsterMasters)
     .values({
       name: `MissionMob-${randomUUID()}`,
       level: 995,
-      hp: 30,
-      maxHp: 30,
-      stamina: 100,
-      maxStamina: 100,
+      hp: 50,
+      maxHp: 50,
+      stamina: 60,
+      maxStamina: 60,
       staminaRegen: 0,
     })
     .returning();
   assert.ok(missionMob);
-  monsterIds.push(missionMob.id);
   await db.insert(monsterWeapons).values({
     monsterId: missionMob.id,
-    weaponMasterId: weapon.id,
+    weaponMasterId: missionMobWeapon.id,
     slotIndex: 0,
   });
 
-  const { raid } = await startRaid(db, user.id, character.id);
-  const opening = await fightRaidMonster(
-    db,
-    user.id,
-    character.id,
-    {
-      raidId: raid.id,
-      expectedVersion: raid.version,
-      requestId: randomUUID(),
-    },
-    missionMob.level,
-  );
-  assert.ok(opening.retreat);
-  const saved = await db.query.raidSessions.findFirst({
-    where: eq(raidSessions.id, raid.id),
-  });
-  assert.ok(saved?.pendingRetreat && !saved.pendingRetreat.resolution);
-  assert.equal(saved.pendingRetreat.fullLog.result.winnerTeamId, "TeamA");
-
-  await db
-    .update(raidSessions)
-    .set({
-      pendingRetreat: {
-        ...saved.pendingRetreat,
-        ready: true,
-        missionEncounter: true,
-        missionQuestId: firstMission.id,
-        deadline: Date.now() - 5_000,
+  try {
+    const { raid } = await startRaid(db, user.id, character.id);
+    const opening = await fightRaidMonster(
+      db,
+      user.id,
+      character.id,
+      {
+        raidId: raid.id,
+        expectedVersion: raid.version,
+        requestId: randomUUID(),
       },
-    })
-    .where(eq(raidSessions.id, raid.id));
+      missionMob.level,
+    );
+    assert.ok(opening.retreat);
+    const saved = await db.query.raidSessions.findFirst({
+      where: eq(raidSessions.id, raid.id),
+    });
+    assert.ok(saved?.pendingRetreat && !saved.pendingRetreat.resolution);
+    assert.equal(saved.pendingRetreat.fullLog.result.winnerTeamId, "TeamA");
 
-  await expireRaidBattles(db);
+    await db
+      .update(raidSessions)
+      .set({
+        pendingRetreat: {
+          ...saved.pendingRetreat,
+          ready: true,
+          missionEncounter: true,
+          missionQuestId: firstMission.id,
+          deadline: Date.now() - 5_000,
+        },
+      })
+      .where(eq(raidSessions.id, raid.id));
 
-  const settledRaid = await db.query.raidSessions.findFirst({
-    where: eq(raidSessions.id, raid.id),
-  });
-  assert.equal(settledRaid?.status, "ACTIVE");
-  assert.equal(settledRaid?.pendingRetreat?.resolution?.decision, "CONTINUE");
-  assert.equal(settledRaid?.encounterTravel?.missionRecovered, true);
+    await expireRaidBattles(db);
 
-  const questRow = await db.query.questProgresses.findFirst({
-    where: eq(questProgresses.userId, user.id),
-  });
-  assert.equal(questRow?.status, "RECOVERED");
-  assert.equal(questRow?.recoveredRaidId, raid.id);
+    const settledRaid = await db.query.raidSessions.findFirst({
+      where: eq(raidSessions.id, raid.id),
+    });
+    assert.equal(settledRaid?.status, "ACTIVE");
+    assert.equal(settledRaid?.pendingRetreat?.resolution?.decision, "CONTINUE");
+    assert.equal(settledRaid?.encounterTravel?.missionRecovered, true);
+
+    const questRow = await db.query.questProgresses.findFirst({
+      where: eq(questProgresses.userId, user.id),
+    });
+    assert.equal(questRow?.status, "RECOVERED");
+    assert.equal(questRow?.recoveredRaidId, raid.id);
+  } finally {
+    await db
+      .delete(monsterWeapons)
+      .where(eq(monsterWeapons.monsterId, missionMob.id));
+    await db.delete(monsterMasters).where(eq(monsterMasters.id, missionMob.id));
+    await db
+      .delete(weaponMasters)
+      .where(eq(weaponMasters.id, missionMobWeapon.id));
+  }
 });
