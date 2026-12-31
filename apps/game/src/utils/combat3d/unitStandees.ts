@@ -245,54 +245,59 @@ function drawRoundedRect(
 }
 
 const NAMEPLATE_OFFSET_Y = -5.2;
+// 화면 px 기준 크기에 배율을 곱해 그린다.
+const NAMEPLATE_SCALE = 3;
+const NAMEPLATE_HEIGHT = 41;
+const NAMEPLATE_PAD_X = 6;
+const NAMEPLATE_MIN_TEXT_WIDTH = 46;
+const NAMEPLATE_MAX_TEXT_WIDTH = 82;
+const NAMEPLATE_NAME_FONT =
+  '600 11px "Pretendard Variable", "Inter", sans-serif';
+const NAMEPLATE_HP_FONT = '700 12px "JetBrains Mono", "Fira Code", monospace';
 
-// 이름과 체력만 보여준다. 무장과 상태 이상은 유닛을 눌러 여는 시트에서 확인한다.
-function createNameplateTexture(
-  name: string,
-  isAlly: boolean,
-  vitals: CombatUnitVitals,
-): {
+interface NameplateSurface {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
   texture: CanvasTexture;
+  displayName: string;
+  nameWidth: number;
+  logicalWidth: number;
+  textWidth: number;
+  maxHp: number;
+  maxHpTextWidth: number;
   worldWidth: number;
   worldHeight: number;
-} {
-  // 화면 px 기준 크기에 배율을 곱해 그린다.
-  const scale = 3;
-  const height = 41;
-  const padX = 6;
-  const minTextWidth = 46;
-  const maxTextWidth = 82;
-  const nameFont = '600 11px "Pretendard Variable", "Inter", sans-serif';
-  const hpFont = '700 12px "JetBrains Mono", "Fira Code", monospace';
+}
 
-  const [, measureCtx] = createCanvas(1, 1);
-  measureCtx.font = nameFont;
-  let displayName = name;
-  while (
-    displayName.length > 1 &&
-    measureCtx.measureText(displayName === name ? name : `${displayName}…`)
-      .width > maxTextWidth
-  ) {
-    displayName = displayName.slice(0, -1).trimEnd();
+function createNameplateCanvasTexture(
+  canvas: HTMLCanvasElement,
+): CanvasTexture {
+  const texture = finalizeTexture(canvas);
+  // 지정하지 않으면 카드 배경과 글자색이 토큰보다 밝게 나온다.
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
+function drawNameplate(
+  ctx: CanvasRenderingContext2D,
+  displayName: string,
+  isAlly: boolean,
+  vitals: CombatUnitVitals,
+  width: number,
+  textWidth: number,
+  maxHpTextWidth: number,
+): void {
+  const hasSetTransform = typeof ctx.setTransform === "function";
+  if (hasSetTransform) {
+    ctx.setTransform(NAMEPLATE_SCALE, 0, 0, NAMEPLATE_SCALE, 0, 0);
+  } else {
+    ctx.save();
+    ctx.scale(NAMEPLATE_SCALE, NAMEPLATE_SCALE);
   }
-  if (displayName !== name) displayName = `${displayName}…`;
-  const nameWidth = measureCtx.measureText(displayName).width;
 
-  const maxHp = Math.max(1, vitals.maxHp);
-  const hp = Math.max(0, Math.min(maxHp, vitals.hp));
-  measureCtx.font = hpFont;
-  // 체력이 줄어도 카드 폭이 바뀌지 않도록 최대 체력 자릿수로 잰다.
-  const hpWidth = measureCtx.measureText(`${maxHp}/${maxHp}`).width;
+  ctx.clearRect(0, 0, width, NAMEPLATE_HEIGHT);
 
-  const textWidth = Math.max(
-    minTextWidth,
-    Math.ceil(Math.max(nameWidth, hpWidth)),
-  );
-  const width = textWidth + padX * 2;
-  const [canvas, ctx] = createCanvas(width * scale, height * scale);
-  ctx.scale(scale, scale);
-
-  drawRoundedRect(ctx, 0.5, 0.5, width - 1, height - 1, 4);
+  drawRoundedRect(ctx, 0.5, 0.5, width - 1, NAMEPLATE_HEIGHT - 1, 4);
   ctx.fillStyle = "rgba(13, 13, 16, 0.96)";
   ctx.fill();
   ctx.strokeStyle = "#3f3f46";
@@ -301,16 +306,18 @@ function createNameplateTexture(
 
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
-  ctx.font = nameFont;
+  ctx.font = NAMEPLATE_NAME_FONT;
   ctx.fillStyle = rawColors.textPrimary;
   ctx.fillText(displayName, width / 2, 11.5);
 
+  const maxHp = Math.max(1, vitals.maxHp);
+  const hp = Math.max(0, Math.min(maxHp, vitals.hp));
   const hpText = String(hp);
   const maxHpText = `/${maxHp}`;
-  ctx.font = hpFont;
+  ctx.font = NAMEPLATE_HP_FONT;
   ctx.textAlign = "left";
   const hpTextWidth = ctx.measureText(hpText).width;
-  const hpX = (width - hpTextWidth - ctx.measureText(maxHpText).width) / 2;
+  const hpX = (width - hpTextWidth - maxHpTextWidth) / 2;
   ctx.fillText(hpText, hpX, 25);
   ctx.fillStyle = rawColors.textSecondary;
   ctx.fillText(maxHpText, hpX + hpTextWidth, 25);
@@ -318,18 +325,73 @@ function createNameplateTexture(
   const barY = 33;
   const barHeight = 4;
   ctx.fillStyle = rawColors.borderGrid;
-  ctx.fillRect(padX, barY, textWidth, barHeight);
+  ctx.fillRect(NAMEPLATE_PAD_X, barY, textWidth, barHeight);
   ctx.fillStyle = isAlly ? rawColors.positive : rawColors.negative;
-  ctx.fillRect(padX, barY, (hp / maxHp) * textWidth, barHeight);
+  ctx.fillRect(NAMEPLATE_PAD_X, barY, (hp / maxHp) * textWidth, barHeight);
 
-  const texture = finalizeTexture(canvas);
-  // 지정하지 않으면 카드 배경과 글자색이 토큰보다 밝게 나온다.
-  texture.colorSpace = SRGBColorSpace;
+  if (!hasSetTransform) {
+    ctx.restore();
+  }
+}
+
+// 이름과 체력만 보여준다. 무장과 상태 이상은 유닛을 눌러 여는 시트에서 확인한다.
+function createNameplateSurface(
+  name: string,
+  isAlly: boolean,
+  vitals: CombatUnitVitals,
+): NameplateSurface {
+  const [canvas, ctx] = createCanvas(1, 1);
+
+  ctx.font = NAMEPLATE_NAME_FONT;
+  let displayName = name;
+  while (
+    displayName.length > 1 &&
+    ctx.measureText(displayName === name ? name : `${displayName}…`).width >
+      NAMEPLATE_MAX_TEXT_WIDTH
+  ) {
+    displayName = displayName.slice(0, -1).trimEnd();
+  }
+  if (displayName !== name) displayName = `${displayName}…`;
+  const nameWidth = ctx.measureText(displayName).width;
+
+  const maxHp = Math.max(1, vitals.maxHp);
+  ctx.font = NAMEPLATE_HP_FONT;
+  // 체력이 줄어도 카드 폭이 바뀌지 않도록 최대 체력 자릿수로 잰다.
+  const hpWidth = ctx.measureText(`${maxHp}/${maxHp}`).width;
+  const maxHpTextWidth = ctx.measureText(`/${maxHp}`).width;
+
+  const textWidth = Math.max(
+    NAMEPLATE_MIN_TEXT_WIDTH,
+    Math.ceil(Math.max(nameWidth, hpWidth)),
+  );
+  const logicalWidth = textWidth + NAMEPLATE_PAD_X * 2;
+  canvas.width = logicalWidth * NAMEPLATE_SCALE;
+  canvas.height = NAMEPLATE_HEIGHT * NAMEPLATE_SCALE;
+
+  drawNameplate(
+    ctx,
+    displayName,
+    isAlly,
+    vitals,
+    logicalWidth,
+    textWidth,
+    maxHpTextWidth,
+  );
+
+  const texture = createNameplateCanvasTexture(canvas);
 
   return {
+    canvas,
+    ctx,
     texture,
-    worldWidth: width * WORLD_PER_SCREEN_PX,
-    worldHeight: height * WORLD_PER_SCREEN_PX,
+    displayName,
+    nameWidth,
+    logicalWidth,
+    textWidth,
+    maxHp,
+    maxHpTextWidth,
+    worldWidth: logicalWidth * WORLD_PER_SCREEN_PX,
+    worldHeight: NAMEPLATE_HEIGHT * WORLD_PER_SCREEN_PX,
   };
 }
 
@@ -340,7 +402,6 @@ export class CombatStandee3D {
 
   private readonly isAlly: boolean;
   private readonly isSummon: boolean;
-  private readonly unitName: string;
   private readonly baseScaleW: number;
   private readonly baseScaleH: number;
 
@@ -359,6 +420,14 @@ export class CombatStandee3D {
   private readonly reticleHeight: number;
   private readonly reticleSprite: Sprite;
 
+  private readonly nameplateCanvas: HTMLCanvasElement;
+  private readonly nameplateCtx: CanvasRenderingContext2D;
+  private readonly nameplateDisplayName: string;
+  private readonly nameplateNameWidth: number;
+  private nameplateLogicalWidth: number;
+  private nameplateTextWidth: number;
+  private nameplateMaxHp: number;
+  private nameplateMaxHpTextWidth: number;
   private nameplateTexture: CanvasTexture;
   private nameplateSignature: string;
   private nameplateWidth: number;
@@ -398,7 +467,6 @@ export class CombatStandee3D {
     adapter: CombatUnitVisualAdapter = defaultCombatUnitVisualAdapter,
   ) {
     this.unitId = descriptor.id;
-    this.unitName = descriptor.name;
     this.isAlly = descriptor.team === "ally";
     this.isSummon = descriptor.isSummon;
 
@@ -447,7 +515,19 @@ export class CombatStandee3D {
     // Nameplate sprite
     this.vitals = descriptor.vitals ?? DEFAULT_UNIT_VITALS;
     this.nameplateSignature = buildNameplateSignature(this.vitals);
-    const np = createNameplateTexture(this.unitName, this.isAlly, this.vitals);
+    const np = createNameplateSurface(
+      descriptor.name,
+      this.isAlly,
+      this.vitals,
+    );
+    this.nameplateCanvas = np.canvas;
+    this.nameplateCtx = np.ctx;
+    this.nameplateDisplayName = np.displayName;
+    this.nameplateNameWidth = np.nameWidth;
+    this.nameplateLogicalWidth = np.logicalWidth;
+    this.nameplateTextWidth = np.textWidth;
+    this.nameplateMaxHp = np.maxHp;
+    this.nameplateMaxHpTextWidth = np.maxHpTextWidth;
     this.nameplateTexture = np.texture;
     this.nameplateMat = new SpriteMaterial({
       map: this.nameplateTexture,
@@ -538,18 +618,53 @@ export class CombatStandee3D {
     if (nextSignature === this.nameplateSignature) return;
     this.nameplateSignature = nextSignature;
 
-    const prevTex = this.nameplateTexture;
-    const next = createNameplateTexture(
-      this.unitName,
+    const nextMaxHp = Math.max(1, this.vitals.maxHp);
+    let resized = false;
+    if (nextMaxHp !== this.nameplateMaxHp) {
+      this.nameplateMaxHp = nextMaxHp;
+      this.nameplateCtx.font = NAMEPLATE_HP_FONT;
+      const hpWidth = this.nameplateCtx.measureText(
+        `${nextMaxHp}/${nextMaxHp}`,
+      ).width;
+      this.nameplateMaxHpTextWidth = this.nameplateCtx.measureText(
+        `/${nextMaxHp}`,
+      ).width;
+
+      const nextTextWidth = Math.max(
+        NAMEPLATE_MIN_TEXT_WIDTH,
+        Math.ceil(Math.max(this.nameplateNameWidth, hpWidth)),
+      );
+      const nextLogicalWidth = nextTextWidth + NAMEPLATE_PAD_X * 2;
+      if (nextLogicalWidth !== this.nameplateLogicalWidth) {
+        this.nameplateTextWidth = nextTextWidth;
+        this.nameplateLogicalWidth = nextLogicalWidth;
+        this.nameplateWidth = nextLogicalWidth * WORLD_PER_SCREEN_PX;
+        this.nameplateCanvas.width = nextLogicalWidth * NAMEPLATE_SCALE;
+        resized = true;
+      }
+    }
+
+    drawNameplate(
+      this.nameplateCtx,
+      this.nameplateDisplayName,
       this.isAlly,
       this.vitals,
+      this.nameplateLogicalWidth,
+      this.nameplateTextWidth,
+      this.nameplateMaxHpTextWidth,
     );
-    this.nameplateTexture = next.texture;
-    this.nameplateMat.map = this.nameplateTexture;
-    this.nameplateMat.needsUpdate = true;
-    this.nameplateWidth = next.worldWidth;
-    this.nameplateHeight = next.worldHeight;
-    prevTex.dispose();
+
+    if (resized) {
+      const prevTex = this.nameplateTexture;
+      this.nameplateTexture = createNameplateCanvasTexture(
+        this.nameplateCanvas,
+      );
+      this.nameplateMat.map = this.nameplateTexture;
+      this.nameplateMat.needsUpdate = true;
+      prevTex.dispose();
+    } else {
+      this.nameplateTexture.needsUpdate = true;
+    }
   }
 
   public setVitals(vitals: CombatUnitVitals): void {
