@@ -286,7 +286,7 @@ export async function loadQuestProgressSummaries(
   };
 }
 
-export async function ensureMissionItems(tx: Tx, itemIds: readonly string[]) {
+async function ensureMissionItems(tx: Tx, itemIds: readonly string[]) {
   const items = [...new Set(itemIds)]
     .map((id) => CATALOG_BY_ID.get(id))
     .filter((item): item is NonNullable<typeof item> => !!item);
@@ -1468,18 +1468,6 @@ export async function advanceDialogueWithStateInTx(
         dialogue: dialogueView(w, context),
         txState,
       };
-}
-
-export async function advanceDialogueInTx(
-  tx: TransactionClient,
-  userId: string,
-  questId: string,
-  input: AdvanceQuestDialogueRequest,
-): Promise<AdvanceResult> {
-  const result = await advanceDialogueWithStateInTx(tx, userId, questId, input);
-  return result.ok
-    ? { ok: true, dialogue: result.dialogue }
-    : { ok: false, message: result.message, dialogue: result.dialogue };
 }
 
 export async function markDialogueReadInTx(

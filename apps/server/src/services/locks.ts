@@ -1,3 +1,8 @@
+/**
+ * 전역 락 순서 규약:
+ * User (FOR NO KEY UPDATE) → Character (FOR UPDATE) → MarketListing (FOR UPDATE),
+ * 각 테이블 내에서는 기본 키(PK) 오름차순으로 잠근다.
+ */
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { marketListings, type TransactionClient } from "../db";
 
@@ -23,18 +28,6 @@ function extractRows(result: unknown): Record<string, unknown>[] {
  * 다른 User 갱신·잠금과는 완전히 직렬화하면서도 자식 테이블(GhostSnapshot 등) INSERT의
  * 외래키 검증(FOR KEY SHARE)이 User 잠금에 블로킹되거나 데드락이 발생하지 않도록 한다.
  */
-export async function lockUsers(
-  tx: TransactionClient,
-  userIds: readonly string[],
-): Promise<void> {
-  const sorted = uniqueSortedIds(userIds);
-  for (const userId of sorted) {
-    await tx.execute(
-      sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`,
-    );
-  }
-}
-
 export async function lockUser(
   tx: TransactionClient,
   userId: string,
@@ -102,18 +95,6 @@ export async function lockUsersWithCredits(
 /**
  * 전역 락 순서(2단계): Character 행을 기본 키 오름차순으로 FOR UPDATE 잠근다.
  */
-export async function lockCharacters(
-  tx: TransactionClient,
-  characterIds: readonly string[],
-): Promise<void> {
-  const sorted = uniqueSortedIds(characterIds);
-  for (const characterId of sorted) {
-    await tx.execute(
-      sql`SELECT "id" FROM "Character" WHERE "id" = ${characterId} FOR UPDATE`,
-    );
-  }
-}
-
 export async function lockCharacter(
   tx: TransactionClient,
   characterId: string,
@@ -139,24 +120,6 @@ export async function lockUserCharacters(
 /**
  * 전역 락 순서(3단계): MarketListing 행을 기본 키 오름차순으로 FOR UPDATE 잠근다.
  */
-export async function lockMarketListings(
-  tx: TransactionClient,
-  listingIds: readonly string[],
-): Promise<string[]> {
-  const sorted = uniqueSortedIds(listingIds);
-  const lockedIds: string[] = [];
-  for (const listingId of sorted) {
-    const result = await tx.execute(
-      sql`SELECT "id" FROM "MarketListing" WHERE "id" = ${listingId} FOR UPDATE`,
-    );
-    const row = extractRows(result)[0];
-    if (row && typeof row.id === "string") {
-      lockedIds.push(row.id);
-    }
-  }
-  return lockedIds;
-}
-
 export async function lockMarketListing(
   tx: TransactionClient,
   listingId: string,
@@ -185,35 +148,4 @@ export async function claimExpiredMarketListing(
     .limit(1)
     .for("update", { skipLocked: true });
   return rows[0]?.id ?? null;
-}
-
-/**
- * 다중 애그리게이트 루트를 전역 락 순서(User → Character → MarketListing, 각 테이블 내 PK 오름차순)로 잠근다.
- */
-export async function lockAggregateRoots(
-  tx: TransactionClient,
-  roots: {
-    userIds?: readonly string[];
-    characterIds?: readonly string[];
-    listingIds?: readonly string[];
-  },
-): Promise<void> {
-  if (roots.userIds && roots.userIds.length > 0) {
-    await lockUsers(tx, roots.userIds);
-  }
-  if (roots.characterIds && roots.characterIds.length > 0) {
-    await lockCharacters(tx, roots.characterIds);
-  }
-  if (roots.listingIds && roots.listingIds.length > 0) {
-    await lockMarketListings(tx, roots.listingIds);
-  }
-}
-
-/**
- * 락 획득 순서 재시도가 필요할 때 withInventoryTransaction이 백오프 후 재실행하도록 유도하는 오류를 만든다.
- */
-export function createRetryableLockConflict(
-  message = "Lock target changed concurrently",
-): Error {
-  return Object.assign(new Error(message), { code: "40001" });
 }
