@@ -1,6 +1,7 @@
 import { formatRaidTime } from "@webgame/types";
-import { useEffect, useId, useRef } from "react";
 
+import { BottomSheetDialog } from "@/components/common/BottomSheetDialog";
+import * as sheetStyles from "@/components/common/BottomSheetDialog.css";
 import { formatExtractionLootLossWarning } from "@/utils/fieldConfirmations";
 import { formatWeight } from "@/utils/pendingLoot";
 import { STAT_LABELS } from "@/utils/uiCopy";
@@ -28,32 +29,40 @@ export default function ExtractionConfirmSheet({
   onConfirm,
   onClose,
 }: ExtractionConfirmSheetProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) dialog.showModal();
-    if (!isOpen && dialog.open) dialog.close();
-  }, [isOpen]);
-
   return (
     // 배경을 눌러도 닫히지 않게 둔다. 여는 버튼을 두 번 누르면 바로 닫히기 때문이다.
-    <dialog
-      ref={dialogRef}
-      className={styles.dialog}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        if (isPending) event.preventDefault();
-      }}
+    <BottomSheetDialog
+      open={isOpen}
       onClose={onClose}
+      closeOnBackdrop={false}
+      preventClose={isPending}
+      disableSelection
+      showCloseButton={false}
+      maxHeight="full"
+      title="탐사를 끝내고 탈출할까요?"
+      actionsDirection="column"
+      actions={
+        <>
+          <button
+            type="button"
+            className={sheetStyles.actionButton({ tone: "primary" })}
+            disabled={isPending}
+            onClick={onConfirm}
+          >
+            {isPending ? "탈출 처리 중…" : "탈출 확정"}
+          </button>
+          <button
+            type="button"
+            className={sheetStyles.actionButton({ tone: "secondary" })}
+            disabled={isPending}
+            onClick={onClose}
+          >
+            더 탐사하기
+          </button>
+        </>
+      }
     >
       <div className={styles.content}>
-        <h2 id={titleId} className={styles.title}>
-          탐사를 끝내고 탈출할까요?
-        </h2>
-
         <dl className={styles.summary}>
           <div className={styles.summaryCell}>
             <dt className={styles.summaryLabel}>경과 시간</dt>
@@ -77,26 +86,7 @@ export default function ExtractionConfirmSheet({
             {formatExtractionLootLossWarning(pendingLootCount)}
           </p>
         )}
-
-        <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.confirmBtn}
-            disabled={isPending}
-            onClick={onConfirm}
-          >
-            {isPending ? "탈출 처리 중…" : "탈출 확정"}
-          </button>
-          <button
-            type="button"
-            className={styles.cancelBtn}
-            disabled={isPending}
-            onClick={() => dialogRef.current?.close()}
-          >
-            더 탐사하기
-          </button>
-        </div>
       </div>
-    </dialog>
+    </BottomSheetDialog>
   );
 }

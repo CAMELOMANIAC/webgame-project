@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef } from "react";
-import { RiCloseLine } from "react-icons/ri";
+import { useRef } from "react";
 
-import * as sheetStyles from "@/components/common/QueryRecoverySheet.css";
+import { BottomSheetDialog } from "@/components/common/BottomSheetDialog";
+import * as sheetStyles from "@/components/common/BottomSheetDialog.css";
 import * as styles from "@/routes/base/staging.css";
 import type {
   StagingReadinessWarning,
@@ -31,20 +31,8 @@ export function StagingReadinessSheet({
   onEditLoadout,
   onClose,
 }: StagingReadinessSheetProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const titleId = useId();
   const isOpen = warnings !== null;
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-      titleRef.current?.focus();
-    }
-    if (!isOpen && dialog.open) dialog.close();
-  }, [isOpen]);
 
   const [firstWarning] = warnings ?? [];
   const title =
@@ -53,33 +41,38 @@ export function StagingReadinessSheet({
       : "준비가 덜 된 채로 배치할까요?";
 
   return (
-    <dialog
-      ref={dialogRef}
-      className={sheetStyles.dialog}
-      aria-labelledby={titleId}
+    <BottomSheetDialog
+      open={isOpen}
+      renderContent={isOpen}
       onClose={onClose}
+      preventClose={isPending}
+      showDragHandle
+      title={title}
+      titleRef={titleRef}
+      initialFocusRef={titleRef}
+      actions={
+        <>
+          <button
+            type="button"
+            className={sheetStyles.actionButton({ tone: "primary" })}
+            disabled={isPending}
+            onClick={onDeploy}
+          >
+            그대로 배치
+          </button>
+          <button
+            type="button"
+            className={sheetStyles.actionButton({ tone: "secondary" })}
+            disabled={isPending}
+            onClick={onEditLoadout}
+          >
+            장비 고르기
+          </button>
+        </>
+      }
     >
       {warnings && (
-        <div className={sheetStyles.content}>
-          <div className={sheetStyles.dragHandle} aria-hidden="true" />
-          <div className={sheetStyles.header}>
-            <h2
-              ref={titleRef}
-              id={titleId}
-              className={sheetStyles.title}
-              tabIndex={-1}
-            >
-              {title}
-            </h2>
-            <button
-              type="button"
-              className={sheetStyles.closeButton}
-              aria-label="닫기"
-              onClick={onClose}
-            >
-              <RiCloseLine aria-hidden="true" />
-            </button>
-          </div>
+        <div className={sheetStyles.body}>
           <ul className={styles.readinessList}>
             {warnings.map((warning) => (
               <li key={warning.code} className={styles.readinessItem}>
@@ -90,25 +83,8 @@ export function StagingReadinessSheet({
               </li>
             ))}
           </ul>
-          <div className={sheetStyles.actions}>
-            <button
-              type="button"
-              className={sheetStyles.retryButton}
-              disabled={isPending}
-              onClick={onDeploy}
-            >
-              그대로 배치
-            </button>
-            <button
-              type="button"
-              className={sheetStyles.secondaryButton}
-              onClick={onEditLoadout}
-            >
-              장비 고르기
-            </button>
-          </div>
         </div>
       )}
-    </dialog>
+    </BottomSheetDialog>
   );
 }

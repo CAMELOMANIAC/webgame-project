@@ -10,12 +10,9 @@ import {
   type WeaponData,
 } from "@webgame/types";
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  RiArrowLeftSLine,
-  RiArrowRightSLine,
-  RiCloseLine,
-} from "react-icons/ri";
+import { RiArrowLeftSLine, RiArrowRightSLine } from "react-icons/ri";
 
+import { BottomSheetDialog } from "@/components/common/BottomSheetDialog";
 import {
   resolveItemCraftTargets,
   resolveItemRecipe,
@@ -62,20 +59,13 @@ export default function ItemDetailModal({
   onClose,
   preventClose = false,
 }: ItemDetailModalProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const preventCloseRef = useRef(preventClose);
-  preventCloseRef.current = preventClose;
-  const titleId = useId();
   const overviewTabId = useId();
   const craftTabId = useId();
   const overviewPanelId = useId();
   const craftPanelId = useId();
   const [drilldownStack, setDrilldownStack] = useState<InspectedItem[]>([]);
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
-  const closedByAttrs = {
-    closedby: preventClose ? "none" : "any",
-  } as React.DialogHTMLAttributes<HTMLDialogElement>;
 
   const activeItem = drilldownStack[drilldownStack.length - 1] ?? item;
 
@@ -87,72 +77,6 @@ export default function ItemDetailModal({
     setActiveTab("overview");
     contentRef.current?.scrollTo({ top: 0 });
   }, [activeItem?.id]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (item) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-      return;
-    }
-
-    if (dialog.open) {
-      dialog.close();
-    }
-  }, [item]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
-
-    const isOutside = (e: PointerEvent) => {
-      const rect = dialog.getBoundingClientRect();
-      return (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-    };
-
-    let pressedOutside = false;
-    const handlePointerDown = (e: PointerEvent) => {
-      if (preventCloseRef.current) {
-        pressedOutside = false;
-        return;
-      }
-      pressedOutside = isOutside(e);
-    };
-    const handlePointerUp = (e: PointerEvent) => {
-      if (!preventCloseRef.current && pressedOutside && isOutside(e)) {
-        dialog.close();
-      }
-      pressedOutside = false;
-    };
-
-    dialog.addEventListener("pointerdown", handlePointerDown);
-    dialog.addEventListener("pointerup", handlePointerUp);
-    return () => {
-      dialog.removeEventListener("pointerdown", handlePointerDown);
-      dialog.removeEventListener("pointerup", handlePointerUp);
-    };
-  }, []);
-
-  const handleNativeClose = () => {
-    if (dialogRef.current) {
-      dialogRef.current.returnValue = "";
-    }
-    if (preventCloseRef.current) {
-      if (item && dialogRef.current && !dialogRef.current.open) {
-        dialogRef.current.showModal();
-      }
-      return;
-    }
-    onClose();
-  };
 
   const catalog = activeItem
     ? ((activeItem.masterId
@@ -240,82 +164,57 @@ export default function ItemDetailModal({
     (mergedWeapon !== undefined &&
       (mergedWeapon.damage > 0 || mergedWeapon.cooldownTicks > 0));
 
+  const hasContent = Boolean(activeItem && mergedWeapon);
+  const headerMeta =
+    consumableBadgeLabel || tags.length > 0 ? (
+      <div className={styles.tagRow}>
+        {consumableBadgeLabel && (
+          <span className={styles.tagBadge}>{consumableBadgeLabel}</span>
+        )}
+        {tags.map((tag) => (
+          <span key={tag} className={styles.tagBadge}>
+            {WEAPON_TAG_LABELS[tag]}
+          </span>
+        ))}
+      </div>
+    ) : undefined;
+
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby={titleId}
-      className={styles.dialog}
-      onCancel={(e) => {
-        if (preventCloseRef.current) {
-          e.preventDefault();
-        }
-      }}
-      onClose={handleNativeClose}
-      {...closedByAttrs}
+    <BottomSheetDialog
+      open={item !== null}
+      renderContent={hasContent}
+      onClose={onClose}
+      preventClose={preventClose}
+      maxHeight="tall"
+      showDragHandle
+      autoFocusClose
+      title={activeItem?.name}
+      titleAddon={
+        quantity > 1 ? (
+          <span className={styles.quantityBadge}>×{quantity}</span>
+        ) : undefined
+      }
+      headerMeta={headerMeta}
+      headerActions={
+        drilldownStack.length > 0 ? (
+          <button
+            type="button"
+            className={styles.backBtn}
+            aria-label="이전 아이템으로 돌아가기"
+            disabled={preventClose}
+            onClick={() => {
+              if (preventClose) return;
+              setDrilldownStack((prev) => prev.slice(0, -1));
+            }}
+          >
+            <RiArrowLeftSLine aria-hidden="true" size={16} />
+            <span>이전</span>
+          </button>
+        ) : undefined
+      }
     >
       {activeItem && mergedWeapon && (
         <>
-          <div className={styles.dragHandleWrap} aria-hidden="true">
-            <div className={styles.dragHandle} />
-          </div>
-
-          <header className={styles.header}>
-            <div className={styles.titleMeta}>
-              <div className={styles.titleRow}>
-                <h2 id={titleId} className={styles.title}>
-                  {activeItem.name}
-                </h2>
-                {quantity > 1 && (
-                  <span className={styles.quantityBadge}>×{quantity}</span>
-                )}
-              </div>
-              {(consumableBadgeLabel || tags.length > 0) && (
-                <div className={styles.tagRow}>
-                  {consumableBadgeLabel && (
-                    <span className={styles.tagBadge}>
-                      {consumableBadgeLabel}
-                    </span>
-                  )}
-                  {tags.map((tag) => (
-                    <span key={tag} className={styles.tagBadge}>
-                      {WEAPON_TAG_LABELS[tag]}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className={styles.headerActions}>
-              {drilldownStack.length > 0 && (
-                <button
-                  type="button"
-                  className={styles.backBtn}
-                  aria-label="이전 아이템으로 돌아가기"
-                  disabled={preventClose}
-                  onClick={() => {
-                    if (preventClose) return;
-                    setDrilldownStack((prev) => prev.slice(0, -1));
-                  }}
-                >
-                  <RiArrowLeftSLine aria-hidden="true" size={16} />
-                  <span>이전</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className={styles.closeBtn}
-                aria-label="닫기"
-                autoFocus
-                disabled={preventClose}
-                onClick={() => {
-                  if (preventClose) return;
-                  dialogRef.current?.close();
-                }}
-              >
-                <RiCloseLine aria-hidden="true" />
-              </button>
-            </div>
-          </header>
-
           {hasCraftOrSource && (
             <nav aria-label="상세 탭" role="tablist" className={styles.tabBar}>
               <button
@@ -595,6 +494,6 @@ export default function ItemDetailModal({
           )}
         </>
       )}
-    </dialog>
+    </BottomSheetDialog>
   );
 }

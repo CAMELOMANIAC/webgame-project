@@ -3,86 +3,6 @@ import { recipe } from "@vanilla-extract/recipes";
 
 import { vars } from "@/styles/theme.css";
 
-export const dialog = style({
-  margin: "auto auto 0",
-  padding: 0,
-  width: "min(430px, 100vw)",
-  maxWidth: "100vw",
-  maxHeight: "min(82dvh, calc(100dvh - 24px))",
-  border: 0,
-  borderTop: `1px solid ${vars.border.strong}`,
-  borderRadius: `${vars.radius.panel} ${vars.radius.panel} 0 0`,
-  backgroundColor: vars.surface.mid,
-  color: vars.text.primary,
-  boxShadow: "0 -12px 36px rgba(0, 0, 0, 0.65)",
-  overflow: "hidden",
-  selectors: {
-    "&[open]": {
-      display: "flex",
-      flexDirection: "column",
-    },
-    "&:modal": {
-      overscrollBehavior: "contain",
-    },
-    "&::backdrop": {
-      backgroundColor: "rgba(9, 9, 11, 0.78)",
-      overflow: "hidden",
-      overscrollBehavior: "contain",
-    },
-  },
-});
-
-export const dragHandleWrap = style({
-  width: "100%",
-  display: "flex",
-  justifyContent: "center",
-  padding: "10px 0 4px",
-  flexShrink: 0,
-});
-
-export const dragHandle = style({
-  width: "36px",
-  height: "4px",
-  borderRadius: "1px",
-  backgroundColor: vars.border.grid,
-});
-
-export const header = style({
-  display: "flex",
-  alignItems: "flex-start",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "6px 16px 12px",
-  flexShrink: 0,
-});
-
-export const titleMeta = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  minWidth: 0,
-  flex: 1,
-});
-
-export const titleRow = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "6px",
-  minWidth: 0,
-});
-
-export const title = style({
-  margin: 0,
-  fontSize: "18px",
-  fontWeight: 700,
-  lineHeight: 1.3,
-  letterSpacing: "-0.02em",
-  color: vars.text.primary,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-});
-
 export const quantityBadge = style({
   flexShrink: 0,
   fontFamily: vars.font.mono,
@@ -94,13 +14,6 @@ export const quantityBadge = style({
   border: `1px solid ${vars.border.subtle}`,
   backgroundColor: vars.surface.high,
   color: vars.text.secondary,
-});
-
-export const headerActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  flexShrink: 0,
 });
 
 export const backBtn = style({
@@ -119,33 +32,6 @@ export const backBtn = style({
   fontSize: vars.fontSize.micro,
   fontWeight: 600,
   cursor: "pointer",
-  transition: "border-color 0.15s ease, background-color 0.15s ease",
-  selectors: {
-    "&:hover:not(:disabled), &:focus-visible:not(:disabled)": {
-      borderColor: vars.text.primary,
-      backgroundColor: vars.surface.low,
-      outline: "none",
-    },
-    "&:disabled": {
-      opacity: 0.4,
-      cursor: "not-allowed",
-    },
-  },
-});
-
-export const closeBtn = style({
-  flexShrink: 0,
-  width: "44px",
-  height: "44px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.strong}`,
-  backgroundColor: vars.surface.high,
-  color: vars.text.primary,
-  cursor: "pointer",
-  fontSize: "20px",
   transition: "border-color 0.15s ease, background-color 0.15s ease",
   selectors: {
     "&:hover:not(:disabled), &:focus-visible:not(:disabled)": {

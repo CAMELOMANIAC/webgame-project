@@ -172,74 +172,6 @@ export const synergyTriggerCount = recipe({
   },
 });
 
-export const synergyDialog = style({
-  margin: "auto auto 0",
-  padding: 0,
-  width: "min(430px, 100vw)",
-  maxWidth: "100vw",
-  maxHeight: "min(70dvh, calc(100dvh - 24px))",
-  border: 0,
-  borderTop: `1px solid ${vars.border.strong}`,
-  borderRadius: `${vars.radius.panel} ${vars.radius.panel} 0 0`,
-  backgroundColor: vars.surface.mid,
-  color: vars.text.primary,
-  boxShadow: "0 -12px 36px rgba(0, 0, 0, 0.65)",
-  overflow: "hidden",
-  selectors: {
-    "&[open]": {
-      display: "flex",
-      flexDirection: "column",
-    },
-    "&:modal": {
-      overscrollBehavior: "contain",
-    },
-    "&::backdrop": {
-      backgroundColor: "rgba(9, 9, 11, 0.78)",
-      overflow: "hidden",
-      overscrollBehavior: "contain",
-    },
-  },
-});
-
-export const synergySheetHandleWrap = style({
-  display: "flex",
-  justifyContent: "center",
-  padding: "10px 0 4px",
-  flexShrink: 0,
-});
-
-export const synergySheetHandle = style({
-  width: "36px",
-  height: "4px",
-  borderRadius: "1px",
-  backgroundColor: vars.border.grid,
-});
-
-export const synergySheetHeader = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "6px 16px 12px",
-  borderBottom: `1px solid ${vars.border.subtle}`,
-  flexShrink: 0,
-});
-
-export const synergySheetTitleGroup = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  minWidth: 0,
-});
-
-export const synergySheetTitle = style({
-  margin: 0,
-  fontSize: vars.fontSize.title,
-  fontWeight: 700,
-  letterSpacing: "-0.02em",
-  color: vars.text.primary,
-});
-
 export const synergySheetSummaryBadge = style({
   padding: "2px 6px",
   borderRadius: vars.radius.badge,
@@ -250,29 +182,6 @@ export const synergySheetSummaryBadge = style({
   fontWeight: 600,
   color: vars.color.positive,
   fontVariantNumeric: "tabular-nums",
-});
-
-export const synergySheetCloseBtn = style({
-  flexShrink: 0,
-  width: "44px",
-  height: "44px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.strong}`,
-  backgroundColor: vars.surface.high,
-  color: vars.text.primary,
-  cursor: "pointer",
-  fontSize: "20px",
-  transition: "border-color 0.15s ease, background-color 0.15s ease",
-  selectors: {
-    "&:hover, &:focus-visible": {
-      borderColor: vars.text.primary,
-      backgroundColor: vars.surface.low,
-      outline: "none",
-    },
-  },
 });
 
 export const synergySheetList = style({
