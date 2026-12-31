@@ -3,6 +3,12 @@ import { useAtomValue } from "jotai";
 import { useMemo } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
+import {
+  backArrow,
+  backButton,
+  subpageHeader,
+  subpageHeaderLeft,
+} from "@/styles/controls.css";
 import { page } from "@/styles/theme.css";
 import { useJournal } from "@/utils/hooks/useJournal";
 
@@ -55,15 +61,15 @@ export function MissionChatPage({
   return (
     <div className={`${page} ${styles.chatPageRoot}`}>
       <div className={styles.chatPageContainer}>
-        <header className={styles.chatHeader}>
-          <div className={styles.chatHeaderLeft}>
+        <header className={subpageHeader}>
+          <div className={subpageHeaderLeft}>
             <button
               type="button"
-              className={styles.backButton}
+              className={backButton}
               aria-label="대화 목록으로 돌아가기"
               onClick={handleBack}
             >
-              <span className={styles.backArrow}>←</span>
+              <span className={backArrow}>←</span>
             </button>
             {thread?.portraitSrc && (
               <div className={styles.chatHeaderPortraitWrap}>

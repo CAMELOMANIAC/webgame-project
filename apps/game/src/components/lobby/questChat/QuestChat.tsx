@@ -2,6 +2,7 @@ import type { DialogueEntry, DialoguePace } from "@webgame/types";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { textRetryButton } from "@/styles/controls.css";
 import {
   useAdvanceQuestDialogue,
   useMarkQuestDialogueRead,
@@ -87,7 +88,7 @@ export function QuestChat({ questId }: { questId: string }) {
       <div className={styles.retryWrap}>
         <button
           type="button"
-          className={styles.retryButton}
+          className={textRetryButton}
           disabled={dialogue.isFetching}
           onClick={() => void dialogue.refetch()}
         >

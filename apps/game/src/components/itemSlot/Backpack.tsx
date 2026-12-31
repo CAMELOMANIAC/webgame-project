@@ -6,6 +6,7 @@ import { CgSpinner } from "react-icons/cg";
 import { animatingSlotIdsAtom } from "@/atoms/raidAtom";
 import BackpackSlot from "@/components/itemSlot/BackpackSlot";
 import SlotManager from "@/components/itemSlot/SlotManager";
+import { textRetryButton } from "@/styles/controls.css";
 import { inheritMotionDiv } from "@/styles/theme.css";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 
@@ -68,7 +69,7 @@ const Backpack = memo(
               <div className={styles.retryWrap}>
                 <button
                   type="button"
-                  className={styles.retryButton}
+                  className={textRetryButton}
                   disabled={isRetrying}
                   onClick={() => onRetry?.()}
                 >
