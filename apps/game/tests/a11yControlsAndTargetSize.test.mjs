@@ -12,7 +12,7 @@ const gameRoot = resolve(__dirname, "..");
 let viteServer;
 let themeCssMod;
 let combatLogCssMod;
-let fieldNavCssMod;
+let recipeCardCssMod;
 
 before(async () => {
   viteServer = await createServer({
@@ -35,8 +35,8 @@ before(async () => {
   combatLogCssMod = await viteServer.ssrLoadModule(
     "/src/components/combat/CombatLog.css.ts",
   );
-  fieldNavCssMod = await viteServer.ssrLoadModule(
-    "/src/components/field/FieldNavTargetSection.css.ts",
+  recipeCardCssMod = await viteServer.ssrLoadModule(
+    "/src/components/common/recipeCard.css.ts",
   );
 });
 
@@ -70,17 +70,17 @@ describe("공용 24px 터치 타깃 크기 토큰 및 칩 스타일 회귀 검�
     );
   });
 
-  test("FieldNavTargetSection의 recipeBaseBadge와 ingredientChip은 interactive: true일 때만 minTargetSize를 적용한다", () => {
-    const staticBase = fieldNavCssMod.recipeBaseBadge({ owned: true });
-    const interactiveBase = fieldNavCssMod.recipeBaseBadge({
+  test("공용 recipeCard의 recipeBaseBadge와 ingredientChip은 interactive: true일 때만 minTargetSize를 적용한다", () => {
+    const staticBase = recipeCardCssMod.recipeBaseBadge({ owned: true });
+    const interactiveBase = recipeCardCssMod.recipeBaseBadge({
       interactive: true,
       owned: true,
     });
     assert.ok(!staticBase.includes(themeCssMod.minTargetSize));
     assert.ok(interactiveBase.includes(themeCssMod.minTargetSize));
 
-    const staticChip = fieldNavCssMod.ingredientChip({ owned: true });
-    const interactiveChip = fieldNavCssMod.ingredientChip({
+    const staticChip = recipeCardCssMod.ingredientChip({ owned: true });
+    const interactiveChip = recipeCardCssMod.ingredientChip({
       interactive: true,
       owned: true,
     });
