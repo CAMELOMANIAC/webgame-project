@@ -7,55 +7,24 @@ import { unequipAllDraft } from "@/utils/loadoutDraft";
 
 import { API_BASE_URL, apiFetch } from "../api";
 import {
-  applyInventoryAndStashSnapshot,
   applyUnequipOthersSnapshot,
   cancelInventoryQueries,
   inventoryMutationKey,
-  prepareOptimisticInventoryStash,
 } from "../inventoryCache";
 import { readApiResponse } from "../request";
+import { useOptimisticInventoryStashMutation } from "./useOptimisticInventoryStashMutation";
 
 export function useUnequipAllEquipment() {
-  const queryClient = useQueryClient();
-  const userId = useAtomValue(selectedUserIdAtom);
-
-  return useMutation({
-    mutationKey: inventoryMutationKey(userId),
-    mutationFn: async (characterId: string) =>
+  return useOptimisticInventoryStashMutation<string>({
+    getCharacterId: (characterId) => characterId,
+    mutationFn: async (characterId) =>
       readApiResponse<StashMoveResponse>(
         await apiFetch(
           `${API_BASE_URL}/character/${characterId}/equipment/unequip-all`,
           { method: "POST" },
         ),
       ),
-    onMutate: async (characterId) =>
-      prepareOptimisticInventoryStash(
-        queryClient,
-        userId,
-        characterId,
-        unequipAllDraft,
-      ),
-    onError: (_error, characterId, context) => {
-      if (userId && context) {
-        applyInventoryAndStashSnapshot(
-          queryClient,
-          userId,
-          characterId,
-          context.previousCharacter.raw,
-          context.previousStash,
-        );
-      }
-    },
-    onSuccess: ({ stash, ...snapshot }, characterId) => {
-      if (!userId) return;
-      applyInventoryAndStashSnapshot(
-        queryClient,
-        userId,
-        characterId,
-        snapshot,
-        stash,
-      );
-    },
+    predict: unequipAllDraft,
   });
 }
 
