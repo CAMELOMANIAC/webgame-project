@@ -506,7 +506,10 @@ for (const retreat of [true, false]) {
         (await snapshot()).character.hp,
         opening.finalState.players[0]?.hp,
       );
-      assert.equal(resolution.raid.time, opening.raid.time);
+      assert.equal(
+        resolution.raid.time,
+        opening.raid.time + gameRules.travel.retreatActionMinutes,
+      );
     } else {
       assert.equal(resolution.decision, "CONTINUE");
       const key = await webcrypto.subtle.importKey(
