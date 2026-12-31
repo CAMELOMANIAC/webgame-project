@@ -148,12 +148,6 @@ export function pushStatusToast(
   return toast.id;
 }
 
-export function dismissToastByKey(key: string): void {
-  getDefaultStore().set(toastsAtom, (list) =>
-    dismissToastByKeyInList(list, key),
-  );
-}
-
 export function useToast() {
   const setToasts = useSetAtom(toastsAtom);
   return useMemo(() => {
