@@ -2059,12 +2059,13 @@ test("instantSellMarketItemsBulk는 단일 트랜잭션으로 다중 품목을 �
   const itemA = getCatalogItemById(idA)!;
   const itemB = getCatalogItemById(idB)!;
 
-  const stashMap = new Map<string, MockStashRow[]>([
-    [idA, [{ id: "r1", userId: "user-1", weaponMasterId: idA, quantity: 5 }]],
-    [idB, [{ id: "r2", userId: "user-1", weaponMasterId: idB, quantity: 3 }]],
-  ]);
-  let findIdx = 0;
-  const order = [idA, idB];
+  const stashRows: MockStashRow[] = [
+    { id: "r1", userId: "user-1", weaponMasterId: idA, quantity: 5 },
+    { id: "r2", userId: "user-1", weaponMasterId: idB, quantity: 3 },
+  ];
+  let stashFindManyCalls = 0;
+  let weaponMasterFindManyCalls = 0;
+  let weaponMasterFindFirstCalls = 0;
   const creditUpdates: number[] = [];
 
   Reflect.set(
@@ -2077,8 +2078,18 @@ test("instantSellMarketItemsBulk는 단일 트랜잭션으로 다중 품목을 �
           characters: { findMany: async () => [] },
           stashItems: {
             findMany: async () => {
-              const id = order[findIdx++]!;
-              return (stashMap.get(id) ?? []).map((r) => ({ ...r }));
+              stashFindManyCalls += 1;
+              return stashRows.map((r) => ({ ...r }));
+            },
+          },
+          weaponMasters: {
+            findMany: async () => {
+              weaponMasterFindManyCalls += 1;
+              return [];
+            },
+            findFirst: async () => {
+              weaponMasterFindFirstCalls += 1;
+              return undefined;
             },
           },
         },
@@ -2107,9 +2118,316 @@ test("instantSellMarketItemsBulk는 단일 트랜잭션으로 다중 품목을 �
   const expectedB = resolveNpcInstantSellPrice(itemB.value) * 2;
   assert.equal(res.status, "success");
   assert.equal(res.soldItems.length, 2);
+  assert.equal(res.soldItems[0]!.weaponMasterId, idA);
+  assert.equal(res.soldItems[0]!.quantity, 5);
+  assert.equal(res.soldItems[1]!.weaponMasterId, idB);
+  assert.equal(res.soldItems[1]!.quantity, 2);
   assert.equal(res.totalPrice, expectedA + expectedB);
   assert.equal(res.credits, 100 + expectedA + expectedB);
   assert.deepEqual(creditUpdates, [100 + expectedA + expectedB]);
+  assert.equal(stashFindManyCalls, 1);
+  assert.equal(weaponMasterFindManyCalls, 0);
+  assert.equal(weaponMasterFindFirstCalls, 0);
+});
+
+test("instantSellMarketItemsBulk는 20종 혼합 일괄 매각 시 품목 수와 무관하게 O(1) 배치 쿼리만 실행한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const catalogItems = ALL_CATALOG_ITEMS.slice(0, 12);
+  assert.equal(catalogItems.length, 12);
+
+  const customMasters: MockWeaponMaster[] = Array.from(
+    { length: 8 },
+    (_, idx) => ({
+      id: `custom-bulk-loot-${idx + 1}`,
+      name: `커스텀 전리품 ${idx + 1}`,
+      description: null,
+      weight: 1,
+      value: 150 + idx * 25,
+      iconKey: "loot-scrap",
+      damage: 0,
+      effect: null,
+    }),
+  );
+
+  const allEntries: Array<{
+    weaponMasterId: string;
+    name: string;
+    value: number;
+    stashQty: number;
+    sellQty: number;
+  }> = [
+    ...catalogItems.map((item, idx) => ({
+      weaponMasterId: item.id,
+      name: item.name,
+      value: item.value,
+      stashQty: idx % 2 === 0 ? 5 : 3,
+      sellQty: idx % 2 === 0 ? 2 : 3, // 부분 매각 + 전량 매각 혼합
+    })),
+    ...customMasters.map((master, idx) => ({
+      weaponMasterId: master.id,
+      name: master.name,
+      value: master.value,
+      stashQty: idx % 2 === 0 ? 4 : 2,
+      sellQty: idx % 2 === 0 ? 1 : 2, // 부분 매각 + 전량 매각 혼합
+    })),
+  ];
+  assert.equal(allEntries.length, 20);
+
+  const stashRows: MockStashRow[] = allEntries.map((entry, idx) => ({
+    id: `stash-row-${idx + 1}`,
+    userId: "user-1",
+    weaponMasterId: entry.weaponMasterId,
+    quantity: entry.stashQty,
+  }));
+
+  const counts = {
+    stashFindMany: 0,
+    stashUpdate: 0,
+    stashDelete: 0,
+    weaponMastersFindMany: 0,
+    weaponMastersFindFirst: 0,
+    usersUpdate: 0,
+  };
+  const creditUpdates: number[] = [];
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        execute: async () => [{ id: "user-1", credits: 500 }],
+        query: {
+          characters: { findMany: async () => [] },
+          stashItems: {
+            findMany: async () => {
+              counts.stashFindMany += 1;
+              return stashRows.map((row) => ({ ...row }));
+            },
+          },
+          weaponMasters: {
+            findMany: async () => {
+              counts.weaponMastersFindMany += 1;
+              return customMasters.map((master) => ({ ...master }));
+            },
+            findFirst: async () => {
+              counts.weaponMastersFindFirst += 1;
+              return undefined;
+            },
+          },
+        },
+        update: (table: unknown) => ({
+          set: (values: Record<string, unknown>) => ({
+            where: async () => {
+              if (table === stashItems) {
+                counts.stashUpdate += 1;
+              } else if (table === users) {
+                counts.usersUpdate += 1;
+                creditUpdates.push(Number(values.credits));
+              }
+            },
+          }),
+        }),
+        delete: (table: unknown) => ({
+          where: async () => {
+            if (table === stashItems) {
+              counts.stashDelete += 1;
+            }
+          },
+        }),
+      }),
+  );
+
+  const res = await instantSellMarketItemsBulk(database, "user-1", {
+    items: allEntries.map((entry) => ({
+      weaponMasterId: entry.weaponMasterId,
+      quantity: entry.sellQty,
+    })),
+  });
+
+  let expectedTotal = 0;
+  for (let i = 0; i < allEntries.length; i += 1) {
+    const entry = allEntries[i]!;
+    const unitPrice = resolveNpcInstantSellPrice(entry.value);
+    const totalPrice = unitPrice * entry.sellQty;
+    expectedTotal += totalPrice;
+    assert.deepEqual(res.soldItems[i], {
+      weaponMasterId: entry.weaponMasterId,
+      name: entry.name,
+      quantity: entry.sellQty,
+      unitPrice,
+      totalPrice,
+    });
+  }
+
+  assert.equal(res.status, "success");
+  assert.equal(res.soldItems.length, 20);
+  assert.equal(res.totalPrice, expectedTotal);
+  assert.equal(res.credits, 500 + expectedTotal);
+  assert.deepEqual(creditUpdates, [500 + expectedTotal]);
+
+  assert.equal(counts.stashFindMany, 1);
+  assert.ok(counts.stashUpdate <= 1 && counts.stashUpdate === 1);
+  assert.ok(counts.stashDelete <= 1 && counts.stashDelete === 1);
+  assert.ok(
+    counts.weaponMastersFindMany <= 1 && counts.weaponMastersFindMany === 1,
+  );
+  assert.equal(counts.weaponMastersFindFirst, 0);
+  assert.equal(counts.usersUpdate, 1);
+});
+
+test("instantSellMarketItemsBulk는 일부 품목 수량 부족 시 400 오류를 던지고 창고·크레딧을 변경하지 않는다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const idA = "med-bandage";
+  const idB = "food-energy-bar";
+
+  const counts = {
+    stashFindMany: 0,
+    stashUpdate: 0,
+    stashDelete: 0,
+    weaponMastersFindMany: 0,
+    usersUpdate: 0,
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        execute: async () => [{ id: "user-1", credits: 250 }],
+        query: {
+          characters: { findMany: async () => [] },
+          stashItems: {
+            findMany: async () => {
+              counts.stashFindMany += 1;
+              return [
+                {
+                  id: "r1",
+                  userId: "user-1",
+                  weaponMasterId: idA,
+                  quantity: 5,
+                },
+                {
+                  id: "r2",
+                  userId: "user-1",
+                  weaponMasterId: idB,
+                  quantity: 1,
+                },
+              ];
+            },
+          },
+          weaponMasters: {
+            findMany: async () => {
+              counts.weaponMastersFindMany += 1;
+              return [];
+            },
+          },
+        },
+        update: (table: unknown) => ({
+          set: () => ({
+            where: async () => {
+              if (table === stashItems) counts.stashUpdate += 1;
+              if (table === users) counts.usersUpdate += 1;
+            },
+          }),
+        }),
+        delete: (table: unknown) => ({
+          where: async () => {
+            if (table === stashItems) counts.stashDelete += 1;
+          },
+        }),
+      }),
+  );
+
+  await assert.rejects(
+    () =>
+      instantSellMarketItemsBulk(database, "user-1", {
+        items: [
+          { weaponMasterId: idA, quantity: 3 },
+          { weaponMasterId: idB, quantity: 2 },
+        ],
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError &&
+      error.statusCode === 400 &&
+      error.message === "창고에 매각할 수량이 부족합니다.",
+  );
+
+  assert.equal(counts.stashFindMany, 1);
+  assert.equal(counts.stashUpdate, 0);
+  assert.equal(counts.stashDelete, 0);
+  assert.equal(counts.weaponMastersFindMany, 0);
+  assert.equal(counts.usersUpdate, 0);
+});
+
+test("instantSellMarketItemsBulk는 비카탈로그 품목의 마스터가 없으면 404 오류를 던지고 크레딧을 갱신하지 않는다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const missingId = "non-existent-master-item";
+  const counts = {
+    weaponMastersFindMany: 0,
+    weaponMastersFindFirst: 0,
+    usersUpdate: 0,
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        execute: async () => [{ id: "user-1", credits: 300 }],
+        query: {
+          characters: { findMany: async () => [] },
+          stashItems: {
+            findMany: async () => [
+              {
+                id: "r-missing",
+                userId: "user-1",
+                weaponMasterId: missingId,
+                quantity: 2,
+              },
+            ],
+          },
+          weaponMasters: {
+            findMany: async () => {
+              counts.weaponMastersFindMany += 1;
+              return [];
+            },
+            findFirst: async () => {
+              counts.weaponMastersFindFirst += 1;
+              return undefined;
+            },
+          },
+        },
+        update: (table: unknown) => ({
+          set: () => ({
+            where: async () => {
+              if (table === users) counts.usersUpdate += 1;
+            },
+          }),
+        }),
+        delete: () => ({ where: async () => undefined }),
+      }),
+  );
+
+  await assert.rejects(
+    () =>
+      instantSellMarketItemsBulk(database, "user-1", {
+        items: [{ weaponMasterId: missingId, quantity: 2 }],
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError &&
+      error.statusCode === 404 &&
+      error.message === "아이템 정보를 찾을 수 없습니다.",
+  );
+
+  assert.equal(counts.weaponMastersFindMany, 1);
+  assert.equal(counts.weaponMastersFindFirst, 0);
+  assert.equal(counts.usersUpdate, 0);
 });
 
 test("placeMarketBid는 중복 조회 없이 MarketBid 이력 행을 삽입하고 상회 입찰 시 단일 배치 크레딧 갱신을 수행한다", async (t) => {
