@@ -18,13 +18,22 @@ import { useAtomValue } from "jotai";
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
+import {
+  MARKET_POLL_INTERVAL_MS,
+  type MarketPollOption,
+  resolveMarketPollInterval,
+} from "../marketClock";
 import { readApiResponse } from "../request";
 import { creditsQueryKey } from "./useGetCredits";
 
-export const MARKET_POLL_INTERVAL_MS = 15_000;
+export {
+  MARKET_POLL_INTERVAL_MS,
+  type MarketPollOption,
+  resolveMarketPollInterval,
+};
 
 export interface UseMarketOptions {
-  poll?: boolean;
+  poll?: MarketPollOption<MarketAuctionsResponse>;
 }
 
 export const marketAuctionsQueryKey = (userId: string | null) =>
@@ -45,7 +54,10 @@ export function useMarketAuctions(options?: UseMarketOptions) {
       });
       return readApiResponse<MarketAuctionsResponse>(response);
     },
-    refetchInterval: poll ? MARKET_POLL_INTERVAL_MS : false,
+    refetchInterval:
+      typeof poll === "function"
+        ? (query) => resolveMarketPollInterval(poll, query.state.data)
+        : resolveMarketPollInterval(poll, undefined),
   });
 }
 

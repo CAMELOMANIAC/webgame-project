@@ -7,6 +7,10 @@ import {
   formatRemainingTime,
   MARKET_EXPIRED_RETRY_COOLDOWN_MS,
   MARKET_EXPIRY_SETTLE_BUFFER_MS,
+  MARKET_POLL_INTERVAL_MS,
+  resolveMarketPollInterval,
+  scheduleMarketExpiryRefetch,
+  shouldPollMarketAuctions,
 } from "./marketClock.ts";
 
 describe("computeServerClockOffsetMs", () => {
@@ -156,5 +160,196 @@ describe("formatRemainingTime", () => {
       "00:00",
     );
     assert.equal(formatRemainingTime("invalid", serverNowMs), "00:00");
+  });
+});
+
+function createFakeVisibilitySource(initialHidden = false) {
+  let hidden = initialHidden;
+  const listeners = new Set();
+
+  return {
+    source: {
+      isHidden: () => hidden,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+    setHidden: (nextHidden) => {
+      hidden = nextHidden;
+      for (const listener of [...listeners]) {
+        listener(hidden);
+      }
+    },
+    getListenerCount: () => listeners.size,
+  };
+}
+
+function createFakeTimeoutHarness(initialNowMs) {
+  let nowMs = initialNowMs;
+  let nextId = 1;
+  const active = new Map();
+
+  return {
+    now: () => nowMs,
+    setTimeoutFn: (callback, ms) => {
+      const id = nextId++;
+      active.set(id, { callback, fireAtMs: nowMs + ms });
+      return id;
+    },
+    clearTimeoutFn: (id) => {
+      active.delete(id);
+    },
+    advanceBy: (ms) => {
+      nowMs += ms;
+      for (const [id, entry] of [...active.entries()]) {
+        if (entry.fireAtMs <= nowMs) {
+          active.delete(id);
+          entry.callback();
+        }
+      }
+    },
+    getActiveCount: () => active.size,
+  };
+}
+
+describe("scheduleMarketExpiryRefetch", () => {
+  test("탭이 숨겨진 동안 만료 타이머가 refetch를 호출하지 않고, 숨김 중 만료 경과 시 복귀 즉시 응답당 1회 캐치업 실행한다", () => {
+    const serverTime = "2026-12-27T10:00:00.000Z";
+    const serverMs = Date.parse(serverTime);
+    const visibility = createFakeVisibilitySource(false);
+    const timers = createFakeTimeoutHarness(serverMs);
+    let refetchedKey = null;
+    let refetchCalls = 0;
+
+    const handle = scheduleMarketExpiryRefetch({
+      responseKey: `${serverMs}:${serverTime}`,
+      listings: [{ endsAt: "2026-12-27T10:00:30.000Z", status: "ACTIVE" }],
+      serverTime,
+      dataUpdatedAt: serverMs,
+      hasRefetchedResponseKey: (key) => refetchedKey === key,
+      onRefetch: (key) => {
+        refetchedKey = key;
+        refetchCalls += 1;
+      },
+      now: timers.now,
+      visibility: visibility.source,
+      setTimeoutFn: timers.setTimeoutFn,
+      clearTimeoutFn: timers.clearTimeoutFn,
+    });
+
+    assert.equal(timers.getActiveCount(), 1);
+
+    // 10초 후 탭 숨김 -> 예약 타이머 취소
+    timers.advanceBy(10_000);
+    visibility.setHidden(true);
+    assert.equal(timers.getActiveCount(), 0);
+
+    // 60초 경과(만료 시각 초과)해도 숨김 중에는 호출 0회
+    timers.advanceBy(60_000);
+    assert.equal(refetchCalls, 0);
+
+    // 탭 복귀 즉시 1회 캐치업 refetch 실행 및 리스너 정리
+    visibility.setHidden(false);
+    assert.equal(refetchCalls, 1);
+    assert.equal(timers.getActiveCount(), 0);
+    assert.equal(visibility.getListenerCount(), 0);
+
+    // 동일 responseKey로 다시 숨김/복귀해도 중복 호출 없음
+    visibility.setHidden(true);
+    visibility.setHidden(false);
+    assert.equal(refetchCalls, 1);
+
+    handle.stop();
+  });
+
+  test("이미 만료된 매물의 2초 쿨다운 재시도도 숨김 중에는 실행되지 않고 복귀 즉시 1회 캐치업한다", () => {
+    const serverTime = "2026-12-27T10:05:00.000Z";
+    const serverMs = Date.parse(serverTime);
+    const visibility = createFakeVisibilitySource(false);
+    const timers = createFakeTimeoutHarness(serverMs);
+    let refetchedKey = null;
+    let refetchCalls = 0;
+
+    const handle = scheduleMarketExpiryRefetch({
+      responseKey: `${serverMs}:${serverTime}`,
+      listings: [{ endsAt: "2026-12-27T10:04:59.000Z", status: "ACTIVE" }],
+      serverTime,
+      dataUpdatedAt: serverMs,
+      hasRefetchedResponseKey: (key) => refetchedKey === key,
+      onRefetch: (key) => {
+        refetchedKey = key;
+        refetchCalls += 1;
+      },
+      now: timers.now,
+      visibility: visibility.source,
+      setTimeoutFn: timers.setTimeoutFn,
+      clearTimeoutFn: timers.clearTimeoutFn,
+    });
+
+    // 포그라운드에서는 즉시 루프를 막기 위해 2초 쿨다운 예약
+    assert.equal(refetchCalls, 0);
+    assert.equal(timers.getActiveCount(), 1);
+
+    // 500ms 후 탭 숨김 -> 2초 쿨다운 취소
+    timers.advanceBy(500);
+    visibility.setHidden(true);
+    assert.equal(timers.getActiveCount(), 0);
+
+    // 숨김 상태에서 10초가 지나도 호출 0회
+    timers.advanceBy(10_000);
+    assert.equal(refetchCalls, 0);
+
+    // 복귀 즉시 1회 캐치업 refetch 실행
+    visibility.setHidden(false);
+    assert.equal(refetchCalls, 1);
+    assert.equal(visibility.getListenerCount(), 0);
+
+    handle.stop();
+  });
+});
+
+describe("shouldPollMarketAuctions & resolveMarketPollInterval", () => {
+  test("SELL 탭에서 활성 내 매물이 없으면 폴링을 비활성화하고, 활성 내 매물이 있거나 다른 탭이면 15초 폴링을 활성화한다", () => {
+    const emptySellData = {
+      myListings: [
+        { status: "SOLD" },
+        { status: "EXPIRED" },
+        { status: "CANCELLED" },
+      ],
+    };
+    const activeSellData = {
+      myListings: [{ status: "SOLD" }, { status: "ACTIVE" }],
+    };
+
+    assert.equal(shouldPollMarketAuctions("SELL", undefined), false);
+    assert.equal(shouldPollMarketAuctions("SELL", emptySellData), false);
+    assert.equal(shouldPollMarketAuctions("SELL", activeSellData), true);
+    assert.equal(shouldPollMarketAuctions("AUCTIONS", emptySellData), true);
+    assert.equal(shouldPollMarketAuctions("MY_TRADES", emptySellData), true);
+
+    assert.equal(
+      resolveMarketPollInterval(
+        (data) => shouldPollMarketAuctions("SELL", data),
+        emptySellData,
+      ),
+      false,
+    );
+    assert.equal(
+      resolveMarketPollInterval(
+        (data) => shouldPollMarketAuctions("SELL", data),
+        activeSellData,
+      ),
+      MARKET_POLL_INTERVAL_MS,
+    );
+    assert.equal(
+      resolveMarketPollInterval(
+        (data) => shouldPollMarketAuctions("AUCTIONS", data),
+        emptySellData,
+      ),
+      MARKET_POLL_INTERVAL_MS,
+    );
+    assert.equal(resolveMarketPollInterval(true, undefined), MARKET_POLL_INTERVAL_MS);
+    assert.equal(resolveMarketPollInterval(false, undefined), false);
   });
 });

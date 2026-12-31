@@ -78,7 +78,7 @@ describe("hasSettledListingTransition", () => {
 });
 
 describe("거래소 폴링·창고 쿼리 분리 회귀 검증", () => {
-  test("MarketScreen은 useMarket 대신 useMarketAuctions({ poll: true })와 비폴링 useMarketStash를 분리 사용한다", () => {
+  test("MarketScreen은 useMarket 대신 조건부 폴링 useMarketAuctions와 비폴링 useMarketStash, 가시성 인식 만료 스케줄러를 사용한다", () => {
     const marketScreenSource = readFileSync(
       new URL("../../routes/base/market.tsx", import.meta.url),
       "utf8",
@@ -90,13 +90,20 @@ describe("거래소 폴링·창고 쿼리 분리 회귀 검증", () => {
 
     assert.match(
       marketScreenSource,
-      /useMarketAuctions\(\{\s*poll:\s*true\s*\}\)/,
+      /useMarketAuctions\(\{\s*poll:\s*\(data\)\s*=>\s*shouldPollMarketAuctions\(tab,\s*data\),?\s*\}\)/,
+    );
+    assert.match(marketScreenSource, /scheduleMarketExpiryRefetch\(/);
+    assert.doesNotMatch(
+      marketScreenSource,
+      /window\.setTimeout\(/,
+      "MarketScreen은 원시 window.setTimeout 대신 가시성 인식 만료 스케줄러를 사용해야 한다",
     );
     assert.match(marketScreenSource, /useMarketStash\(\)/);
     assert.doesNotMatch(marketScreenSource, /\buseMarket\(/);
     assert.match(marketScreenSource, /hasSettledListingTransition/);
     assert.match(marketScreenSource, /marketStashQueryKey/);
 
+    assert.match(marketHookSource, /resolveMarketPollInterval/);
     assert.match(marketHookSource, /\/market\/auctions/);
     assert.match(marketHookSource, /\/market\/stash/);
     assert.match(
