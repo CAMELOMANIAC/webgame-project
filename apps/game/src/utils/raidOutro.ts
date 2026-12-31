@@ -8,12 +8,11 @@ import {
 import type { CameraSnapshot3D } from "@/utils/map3d/cameraController";
 
 import {
-  OUTRO_HOLD_SECONDS,
   OUTRO_HUD_FADE_SECONDS,
   OUTRO_ZOOM_SECONDS,
 } from "./raidOutroConstants";
 
-export { OUTRO_HOLD_SECONDS, OUTRO_HUD_FADE_SECONDS, OUTRO_ZOOM_SECONDS };
+export { OUTRO_HUD_FADE_SECONDS, OUTRO_ZOOM_SECONDS };
 
 let fadeTimer: ReturnType<typeof setTimeout> | null = null;
 let liveCameraReader: (() => CameraSnapshot3D | null) | null = null;

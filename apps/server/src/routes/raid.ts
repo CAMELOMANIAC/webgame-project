@@ -34,7 +34,6 @@ import {
   UseRaidConsumableSchema,
   useRaidConsumable,
 } from "../services/raid";
-import { sendApiError } from "./errorResponse";
 import { sendInventoryError } from "./inventory";
 
 const startRaidSchema = SlotsSchema.partial()
@@ -320,24 +319,5 @@ export function registerRaidRoutes(
       fastify.log.error(error);
       return sendInventoryError(reply, error);
     }
-  });
-  fastify.patch(
-    "/character/:characterId/raid/status",
-    async (_request, reply) => {
-      return sendApiError(
-        reply,
-        405,
-        "METHOD_NOT_ALLOWED",
-        "Use raid start or extraction; direct state changes are disabled",
-      );
-    },
-  );
-  fastify.post("/character/:characterId/raid/die", async (_request, reply) => {
-    return sendApiError(
-      reply,
-      405,
-      "METHOD_NOT_ALLOWED",
-      "Death is resolved by server combat results",
-    );
   });
 }

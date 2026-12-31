@@ -422,7 +422,7 @@ test("실제 DB: 임의 능력치 저장과 day 입력을 거부하고 개인정
         payload: { userId: other.user.id, hp: 999999 },
       })
     ).statusCode,
-    405,
+    404,
   );
   assert.equal(
     (
