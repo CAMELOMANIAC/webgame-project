@@ -5,6 +5,7 @@ import {
 } from "@webgame/types";
 import { useEffect, useState } from "react";
 
+import { createVisibilityAwareInterval } from "@/utils/pageVisibility";
 import {
   SHARED_SECOND_CLOCK_INTERVAL_MS,
   useSharedSecondClock,
@@ -91,10 +92,13 @@ export function useRecoveryClock(enabled: boolean, intervalMs = 1000): number {
   useEffect(() => {
     if (!enabled || useSharedClock) return;
     setCustomNowMs(Date.now());
-    const id = window.setInterval(() => {
-      setCustomNowMs(Date.now());
-    }, intervalMs);
-    return () => window.clearInterval(id);
+    const timer = createVisibilityAwareInterval({
+      intervalMs,
+      onTick: () => {
+        setCustomNowMs(Date.now());
+      },
+    });
+    return () => timer.stop();
   }, [enabled, intervalMs, useSharedClock]);
 
   return useSharedClock ? sharedNowMs : customNowMs;

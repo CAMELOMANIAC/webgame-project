@@ -3,9 +3,40 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import {
+  createVisibilityAwareInterval,
+  type PageVisibilityListener,
+  type PageVisibilitySource,
+} from "./pageVisibility.ts";
+import {
   createSharedSecondClock,
   SHARED_SECOND_CLOCK_INTERVAL_MS,
 } from "./sharedClock.ts";
+
+function createFakeVisibilitySource(initialHidden = false) {
+  let hidden = initialHidden;
+  const listeners = new Set<PageVisibilityListener>();
+
+  const source: PageVisibilitySource = {
+    isHidden: () => hidden,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+
+  return {
+    source,
+    setHidden: (nextHidden: boolean) => {
+      hidden = nextHidden;
+      for (const listener of [...listeners]) {
+        listener(hidden);
+      }
+    },
+    getListenerCount: () => listeners.size,
+  };
+}
 
 function createFakeTimerHarness(initialNowMs = 1_700_000_000_000) {
   let currentNowMs = initialNowMs;
@@ -137,6 +168,83 @@ describe("createSharedSecondClock", () => {
     assert.equal(harness.getActiveIntervalCount(), 0);
     assert.equal(harness.getClearIntervalCalls(), 1);
   });
+
+  it("pauses interval while page is hidden, ticks immediately on visible return, and cleans up visibility listener on unsubscribe", () => {
+    const harness = createFakeTimerHarness(100_000);
+    const visibility = createFakeVisibilitySource(false);
+    const clock = createSharedSecondClock({
+      now: harness.now,
+      setIntervalFn: harness.setIntervalFn,
+      clearIntervalFn: harness.clearIntervalFn,
+      visibility: visibility.source,
+    });
+
+    let notified = 0;
+    const unsubscribe = clock.subscribe(() => {
+      notified += 1;
+    });
+
+    assert.equal(clock.isRunning(), true);
+    assert.equal(visibility.getListenerCount(), 1);
+    assert.equal(harness.getActiveIntervalCount(), 1);
+
+    // Hide page -> interval paused, 0 ticks while hidden
+    visibility.setHidden(true);
+    assert.equal(clock.isRunning(), false);
+    assert.equal(harness.getActiveIntervalCount(), 0);
+    assert.equal(harness.getClearIntervalCalls(), 1);
+
+    harness.advanceBy(60_000);
+    assert.equal(notified, 0);
+    assert.equal(clock.getSnapshot(), 100_000);
+
+    // Return to visible -> immediate snapshot update + subscriber notification + interval restarted
+    visibility.setHidden(false);
+    assert.equal(notified, 1);
+    assert.equal(clock.getSnapshot(), 160_000);
+    assert.equal(clock.isRunning(), true);
+    assert.equal(harness.getActiveIntervalCount(), 1);
+    assert.equal(harness.getSetIntervalCalls(), 2);
+
+    // Unsubscribe last listener -> clears both interval and visibility listener
+    unsubscribe();
+    assert.equal(clock.isRunning(), false);
+    assert.equal(harness.getActiveIntervalCount(), 0);
+    assert.equal(visibility.getListenerCount(), 0);
+  });
+
+  it("pauses and immediately syncs custom non-1000ms recovery intervals via createVisibilityAwareInterval", () => {
+    const harness = createFakeTimerHarness(20_000);
+    const visibility = createFakeVisibilitySource(false);
+    const snapshots: number[] = [];
+
+    const timer = createVisibilityAwareInterval({
+      intervalMs: 250,
+      onTick: () => {
+        snapshots.push(harness.now());
+      },
+      visibility: visibility.source,
+      setIntervalFn: harness.setIntervalFn,
+      clearIntervalFn: harness.clearIntervalFn,
+    });
+
+    assert.equal(harness.getActiveIntervals()[0]?.ms, 250);
+    harness.advanceBy(250);
+    assert.deepEqual(snapshots, [20_250]);
+
+    visibility.setHidden(true);
+    assert.equal(timer.isRunning(), false);
+    harness.advanceBy(5_000);
+    assert.deepEqual(snapshots, [20_250]);
+
+    visibility.setHidden(false);
+    assert.equal(timer.isRunning(), true);
+    assert.deepEqual(snapshots, [20_250, 25_250]);
+
+    timer.stop();
+    assert.equal(visibility.getListenerCount(), 0);
+    assert.equal(harness.getActiveIntervalCount(), 0);
+  });
 });
 
 describe("staging and market shared clock regressions", () => {
@@ -206,7 +314,7 @@ describe("staging and market shared clock regressions", () => {
     );
   });
 
-  it("delegates 1000ms useRecoveryClock to useSharedSecondClock while preserving custom interval fallback", () => {
+  it("delegates 1000ms useRecoveryClock to useSharedSecondClock and uses createVisibilityAwareInterval for custom intervals", () => {
     const recoveryHookSource = readFileSync(
       new URL("./hooks/useBaseRecovery.ts", import.meta.url),
       "utf8",
@@ -217,8 +325,13 @@ describe("staging and market shared clock regressions", () => {
       "useRecoveryClock should use useSharedSecondClock for 1000ms ticks",
     );
     assert.ok(
+      recoveryHookSource.includes("createVisibilityAwareInterval("),
+      "useRecoveryClock should use createVisibilityAwareInterval for non-1000ms intervals",
+    );
+    assert.equal(
       recoveryHookSource.includes("window.setInterval("),
-      "useRecoveryClock should keep individual interval fallback for non-1000ms intervals",
+      false,
+      "useRecoveryClock must not register raw window.setInterval",
     );
   });
 });
