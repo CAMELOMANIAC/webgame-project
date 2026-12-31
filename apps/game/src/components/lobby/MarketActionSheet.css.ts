@@ -1,113 +1,15 @@
-import { keyframes, style } from "@vanilla-extract/css";
+import { style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
 import { vars } from "@/styles/theme.css";
-
-const sheetSlideUp = keyframes({
-  "0%": {
-    opacity: 0,
-    transform: "translateY(16px)",
-  },
-  "100%": {
-    opacity: 1,
-    transform: "translateY(0)",
-  },
-});
-
-export const dialog = style({
-  margin: "auto auto 0 auto",
-  padding: 0,
-  width: "min(440px, 100vw)",
-  maxWidth: "100vw",
-  maxHeight: "calc(100dvh - 24px)",
-  border: `1px solid ${vars.border.strong}`,
-  borderBottom: "none",
-  borderRadius: `${vars.radius.panel} ${vars.radius.panel} 0 0`,
-  backgroundColor: vars.surface.mid,
-  color: vars.text.primary,
-  boxShadow: "0 -12px 40px rgba(0, 0, 0, 0.65)",
-  selectors: {
-    "&[open]": {
-      display: "flex",
-      flexDirection: "column",
-      animation: `${sheetSlideUp} 0.16s ease-out`,
-    },
-    "&:modal": {
-      overscrollBehavior: "contain",
-    },
-    "&::backdrop": {
-      backgroundColor: "rgba(9, 9, 11, 0.78)",
-      overflow: "hidden",
-      overscrollBehavior: "contain",
-    },
-  },
-  "@media": {
-    "(prefers-reduced-motion: reduce)": {
-      selectors: {
-        "&[open]": {
-          animation: "none",
-        },
-      },
-    },
-  },
-});
 
 export const content = style({
   display: "flex",
   flexDirection: "column",
   gap: "12px",
-  padding: "16px 16px max(18px, env(safe-area-inset-bottom))",
+  padding: "12px 16px max(18px, env(safe-area-inset-bottom))",
   overflowY: "auto",
-});
-
-export const header = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-  paddingBottom: "10px",
-  borderBottom: `1px solid ${vars.border.subtle}`,
-});
-
-export const title = style({
-  margin: 0,
-  fontSize: "15px",
-  fontWeight: 700,
-  letterSpacing: "-0.015em",
-  color: vars.text.primary,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-});
-
-export const closeIconBtn = style({
-  flexShrink: 0,
-  width: "36px",
-  height: "36px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  borderRadius: vars.radius.control,
-  border: `1px solid ${vars.border.subtle}`,
-  backgroundColor: vars.surface.low,
-  color: vars.text.secondary,
-  fontSize: "18px",
-  cursor: "pointer",
-  transition: "border-color 0.12s ease, color 0.12s ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: vars.text.primary,
-      color: vars.text.primary,
-    },
-    "&:focus-visible": {
-      outline: `1px solid ${vars.text.primary}`,
-      outlineOffset: "1px",
-    },
-    "&:disabled": {
-      opacity: 0.4,
-      cursor: "not-allowed",
-    },
-  },
+  minHeight: 0,
 });
 
 export const modeSwitchRow = style({

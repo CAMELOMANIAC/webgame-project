@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef } from "react";
-import { RiCloseLine } from "react-icons/ri";
+import { useEffect, useRef, useState } from "react";
 
+import { BottomSheetDialog } from "./BottomSheetDialog";
+import * as sheetStyles from "./BottomSheetDialog.css";
 import * as styles from "./QueryRecoverySheet.css";
 
 export interface QueryRecoverySheetProps {
@@ -30,21 +31,16 @@ export function QueryRecoverySheet({
   trigger,
   secondaryAction,
 }: QueryRecoverySheetProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   // 처음 실패했을 때와 직접 누른 재시도가 실패했을 때만 연다.
   // 자동 재조회가 실패할 때마다 닫은 시트가 다시 뜨지 않게 한다.
   const shouldOpenRef = useRef(true);
-  const titleId = useId();
+  const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
     if (isRetrying || !shouldOpenRef.current) return;
     shouldOpenRef.current = false;
-    const dialog = dialogRef.current;
-    if (!dialog || dialog.open) return;
-    dialog.showModal();
-    // 닫기 버튼에 초점 테두리가 생기지 않게 제목부터 읽게 한다.
-    titleRef.current?.focus();
+    setIsOpen(true);
   }, [isRetrying]);
 
   const handleRetry = () => {
@@ -63,39 +59,18 @@ export function QueryRecoverySheet({
       >
         {isRetrying ? retryingLabel : (trigger?.label ?? retryLabel)}
       </button>
-      <dialog
-        ref={dialogRef}
-        className={styles.dialog}
-        aria-labelledby={titleId}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) event.currentTarget.close();
-        }}
-      >
-        <div className={styles.content}>
-          <div className={styles.dragHandle} aria-hidden="true" />
-          <div className={styles.header}>
-            <h2
-              ref={titleRef}
-              id={titleId}
-              className={styles.title}
-              tabIndex={-1}
-            >
-              {title}
-            </h2>
+      <BottomSheetDialog
+        open={isOpen}
+        onClose={() => setIsOpen(false)}
+        showDragHandle
+        title={title}
+        titleRef={titleRef}
+        initialFocusRef={titleRef}
+        actions={
+          <>
             <button
               type="button"
-              className={styles.closeButton}
-              aria-label="닫기"
-              onClick={() => dialogRef.current?.close()}
-            >
-              <RiCloseLine aria-hidden="true" />
-            </button>
-          </div>
-          {description && <p className={styles.description}>{description}</p>}
-          <div className={styles.actions}>
-            <button
-              type="button"
-              className={styles.retryButton}
+              className={sheetStyles.actionButton({ tone: "primary" })}
               disabled={isRetrying}
               onClick={handleRetry}
             >
@@ -104,18 +79,24 @@ export function QueryRecoverySheet({
             {secondaryAction && (
               <button
                 type="button"
-                className={styles.secondaryButton}
+                className={sheetStyles.actionButton({ tone: "secondary" })}
                 onClick={() => {
-                  dialogRef.current?.close();
+                  setIsOpen(false);
                   secondaryAction.onClick();
                 }}
               >
                 {secondaryAction.label}
               </button>
             )}
+          </>
+        }
+      >
+        {description && (
+          <div className={sheetStyles.body}>
+            <p className={styles.description}>{description}</p>
           </div>
-        </div>
-      </dialog>
+        )}
+      </BottomSheetDialog>
     </>
   );
 }

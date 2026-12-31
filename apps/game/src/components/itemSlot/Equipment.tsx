@@ -6,18 +6,10 @@ import {
   type WeaponData,
 } from "@webgame/types";
 import { useAtomValue } from "jotai";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { RiCloseLine } from "react-icons/ri";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 
 import { isCombatAtom } from "@/atoms/raidAtom";
+import { BottomSheetDialog } from "@/components/common/BottomSheetDialog";
 import EquipmentSlot from "@/components/itemSlot/EquipmentSlot";
 import SlotManager from "@/components/itemSlot/SlotManager";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
@@ -50,11 +42,6 @@ const Equipment = memo(
       null,
     );
     const [synergySheetOpen, setSynergySheetOpen] = useState(false);
-    const synergyDialogRef = useRef<HTMLDialogElement>(null);
-    const synergyTitleId = useId();
-    const closedByAttrs = {
-      closedby: "any",
-    } as React.DialogHTMLAttributes<HTMLDialogElement>;
 
     const equipmentItems = useMemo(
       () => characterData?.equipment ?? [],
@@ -178,53 +165,6 @@ const Equipment = memo(
       }
     }, [isCombat, synergySummaryItems.length]);
 
-    useEffect(() => {
-      const dialog = synergyDialogRef.current;
-      if (!dialog) return;
-      if (synergySheetOpen) {
-        if (!dialog.open) {
-          dialog.showModal();
-        }
-        return;
-      }
-      if (dialog.open) {
-        dialog.close();
-      }
-    }, [synergySheetOpen]);
-
-    useEffect(() => {
-      const dialog = synergyDialogRef.current;
-      if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
-
-      const isOutside = (e: PointerEvent) => {
-        const rect = dialog.getBoundingClientRect();
-        return (
-          e.clientX < rect.left ||
-          e.clientX > rect.right ||
-          e.clientY < rect.top ||
-          e.clientY > rect.bottom
-        );
-      };
-
-      let pressedOutside = false;
-      const handlePointerDown = (e: PointerEvent) => {
-        pressedOutside = isOutside(e);
-      };
-      const handlePointerUp = (e: PointerEvent) => {
-        if (pressedOutside && isOutside(e)) {
-          dialog.close();
-        }
-        pressedOutside = false;
-      };
-
-      dialog.addEventListener("pointerdown", handlePointerDown);
-      dialog.addEventListener("pointerup", handlePointerUp);
-      return () => {
-        dialog.removeEventListener("pointerdown", handlePointerDown);
-        dialog.removeEventListener("pointerup", handlePointerUp);
-      };
-    }, []);
-
     const baseClass = styles.container({ layout, combat: isCombat });
     const containerClass = className ? `${baseClass} ${className}` : baseClass;
 
@@ -307,66 +247,48 @@ const Equipment = memo(
           </div>
         )}
 
-        <dialog
-          ref={synergyDialogRef}
-          aria-labelledby={synergyTitleId}
-          className={styles.synergyDialog}
+        <BottomSheetDialog
+          open={synergySheetOpen}
+          renderContent={synergySheetOpen && synergySummaryItems.length > 0}
           onClose={() => setSynergySheetOpen(false)}
-          {...closedByAttrs}
+          maxHeight="medium"
+          showDragHandle
+          headerDivider
+          title="시너지 현황"
+          titleAddon={
+            <span className={styles.synergySheetSummaryBadge}>
+              {activeSynergyCount}/{synergySummaryItems.length}
+            </span>
+          }
         >
-          {synergySheetOpen && synergySummaryItems.length > 0 && (
-            <>
-              <div className={styles.synergySheetHandleWrap} aria-hidden="true">
-                <div className={styles.synergySheetHandle} />
-              </div>
-              <div className={styles.synergySheetHeader}>
-                <div className={styles.synergySheetTitleGroup}>
-                  <h2 id={synergyTitleId} className={styles.synergySheetTitle}>
-                    시너지 현황
-                  </h2>
-                  <span className={styles.synergySheetSummaryBadge}>
-                    {activeSynergyCount}/{synergySummaryItems.length}
+          <ul className={styles.synergySheetList}>
+            {synergySummaryItems.map((entry) => (
+              <li
+                key={entry.id}
+                className={styles.synergySheetItem({ met: entry.met })}
+              >
+                <div className={styles.synergySheetItemLeft}>
+                  <span
+                    className={styles.synergyTriggerDot({
+                      active: entry.met,
+                    })}
+                    aria-hidden="true"
+                  />
+                  <span className={styles.synergySheetItemLabel}>
+                    {entry.label}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  className={styles.synergySheetCloseBtn}
-                  aria-label="닫기"
-                  onClick={() => synergyDialogRef.current?.close()}
+                <span
+                  className={styles.synergySheetItemDetail({
+                    met: entry.met,
+                  })}
                 >
-                  <RiCloseLine aria-hidden="true" />
-                </button>
-              </div>
-              <ul className={styles.synergySheetList}>
-                {synergySummaryItems.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className={styles.synergySheetItem({ met: entry.met })}
-                  >
-                    <div className={styles.synergySheetItemLeft}>
-                      <span
-                        className={styles.synergyTriggerDot({
-                          active: entry.met,
-                        })}
-                        aria-hidden="true"
-                      />
-                      <span className={styles.synergySheetItemLabel}>
-                        {entry.label}
-                      </span>
-                    </div>
-                    <span
-                      className={styles.synergySheetItemDetail({
-                        met: entry.met,
-                      })}
-                    >
-                      {entry.detail}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </dialog>
+                  {entry.detail}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </BottomSheetDialog>
       </div>
     );
   },

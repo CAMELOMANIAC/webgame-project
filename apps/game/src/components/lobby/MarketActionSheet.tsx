@@ -3,9 +3,9 @@ import {
   type MarketStashEntry,
   STAT_LABELS,
 } from "@webgame/types";
-import { useEffect, useId, useRef, useState } from "react";
-import { RiCloseLine } from "react-icons/ri";
+import { useEffect, useId, useState } from "react";
 
+import { BottomSheetDialog } from "@/components/common/BottomSheetDialog";
 import { formatRemainingTime } from "@/utils/marketClock";
 import {
   canBuyoutListing,
@@ -73,10 +73,6 @@ export default function MarketActionSheet({
   onCreateListing,
   onInstantSell,
 }: MarketActionSheetProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const isPendingRef = useRef(isPending);
-  isPendingRef.current = isPending;
-  const titleId = useId();
   const bidInputId = useId();
   const startBidInputId = useId();
   const buyoutInputId = useId();
@@ -98,10 +94,6 @@ export default function MarketActionSheet({
   const [buyoutInput, setBuyoutInput] = useState("");
   const [hasCustomStartBid, setHasCustomStartBid] = useState(false);
   const [isInstantSellArmed, setIsInstantSellArmed] = useState(false);
-
-  const closedByAttrs = {
-    closedby: isPending ? "none" : "any",
-  } as React.DialogHTMLAttributes<HTMLDialogElement>;
 
   const bidMinNext = payload?.kind === "BID" ? payload.listing.minNextBid : 0;
   const sellMaxQty = payload?.kind === "SELL" ? payload.item.quantity : 1;
@@ -144,77 +136,9 @@ export default function MarketActionSheet({
     });
   }, [payload?.kind, sellMaxQty, sellUnitAutoBuy, hasCustomStartBid]);
 
-  // 네이티브 <dialog> 열기/닫기 제어
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (payload) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-      return;
-    }
-
-    if (dialog.open) {
-      dialog.close();
-    }
-  }, [payload]);
-
-  // closedby 미지원 브라우저 배경 클릭 닫기 폴백
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
-
-    const isOutside = (e: PointerEvent) => {
-      const rect = dialog.getBoundingClientRect();
-      return (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-    };
-
-    let pressedOutside = false;
-    const handlePointerDown = (e: PointerEvent) => {
-      if (isPendingRef.current) {
-        pressedOutside = false;
-        return;
-      }
-      pressedOutside = isOutside(e);
-    };
-    const handlePointerUp = (e: PointerEvent) => {
-      if (!isPendingRef.current && pressedOutside && isOutside(e)) {
-        dialog.close();
-      }
-      pressedOutside = false;
-    };
-
-    dialog.addEventListener("pointerdown", handlePointerDown);
-    dialog.addEventListener("pointerup", handlePointerUp);
-    return () => {
-      dialog.removeEventListener("pointerdown", handlePointerDown);
-      dialog.removeEventListener("pointerup", handlePointerUp);
-    };
-  }, []);
-
-  const handleNativeClose = () => {
-    if (dialogRef.current) {
-      dialogRef.current.returnValue = "";
-    }
-    if (isPendingRef.current) {
-      if (payload && dialogRef.current && !dialogRef.current.open) {
-        dialogRef.current.showModal();
-      }
-      return;
-    }
-    onClose();
-  };
-
   const requestClose = () => {
     if (isPending) return;
-    dialogRef.current?.close();
+    onClose();
   };
 
   const renderBidBody = (listing: MarketAuctionListing, isRebid: boolean) => {
@@ -246,22 +170,6 @@ export default function MarketActionSheet({
 
     return (
       <div className={styles.content}>
-        <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>
-            {listing.name}
-            {listing.quantity > 1 && ` ×${listing.quantity}`}
-          </h2>
-          <button
-            type="button"
-            className={styles.closeIconBtn}
-            aria-label="닫기"
-            disabled={isPending}
-            onClick={requestClose}
-          >
-            <RiCloseLine aria-hidden="true" />
-          </button>
-        </div>
-
         {canBuyout && canBid && (
           <div className={styles.modeSwitchRow} role="tablist">
             <button
@@ -476,21 +384,6 @@ export default function MarketActionSheet({
 
     return (
       <div className={styles.content}>
-        <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>
-            {item.name} 거래
-          </h2>
-          <button
-            type="button"
-            className={styles.closeIconBtn}
-            aria-label="닫기"
-            disabled={isPending}
-            onClick={requestClose}
-          >
-            <RiCloseLine aria-hidden="true" />
-          </button>
-        </div>
-
         <div className={styles.modeSwitchRow} role="tablist">
           <button
             type="button"
@@ -727,24 +620,28 @@ export default function MarketActionSheet({
     );
   };
 
+  const sheetTitle =
+    payload?.kind === "BID"
+      ? `${payload.listing.name}${payload.listing.quantity > 1 ? ` ×${payload.listing.quantity}` : ""}`
+      : payload?.kind === "SELL"
+        ? `${payload.item.name} 거래`
+        : undefined;
+
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby={titleId}
-      className={styles.dialog}
-      onCancel={(e) => {
-        if (isPendingRef.current) {
-          e.preventDefault();
-        }
-      }}
-      onClose={handleNativeClose}
-      {...closedByAttrs}
+    <BottomSheetDialog
+      open={payload !== null}
+      renderContent={payload !== null}
+      onClose={onClose}
+      preventClose={isPending}
+      maxHeight="full"
+      headerDivider
+      title={sheetTitle}
     >
       {payload?.kind === "BID"
         ? renderBidBody(payload.listing, payload.isRebid)
         : payload?.kind === "SELL"
           ? renderSellBody(payload.item)
           : null}
-    </dialog>
+    </BottomSheetDialog>
   );
 }

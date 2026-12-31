@@ -120,7 +120,7 @@ describe("Equipment 1행 시너지 배지 및 상세 시트 검증", () => {
     assert.match(equipmentSource, /synergyTriggerButton/);
     assert.match(equipmentSource, /aria-haspopup="dialog"/);
     assert.match(equipmentSource, /<span>시너지<\/span>/);
-    assert.match(equipmentSource, /<dialog/);
+    assert.match(equipmentSource, /<BottomSheetDialog/);
     assert.match(equipmentCssSource, /flexWrap:\s*"nowrap"/);
     assert.doesNotMatch(equipmentCssSource, /pointerEvents:\s*"none"/);
   });
@@ -136,23 +136,28 @@ describe("ItemDetailModal 모바일 하단 시트, 44px 터치 타깃, 2탭 및 
       resolve(gameRoot, "src/components/itemSlot/ItemDetailModal.css.ts"),
       "utf8",
     );
+    const sheetCssSource = readFileSync(
+      resolve(gameRoot, "src/components/common/BottomSheetDialog.css.ts"),
+      "utf8",
+    );
 
     assert.equal(itemDetailModalCssMod.noticeBox, undefined);
     assert.doesNotMatch(modalSource, /noticeBox/);
     assert.doesNotMatch(modalSource, /ItemDetailNotice/);
+    assert.match(modalSource, /<BottomSheetDialog/);
     assert.match(modalSource, /role="tablist"/);
     assert.match(modalSource, /개요/);
     assert.match(modalSource, /조합·출처/);
     assert.match(modalSource, /hasCraftOrSource/);
 
-    assert.match(modalCssSource, /margin:\s*"auto auto 0"/);
+    assert.match(sheetCssSource, /margin:\s*"auto auto 0"/);
     assert.match(
       modalCssSource,
       /backBtn[\s\S]*?minWidth:\s*"44px"[\s\S]*?height:\s*"44px"/,
     );
     assert.match(
-      modalCssSource,
-      /closeBtn[\s\S]*?width:\s*"44px"[\s\S]*?height:\s*"44px"/,
+      sheetCssSource,
+      /closeButton[\s\S]*?width:\s*"44px"[\s\S]*?height:\s*"44px"/,
     );
   });
 
