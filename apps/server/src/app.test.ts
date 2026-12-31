@@ -1340,14 +1340,20 @@ test("CORS는 프로젝트 범위로 제한된 CORS_ALLOWED_ORIGIN_PATTERNS를 �
 
 test("백그라운드 스케줄러는 runMarketMaintenance 지연 중에도 expireRaidBattles를 독립 주기로 계속 실행하고 onClose에서 두 작업을 모두 대기한다", async () => {
   const database = createTestDb();
-  let disconnectCalledAt: number | null = null;
+  let closeCalledAt: number | null = null;
+  let closeEndOptions: { timeout?: number } | undefined;
   let marketFinishedAt: number | null = null;
   let raidFinishedAt: number | null = null;
-  const originalDisconnect = database.$disconnect.bind(database);
-  Reflect.set(database, "$disconnect", async () => {
-    disconnectCalledAt = Date.now();
-    await originalDisconnect();
-  });
+  const originalEnd = database.$client.end.bind(database.$client);
+  Reflect.set(
+    database.$client,
+    "end",
+    async (options?: { timeout?: number }) => {
+      closeCalledAt = Date.now();
+      closeEndOptions = options;
+      await originalEnd(options);
+    },
+  );
 
   let raidCalls = 0;
   let raidInFlight = 0;
@@ -1429,35 +1435,35 @@ test("백그라운드 스케줄러는 runMarketMaintenance 지연 중에도 expi
   assert.equal(maxMarketInFlight, 1);
   assert.equal(maxRaidInFlight, 1);
 
-  // 3) 두 작업이 모두 진행 중인 상태에서 app.close()를 호출하면 두 작업 완료 후 $disconnect가 실행된다.
+  // 3) 두 작업이 모두 진행 중인 상태에서 app.close()를 호출하면 두 작업 완료 후 closeDb가 실행된다.
   holdNextRaid = true;
   await finalRaidStartedPromise;
 
   const closePromise = app.close();
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(
-    disconnectCalledAt,
+    closeCalledAt,
     null,
-    "진행 중인 백그라운드 작업이 끝나기 전에 $disconnect가 호출되면 안 된다",
+    "진행 중인 백그라운드 작업이 끝나기 전에 closeDb가 호출되면 안 된다",
   );
 
   releaseFinalRaid?.();
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(
-    disconnectCalledAt,
+    closeCalledAt,
     null,
-    "marketMaintenanceCheck가 끝나기 전에 $disconnect가 호출되면 안 된다",
+    "marketMaintenanceCheck가 끝나기 전에 closeDb가 호출되면 안 된다",
   );
 
   releaseMarket();
   await closePromise;
 
-  assert.notEqual(disconnectCalledAt, null);
+  assert.notEqual(closeCalledAt, null);
+  assert.deepEqual(closeEndOptions, { timeout: 5 });
   assert.notEqual(marketFinishedAt, null);
   assert.notEqual(raidFinishedAt, null);
   assert.ok(
-    disconnectCalledAt! >= marketFinishedAt! &&
-      disconnectCalledAt! >= raidFinishedAt!,
-    "onClose는 raidExpiryCheck와 marketMaintenanceCheck 완료 후 database.$disconnect()를 호출해야 한다",
+    closeCalledAt! >= marketFinishedAt! && closeCalledAt! >= raidFinishedAt!,
+    "onClose는 raidExpiryCheck와 marketMaintenanceCheck 완료 후 closeDb(database)를 호출해야 한다",
   );
 });

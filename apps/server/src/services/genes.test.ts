@@ -10,6 +10,7 @@ import {
 } from "@webgame/types";
 import {
   characters,
+  closeDb,
   createDatabase,
   stashItems,
   type TransactionClient,
@@ -176,7 +177,7 @@ function createMockGeneTx(options: {
 
 test("rerollCharacterGeneSlot은 removeFromStash로 다중 행 창고 재료를 합산 차감하고 중복 행을 정리한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const ampouleItemId = "gene-ampoule-haerin";
   const mockState = createMockGeneTx({
@@ -254,7 +255,7 @@ test("rerollCharacterGeneSlot은 removeFromStash로 다중 행 창고 재료를 
 
 test("rerollCharacterGeneSlot은 멸균 생체 젤이 부족하면 400 InventoryError를 던지고 상태를 변경하지 않는다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const mockState = createMockGeneTx({
     credits: GENE_REROLL_CREDIT_COST + 500,
@@ -304,7 +305,7 @@ test("rerollCharacterGeneSlot은 멸균 생체 젤이 부족하면 400 Inventory
 
 test("rerollCharacterGeneSlot은 유전자 앰플이 부족하면 400 InventoryError를 던지고 트랜잭션을 롤백한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const mockState = createMockGeneTx({
     credits: GENE_REROLL_CREDIT_COST + 500,
@@ -401,7 +402,7 @@ test("ensureCharacterGeneProfile은 초기 유전자 프로필 생성 시 현재
 
 test("commitCharacterGeneReroll은 최대치 하락 시 hp, stamina, fatigue를 새 최대치로 클램핑한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const initialSlots = buildFilledGeneSlots({
     0: "gene-c-hp",

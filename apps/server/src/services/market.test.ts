@@ -9,6 +9,7 @@ import {
   resolveNpcUndercutTriggerUnitPrice,
 } from "@webgame/types";
 import {
+  closeDb,
   createDatabase,
   marketBids,
   marketListings,
@@ -170,7 +171,7 @@ function createMockMarketTx(options: {
 
 test("createMarketListing은 removeFromStash로 다중 행 창고를 정리하고 트랜잭션 순서를 유지한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const catalogItem = getCatalogItemById(catalogItemId)!;
@@ -232,7 +233,7 @@ test("createMarketListing은 removeFromStash로 다중 행 창고를 정리하�
 
 test("createMarketListing은 수량 부족 시 400 InventoryError를 던지고 상태를 변경하지 않는다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const catalogItem = getCatalogItemById(catalogItemId)!;
@@ -286,7 +287,7 @@ test("createMarketListing은 수량 부족 시 400 InventoryError를 던지고 �
 
 test("createMarketListing은 카탈로그에 없는 아이템의 value를 weaponMasters에서 폴백 조회한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const customWeaponMaster: MockWeaponMaster = {
     id: "custom-non-catalog-item",
@@ -336,7 +337,7 @@ test("createMarketListing은 카탈로그에 없는 아이템의 value를 weapon
 
 test("instantSellMarketItem은 removeFromStash로 다중 행 창고를 정리하고 크레딧을 정산한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const catalogItem = getCatalogItemById(catalogItemId)!;
@@ -409,7 +410,7 @@ test("instantSellMarketItem은 removeFromStash로 다중 행 창고를 정리하
 
 test("instantSellMarketItem은 수량 부족 시 400 InventoryError를 던지고 상태를 변경하지 않는다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const catalogItem = getCatalogItemById(catalogItemId)!;
@@ -460,7 +461,7 @@ test("instantSellMarketItem은 수량 부족 시 400 InventoryError를 던지고
 
 test("instantSellMarketItem은 카탈로그에 없는 아이템의 value와 name을 weaponMasters에서 폴백 조회한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const customWeaponMaster: MockWeaponMaster = {
     id: "custom-non-catalog-sell-item",
@@ -525,7 +526,7 @@ test("instantSellMarketItem은 카탈로그에 없는 아이템의 value와 name
 
 test("getMarketState는 정산·NPC 보충 쓰기 없이 5개 읽기 쿼리를 병렬 실행한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   let transactionCalls = 0;
   Reflect.set(database, "transaction", async () => {
@@ -587,7 +588,7 @@ test("getMarketState는 정산·NPC 보충 쓰기 없이 5개 읽기 쿼리를 �
 
 test("getMarketState는 판매자·입찰자 매물이 겹쳐도 중복 없이 updatedAt 내림차순 최대 30건을 반환한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const catalogItem = getCatalogItemById(catalogItemId)!;
@@ -712,7 +713,7 @@ test("getMarketState는 판매자·입찰자 매물이 겹쳐도 중복 없이 u
 
 test("createMarketListing·placeMarketBid·cancelMarketListing은 동기 정산을 호출하지 않으며 cancelMarketListing은 만료 매물을 409로 거부한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   let expiredScanCalls = 0;
   Reflect.set(database.query.marketListings, "findFirst", async () => {
@@ -798,7 +799,7 @@ test("createMarketListing·placeMarketBid·cancelMarketListing은 동기 정산�
 
 test("settleExpiredAuctions는 FOR UPDATE SKIP LOCKED로 선점하며 4가지 정산 분기를 모두 유지한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const item = getCatalogItemById(itemId)!;
@@ -980,7 +981,7 @@ test("settleExpiredAuctions는 FOR UPDATE SKIP LOCKED로 선점하며 4가지 �
 
 test("settleExpiredAuctions는 제한된 병렬 워커로 배치 상한 내에서 정산하고 개별 매물 오류를 격리한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const item = getCatalogItemById(itemId)!;
@@ -1102,7 +1103,7 @@ test("settleExpiredAuctions는 제한된 병렬 워커로 배치 상한 내에�
 
 test("getMarketAuctions는 카탈로그 아이템에 대해 stashItems·weaponMaster 조인·weaponMasters 조회 없이 경량 응답을 반환한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const catalogItem = getCatalogItemById(catalogItemId)!;
@@ -1180,7 +1181,7 @@ test("getMarketAuctions는 카탈로그 아이템에 대해 stashItems·weaponMa
 
 test("getMarketAuctions는 비카탈로그 weaponMasterId가 섞인 경우에만 단일 inArray 배치 폴백 조회로 메타데이터를 채운다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const catalogItemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const legacyItemId = "legacy-custom-relic-01";
@@ -1287,7 +1288,7 @@ test("getMarketAuctions는 비카탈로그 weaponMasterId가 섞인 경우에만
 
 test("getMarketStash는 SQL SUM 집계를 사용하고 quantity <= 0 제외·한국어 이름순 정렬·카탈로그 우선 폴백을 보장한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const idA = "med-bandage"; // 카탈로그
   const idB = "wpn_dagger"; // 카탈로그
@@ -1387,7 +1388,7 @@ test("getMarketStash는 SQL SUM 집계를 사용하고 quantity <= 0 제외·한
 
 test("벤치마크 회귀: 활성 매물 120건·창고 100건 픽스처에서 경매 폴링은 stash 쿼리 0회·weaponMaster 조인 0회이며 응답 JSON 크기를 유의미하게 절감한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const now = new Date();
   const catalogItems = ALL_CATALOG_ITEMS;
@@ -1522,7 +1523,7 @@ test("벤치마크 회귀: 활성 매물 120건·창고 100건 픽스처에서 �
 
 test("ensureNpcBaseSupplyListings는 11종의 모든 NPC 보급 매물에 buyoutPrice를 설정한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const insertedBatches: Array<Array<Record<string, unknown>>> = [];
   Reflect.set(database.query.marketListings, "findMany", async () => []);
@@ -1564,7 +1565,7 @@ test("ensureNpcBaseSupplyListings는 11종의 모든 NPC 보급 매물에 buyout
 
 test("createMarketListing은 buyoutPrice가 startingBid보다 낮으면 400 InventoryError를 던진다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   await assert.rejects(
     () =>
@@ -1581,7 +1582,7 @@ test("createMarketListing은 buyoutPrice가 startingBid보다 낮으면 400 Inve
 
 test("buyoutMarketListing은 MarketListing 우선 잠금 후 기존 최고 입찰자 환불·판매자 정산·창고 지급·SOLD 전환을 수행한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const item = getCatalogItemById(itemId)!;
@@ -1701,7 +1702,7 @@ test("buyoutMarketListing은 MarketListing 우선 잠금 후 기존 최고 입�
 
 test("getMarketAuctions는 MarketBid 이력으로 상회 입찰된 매물을 myListings에 포함하고 wasOutbid=true를 설정한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const now = new Date();
@@ -1757,7 +1758,7 @@ test("getMarketAuctions는 MarketBid 이력으로 상회 입찰된 매물을 myL
 
 test("instantSellMarketItemsBulk는 단일 트랜잭션으로 다중 품목을 일괄 매각하고 중복 ID를 합산한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const idA = "med-bandage";
   const idB = "food-energy-bar";
@@ -1819,7 +1820,7 @@ test("instantSellMarketItemsBulk는 단일 트랜잭션으로 다중 품목을 �
 
 test("placeMarketBid는 MarketBid 이력 행을 삽입한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
   const item = getCatalogItemById(itemId)!;

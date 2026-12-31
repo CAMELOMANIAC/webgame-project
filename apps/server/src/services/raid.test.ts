@@ -18,6 +18,7 @@ import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import {
   characters,
   characterWeapons,
+  closeDb,
   createDatabase,
   questDeliveries,
   questProgresses,
@@ -123,7 +124,7 @@ function createBaseCharacter(
 
 test("getLastRaidSummary는 settlementSummary가 있는 최신 종료 세션에서 불필요한 JSONB 컬럼 없이 1회만 조회한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const storedSummary: RaidSettlementSummary = {
     raidId: "raid-ended-modern",
@@ -183,7 +184,7 @@ test("getLastRaidSummary는 settlementSummary가 있는 최신 종료 세션에�
 
 test("getLastRaidSummary는 settlementSummary가 없는 레거시 종료 세션에서 ghostRoster·pendingRetreat 없이 폴백 정산을 수행한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const selectFieldSets: string[][] = [];
 
@@ -274,7 +275,7 @@ test("getLastRaidSummary는 settlementSummary가 없는 레거시 종료 세션�
 
 test("getRaidNavigationResult는 activeRaid가 일치하면 raidSessions를 재조회하지 않고 불일치 시에만 폴백 조회한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const activeRaid = createBaseRaid();
   let raidFindFirstCalls = 0;
@@ -311,7 +312,7 @@ test("getRaidNavigationResult는 activeRaid가 일치하면 raidSessions를 재�
 
 test("extractRaid는 활성 세션 일치 경로에서 raidSessions와 ownedCharacter를 중복 조회하지 않는다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const activeRaid = createBaseRaid({
     currentNodeId: extractionNodeIds[0] ?? 0,
@@ -398,7 +399,7 @@ test("extractRaid는 활성 세션 일치 경로에서 raidSessions와 ownedChar
 
 test("useRaidConsumable은 활성 세션 일치 경로에서 raidSessions와 ownedCharacter를 중복 조회하지 않는다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const activeRaid = createBaseRaid();
   const character = createBaseCharacter(activeRaid);
@@ -506,7 +507,7 @@ test("useRaidConsumable은 활성 세션 일치 경로에서 raidSessions와 own
 
 test("decideRaidBattle은 활성 세션 일치 시 raidSessions를 재조회하지 않고 불일치 시에만 폴백 조회한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const resolvedRetreat = {
     id: "battle-1",
@@ -629,7 +630,7 @@ function createUnsettledRetreat(
 
 test("getRaidNoiseSignals와 getRaidPathRisks는 pendingRetreat·encounterTravel을 제외한 컬럼만 프로젝션 조회한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const capturedActiveRaidOptions: unknown[] = [];
 
@@ -671,7 +672,7 @@ test("getRaidNoiseSignals와 getRaidPathRisks는 pendingRetreat·encounterTravel
 
 test("getRaidNavigationResult는 activeRaid와 폴백 조회 모두에서 ghostRoster·encounterTravel을 제외한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const activeRaid = createBaseRaid();
   const capturedCharacterActiveRaid: unknown[] = [];
@@ -744,7 +745,7 @@ test("getRaidNavigationResult는 activeRaid와 폴백 조회 모두에서 ghostR
 
 test("getPendingRaidBattle은 ghostRoster·encounterTravel 없이 pendingRetreat만 조회하며 미정산/경량 정산/구형 정산 상태를 구분한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const unsettled = createUnsettledRetreat();
   const slimResolved: ResolvedPendingRetreat = {
@@ -806,7 +807,7 @@ test("getPendingRaidBattle은 ghostRoster·encounterTravel 없이 pendingRetreat
 
 test("decideRaidBattle 정산 후 pendingRetreat는 id·resolution만 남기고 멱등 재시도·이동 결과 확인·대기 전투 조회가 유지된다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const unsettled = createUnsettledRetreat({ ready: false });
   const activeRaid = createBaseRaid({
@@ -980,7 +981,7 @@ function isCharacterLockSql(sqlText: string): boolean {
 
 test("CHARACTER_ONLY 레이드 액션(NAVIGATE·BUILDING_ACTION·LOOT_ACTION·USE_ITEM·BATTLE)과 decideRaidBattle(OPEN·RETREAT)은 User FOR UPDATE를 호출하지 않는다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const firstEdge = mapData.edges.find(
     (edge) => edge.source === 0 || edge.target === 0,
@@ -1288,7 +1289,7 @@ test("CHARACTER_ONLY 레이드 액션(NAVIGATE·BUILDING_ACTION·LOOT_ACTION·US
 
 test("CHARACTER_ONLY 액션에서 DEAD 종료 시 트랜잭션을 중단하고 USER_AND_CHARACTER(User -> Character)로 1회 승격 재시도한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const activeRaid = createBaseRaid({ currentNodeId: 0 });
   const weakCharacter = {
@@ -1428,7 +1429,7 @@ test("CHARACTER_ONLY 액션에서 DEAD 종료 시 트랜잭션을 중단하고 U
 
 test("만료된 decideRaidBattle(RETREAT)이 사망 정산으로 폴백하면 USER_AND_CHARACTER로 승격 재시도한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const expiredDeadPending = createUnsettledRetreat({
     ready: true,
@@ -1531,7 +1532,7 @@ test("만료된 decideRaidBattle(RETREAT)이 사망 정산으로 폴백하면 US
 
 test("performRaidAction은 중복 requestId를 트랜잭션 없이 선조회로 반환하고 fingerprint 불일치 시 409, 소유권 불일치 시 403을 반환한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const raidId = "11111111-1111-4111-8111-111111111111";
   const requestId = "30000000-0000-4000-8000-000000000001";
@@ -1846,7 +1847,7 @@ test("executeRaidLootAction의 5개 분기는 중복 인벤토리 조회 없이 
     } = {},
   ) {
     const database = createTestDb();
-    t.after(() => database.$disconnect());
+    t.after(() => closeDb(database));
 
     const activeRaid = createBaseRaid({
       encounterTravel: {
@@ -2202,7 +2203,7 @@ test("executeRaidLootAction의 5개 분기는 중복 인벤토리 조회 없이 
 
 test("건물 CRAFT 경로는 스냅샷 재사용·재료 소모 배치 쓰기와 최신 characterSnapshot을 반환한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const recipe = CRAFTING_RECIPES[0]!;
   const resultItem = getCatalogItemById(recipe.resultEquipmentId)!;
