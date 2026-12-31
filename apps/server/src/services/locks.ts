@@ -3,8 +3,8 @@
  * User (FOR NO KEY UPDATE) → Character (FOR UPDATE) → MarketListing (FOR UPDATE),
  * 각 테이블 내에서는 기본 키(PK) 오름차순으로 잠근다.
  */
-import { and, asc, eq, lte, sql } from "drizzle-orm";
-import { marketListings, type TransactionClient } from "../db";
+import { and, asc, eq, isNotNull, lte, notInArray, sql } from "drizzle-orm";
+import { marketListings, raidSessions, type TransactionClient } from "../db";
 
 function compareIds(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -216,4 +216,33 @@ export async function claimExpiredMarketListing(
     .limit(1)
     .for("update", { skipLocked: true });
   return rows[0] ?? null;
+}
+
+/**
+ * 만료된 미정산 활성 레이드 세션 1건을 FOR UPDATE SKIP LOCKED로 선점한다.
+ * 기존 부분 인덱스 RaidSession_active_pendingRetreat_deadline_idx 조건을 사용하며,
+ * 다른 워커나 플레이어 요청이 이미 잠근 행은 블로킹 없이 건너뛴다.
+ */
+export async function claimExpiredRaidSession(
+  tx: TransactionClient,
+  nowMs: number,
+  excludeIds?: readonly string[],
+): Promise<string | null> {
+  const conditions = [
+    eq(raidSessions.status, "ACTIVE"),
+    isNotNull(raidSessions.pendingRetreat),
+    sql`${raidSessions.pendingRetreat}->'resolution' IS NULL`,
+    sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint) <= ${nowMs}`,
+  ];
+  if (excludeIds && excludeIds.length > 0) {
+    conditions.push(notInArray(raidSessions.id, [...excludeIds]));
+  }
+  const rows = await tx
+    .select({ id: raidSessions.id })
+    .from(raidSessions)
+    .where(and(...conditions))
+    .orderBy(asc(sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint)`))
+    .limit(1)
+    .for("update", { skipLocked: true });
+  return rows[0]?.id ?? null;
 }

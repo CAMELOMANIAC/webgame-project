@@ -506,7 +506,10 @@ for (const retreat of [true, false]) {
         (await snapshot()).character.hp,
         opening.finalState.players[0]?.hp,
       );
-      assert.equal(resolution.raid.time, opening.raid.time);
+      assert.equal(
+        resolution.raid.time,
+        opening.raid.time + gameRules.travel.retreatActionMinutes,
+      );
     } else {
       assert.equal(resolution.decision, "CONTINUE");
       const key = await webcrypto.subtle.importKey(
@@ -1010,6 +1013,29 @@ test("실제 DB: 만료 레이드 조회 쿼리는 RaidSession_active_pendingRet
     /Index Scan using "RaidSession_active_pendingRetreat_deadline_idx"/,
   );
   assert.doesNotMatch(planText, /Seq Scan on "RaidSession"/);
+
+  const skipLockedExplainRows = await db.execute(sql`
+    EXPLAIN ANALYZE
+    SELECT "id"
+    FROM "RaidSession"
+    WHERE "status" = 'ACTIVE'
+      AND "pendingRetreat" IS NOT NULL
+      AND "pendingRetreat"->'resolution' IS NULL
+      AND (("pendingRetreat"->>'deadline')::bigint) <= ${now}
+    ORDER BY (("pendingRetreat"->>'deadline')::bigint) ASC
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+  `);
+
+  const skipLockedPlanText = skipLockedExplainRows
+    .map((row) => String(Object.values(row)[0] ?? ""))
+    .join("\n");
+
+  assert.match(
+    skipLockedPlanText,
+    /Index Scan using "RaidSession_active_pendingRetreat_deadline_idx"/,
+  );
+  assert.doesNotMatch(skipLockedPlanText, /Seq Scan on "RaidSession"/);
 });
 
 test("실제 DB: 신규 startRaid는 ghostRoster를 즉시 저장하고 활성 복귀는 User/Character 배타 락에도 블로킹 없이 완료된다", async (t) => {

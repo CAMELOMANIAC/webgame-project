@@ -1,4 +1,5 @@
-import { style } from "@vanilla-extract/css";
+import { keyframes, style } from "@vanilla-extract/css";
+import { recipe } from "@vanilla-extract/recipes";
 
 import { appShellContainerName, vars } from "@/styles/theme.css";
 
@@ -82,5 +83,75 @@ export const devMain = style({
     "&:focus": {
       outline: "none",
     },
+  },
+});
+
+const routeEnter = keyframes({
+  from: { opacity: 0, transform: "translateY(8px)" },
+  to: { opacity: 1, transform: "translateY(0)" },
+});
+
+export const routeContent = recipe({
+  base: {
+    width: "100%",
+    height: "100%",
+  },
+  variants: {
+    animate: {
+      true: {
+        animation: `${routeEnter} 0.2s cubic-bezier(0.22, 1, 0.36, 1) both`,
+        "@media": {
+          "(prefers-reduced-motion: reduce)": {
+            animation: "none",
+            transition: "none",
+            transform: "none",
+          },
+        },
+      },
+      false: {},
+    },
+  },
+  defaultVariants: {
+    animate: false,
+  },
+});
+
+export const globalNavWrapper = recipe({
+  base: {
+    position: "relative",
+    width: "100%",
+    zIndex: 30,
+    opacity: 1,
+    transform: "translateY(0)",
+    pointerEvents: "auto",
+    transition:
+      "opacity var(--global-nav-transition-duration, 0.25s) ease-out, transform var(--global-nav-transition-duration, 0.25s) ease-out",
+    "@media": {
+      "(prefers-reduced-motion: reduce)": {
+        animation: "none",
+        transition: "none",
+        transform: "none",
+      },
+    },
+  },
+  variants: {
+    hidden: {
+      true: {
+        opacity: 0,
+        transform: "translateY(20px)",
+        pointerEvents: "none",
+        "@media": {
+          "(prefers-reduced-motion: reduce)": {
+            animation: "none",
+            transition: "none",
+            transform: "none",
+          },
+        },
+      },
+      false: {},
+    },
+  },
+  defaultVariants: {
+    hidden: false,
   },
 });

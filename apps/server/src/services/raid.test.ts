@@ -5,6 +5,7 @@ import {
   ALL_CATALOG_ITEMS,
   CRAFTING_RECIPES,
   CRAFTING_MATERIALS,
+  FATIGUE_RULES,
   getBuildingDistrict,
   getCatalogItemById,
   type MapBuilding,
@@ -43,6 +44,7 @@ import {
   decideRaidBattle,
   executeRaidBuildingAction,
   executeRaidLootAction,
+  expireRaidBattles,
   extractionNodeIds,
   extractRaid,
   fightRaidMonster,
@@ -1535,6 +1537,456 @@ test("만료된 decideRaidBattle(RETREAT)이 사망 정산으로 폴백하면 US
   assert.equal(isCharacterLockSql(attemptLocks[1]![1] ?? ""), true);
 });
 
+test("생존 decideRaidBattle(CONTINUE·EXPIRE)은 CHARACTER_ONLY로 완료하고 임무 회수 승리·사망 시 USER_AND_CHARACTER로 승격한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const createSurvivingBattleResult = (winnerTeamId: "TeamA" | "TeamB") =>
+    createMinimalBattleResult({
+      playerDied: false,
+      initialState: {
+        players: [
+          {
+            id: "char-1",
+            name: "테스터",
+            teamId: "TeamA",
+            hp: 80,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      finalState: {
+        players: [
+          {
+            id: "char-1",
+            name: "테스터",
+            teamId: "TeamA",
+            hp: 70,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      result: {
+        winnerTeamId,
+        reason: "VICTORY",
+        durationTicks: 5,
+      },
+    });
+
+  const runCase = async (
+    pending: UnsettledPendingRetreat,
+    action: "CONTINUE" | "EXPIRE",
+  ) => {
+    const activeRaid = createBaseRaid({ pendingRetreat: pending });
+    const character = createBaseCharacter(activeRaid);
+    const attemptLocks: string[][] = [];
+    let questProgressUpdates = 0;
+
+    Reflect.set(
+      database,
+      "transaction",
+      async (cb: (tx: unknown) => Promise<unknown>) => {
+        const locks: string[] = [];
+        attemptLocks.push(locks);
+        const mockTx = {
+          execute: async (query: unknown) => {
+            locks.push(extractSqlText(query));
+            return [{ id: character.id }];
+          },
+          query: {
+            characters: { findFirst: async () => character },
+            raidSessions: { findFirst: async () => activeRaid },
+            raidInventoryItems: { findMany: async () => [] },
+            characterWeapons: { findMany: async () => [] },
+            ghostSnapshots: { findMany: async () => [] },
+            weaponMasters: { findFirst: async () => undefined },
+            questProgresses: { findMany: async () => [] },
+          },
+          select: () => ({
+            from: () => ({
+              where: () =>
+                Object.assign(Promise.resolve([]), {
+                  orderBy: () => ({
+                    limit: async () => [],
+                  }),
+                }),
+            }),
+          }),
+          delete: () => ({ where: async () => {} }),
+          update: (table: unknown) => ({
+            set: () => ({
+              where: () => {
+                if (table === questProgresses) {
+                  questProgressUpdates += 1;
+                }
+                return Object.assign(Promise.resolve(undefined), {
+                  returning: async () => [],
+                });
+              },
+            }),
+          }),
+        };
+        return cb(mockTx);
+      },
+    );
+
+    const decision = await decideRaidBattle(
+      database,
+      "user-1",
+      "char-1",
+      activeRaid.id,
+      pending.id,
+      action,
+    );
+    return { decision, attemptLocks, questProgressUpdates };
+  };
+
+  // 1) 생존 CONTINUE: User 락 없이 CHARACTER_ONLY 1회로 완료
+  const survivingContinue = await runCase(
+    createUnsettledRetreat({
+      ready: true,
+      deadline: Date.now() + 30_000,
+      missionEncounter: false,
+      fullLog: createSurvivingBattleResult("TeamA"),
+    }),
+    "CONTINUE",
+  );
+  assert.ok("resolution" in survivingContinue.decision);
+  assert.equal(survivingContinue.attemptLocks.length, 1);
+  assert.equal(survivingContinue.attemptLocks[0]!.some(isUserLockSql), false);
+  assert.equal(
+    survivingContinue.attemptLocks[0]!.some(isCharacterLockSql),
+    true,
+  );
+
+  // 2) 생존 EXPIRE: User 락 없이 CHARACTER_ONLY 1회로 완료
+  const survivingExpire = await runCase(
+    createUnsettledRetreat({
+      ready: true,
+      deadline: Date.now() - 1_000,
+      missionEncounter: false,
+      fullLog: createSurvivingBattleResult("TeamA"),
+    }),
+    "EXPIRE",
+  );
+  assert.ok("resolution" in survivingExpire.decision);
+  assert.equal(survivingExpire.attemptLocks.length, 1);
+  assert.equal(survivingExpire.attemptLocks[0]!.some(isUserLockSql), false);
+  assert.equal(survivingExpire.attemptLocks[0]!.some(isCharacterLockSql), true);
+
+  // 3) 임무 조우 승리 CONTINUE: CHARACTER_ONLY -> USER_AND_CHARACTER(User -> Character) 승격 및 questProgresses 갱신
+  const missionWinContinue = await runCase(
+    createUnsettledRetreat({
+      ready: true,
+      deadline: Date.now() + 30_000,
+      missionEncounter: true,
+      missionQuestId: "mission-1",
+      fullLog: createSurvivingBattleResult("TeamA"),
+    }),
+    "CONTINUE",
+  );
+  assert.ok("resolution" in missionWinContinue.decision);
+  assert.equal(missionWinContinue.attemptLocks.length, 2);
+  assert.equal(missionWinContinue.attemptLocks[0]!.some(isUserLockSql), false);
+  assert.equal(
+    isUserLockSql(missionWinContinue.attemptLocks[1]![0] ?? ""),
+    true,
+  );
+  assert.equal(
+    isCharacterLockSql(missionWinContinue.attemptLocks[1]![1] ?? ""),
+    true,
+  );
+  assert.ok(missionWinContinue.questProgressUpdates > 0);
+
+  // 4) 임무 조우 승리 EXPIRE: 동일하게 USER_AND_CHARACTER로 승격
+  const missionWinExpire = await runCase(
+    createUnsettledRetreat({
+      ready: true,
+      deadline: Date.now() - 1_000,
+      missionEncounter: true,
+      missionQuestId: "mission-1",
+      fullLog: createSurvivingBattleResult("TeamA"),
+    }),
+    "EXPIRE",
+  );
+  assert.ok("resolution" in missionWinExpire.decision);
+  assert.equal(missionWinExpire.attemptLocks.length, 2);
+  assert.equal(missionWinExpire.attemptLocks[0]!.some(isUserLockSql), false);
+  assert.equal(isUserLockSql(missionWinExpire.attemptLocks[1]![0] ?? ""), true);
+  assert.equal(
+    isCharacterLockSql(missionWinExpire.attemptLocks[1]![1] ?? ""),
+    true,
+  );
+  assert.ok(missionWinExpire.questProgressUpdates > 0);
+});
+
+test("expireRaidBattles는 FOR UPDATE SKIP LOCKED로 선점하고 생존은 CHARACTER_ONLY, 사망·임무 회수는 USER_AND_CHARACTER로 승격 정산한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const survivingPending = createUnsettledRetreat({
+    id: "battle-survive",
+    ready: true,
+    deadline: Date.now() - 3_000,
+    missionEncounter: false,
+    fullLog: createMinimalBattleResult({
+      playerDied: false,
+      initialState: {
+        players: [
+          {
+            id: "char-1",
+            name: "생존자",
+            teamId: "TeamA",
+            hp: 80,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      finalState: {
+        players: [
+          {
+            id: "char-1",
+            name: "생존자",
+            teamId: "TeamA",
+            hp: 65,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      result: { winnerTeamId: "TeamA", reason: "VICTORY", durationTicks: 4 },
+    }),
+  });
+  const deadPending = createUnsettledRetreat({
+    id: "battle-dead",
+    ready: true,
+    deadline: Date.now() - 2_000,
+    missionEncounter: false,
+    fullLog: createMinimalBattleResult({
+      playerDied: true,
+      initialState: {
+        players: [
+          {
+            id: "char-2",
+            name: "사망자",
+            teamId: "TeamA",
+            hp: 10,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      finalState: {
+        players: [
+          {
+            id: "char-2",
+            name: "사망자",
+            teamId: "TeamA",
+            hp: 0,
+            maxHp: 100,
+            stamina: 0,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      result: { winnerTeamId: "TeamB", reason: "VICTORY", durationTicks: 4 },
+    }),
+  });
+
+  const survivingRaid = createBaseRaid({
+    id: "11111111-1111-4111-8111-111111111101",
+    characterId: "char-1",
+    pendingRetreat: survivingPending,
+  });
+  const deadRaid = createBaseRaid({
+    id: "11111111-1111-4111-8111-111111111102",
+    characterId: "char-2",
+    pendingRetreat: deadPending,
+  });
+
+  const sessionsById = new Map([
+    [
+      survivingRaid.id,
+      {
+        raid: survivingRaid,
+        character: {
+          ...createBaseCharacter(survivingRaid),
+          id: "char-1",
+          userId: "user-1",
+        },
+      },
+    ],
+    [
+      deadRaid.id,
+      {
+        raid: deadRaid,
+        character: {
+          ...createBaseCharacter(deadRaid),
+          id: "char-2",
+          userId: "user-2",
+        },
+      },
+    ],
+  ]);
+
+  const claimQueue = [survivingRaid.id, deadRaid.id];
+  const skipLockedCalls: Array<{ mode: string; options: unknown }> = [];
+  const txLogs: Array<{ claimedId: string | null; locks: string[] }> = [];
+
+  Reflect.set(database.query.raidSessions, "findFirst", async () => ({
+    id: survivingRaid.id,
+  }));
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      const locks: string[] = [];
+      let currentClaimedId: string | null = null;
+      let currentEntry:
+        | {
+            raid: typeof survivingRaid;
+            character: ReturnType<typeof createBaseCharacter>;
+          }
+        | undefined;
+      const entry = { claimedId: null as string | null, locks };
+      txLogs.push(entry);
+
+      const mockTx = {
+        execute: async (query: unknown) => {
+          const text = extractSqlText(query);
+          locks.push(text);
+          if (!currentEntry && text.includes('"Character"')) {
+            // 승격 재시도 트랜잭션에서는 deadRaid 캐릭터를 반환한다.
+            currentEntry = sessionsById.get(deadRaid.id);
+          }
+          return [{ id: currentEntry?.character.id ?? "char-1" }];
+        },
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              orderBy: () => ({
+                limit: () => ({
+                  for: async (mode: string, options?: unknown) => {
+                    skipLockedCalls.push({ mode, options });
+                    const nextId = claimQueue.shift() ?? null;
+                    currentClaimedId = nextId;
+                    entry.claimedId = nextId;
+                    if (nextId) {
+                      currentEntry = sessionsById.get(nextId);
+                      return [{ id: nextId }];
+                    }
+                    return [];
+                  },
+                }),
+              }),
+            }),
+          }),
+        }),
+        query: {
+          raidSessions: {
+            findFirst: async () => {
+              const target =
+                (currentClaimedId
+                  ? sessionsById.get(currentClaimedId)
+                  : currentEntry) ?? undefined;
+              if (!target) return undefined;
+              return {
+                ...target.raid,
+                character: {
+                  id: target.character.id,
+                  userId: target.character.userId,
+                },
+              };
+            },
+          },
+          characters: {
+            findFirst: async () => currentEntry?.character,
+          },
+          raidInventoryItems: { findMany: async () => [] },
+          characterWeapons: { findMany: async () => [] },
+          ghostSnapshots: { findMany: async () => [] },
+          weaponMasters: { findFirst: async () => undefined },
+          questProgresses: { findMany: async () => [] },
+        },
+        delete: () => ({ where: async () => {} }),
+        update: () => ({
+          set: () => ({
+            where: () =>
+              Object.assign(Promise.resolve(undefined), {
+                returning: async () => [],
+              }),
+          }),
+        }),
+      };
+      return cb(mockTx);
+    },
+  );
+
+  await expireRaidBattles(database);
+
+  assert.ok(
+    skipLockedCalls.length >= 2,
+    "최소 2건 선점 시 FOR UPDATE SKIP LOCKED가 호출되어야 한다",
+  );
+  for (const call of skipLockedCalls) {
+    assert.equal(call.mode, "update");
+    assert.deepEqual(call.options, { skipLocked: true });
+  }
+
+  const survivingTx = txLogs.find((t) => t.claimedId === survivingRaid.id);
+  assert.ok(survivingTx);
+  assert.equal(survivingTx.locks.some(isUserLockSql), false);
+  assert.equal(survivingTx.locks.some(isCharacterLockSql), true);
+
+  const deadClaimTx = txLogs.find((t) => t.claimedId === deadRaid.id);
+  assert.ok(deadClaimTx);
+  assert.equal(deadClaimTx.locks.some(isUserLockSql), false);
+
+  const escalatedTx = txLogs.find(
+    (t) =>
+      t.claimedId === null &&
+      isUserLockSql(t.locks[0] ?? "") &&
+      isCharacterLockSql(t.locks[1] ?? ""),
+  );
+  assert.ok(
+    escalatedTx,
+    "사망 세션 승격 재시도는 User -> Character 순서로 잠금을 획득해야 한다",
+  );
+});
+
 test("performRaidAction은 중복 requestId를 트랜잭션 없이 선조회로 반환하고 fingerprint 불일치 시 409, 소유권 불일치 시 403을 반환한다", async (t) => {
   const database = createTestDb();
   t.after(() => closeDb(database));
@@ -2668,6 +3120,104 @@ test("useRaidConsumable은 useMinutes > 0 경로에서 시간 진행·FOOD 버�
   });
 });
 
+test("decideRaidBattle의 RETREAT 분기는 피로도 차감·레이드 시간 증가·체크포인트 스태미나 유지·returnNodeId 복귀를 수행한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const unsettled: UnsettledPendingRetreat = {
+    ...createUnsettledRetreat({ ready: true }),
+    hp: 42,
+    stamina: 37,
+    returnNodeId: 12,
+    returnBuildingId: 5,
+  };
+  const activeRaid = createBaseRaid({
+    currentNodeId: 20,
+    currentBuildingId: null,
+    time: 40,
+    pendingRetreat: unsettled,
+  });
+  const baseCharacter = {
+    ...createBaseCharacter(activeRaid),
+    fatigue: 30,
+    stamina: 80,
+    maxStamina: 100,
+  };
+
+  const characterUpdates: Record<string, unknown>[] = [];
+  const raidUpdates: Record<string, unknown>[] = [];
+
+  const mockTx = {
+    execute: async () => [{ id: "char-1" }],
+    query: {
+      characters: {
+        findFirst: async () => baseCharacter,
+      },
+      raidSessions: {
+        findFirst: async () => activeRaid,
+      },
+    },
+    update: (table: unknown) => ({
+      set: (values: Record<string, unknown>) => ({
+        where: async () => {
+          if (table === characters) {
+            characterUpdates.push(values);
+          }
+          if (table === raidSessions) {
+            raidUpdates.push(values);
+          }
+        },
+      }),
+    }),
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+  );
+
+  const result = await decideRaidBattle(
+    database,
+    "user-1",
+    "char-1",
+    activeRaid.id,
+    unsettled.id,
+    "RETREAT",
+  );
+
+  assert.ok("resolution" in result && result.resolution);
+  assert.equal(result.resolution.decision, "RETREAT");
+  assert.equal(result.resolution.hp, 42);
+  assert.equal(result.resolution.stamina, 37);
+  assert.equal(
+    result.resolution.fatigue,
+    30 - FATIGUE_RULES.retreatFatigueCost,
+  );
+  assert.equal(result.resolution.raid.currentNodeId, 12);
+  assert.equal(result.resolution.raid.currentBuildingId, 5);
+  assert.equal(
+    result.resolution.raid.time,
+    40 + gameRules.travel.retreatActionMinutes,
+  );
+
+  assert.equal(characterUpdates.length, 1);
+  assert.deepEqual(characterUpdates[0], {
+    hp: 42,
+    stamina: 37,
+    fatigue: 30 - FATIGUE_RULES.retreatFatigueCost,
+    currentNodeId: 12,
+  });
+
+  assert.equal(raidUpdates.length, 1);
+  assert.equal(raidUpdates[0]?.currentNodeId, 12);
+  assert.equal(raidUpdates[0]?.currentBuildingId, 5);
+  assert.equal(
+    raidUpdates[0]?.time,
+    40 + gameRules.travel.retreatActionMinutes,
+  );
+});
+
 test("startRaid는 활성 레이드 복귀 시 트랜잭션·User/Character 행 락 없이 응답하고 레거시 미저장 ghostRoster를 1회 영속화한다", async (t) => {
   const database = createTestDb();
   t.after(() => closeDb(database));
@@ -3038,7 +3588,7 @@ test("신규 startRaid 후 getRaidNoiseSignals·path-risk M회·첫 navigateRaid
   t.after(() => closeDb(database));
 
   const M = 5;
-  const simulatedScanDelayMs = 15;
+  const simulatedScanDelayMs = 120;
   const firstEdge = mapData.edges.find(
     (edge) => edge.source === 0 || edge.target === 0,
   );
