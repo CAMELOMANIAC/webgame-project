@@ -36,19 +36,9 @@ export const combatRecentLogEntriesAtom = selectAtom(
   (state) => state.recentLogEntries,
 );
 
-export const combatUnitOrderAtom = selectAtom(
-  combatProjectionAtom,
-  (state) => state.unitOrder,
-);
-
 export const combatUnitsByIdAtom = selectAtom(
   combatProjectionAtom,
   (state) => state.unitsById,
-);
-
-export const combatRecentCombatantIdsAtom = selectAtom(
-  combatProjectionAtom,
-  (state) => state.recentCombatantIds,
 );
 
 export const resetCombatProjectionAtom = atom(

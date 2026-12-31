@@ -12,10 +12,7 @@ import {
 import { useCharacterRoster } from "./useCharacterCollection";
 
 export type { CharacterData, CharacterResponse } from "../characterData";
-export {
-  createCharacterQueryOptions,
-  createSelectedCharacterQueryOptions,
-} from "../characterData";
+export { createCharacterQueryOptions } from "../characterData";
 
 export const useGetCharacter = (
   requestedUserId?: string,

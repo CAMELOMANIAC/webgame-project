@@ -10,7 +10,6 @@ import type {
   InstantSellResponse,
   MarketAuctionsResponse,
   MarketStashResponse,
-  MarketStateResponse,
   PlaceMarketBidInput,
   PlaceMarketBidResponse,
 } from "@webgame/types";
@@ -28,28 +27,11 @@ export interface UseMarketOptions {
   poll?: boolean;
 }
 
-export const marketQueryKey = (userId: string | null) =>
-  ["market", userId] as const;
-
 export const marketAuctionsQueryKey = (userId: string | null) =>
   ["market", "auctions", userId] as const;
 
 export const marketStashQueryKey = (userId: string | null) =>
   ["market", "stash", userId] as const;
-
-export function useMarket(options?: UseMarketOptions) {
-  const userId = useAtomValue(selectedUserIdAtom);
-  const poll = options?.poll ?? false;
-  return useQuery<MarketStateResponse>({
-    enabled: Boolean(userId),
-    queryKey: marketQueryKey(userId),
-    queryFn: async ({ signal }) => {
-      const response = await apiFetch(`${API_BASE_URL}/market`, { signal });
-      return readApiResponse<MarketStateResponse>(response);
-    },
-    refetchInterval: poll ? MARKET_POLL_INTERVAL_MS : false,
-  });
-}
 
 export function useMarketAuctions(options?: UseMarketOptions) {
   const userId = useAtomValue(selectedUserIdAtom);
@@ -106,7 +88,6 @@ export function useCreateMarketListing() {
       void queryClient.invalidateQueries({
         queryKey: marketStashQueryKey(userId),
       });
-      void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
     },
   });
@@ -136,7 +117,6 @@ export function usePlaceMarketBid() {
       void queryClient.invalidateQueries({
         queryKey: marketAuctionsQueryKey(userId),
       });
-      void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) });
     },
   });
@@ -163,7 +143,6 @@ export function useBuyoutMarketListing() {
       void queryClient.invalidateQueries({
         queryKey: marketStashQueryKey(userId),
       });
-      void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
     },
@@ -191,7 +170,6 @@ export function useCancelMarketListing() {
       void queryClient.invalidateQueries({
         queryKey: marketStashQueryKey(userId),
       });
-      void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
     },
   });
@@ -217,7 +195,6 @@ export function useInstantSellMarketItem() {
       void queryClient.invalidateQueries({
         queryKey: marketStashQueryKey(userId),
       });
-      void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
     },
@@ -247,7 +224,6 @@ export function useBulkInstantSellMarketItems() {
       void queryClient.invalidateQueries({
         queryKey: marketStashQueryKey(userId),
       });
-      void queryClient.invalidateQueries({ queryKey: marketQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: creditsQueryKey(userId) });
       void queryClient.invalidateQueries({ queryKey: ["stash", userId] });
     },
