@@ -110,17 +110,16 @@ export const quantityBadge = style({
   pointerEvents: "none",
 });
 
-/** 모든 아이템 칸의 이름 라벨. 칸 크기를 바꾸지 않고 왼쪽 위에 두 줄까지 겹쳐 놓는다. */
+/** 모든 아이템 칸의 이름 라벨. 칸 크기를 바꾸지 않고 왼쪽 위에 한 줄로 겹쳐 놓고 넘치면 생략한다. */
 export const itemLabelBadge = style({
   position: "absolute",
   top: "2px",
   left: "2px",
   zIndex: 2,
   maxWidth: "calc(100% - 4px)",
-  display: "-webkit-box",
-  WebkitBoxOrient: "vertical",
-  WebkitLineClamp: 2,
   overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
   padding: "0 2px",
   borderRadius: "2px",
   border: `1px solid ${vars.border.subtle}`,
@@ -132,9 +131,6 @@ export const itemLabelBadge = style({
   lineHeight: 1.1,
   letterSpacing: "-0.06em",
   textAlign: "left",
-  // 띄어쓰기에서만 줄을 바꾸면 긴 이름이 두 줄에 다 들어가지 않는다.
-  wordBreak: "normal",
-  overflowWrap: "anywhere",
   pointerEvents: "none",
 });
 
