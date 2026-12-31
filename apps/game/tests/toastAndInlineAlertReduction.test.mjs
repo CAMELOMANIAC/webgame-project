@@ -269,7 +269,7 @@ describe("인라인 얼럿·배너·복구 패널·검증 힌트 축소 회귀 �
       resolve(gameRoot, "src/components/lobby/LoadoutEditor.css.ts"),
       "utf8",
     );
-    assert.match(source, /stashItemName}>{item\.weaponMaster\.name}/);
+    assert.doesNotMatch(source, /종 · 총/);
     assert.match(source, /useSensor\(TouchSensor,[\s\S]*?delay:/);
     assert.doesNotMatch(source, /PointerSensor/);
     assert.match(css, /repeat\(5, minmax\(0, 1fr\)\)/);

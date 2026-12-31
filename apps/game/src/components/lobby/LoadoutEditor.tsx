@@ -195,7 +195,6 @@ interface LoadoutEditorProps {
   stashRecovery?: StashRecovery;
   disabled?: boolean;
   commitMode?: "immediate" | "deferred";
-  layout?: "stacked" | "sticky-split";
   onDraftChange?: (
     nextCharacterData: CharacterData,
     nextStash: StashItemResponse[],
@@ -246,10 +245,7 @@ function StashItemCard({
           iconKey={item.weaponMaster.iconKey}
           quantity={item.quantity}
           isPinnedIngredient={isPinnedIngredient}
-          showCraftTags={false}
-          badgePlacement="bottom"
         />
-        <span className={styles.stashItemName}>{item.weaponMaster.name}</span>
       </span>
     </motion.button>
   );
@@ -266,7 +262,6 @@ export function LoadoutEditor({
   stashRecovery,
   disabled = false,
   commitMode = "immediate",
-  layout = "stacked",
   onDraftChange,
   onRecoveredToStash,
   onSearchMarket,
@@ -332,10 +327,6 @@ export function LoadoutEditor({
 
   const isStashPending = isStashLoading || Boolean(stashRecovery);
 
-  const totalStashQuantity = useMemo(
-    () => stash.reduce((sum, item) => sum + item.quantity, 0),
-    [stash],
-  );
   const normalizedStashQuery = stashSearchText.trim().toLowerCase();
   const hasActiveStashFilter =
     stashCategory !== "ALL" || normalizedStashQuery.length > 0;
@@ -419,18 +410,16 @@ export function LoadoutEditor({
   const canDropInStash = isDraggingBackpack || isDraggingEquipment;
 
   const isEquipmentTabOver =
-    layout === "sticky-split" &&
     activeDockTab !== "equipment" &&
     canDropInEquipment &&
     overId === EQUIPMENT_TAB_DROPZONE_ID;
   const isBackpackTabOver =
-    layout === "sticky-split" &&
     activeDockTab !== "backpack" &&
     canDropInBackpack &&
     overId === BACKPACK_TAB_DROPZONE_ID;
 
   useEffect(() => {
-    if (layout !== "sticky-split" || !activeId) return;
+    if (!activeId) return;
     if (isEquipmentTabOver) {
       const timer = setTimeout(() => {
         setActiveDockTab("equipment");
@@ -443,7 +432,7 @@ export function LoadoutEditor({
       }, DOCK_TAB_AUTO_SWITCH_MS);
       return () => clearTimeout(timer);
     }
-  }, [layout, activeId, isEquipmentTabOver, isBackpackTabOver]);
+  }, [activeId, isEquipmentTabOver, isBackpackTabOver]);
 
   const isBackpackOver =
     canDropInBackpack &&
@@ -682,18 +671,10 @@ export function LoadoutEditor({
           return fromBackpack || fromEquipment;
         }
         if (id === EQUIPMENT_TAB_DROPZONE_ID) {
-          return (
-            layout === "sticky-split" &&
-            activeDockTab !== "equipment" &&
-            (fromStash || fromBackpack)
-          );
+          return activeDockTab !== "equipment" && (fromStash || fromBackpack);
         }
         if (id === BACKPACK_TAB_DROPZONE_ID) {
-          return (
-            layout === "sticky-split" &&
-            activeDockTab !== "backpack" &&
-            (fromStash || fromEquipment)
-          );
+          return activeDockTab !== "backpack" && (fromStash || fromEquipment);
         }
         return true;
       }),
@@ -1101,19 +1082,13 @@ export function LoadoutEditor({
     >
       <div className={baseStyles.sectionHeader}>
         <h2 className={styles.stashTitle}>거점 공용 창고</h2>
-        {stashRecovery ? (
+        {stashRecovery && (
           <QueryRecoverySheet
             title="창고를 불러오지 못했습니다"
             isRetrying={stashRecovery.isRetrying}
             onRetry={stashRecovery.onRetry}
             secondaryAction={stashRecovery.secondaryAction}
           />
-        ) : (
-          <span className={baseStyles.sectionCode}>
-            {isStashLoading
-              ? "—"
-              : `${stash.length.toLocaleString()}종 · 총 ${totalStashQuantity.toLocaleString()}개`}
-          </span>
         )}
       </div>
       <div className={styles.stashToolbar}>
@@ -1219,116 +1194,71 @@ export function LoadoutEditor({
           isClickSuppressed={() => suppressClickRef.current}
         >
           <LayoutGroup id="base-inventory-group">
-            {layout === "sticky-split" ? (
-              <div className={styles.stickySplitArea}>
-                <section
-                  className={styles.stickyDock}
-                  aria-label="배치 장비 및 가방"
+            <div className={styles.stickySplitArea}>
+              <section
+                className={styles.stickyDock}
+                aria-label="배치 장비 및 가방"
+              >
+                <div
+                  className={styles.dockTabList}
+                  role="tablist"
+                  aria-label="장비 및 가방 전환"
                 >
-                  <div
-                    className={styles.dockTabList}
-                    role="tablist"
-                    aria-label="장비 및 가방 전환"
+                  <DockTabButton
+                    id={EQUIPMENT_TAB_DROPZONE_ID}
+                    droppableEnabled={!isBusy && activeDockTab !== "equipment"}
+                    active={activeDockTab === "equipment"}
+                    dropOver={isEquipmentTabOver}
+                    dropReady={
+                      activeDockTab !== "equipment" &&
+                      canDropInEquipment &&
+                      !isEquipmentTabOver
+                    }
+                    onClick={() => setActiveDockTab("equipment")}
                   >
-                    <DockTabButton
-                      id={EQUIPMENT_TAB_DROPZONE_ID}
-                      droppableEnabled={
-                        !isBusy && activeDockTab !== "equipment"
-                      }
-                      active={activeDockTab === "equipment"}
-                      dropOver={isEquipmentTabOver}
-                      dropReady={
-                        activeDockTab !== "equipment" &&
-                        canDropInEquipment &&
-                        !isEquipmentTabOver
-                      }
-                      onClick={() => setActiveDockTab("equipment")}
-                    >
-                      <span className={styles.dockTabTitleRow}>
-                        <span>배치 장비</span>
-                        <span className={styles.dockTabMeta}>
-                          {equippedCount}/{equipment.length || 6}
-                        </span>
-                      </span>
-                      <span className={styles.dockTabWeight}>
-                        {character?.weight ?? 0}/{character?.maxWeight ?? 0}kg
-                      </span>
-                    </DockTabButton>
-                    <DockTabButton
-                      id={BACKPACK_TAB_DROPZONE_ID}
-                      droppableEnabled={!isBusy && activeDockTab !== "backpack"}
-                      active={activeDockTab === "backpack"}
-                      dropOver={isBackpackTabOver}
-                      dropReady={
-                        activeDockTab !== "backpack" &&
-                        canDropInBackpack &&
-                        !isBackpackTabOver
-                      }
-                      onClick={() => setActiveDockTab("backpack")}
-                    >
-                      <span className={styles.dockTabTitleRow}>
-                        <span>배치 가방</span>
-                        <span className={styles.dockTabMeta}>
-                          · {filledInventoryItems.length}
-                        </span>
-                      </span>
-                    </DockTabButton>
-                  </div>
-
-                  {activeDockTab === "equipment" ? (
-                    equipmentContent
-                  ) : (
-                    <LoadoutDropZone
-                      id={BACKPACK_DROPZONE_ID}
-                      enabled={!isBusy}
-                      over={isBackpackOver}
-                      ready={canDropInBackpack && !isBackpackOver}
-                      flush
-                      style={{
-                        overflow: isSlotAnimating ? "visible" : undefined,
-                      }}
-                    >
-                      <div className={styles.dockBackpackScroll}>
-                        {backpackContent}
-                      </div>
-                    </LoadoutDropZone>
-                  )}
-                </section>
-
-                {stashSection}
-              </div>
-            ) : (
-              <div className={baseStyles.inventoryStashArea}>
-                {/* 1. 배치 장비 (6슬롯 고정, 3×2 + 일괄 해제 액션) */}
-                <div className={baseStyles.sectionPanel}>
-                  <h2 className={baseStyles.sectionHeader}>
                     <span>배치 장비</span>
-                    <span className={baseStyles.sectionCode}>
-                      {equippedCount}/{equipment.length || 6} ·{" "}
+                    <span className={styles.dockTabWeight}>
                       {character?.weight ?? 0}/{character?.maxWeight ?? 0}kg
                     </span>
-                  </h2>
-                  {equipmentContent}
+                  </DockTabButton>
+                  <DockTabButton
+                    id={BACKPACK_TAB_DROPZONE_ID}
+                    droppableEnabled={!isBusy && activeDockTab !== "backpack"}
+                    active={activeDockTab === "backpack"}
+                    dropOver={isBackpackTabOver}
+                    dropReady={
+                      activeDockTab !== "backpack" &&
+                      canDropInBackpack &&
+                      !isBackpackTabOver
+                    }
+                    onClick={() => setActiveDockTab("backpack")}
+                  >
+                    <span>배치 가방</span>
+                  </DockTabButton>
                 </div>
 
-                {/* 2. 배치 가방 (아이템에 따라 동적 확장) */}
-                <LoadoutDropZone
-                  id={BACKPACK_DROPZONE_ID}
-                  enabled={!isBusy}
-                  over={isBackpackOver}
-                  ready={canDropInBackpack && !isBackpackOver}
-                  style={{ overflow: isSlotAnimating ? "visible" : undefined }}
-                >
-                  <h2 className={baseStyles.sectionHeader}>
-                    <span>배치 가방</span>
-                  </h2>
-                  {backpackContent}
-                </LoadoutDropZone>
+                {activeDockTab === "equipment" ? (
+                  equipmentContent
+                ) : (
+                  <LoadoutDropZone
+                    id={BACKPACK_DROPZONE_ID}
+                    enabled={!isBusy}
+                    over={isBackpackOver}
+                    ready={canDropInBackpack && !isBackpackOver}
+                    flush
+                    style={{
+                      overflow: isSlotAnimating ? "visible" : undefined,
+                    }}
+                  >
+                    <div className={styles.dockBackpackScroll}>
+                      {backpackContent}
+                    </div>
+                  </LoadoutDropZone>
+                )}
+              </section>
 
-                {/* 3. 거점 공용 창고 */}
-                {stashSection}
-              </div>
-            )}
+              {stashSection}
+            </div>
 
             <DragOverlay zIndex={1000} dropAnimation={null}>
               {activeOverlayItem && <DragItemOverlay {...activeOverlayItem} />}

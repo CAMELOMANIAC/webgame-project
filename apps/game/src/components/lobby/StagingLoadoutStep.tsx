@@ -1,5 +1,8 @@
 import { useMemo } from "react";
 
+import { resolveSurvivorPortrait } from "@/assets/survivorPortraits";
+import { SurvivorPortraitFallback } from "@/components/common/SurvivorPortraitFallback";
+import * as cardStyles from "@/components/lobby/CharacterCollection.css";
 import {
   LoadoutEditor,
   type StashRecovery,
@@ -16,76 +19,79 @@ import type { StagingLoadoutDraft } from "@/utils/stagingDraft";
 import { evaluateStagingReadiness } from "@/utils/stagingReadiness";
 import { formatFoodBuffLabel, STAT_LABELS } from "@/utils/uiCopy";
 
-interface StagingStep2VitalsProps {
+interface StagingSurvivorCardProps {
   character: CharacterData["raw"];
   entryDelayLabel: string;
 }
 
-function StagingStep2Vitals({
+function StagingSurvivorCard({
   character,
   entryDelayLabel,
-}: StagingStep2VitalsProps) {
+}: StagingSurvivorCardProps) {
   const liveRecovery = useBaseRecovery(character);
-  const readiness = useMemo(
+  const warningCodes = useMemo(
     () =>
       evaluateStagingReadiness({
         character,
         liveHp: liveRecovery.hp,
         liveFatigue: liveRecovery.fatigue,
-      }),
+      }).warnings.map((warning) => warning.code),
     [character, liveRecovery.hp, liveRecovery.fatigue],
   );
+  const portrait = resolveSurvivorPortrait(character);
   const activeFoodBuffLabel = formatFoodBuffLabel(character.activeFoodBuff);
 
   return (
-    <div className={styles.vitalsPanel} aria-label="생존자 출격 상태">
-      <div className={styles.vitalsGrid}>
-        <div className={styles.vitalCell}>
-          <span className={styles.vitalLabel}>{STAT_LABELS.hp}</span>
-          <span
-            className={styles.vitalValue({
-              tone: liveRecovery.hp < character.maxHp ? "negative" : "positive",
-            })}
-          >
-            {liveRecovery.hp}/{character.maxHp}
-          </span>
-        </div>
-        <div className={styles.vitalCell}>
-          <span className={styles.vitalLabel}>{STAT_LABELS.fatigue}</span>
-          <span
-            className={styles.vitalValue({
-              tone: readiness.warnings.some((w) => w.code === "LOW_FATIGUE")
-                ? "negative"
-                : "positive",
-            })}
-          >
-            {liveRecovery.fatigue}/{character.maxFatigue}
-          </span>
-        </div>
-        <div className={styles.vitalCell}>
-          <span className={styles.vitalLabel}>소모품</span>
-          <span
-            className={styles.vitalValue({
-              tone: readiness.consumableCount === 0 ? "negative" : "default",
-            })}
-          >
-            {readiness.consumableCount}개
-          </span>
-        </div>
-        <div className={styles.vitalCell}>
-          <span className={styles.vitalLabel}>투입 지연</span>
-          <span className={styles.vitalValue({ tone: "default" })}>
-            +{entryDelayLabel}
-          </span>
+    <section className={styles.survivorCard} aria-label="준비 중인 생존자">
+      <div className={cardStyles.portraitLayer} aria-hidden="true">
+        <div className={cardStyles.portraitWrap({ expanded: true })}>
+          {portrait.kind === "image" ? (
+            <img
+              src={portrait.src}
+              alt=""
+              className={cardStyles.portraitImage({ state: "selected" })}
+            />
+          ) : (
+            <SurvivorPortraitFallback
+              monogram={portrait.monogram}
+              code={portrait.code}
+              variantKey={portrait.variantKey}
+              tone="dark"
+              state="selected"
+            />
+          )}
         </div>
       </div>
-      {activeFoodBuffLabel && (
-        <div className={styles.vitalBuffRow}>
-          <span>식량 효과 활성</span>
-          <span>{activeFoodBuffLabel}</span>
+      <div className={cardStyles.cardContent({ expanded: true })}>
+        <strong className={cardStyles.cardName}>
+          {character.displayName || "생존자"}
+        </strong>
+        <div className={cardStyles.statBlock({ expanded: true })}>
+          <span
+            className={
+              warningCodes.includes("INJURED")
+                ? cardStyles.statHpCritical
+                : undefined
+            }
+          >
+            {STAT_LABELS.hp} {liveRecovery.hp}/{character.maxHp}
+          </span>
+          <span
+            className={
+              warningCodes.includes("LOW_FATIGUE")
+                ? cardStyles.statHpCritical
+                : undefined
+            }
+          >
+            {STAT_LABELS.fatigue} {liveRecovery.fatigue}/{character.maxFatigue}
+          </span>
+          <span>투입 지연 +{entryDelayLabel}</span>
+          {activeFoodBuffLabel && (
+            <span className={styles.survivorBuff}>{activeFoodBuffLabel}</span>
+          )}
         </div>
-      )}
-    </div>
+      </div>
+    </section>
   );
 }
 
@@ -120,7 +126,7 @@ export default function StagingLoadoutStep({
 }: StagingLoadoutStepProps) {
   return (
     <div className={styles.contentArea}>
-      <StagingStep2Vitals
+      <StagingSurvivorCard
         character={character}
         entryDelayLabel={entryDelayLabel}
       />

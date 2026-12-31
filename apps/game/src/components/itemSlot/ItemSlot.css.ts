@@ -96,49 +96,45 @@ export const slot = recipe({
   },
 });
 
-export const quantityBadge = recipe({
-  base: {
-    position: "absolute",
-    right: "3px",
-    zIndex: 2,
-    fontFamily: vars.font.mono,
-    fontSize: vars.fontSize.micro,
-    lineHeight: 1,
-    color: vars.color.positive,
-    fontVariantNumeric: "tabular-nums",
-    textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",
-    pointerEvents: "none",
-  },
-  variants: {
-    placement: {
-      top: { top: "2px" },
-      bottom: { bottom: "3px" },
-    },
-  },
-  defaultVariants: {
-    placement: "top",
-  },
+export const quantityBadge = style({
+  position: "absolute",
+  right: "3px",
+  bottom: "3px",
+  zIndex: 2,
+  fontFamily: vars.font.mono,
+  fontSize: vars.fontSize.micro,
+  lineHeight: 1,
+  color: vars.color.positive,
+  fontVariantNumeric: "tabular-nums",
+  textShadow: "0 1px 2px rgba(0, 0, 0, 0.9)",
+  pointerEvents: "none",
 });
 
+/** 모든 아이템 칸의 이름 라벨. 칸 크기를 바꾸지 않고 왼쪽 위에 두 줄까지 겹쳐 놓는다. */
 export const itemLabelBadge = style({
   position: "absolute",
   top: "2px",
   left: "2px",
   zIndex: 2,
-  maxWidth: "calc(100% - 16px)",
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  fontWeight: 500,
-  lineHeight: 1.1,
-  letterSpacing: "-0.04em",
+  maxWidth: "calc(100% - 4px)",
+  display: "-webkit-box",
+  WebkitBoxOrient: "vertical",
+  WebkitLineClamp: 2,
+  overflow: "hidden",
   padding: "0 2px",
   borderRadius: "2px",
   border: `1px solid ${vars.border.subtle}`,
   backgroundColor: "rgba(9, 9, 11, 0.88)",
   color: vars.text.secondary,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
+  fontFamily: "inherit",
+  fontSize: vars.fontSize.micro,
+  fontWeight: 500,
+  lineHeight: 1.1,
+  letterSpacing: "-0.06em",
+  textAlign: "left",
+  // 띄어쓰기에서만 줄을 바꾸면 긴 이름이 두 줄에 다 들어가지 않는다.
+  wordBreak: "normal",
+  overflowWrap: "anywhere",
   pointerEvents: "none",
 });
 

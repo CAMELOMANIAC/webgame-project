@@ -67,6 +67,11 @@ export const title = style({
   fontWeight: 700,
   letterSpacing: "-0.02em",
   color: vars.text.primary,
+  // 머리글 높이가 바뀌면 그 아래에 고정되는 장비 탭이 가려진다.
+  whiteSpace: "nowrap",
+  "@media": {
+    "(max-width: 359px)": { fontSize: "18px" },
+  },
 });
 
 export const stepIndicator = style({
@@ -464,71 +469,18 @@ export const entryQuestTime = style({
   flexShrink: 0,
 });
 
-export const vitalsPanel = style({
+export const survivorCard = style({
+  position: "relative",
   display: "flex",
-  flexDirection: "column",
-  gap: "1px",
-  backgroundColor: vars.border.grid,
-  border: `1px solid ${vars.border.subtle}`,
+  padding: "12px",
   borderRadius: vars.radius.control,
-  overflow: "hidden",
-});
-
-export const vitalsGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-  gap: "1px",
-  backgroundColor: vars.border.grid,
-});
-
-export const vitalCell = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "3px",
-  padding: "10px 8px",
+  border: `1px solid ${vars.border.subtle}`,
   backgroundColor: vars.surface.mid,
-  minWidth: 0,
+  color: vars.text.primary,
 });
 
-export const vitalLabel = style({
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  fontWeight: 600,
-  color: vars.text.muted,
-  letterSpacing: "0.04em",
-});
-
-export const vitalValue = recipe({
-  base: {
-    fontFamily: vars.font.mono,
-    fontSize: vars.fontSize.subhead,
-    fontWeight: 700,
-    fontVariantNumeric: "tabular-nums",
-    letterSpacing: "-0.01em",
-  },
-  variants: {
-    tone: {
-      default: { color: vars.text.primary },
-      positive: { color: vars.color.positive },
-      negative: { color: vars.color.negative },
-    },
-  },
-  defaultVariants: {
-    tone: "default",
-  },
-});
-
-export const vitalBuffRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  padding: "8px 12px",
-  backgroundColor: vars.surface.low,
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
+export const survivorBuff = style({
   color: vars.color.positive,
-  fontVariantNumeric: "tabular-nums",
 });
 
 export const readinessList = style({
