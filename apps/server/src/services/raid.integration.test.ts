@@ -1008,4 +1008,27 @@ test("실제 DB: 만료 레이드 조회 쿼리는 RaidSession_active_pendingRet
     /Index Scan using "RaidSession_active_pendingRetreat_deadline_idx"/,
   );
   assert.doesNotMatch(planText, /Seq Scan on "RaidSession"/);
+
+  const skipLockedExplainRows = await db.execute(sql`
+    EXPLAIN ANALYZE
+    SELECT "id"
+    FROM "RaidSession"
+    WHERE "status" = 'ACTIVE'
+      AND "pendingRetreat" IS NOT NULL
+      AND "pendingRetreat"->'resolution' IS NULL
+      AND (("pendingRetreat"->>'deadline')::bigint) <= ${now}
+    ORDER BY (("pendingRetreat"->>'deadline')::bigint) ASC
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+  `);
+
+  const skipLockedPlanText = skipLockedExplainRows
+    .map((row) => String(Object.values(row)[0] ?? ""))
+    .join("\n");
+
+  assert.match(
+    skipLockedPlanText,
+    /Index Scan using "RaidSession_active_pendingRetreat_deadline_idx"/,
+  );
+  assert.doesNotMatch(skipLockedPlanText, /Seq Scan on "RaidSession"/);
 });
