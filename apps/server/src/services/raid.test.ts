@@ -8,6 +8,7 @@ import {
   FATIGUE_RULES,
   getBuildingDistrict,
   getCatalogItemById,
+  isBuildingLockedDown,
   type MapBuilding,
   matchesRecipeBase,
   type RaidBattleResult,
@@ -3380,6 +3381,10 @@ test("startRaid는 락 외부에서 ghostRoster를 사전 초기화해 단일 IN
 
   const idleChar = createBaseCharacter(null);
   Reflect.set(database.query.characters, "findFirst", async () => idleChar);
+  Reflect.set(database.query.characterWeapons, "findMany", async () => [
+    { weaponMaster: { weight: 3, value: 350 } },
+  ]);
+  Reflect.set(database.query.raidInventoryItems, "findMany", async () => []);
   Reflect.set(database, "select", makeSelect(false));
 
   const mockTx = {
@@ -3515,6 +3520,8 @@ test("startRaid 동시 경쟁에서 후속 요청은 트랜잭션 내부에서 �
   let txWriteCalls = 0;
 
   Reflect.set(database.query.characters, "findFirst", async () => idleChar);
+  Reflect.set(database.query.characterWeapons, "findMany", async () => []);
+  Reflect.set(database.query.raidInventoryItems, "findMany", async () => []);
   Reflect.set(database, "select", () => ({
     from: (table: unknown) => ({
       where: () => ({
@@ -3638,6 +3645,8 @@ test("신규 startRaid 후 getRaidNoiseSignals·path-risk M회·첫 navigateRaid
   Reflect.set(database.query.characters, "findFirst", async () =>
     state.persistedRaid ? createBaseCharacter(state.persistedRaid) : idleChar,
   );
+  Reflect.set(database.query.characterWeapons, "findMany", async () => []);
+  Reflect.set(database.query.raidInventoryItems, "findMany", async () => []);
   Reflect.set(database, "select", makeGhostSelect(false));
 
   const startMockTx = {
@@ -3747,4 +3756,188 @@ test("신규 startRaid 후 getRaidNoiseSignals·path-risk M회·첫 navigateRaid
     assert.equal(risk.raidId, started.raid.id);
   }
   assert.equal(candidateLeadQueries, 1);
+});
+
+test("고등급 로드아웃 startRaid는 210분 상한과 봉쇄 제외 초기 스캔·투입 시각 기준 고스트 초기화를 보장한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const t2EntryNodeId = gameRules.entryNodeIds[0]!;
+  const idleChar = createBaseCharacter(null);
+  let insertedRaid: Record<string, unknown> | null = null;
+  let leadQueriesOutsideTx = 0;
+  let leadQueriesInsideTx = 0;
+  let inTx = false;
+
+  const makeSelect = (isTx: boolean) => (fields: Record<string, unknown>) => ({
+    from: (table: unknown) => ({
+      where: () => ({
+        orderBy: () => {
+          const isLead = table === ghostSnapshots && !("time" in fields);
+          const execute = async () => {
+            if (isLead) {
+              if (isTx || inTx) leadQueriesInsideTx += 1;
+              else leadQueriesOutsideTx += 1;
+            }
+            return [];
+          };
+          return {
+            limit: execute,
+            then: (
+              onFulfilled: (value: unknown[]) => unknown,
+              onRejected?: (reason: unknown) => unknown,
+            ) => execute().then(onFulfilled, onRejected),
+          };
+        },
+      }),
+    }),
+  });
+
+  // 가치 2,930 Cr 이상의 고등급 6슬롯 로드아웃 (calculateEntryDelayMinutes -> 210분)
+  const highValueWeapons = Array.from({ length: 6 }, (_, slotIndex) => ({
+    id: `cw-${slotIndex}`,
+    characterId: "char-1",
+    weaponMasterId: `t2-weapon-${slotIndex}`,
+    slotIndex,
+    weaponMaster: {
+      id: `t2-weapon-${slotIndex}`,
+      name: `T2 Weapon ${slotIndex}`,
+      weight: 1,
+      value: 500,
+    },
+  }));
+
+  Reflect.set(database.query.characters, "findFirst", async () => idleChar);
+  Reflect.set(
+    database.query.characterWeapons,
+    "findMany",
+    async () => highValueWeapons,
+  );
+  Reflect.set(database.query.raidInventoryItems, "findMany", async () => []);
+  Reflect.set(database, "select", makeSelect(false));
+
+  let persistedGhostRoster: unknown = null;
+  Reflect.set(database, "update", () => ({
+    set: (values: Record<string, unknown>) => ({
+      where: async () => {
+        if ("ghostRoster" in values) {
+          persistedGhostRoster = values.ghostRoster;
+        }
+      },
+    }),
+  }));
+
+  const mockTx = {
+    execute: async () => [],
+    query: {
+      characters: {
+        findFirst: async () => ({
+          ...idleChar,
+          variant: null,
+          weapons: highValueWeapons,
+        }),
+        findMany: async () => [],
+      },
+      users: {
+        findFirst: async () => ({
+          id: "user-1",
+          selectedCharacterId: "char-1",
+        }),
+      },
+      characterWeapons: { findMany: async () => highValueWeapons },
+      raidInventoryItems: { findMany: async () => [] },
+    },
+    select: makeSelect(true),
+    insert: (table: unknown) => ({
+      values: (values: Record<string, unknown>) => {
+        if (table === raidSessions) {
+          insertedRaid = values;
+          persistedGhostRoster = values.ghostRoster;
+          return {
+            returning: async () => [
+              createBaseRaid({
+                id: String(values.id),
+                version: 0,
+                entryNodeId: Number(values.entryNodeId),
+                currentNodeId: Number(values.currentNodeId),
+                time: Number(values.time),
+                ghostRoster: values.ghostRoster,
+                encounterTravel: values.encounterTravel,
+              }),
+            ],
+          };
+        }
+        return Object.assign(Promise.resolve(undefined), {
+          onConflictDoNothing: async () => {},
+        });
+      },
+    }),
+    update: () => ({
+      set: () => ({
+        where: async () => {},
+      }),
+    }),
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      inTx = true;
+      try {
+        return await cb(mockTx);
+      } finally {
+        inTx = false;
+      }
+    },
+  );
+
+  const started = await startRaid(
+    database,
+    "user-1",
+    "char-1",
+    undefined,
+    t2EntryNodeId,
+  );
+  assert.equal(started.raid.time, 210);
+  assert.ok(insertedRaid);
+  assert.ok(persistedGhostRoster !== null);
+  assert.equal(leadQueriesInsideTx, 0);
+  assert.ok(leadQueriesOutsideTx >= 1);
+
+  const buildingsById = new Map(
+    (mapData.buildings as unknown as MapBuilding[]).map((b) => [b.id, b]),
+  );
+  const encounterTravel = (
+    insertedRaid as {
+      encounterTravel: {
+        searchableBuildingIds: number[];
+        discoveredBuildingIds: number[];
+      };
+    }
+  ).encounterTravel;
+
+  assert.ok(encounterTravel.searchableBuildingIds.length > 0);
+  assert.ok(
+    (started.scannedBuildingIds?.length ?? 0) >= 2,
+    "고등급 로드아웃 출격 시 초기 스캔 열린 건물이 최소 2개 이상 보장되어야 한다",
+  );
+  for (const id of encounterTravel.searchableBuildingIds) {
+    const building = buildingsById.get(id);
+    assert.ok(building);
+    assert.equal(
+      isBuildingLockedDown(building, 210, started.raid.id),
+      false,
+      `탐색 풀 건물 ${id}는 시작 시점(210분)에 봉쇄되어 있지 않아야 한다`,
+    );
+  }
+  for (const id of started.scannedBuildingIds ?? []) {
+    const building = buildingsById.get(id);
+    assert.ok(building);
+    assert.equal(
+      isBuildingLockedDown(building, 210, started.raid.id),
+      false,
+      `초기 스캔 건물 ${id}는 시작 시점(210분)에 봉쇄되어 있지 않아야 한다`,
+    );
+  }
 });

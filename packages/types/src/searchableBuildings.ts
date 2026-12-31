@@ -1,5 +1,5 @@
 import { getBuildingDistrict, MAP_DISTRICTS } from "./districts";
-import { getBuildingCenter } from "./lockdown";
+import { getBuildingCenter, isBuildingLockedDown } from "./lockdown";
 import type { MapBuilding, MapPoint } from "./world";
 
 /** 건물 스캔 펄스 반경 (고스트 감지 반경 hearingDistance = 140과 동일) */
@@ -35,17 +35,25 @@ interface BuildingCandidate {
 /**
  * 레이드 시작 시 구역별 `maxLoot` 할당량만큼 탐색 가능한 일반 건물 ID 목록을 결정적으로 선정합니다.
  * 조합 설비 건물(`building.category` 존재)은 대상에서 제외합니다.
+ * `initialTimeMinutes > 0`이면 시작 시각 기준 이미 봉쇄된 건물도 구역 할당 및 진입점 보장 후보에서 제외합니다.
  */
 export function resolveRaidSearchableBuildingIds(
   buildings: readonly MapBuilding[],
   raidId: string,
   entryNodePos?: MapPoint,
+  initialTimeMinutes = 0,
 ): number[] {
   const buckets = new Map<string, BuildingCandidate[]>();
   const allCandidates: BuildingCandidate[] = [];
 
   for (const b of buildings) {
     if (b.category) continue;
+    if (
+      initialTimeMinutes > 0 &&
+      isBuildingLockedDown(b, initialTimeMinutes, raidId)
+    ) {
+      continue;
+    }
     const candidate: BuildingCandidate = {
       id: b.id,
       center: getBuildingCenter(b),

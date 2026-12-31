@@ -190,6 +190,8 @@ export const ENTRY_DELAY_RULES = {
   midSpanMinutes: 30,
   /** 3구간: `midMaxValue` 초과분 `lateValueStep`당 10분 */
   lateValueStep: 125,
+  /** 최대 투입 지연 상한(분): 최외곽 일반 건물 최대 봉쇄 시각(50 + 160 = 210분) 이내 유지 */
+  maxDelayMinutes: 210,
 } as const;
 
 /**
@@ -198,7 +200,7 @@ export const ENTRY_DELAY_RULES = {
  * 규칙:
  * - 0 ~ 150 가치: 50당 30분 (150 가치 = 90분, 약체 구간 종료 시각)
  * - 150 ~ 500 가치: 90분 + 30분을 10분 단위로 균등 배분 (500 가치 = 120분, 2티어 등장 시각)
- * - 500 초과 가치: 120분 + 초과분 125당 10분 (2,000 가치 = 240분, 3티어 등장 시각)
+ * - 500 초과 가치: 120분 + 초과분 125당 10분, 최대 210분(03:30) 상한 적용
  */
 export function calculateEntryDelayMinutes(totalValue: number): number {
   if (!Number.isFinite(totalValue) || totalValue <= 0) return 0;
@@ -209,6 +211,7 @@ export function calculateEntryDelayMinutes(totalValue: number): number {
     midMaxValue,
     midSpanMinutes,
     lateValueStep,
+    maxDelayMinutes,
   } = ENTRY_DELAY_RULES;
   const earlyMaxMinutes =
     (earlyMaxValue / earlyValueStep) * earlyMinutesPerStep;
@@ -226,10 +229,11 @@ export function calculateEntryDelayMinutes(totalValue: number): number {
         10
     );
   }
-  return (
+  return Math.min(
+    maxDelayMinutes,
     earlyMaxMinutes +
-    midSpanMinutes +
-    Math.floor((totalValue - midMaxValue) / lateValueStep) * 10
+      midSpanMinutes +
+      Math.floor((totalValue - midMaxValue) / lateValueStep) * 10,
   );
 }
 
