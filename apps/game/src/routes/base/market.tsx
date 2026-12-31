@@ -41,15 +41,17 @@ import {
   type AuctionSortMode,
   canBuyoutListing,
   formatAuctionItemMeta,
-  type MarketCategoryFilter,
-  type MarketTab,
   resolveAuctionTagLabels,
   resolveBuyoutBalance,
   resolveListingTotalPrice,
   resolveListingUnitPrice,
   sortMarketListings,
-  validateMarketSearch,
 } from "@/utils/marketListing";
+import {
+  type MarketCategoryFilter,
+  type MarketTab,
+  validateMarketSearch,
+} from "@/utils/marketSearch";
 import {
   buildListingOutbidMap,
   buildListingStatusMap,

@@ -4,7 +4,7 @@ import { getDefaultStore, useAtom } from "jotai";
 import type { ReactNode } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import { clearCombatPlaybackStateAtom } from "@/atoms/combatProjectionAtom";
+import { clearCombatPlaybackStateAtom } from "@/atoms/combatPlaybackResetAtom";
 import {
   activeDragIdAtom,
   currentNodeIdAtom,
