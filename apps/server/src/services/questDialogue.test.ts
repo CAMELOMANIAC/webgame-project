@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { buildApp } from "../app";
 import {
+  closeDb,
   createDatabase,
   type DbOrTx,
   questDeliveries,
@@ -515,7 +516,7 @@ function createMockQuestEnv(
 
 test("POST /user/:userId/quests/:questId/dialogue/advance 단일 호출은 7회 이하의 DB 쿼리로 완료되고 409·멱등성 계약을 유지한다", async (t) => {
   const env = createMockQuestEnv();
-  t.after(() => env.database.$disconnect());
+  t.after(() => closeDb(env.database));
   const app = buildApp({ database: env.database, logger: false });
   t.after(() => app.close());
 
@@ -626,7 +627,7 @@ test("POST /user/:userId/quests/:questId/dialogue/advance 단일 호출은 7회 
 
 test("loadDialogueState 단독 호출은 questProgresses에서 transcript·presentedChoices를 제외한 판정 컬럼만 프로젝션 조회한다", async (t) => {
   const env = createMockQuestEnv();
-  t.after(() => env.database.$disconnect());
+  t.after(() => closeDb(env.database));
 
   await loadDialogueState(env.tx, env.userId, { kind: "BASE", raidId: null });
   assert.equal(env.capturedQuestColumns.length, 1);
@@ -721,7 +722,7 @@ test("다중 CONSUME_ITEMS 효과는 아이템 수가 늘어도 O(1) 창고 쿼�
       user: { id: "u-consume", credits: 120, storyTier: 0 },
       stash,
     });
-    t.after(() => env.database.$disconnect());
+    t.after(() => closeDb(env.database));
 
     const txState = await loadDialogueTxContext(env.tx, env.userId);
     const w = await loadWorking(
@@ -857,7 +858,7 @@ test("효과 목록(SET_FLAG·UNLOCK_QUEST·DISCLOSE·크레딧·RAISE_STORY_TIE
   const env = createMockQuestEnv({
     user: { id: "u-batch", credits: 100, storyTier: 0 },
   });
-  t.after(() => env.database.$disconnect());
+  t.after(() => closeDb(env.database));
 
   const txState = await loadDialogueTxContext(env.tx, env.userId);
   const w = await loadWorking(
@@ -934,7 +935,7 @@ test("settleQuestDeliveries는 동일 임무에 여러 배달이 누적되어도
       questRows: new Map([[firstMission.id, questRow]]),
       deliveries,
     });
-    t.after(() => env.database.$disconnect());
+    t.after(() => closeDb(env.database));
 
     await settleQuestDeliveries(env.tx, env.userId, "raid-1");
     const updatedRow = env.state.questRows.get(firstMission.id)!;
@@ -959,7 +960,7 @@ test("settleQuestDeliveries는 동일 임무에 여러 배달이 누적되어도
 
 test("acceptMission·reportMission·finishMissionRaid는 트랜잭션 내 상태 스냅샷을 1회만 적재해 공유한다", async (t) => {
   const env = createMockQuestEnv();
-  t.after(() => env.database.$disconnect());
+  t.after(() => closeDb(env.database));
 
   // acceptMission (질문 + 수락 다단계 루프 + journalView)
   const acceptedJournal = await acceptMission(
@@ -1007,7 +1008,7 @@ test("acceptMission·reportMission·finishMissionRaid는 트랜잭션 내 상태
 
 test("advanceQuestDialogue는 연속 호출(질문 → 수락)에서도 매 트랜잭션마다 새 스냅샷을 사용하며 외부 캐시를 남기지 않는다", async (t) => {
   const env = createMockQuestEnv();
-  t.after(() => env.database.$disconnect());
+  t.after(() => closeDb(env.database));
 
   const txState = await loadDialogueTxContext(env.tx, env.userId);
   const w = await loadWorking(
@@ -1080,7 +1081,7 @@ test("loadDialogueTxContext는 targetQuestId 미지정 시 transcript를 제외�
     user: { id: "u-proj", credits: 100, storyTier: 1 },
     questRows,
   });
-  t.after(() => env.database.$disconnect());
+  t.after(() => closeDb(env.database));
 
   // 1) targetQuestId 없음: transcript 필드 없이 요약 프로젝션만 수행
   const summaryOnly = await loadDialogueTxContext(env.tx, env.userId);
@@ -1145,7 +1146,7 @@ test("비-트랜잭션 journalView는 users.findFirst를 questProgresses·storyF
     ]),
     onUsersFindFirst: () => userGate,
   });
-  t.after(() => env.database.$disconnect());
+  t.after(() => closeDb(env.database));
 
   const pending = journalView(env.database, env.userId);
   // users.findFirst가 아직 완료되기 전에 나머지 3개 조회가 이미 병렬 시작되어야 한다.
@@ -1166,7 +1167,7 @@ test("비-트랜잭션 journalView는 users.findFirst를 questProgresses·storyF
 
   // 유저가 없으면 404 InventoryError
   const missingEnv = createMockQuestEnv({ user: null });
-  t.after(() => missingEnv.database.$disconnect());
+  t.after(() => closeDb(missingEnv.database));
   await assert.rejects(
     () => journalView(missingEnv.database, "missing-user"),
     (error: unknown) =>
@@ -1211,7 +1212,7 @@ test("settleQuestDeliveries는 txState에 transcript가 미로드된 비-moved �
       },
     ],
   });
-  t.after(() => env.database.$disconnect());
+  t.after(() => closeDb(env.database));
 
   // targetQuestId 없이 로드하여 fullQuestRows가 비어 있는 상태를 만든다.
   const txState = await loadDialogueTxContext(env.tx, env.userId);

@@ -333,13 +333,6 @@ function createNameplateTexture(
   };
 }
 
-export function disposeSharedStandeeTextures(): void {
-  Object.values(cachedTextures).forEach((tex) => tex?.dispose());
-  delete cachedTextures.enemySilhouette;
-  delete cachedTextures.allyDrone;
-  delete cachedTextures.enemyDrone;
-}
-
 export class CombatStandee3D {
   public readonly group = new Group();
   public readonly hitMesh: Mesh<PlaneGeometry, MeshBasicMaterial>;

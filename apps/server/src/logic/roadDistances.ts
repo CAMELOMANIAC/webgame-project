@@ -1,5 +1,4 @@
 import {
-  calculateBaseRoadTravelMinutes,
   calculatePathFatigueCost,
   calculatePathTravelMinutes,
   calculateRoadFatigueCost,
@@ -18,10 +17,6 @@ for (const { source, target } of mapData.edges) {
   const length = Math.hypot(from.x - to.x, from.y - to.y);
   roads[source]!.push({ nodeId: target, length });
   roads[target]!.push({ nodeId: source, length });
-}
-
-export function baseRoadTravelMinutes(from: number, to: number): number {
-  return calculateBaseRoadTravelMinutes(mapData.nodes, from, to);
 }
 
 export function roadTravelMinutes(

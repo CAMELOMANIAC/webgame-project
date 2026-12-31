@@ -5,6 +5,7 @@ import { buildApp } from "../app";
 import {
   characters,
   characterWeapons,
+  closeDb,
   createDatabase,
   type DbOrTx,
   raidInventoryItems,
@@ -105,7 +106,7 @@ test("슬롯 범위·정수·중복과 잘못된 수량을 거부한다", () => 
 
 test("직렬화 충돌만 재시도하며 트랜잭션 격리 수준을 지정한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
   const conflict = createSerializationError("40001");
   let attempts = 0;
   const delays: number[] = [];
@@ -132,7 +133,7 @@ test("직렬화 충돌만 재시도하며 트랜잭션 격리 수준을 지정�
 
 test("데드락(40P01) 재시도는 상한이 있는 지터 지수 백오프를 적용한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
   const delays: number[] = [];
   let attempts = 0;
   Reflect.set(database, "transaction", async () => {
@@ -166,7 +167,7 @@ test("데드락(40P01) 재시도는 상한이 있는 지터 지수 백오프를 
 
 test("일반 오류는 재시도하지 않으며 반복 충돌은 409 오류로 종료한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
   const ordinary = mock.fn(async () => {
     throw new Error("ordinary");
   });
@@ -193,7 +194,7 @@ test("일반 오류는 재시도하지 않으며 반복 충돌은 409 오류로 
 
 test("행 잠금의 PostgreSQL 직렬화 오류도 재시도한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
   let count = 0;
   Reflect.set(database, "transaction", async () => {
     if (++count === 1)
@@ -394,7 +395,7 @@ test("MATERIAL 아이템도 장착 슬롯 스왑과 서버 장착 API에서 정�
   assert.equal(backpackSlots[0]?.weaponMaster, null);
 
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
   let equipped = false;
   Reflect.set(
     database,
@@ -943,7 +944,7 @@ test("readInventorySnapshot은 characterWeapons와 raidInventoryItems 조회를 
 test("unequipOtherCharactersEquipment는 캐릭터·아이템 수가 늘어도 O(1) 쿼리로 창고 병합과 무게를 정확히 계산한다", async (t) => {
   const runScenario = async (charCount: number, weaponsPerChar: number) => {
     const database = createTestDb();
-    t.after(() => database.$disconnect());
+    t.after(() => closeDb(database));
 
     const queryCounts = {
       stashFindMany: 0,
@@ -1082,7 +1083,7 @@ test("unequipOtherCharactersEquipment는 캐릭터·아이템 수가 늘어도 O
 
 test("syncLoadoutWithStash는 lockUser->lockCharacter 순서로 단일 트랜잭션 교체 장착·보관을 수행한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const sword = {
     id: "wpn-sword",
@@ -1314,7 +1315,7 @@ test("syncLoadoutWithStash는 탐사 중(409), 타 유저 소유(403), 수량 �
     expectedStatus: number;
   }) {
     const database = createTestDb();
-    t.after(() => database.$disconnect());
+    t.after(() => closeDb(database));
     let writes = 0;
 
     Reflect.set(
@@ -1607,7 +1608,7 @@ test("putManyInBackpack과 putInBackpack은 사전 로드 배낭 스냅샷 전�
 
 test("moveStashItem·unequipAllEquipment·unequipOtherCharactersEquipment는 라우트에서 전달된 actorUserId로 resolveCharacterOwnerId 사전 조회를 생략한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   Reflect.set(database, "select", () => ({
     from: () => ({

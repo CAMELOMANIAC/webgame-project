@@ -311,4 +311,3 @@ export const buildBuildingsGeometryBuffersAsync =
   defaultMapGeometryBufferCache.buildBuildingsBuffersAsync;
 export const buildWaterGeometryBuffersAsync =
   defaultMapGeometryBufferCache.buildWaterBuffersAsync;
-export const resetMapGeometryBufferCache = defaultMapGeometryBufferCache.reset;

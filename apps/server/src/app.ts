@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import cors from "@fastify/cors";
 import Fastify, { type FastifyServerOptions } from "fastify";
-import { type Database, db as defaultDatabase } from "./db";
+import { closeDb, type Database, db as defaultDatabase } from "./db";
 import { registerDevelopmentIdentity } from "./auth";
 import { registerGameRoutes } from "./routes/game";
 import { registerGhostRoutes } from "./routes/ghosts";
@@ -266,7 +266,7 @@ export function buildApp({
     clearInterval(raidExpiryTimer);
     clearInterval(marketMaintenanceTimer);
     await Promise.allSettled([raidExpiryCheck, marketMaintenanceCheck]);
-    await database.$disconnect();
+    await closeDb(database);
   });
 
   return fastify;

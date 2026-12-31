@@ -4,6 +4,7 @@ import { toWeaponMasterInsertRow } from "./catalogWeapons";
 import {
   characters,
   characterWeapons,
+  closeDb,
   createDatabase,
   ghostSnapshots,
   ghostWeapons,
@@ -200,5 +201,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await db.$disconnect();
+    await closeDb(db);
   });

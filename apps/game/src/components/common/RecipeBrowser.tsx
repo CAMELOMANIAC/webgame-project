@@ -16,6 +16,7 @@ import { BUILDING_CATEGORY_LABELS } from "@/utils/buildingCategoryLabels";
 import { isCraftSlotOwned } from "@/utils/pinnedRecipe";
 
 import * as styles from "./RecipeBrowser.css";
+import * as recipeCardStyles from "./recipeCard.css";
 
 export interface RecipeBrowserProps {
   ownedWeapons: readonly { id: string; name: string }[];
@@ -122,23 +123,28 @@ export function RecipeBrowser({
               }}
             >
               {itemBackdrop && (
-                <span aria-hidden="true" className={styles.recipeBackdropWrap}>
+                <span
+                  aria-hidden="true"
+                  className={recipeCardStyles.recipeBackdropWrap}
+                >
                   <span
-                    className={styles.recipeBackdrop}
+                    className={recipeCardStyles.recipeBackdrop}
                     style={{
                       backgroundImage: `url(${itemBackdrop})`,
                     }}
                   />
                 </span>
               )}
-              <div className={styles.recipeCardContent}>
-                <div className={styles.recipeHeader}>
-                  <div className={styles.recipeTitleGroup}>
+              <div className={recipeCardStyles.recipeCardContent}>
+                <div className={recipeCardStyles.recipeHeader}>
+                  <div className={recipeCardStyles.recipeTitleGroup}>
                     <span className={styles.tierTag}>
                       T{recipe.tier} ·{" "}
                       {BUILDING_CATEGORY_LABELS[recipe.buildingCategory]}
                     </span>
-                    <span className={styles.recipeName}>{resultName}</span>
+                    <span className={recipeCardStyles.recipeName}>
+                      {resultName}
+                    </span>
                     {isCardSelected && (
                       <span className={styles.pinnedBadge}>고정됨</span>
                     )}
@@ -146,7 +152,7 @@ export function RecipeBrowser({
                   {resultCatalog && onInspectResultItem && (
                     <button
                       type="button"
-                      className={styles.recipeDetailBtn}
+                      className={recipeCardStyles.recipeDetailBtn}
                       aria-label={`${resultName} 상세 보기`}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -165,10 +171,11 @@ export function RecipeBrowser({
                     </button>
                   )}
                 </div>
-                <div className={styles.recipeIngredientsRow}>
+                <div className={recipeCardStyles.recipeIngredientsRow}>
                   <button
                     type="button"
-                    className={styles.recipeBaseBadge({
+                    className={recipeCardStyles.recipeBaseBadge({
+                      interactive: true,
                       owned: hasBase || isStockUnknown,
                       selected:
                         isCardSelected &&
@@ -198,7 +205,8 @@ export function RecipeBrowser({
                       <button
                         key={`${tag}-${slotIndex}`}
                         type="button"
-                        className={styles.ingredientChip({
+                        className={recipeCardStyles.ingredientChip({
+                          interactive: true,
                           owned: hasMat || isStockUnknown,
                           selected: isMatSelected,
                         })}

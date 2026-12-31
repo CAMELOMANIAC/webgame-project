@@ -1,7 +1,7 @@
 import { ALL_CATALOG_ITEMS, CHARACTER_VARIANT_CATALOG } from "@webgame/types";
 import { syncCharacterVariantCatalog } from "../services/characters";
 import { upsertCatalogWeaponMasters } from "./catalogWeapons";
-import { createDatabase } from "./index";
+import { closeDb, createDatabase } from "./index";
 
 const db = createDatabase();
 
@@ -25,5 +25,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await db.$disconnect();
+    await closeDb(db);
   });
