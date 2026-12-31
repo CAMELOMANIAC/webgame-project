@@ -32,6 +32,7 @@ import { z } from "zod";
 import {
   characters,
   type Database,
+  type DbOrTx,
   marketBids,
   marketListings,
   stashItems,
@@ -44,6 +45,7 @@ import {
   InventoryError,
   mergeIntoStash,
   removeFromStash,
+  removeManyFromStash,
   withInventoryTransaction,
 } from "./inventory";
 import {
@@ -151,7 +153,7 @@ interface RawListingRow {
 }
 
 async function loadFallbackWeaponMasters(
-  database: Database,
+  database: DbOrTx,
   weaponMasterIds: Iterable<string>,
 ): Promise<Map<string, FallbackWeaponMaster>> {
   const missingIds: string[] = [];
@@ -1117,33 +1119,35 @@ export async function instantSellMarketItemsBulk(
     const user = await lockUserCredits(tx, userId);
     await assertUserNotRaiding(tx, userId);
 
+    const removed = await removeManyFromStash(
+      tx,
+      userId,
+      entries.map(([weaponMasterId, quantity]) => ({
+        weaponMasterId,
+        quantity,
+      })),
+    );
+    if (!removed) {
+      throw new InventoryError("창고에 매각할 수량이 부족합니다.", 400);
+    }
+
+    const fallbackWeaponMasters = await loadFallbackWeaponMasters(
+      tx,
+      aggregated.keys(),
+    );
+
     const soldItems: BulkInstantSellSoldItem[] = [];
     let grandTotalPrice = 0;
 
     for (const [weaponMasterId, quantity] of entries) {
-      const removed = await removeFromStash(
-        tx,
-        userId,
-        weaponMasterId,
-        quantity,
-      );
-      if (!removed) {
-        throw new InventoryError("창고에 매각할 수량이 부족합니다.", 400);
-      }
-
       const catalogItem = getCatalogItemById(weaponMasterId);
-      let value = catalogItem?.value;
-      let itemName = catalogItem?.name;
+      const fallbackMaster = catalogItem
+        ? undefined
+        : fallbackWeaponMasters.get(weaponMasterId);
+      const value = catalogItem?.value ?? fallbackMaster?.value;
+      const itemName = catalogItem?.name ?? fallbackMaster?.name;
       if (value === undefined || itemName === undefined) {
-        const weaponMaster = await tx.query.weaponMasters.findFirst({
-          where: eq(weaponMasters.id, weaponMasterId),
-          columns: { value: true, name: true },
-        });
-        if (!weaponMaster) {
-          throw new InventoryError("아이템 정보를 찾을 수 없습니다.", 404);
-        }
-        value ??= weaponMaster.value;
-        itemName ??= weaponMaster.name;
+        throw new InventoryError("아이템 정보를 찾을 수 없습니다.", 404);
       }
 
       const unitPrice = resolveNpcInstantSellPrice(value);
