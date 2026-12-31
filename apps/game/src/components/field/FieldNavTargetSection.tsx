@@ -68,6 +68,7 @@ import {
   targetNodeIdAtom,
 } from "@/atoms/raidAtom";
 import { RecipeBrowser } from "@/components/common/RecipeBrowser";
+import * as recipeCardStyles from "@/components/common/recipeCard.css";
 import ExtractionConfirmSheet from "@/components/field/ExtractionConfirmSheet";
 import { NavigationTelemetryTimeCells } from "@/components/field/NavigationTelemetryTimeCells";
 import { PinnedRecipeTrackerBar } from "@/components/field/PinnedRecipeTrackerBar";
@@ -1494,10 +1495,14 @@ const FieldNavTargetSection = () => {
                                   {entry.itemBackdrop && (
                                     <span
                                       aria-hidden="true"
-                                      className={styles.recipeBackdropWrap}
+                                      className={
+                                        recipeCardStyles.recipeBackdropWrap
+                                      }
                                     >
                                       <span
-                                        className={styles.recipeBackdrop}
+                                        className={
+                                          recipeCardStyles.recipeBackdrop
+                                        }
                                         style={{
                                           backgroundImage: `url(${entry.itemBackdrop})`,
                                         }}
@@ -1511,19 +1516,31 @@ const FieldNavTargetSection = () => {
                                     aria-hidden="true"
                                   />
                                   <div className={styles.craftCardContent}>
-                                    <div className={styles.recipeHeader}>
-                                      <div className={styles.recipeTitleGroup}>
+                                    <div
+                                      className={recipeCardStyles.recipeHeader}
+                                    >
+                                      <div
+                                        className={
+                                          recipeCardStyles.recipeTitleGroup
+                                        }
+                                      >
                                         <span className={styles.recommendTag}>
                                           T{entry.recipe.tier}
                                         </span>
-                                        <span className={styles.recipeName}>
+                                        <span
+                                          className={
+                                            recipeCardStyles.recipeName
+                                          }
+                                        >
                                           {entry.resultName}
                                         </span>
                                       </div>
                                       {entry.resultItem && (
                                         <button
                                           type="button"
-                                          className={styles.recipeDetailBtn}
+                                          className={
+                                            recipeCardStyles.recipeDetailBtn
+                                          }
                                           aria-label={`${entry.resultName} 상세 보기`}
                                           onClick={(e) => {
                                             e.preventDefault();
@@ -1548,12 +1565,16 @@ const FieldNavTargetSection = () => {
                                       )}
                                     </div>
                                     <div
-                                      className={styles.recipeIngredientsRow}
+                                      className={
+                                        recipeCardStyles.recipeIngredientsRow
+                                      }
                                     >
                                       <span
-                                        className={styles.recipeBaseBadge({
-                                          owned: entry.hasBase,
-                                        })}
+                                        className={recipeCardStyles.recipeBaseBadge(
+                                          {
+                                            owned: entry.hasBase,
+                                          },
+                                        )}
                                       >
                                         {entry.baseName}
                                       </span>
@@ -1561,13 +1582,15 @@ const FieldNavTargetSection = () => {
                                         (tag, idx) => (
                                           <span
                                             key={`${tag}-${idx}`}
-                                            className={styles.ingredientChip({
-                                              owned: isCraftSlotOwned(
-                                                entry.recipe,
-                                                idx,
-                                                materialStock,
-                                              ),
-                                            })}
+                                            className={recipeCardStyles.ingredientChip(
+                                              {
+                                                owned: isCraftSlotOwned(
+                                                  entry.recipe,
+                                                  idx,
+                                                  materialStock,
+                                                ),
+                                              },
+                                            )}
                                           >
                                             {CRAFT_TAG_LABELS[tag]}
                                           </span>
@@ -1605,11 +1628,13 @@ const FieldNavTargetSection = () => {
                                           role="radio"
                                           aria-checked={isPicked}
                                           disabled={!canAct}
-                                          className={styles.ingredientChip({
-                                            interactive: true,
-                                            owned: true,
-                                            selected: isPicked,
-                                          })}
+                                          className={recipeCardStyles.ingredientChip(
+                                            {
+                                              interactive: true,
+                                              owned: true,
+                                              selected: isPicked,
+                                            },
+                                          )}
                                           onClick={() =>
                                             handlePickMaterial(
                                               slotIndex,
