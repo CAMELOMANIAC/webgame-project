@@ -4,7 +4,7 @@ import { atom } from "jotai";
 import {
   type BattleTimelineIndex,
   EMPTY_BATTLE_TIMELINE_INDEX,
-} from "@/utils/battleTimelineIndex";
+} from "@/utils/emptyBattleTimelineIndex";
 
 export type BattlePlaybackSpeed = 0 | 0.5 | 1 | 2;
 
