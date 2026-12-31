@@ -150,6 +150,12 @@ assert.ok(
     !entryCombined.includes(sampleGene.name),
   `Entry chunk (${entryChunkName}) must not include genes data (${sampleGene.id})`,
 );
+for (const motionSymbol of ["onDragStart", "dragConstraints", "layoutId"]) {
+  assert.ok(
+    !entryCombined.includes(motionSymbol),
+    `Entry chunk (${entryChunkName}) must not statically include motion runtime symbol "${motionSymbol}"`,
+  );
+}
 
 // 2. /base/staging chunk check (Step 1 must not statically load Step 2/3 or map_graph)
 const allJsFiles = fs.readdirSync(assetsDir).filter((f) => f.endsWith(".js"));
