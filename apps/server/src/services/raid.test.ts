@@ -2432,3 +2432,233 @@ test("건물 CRAFT 경로는 스냅샷 재사용·재료 소모 배치 쓰기와
   assert.equal(persistedWeight, 6 + resultItem.weight);
   assert.equal(craftResult.characterSnapshot?.weight, 6 + resultItem.weight);
 });
+
+test("useRaidConsumable은 비소모품 아이템에 대해 DB 수량 차감/삭제 전에 InventoryError를 발생시킨다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const activeRaid = createBaseRaid();
+  const character = createBaseCharacter(activeRaid);
+
+  let updateCalls = 0;
+  let deleteCalls = 0;
+
+  const mockTx = {
+    execute: async () => [{ id: "char-1" }],
+    query: {
+      characters: {
+        findFirst: async () => character,
+      },
+      raidCommands: {
+        findFirst: async () => undefined,
+      },
+      raidInventoryItems: {
+        findFirst: async () => ({
+          id: "inv-wpn",
+          characterId: "char-1",
+          weaponMasterId: "wpn-1",
+          slotIndex: 0,
+          quantity: 1,
+          weaponMaster: {
+            id: "wpn-1",
+            name: "철 파이프",
+            weight: 2,
+            value: 30,
+            effect: { kind: "EQUIPMENT" },
+          },
+        }),
+        findMany: async () => [],
+      },
+      characterWeapons: {
+        findMany: async () => [],
+      },
+    },
+    update: () => {
+      updateCalls += 1;
+      return {
+        set: () => ({
+          where: () =>
+            Object.assign(Promise.resolve(undefined), {
+              returning: async () => [],
+            }),
+        }),
+      };
+    },
+    delete: () => {
+      deleteCalls += 1;
+      return {
+        where: async () => {},
+      };
+    },
+    insert: () => ({
+      values: async () => {},
+    }),
+  };
+
+  Reflect.set(database.query.raidCommands, "findFirst", async () => undefined);
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+  );
+
+  await assert.rejects(
+    () =>
+      useRaidConsumable(database, "user-1", "char-1", {
+        raidId: activeRaid.id,
+        expectedVersion: activeRaid.version,
+        requestId: "88888888-8888-4888-8888-888888888881",
+        slotIndex: 0,
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError &&
+      error.message === "Item is not consumable",
+  );
+  assert.equal(updateCalls, 0);
+  assert.equal(deleteCalls, 0);
+});
+
+test("useRaidConsumable은 useMinutes > 0 경로에서 시간 진행·FOOD 버프·characters 갱신을 함께 반영한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const activeRaid = createBaseRaid({ time: 25 });
+  const character = { ...createBaseCharacter(activeRaid), weapons: [] };
+
+  const characterUpdates: Record<string, unknown>[] = [];
+  let backpackUpdateCalls = 0;
+  let backpackDeleteCalls = 0;
+
+  const mockTx = {
+    execute: async () => [{ id: "char-1" }],
+    query: {
+      characters: {
+        findFirst: async () => character,
+      },
+      raidCommands: {
+        findFirst: async () => undefined,
+      },
+      raidInventoryItems: {
+        findFirst: async () => ({
+          id: "inv-food",
+          characterId: "char-1",
+          weaponMasterId: "ration-1",
+          slotIndex: 0,
+          quantity: 2,
+          weaponMaster: {
+            id: "ration-1",
+            name: "전투식량",
+            weight: 1,
+            value: 40,
+            effect: {
+              consumable: {
+                category: "FOOD",
+                hpRestore: 20,
+                fatigueRestore: 15,
+                useMinutes: 10,
+                buff: { maxHpBonus: 10 },
+              },
+            },
+          },
+        }),
+        findMany: async () => [
+          { quantity: 1, weaponMaster: { weight: 1, value: 40 } },
+        ],
+      },
+      characterWeapons: {
+        findMany: async () => [{ weaponMaster: { weight: 2, value: 100 } }],
+      },
+      ghostRecords: {
+        findMany: async () => [],
+      },
+      questProgresses: {
+        findMany: async () => [],
+      },
+    },
+    select: () => ({
+      from: () => ({
+        where: () =>
+          Object.assign(Promise.resolve([]), {
+            orderBy: () =>
+              Object.assign(Promise.resolve([]), {
+                limit: async () => [],
+              }),
+            limit: async () => [],
+          }),
+      }),
+    }),
+    delete: (table: unknown) => ({
+      where: async () => {
+        if (table === raidInventoryItems) {
+          backpackDeleteCalls += 1;
+        }
+      },
+    }),
+    update: (table: unknown) => ({
+      set: (values: Record<string, unknown>) => ({
+        where: () => {
+          if (table === raidInventoryItems) {
+            backpackUpdateCalls += 1;
+          }
+          if (table === characters) {
+            characterUpdates.push(values);
+          }
+          const updated = {
+            ...activeRaid,
+            ...values,
+            version: activeRaid.version + 1,
+          };
+          return Object.assign(Promise.resolve(undefined), {
+            returning: async () => (table === raidSessions ? [updated] : []),
+          });
+        },
+      }),
+    }),
+    insert: () => ({
+      values: () =>
+        Object.assign(Promise.resolve(undefined), {
+          onConflictDoNothing: async () => {},
+        }),
+    }),
+  };
+
+  Reflect.set(database.query.raidCommands, "findFirst", async () => undefined);
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+  );
+
+  const result = await useRaidConsumable(database, "user-1", "char-1", {
+    raidId: activeRaid.id,
+    expectedVersion: activeRaid.version,
+    requestId: "88888888-8888-4888-8888-888888888882",
+    slotIndex: 0,
+  });
+
+  assert.equal(result.status, "success");
+  assert.equal(result.encounterTriggered, false);
+  assert.equal(result.hp, 80);
+  assert.equal(result.fatigue, 65);
+  assert.equal(result.weight, 3);
+  assert.equal(result.time, 35);
+  assert.deepEqual(result.activeFoodBuff, {
+    id: "ration-1",
+    name: "전투식량",
+    maxHpBonus: 10,
+  });
+  assert.ok(Array.isArray(result.noiseSignals));
+  assert.equal(backpackUpdateCalls, 1);
+  assert.equal(backpackDeleteCalls, 0);
+  assert.deepEqual(characterUpdates[0], {
+    hp: 80,
+    fatigue: 65,
+    weight: 3,
+    time: 35,
+    activeFoodBuff: {
+      id: "ration-1",
+      name: "전투식량",
+      maxHpBonus: 10,
+    },
+  });
+});

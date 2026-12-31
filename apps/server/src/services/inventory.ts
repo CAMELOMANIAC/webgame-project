@@ -1,7 +1,6 @@
 import {
   type ApiErrorCode,
   findNextAvailableBackpackSlotIndex,
-  type FoodBuffEffect,
   type InventoryUpdateResponse,
   type RecoveredStashDelta,
   type StashMoveResponse,
@@ -24,6 +23,7 @@ import {
   weaponMasters,
 } from "../db";
 import { inferApiErrorCode } from "../routes/errorResponse";
+import { executeConsumableInTransaction } from "./consumables";
 import { lockCharacter, lockUser, lockUserCharacters } from "./locks";
 
 const equipmentEntry = z.object({
@@ -1198,87 +1198,20 @@ export async function useBaseConsumable(
       );
     }
 
-    let master: { id: string; name: string; effect: unknown } | undefined;
-    if (parsed.source === "backpack") {
-      const row = await tx.query.raidInventoryItems.findFirst({
-        where: and(
-          eq(raidInventoryItems.characterId, characterId),
-          eq(raidInventoryItems.slotIndex, parsed.slotIndex),
-        ),
-        with: { weaponMaster: true },
-      });
-      if (!row) throw new InventoryError("Item not found in backpack");
-      master = row.weaponMaster;
-      if (row.quantity > 1) {
-        await tx
-          .update(raidInventoryItems)
-          .set({ quantity: sql`${raidInventoryItems.quantity} - 1` })
-          .where(eq(raidInventoryItems.id, row.id));
-      } else {
-        await tx
-          .delete(raidInventoryItems)
-          .where(eq(raidInventoryItems.id, row.id));
-      }
-    } else {
-      const row = await tx.query.stashItems.findFirst({
-        where: and(
-          eq(stashItems.userId, userId),
-          eq(stashItems.weaponMasterId, parsed.weaponMasterId),
-        ),
-        with: { weaponMaster: true },
-      });
-      if (!row) throw new InventoryError("Item not found in stash");
-      master = row.weaponMaster;
-      if (row.quantity > 1) {
-        await tx
-          .update(stashItems)
-          .set({ quantity: sql`${stashItems.quantity} - 1` })
-          .where(eq(stashItems.id, row.id));
-      } else {
-        await tx.delete(stashItems).where(eq(stashItems.id, row.id));
-      }
-    }
-
-    const effect = master.effect as WeaponEffect | null;
-    const consumable = effect?.consumable;
-    if (!consumable) {
-      throw new InventoryError("Item is not consumable");
-    }
-
-    const nextHp = Math.min(
-      character.maxHp,
-      character.hp + (consumable.hpRestore ?? 0),
-    );
-    const nextFatigue = Math.min(
-      character.maxFatigue,
-      character.fatigue + (consumable.fatigueRestore ?? 0),
-    );
-    const nextBuff: FoodBuffEffect | null | undefined =
-      consumable.category === "FOOD" && consumable.buff
-        ? { id: master.id, name: master.name, ...consumable.buff }
-        : undefined;
-    const nextWeight =
-      parsed.source === "backpack"
-        ? await calculateInventoryWeight(tx, characterId)
-        : character.weight;
-
-    await tx
-      .update(characters)
-      .set({
-        hp: nextHp,
-        fatigue: nextFatigue,
-        weight: nextWeight,
-        ...(nextBuff !== undefined ? { activeFoodBuff: nextBuff } : {}),
-      })
-      .where(eq(characters.id, characterId));
+    const result = await executeConsumableInTransaction(tx, {
+      userId,
+      character,
+      source: parsed,
+      calculateWeight: calculateInventoryWeight,
+      createError: (message) => new InventoryError(message),
+    });
 
     return {
       status: "success" as const,
-      hp: nextHp,
-      fatigue: nextFatigue,
-      weight: nextWeight,
-      activeFoodBuff:
-        nextBuff !== undefined ? nextBuff : (character.activeFoodBuff ?? null),
+      hp: result.hp,
+      fatigue: result.fatigue,
+      weight: result.weight,
+      activeFoodBuff: result.activeFoodBuff,
     };
   });
 }

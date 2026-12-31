@@ -52,7 +52,6 @@ import {
   seopoMapVersion,
   type StartRaidResult,
   UNSEARCHABLE_BUILDING_EVENT,
-  type WeaponEffect,
 } from "@webgame/types";
 import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -96,6 +95,7 @@ import {
   executePatrolGhostBattleInTransaction,
   executeMonsterBattleInTransaction,
 } from "./battle";
+import { executeConsumableInTransaction } from "./consumables";
 import {
   createGhostTracker,
   type GhostRoster,
@@ -1369,64 +1369,23 @@ export async function useRaidConsumable(
           inventory: input.inventory,
         });
       }
-      const row = await tx.query.raidInventoryItems.findFirst({
-        where: and(
-          eq(raidInventoryItems.characterId, characterId),
-          eq(raidInventoryItems.slotIndex, input.slotIndex),
-        ),
-        with: { weaponMaster: true },
+      const {
+        consumable,
+        hp: nextHp,
+        fatigue: nextFatigue,
+        weight: nextWeight,
+        activeFoodBuff: resolvedBuff,
+      } = await executeConsumableInTransaction(tx, {
+        userId,
+        character,
+        source: { source: "backpack", slotIndex: input.slotIndex },
+        calculateWeight: calculateInventoryWeight,
+        createError: (message) => new InventoryError(message),
+        extraCharacterUpdate: (usedConsumable) => ({
+          time: raid.time + usedConsumable.useMinutes,
+        }),
       });
-      if (!row) throw new InventoryError("Item not found in backpack");
-
-      const effect = row.weaponMaster.effect as WeaponEffect | null;
-      const consumable = effect?.consumable;
-      if (!consumable) {
-        throw new InventoryError("Item is not consumable");
-      }
-
-      if (row.quantity > 1) {
-        await tx
-          .update(raidInventoryItems)
-          .set({ quantity: sql`${raidInventoryItems.quantity} - 1` })
-          .where(eq(raidInventoryItems.id, row.id));
-      } else {
-        await tx
-          .delete(raidInventoryItems)
-          .where(eq(raidInventoryItems.id, row.id));
-      }
-
-      const nextHp = Math.min(
-        character.maxHp,
-        character.hp + (consumable.hpRestore ?? 0),
-      );
-      const nextFatigue = Math.min(
-        character.maxFatigue,
-        character.fatigue + (consumable.fatigueRestore ?? 0),
-      );
-      const nextBuff: FoodBuffEffect | null | undefined =
-        consumable.category === "FOOD" && consumable.buff
-          ? {
-              id: row.weaponMaster.id,
-              name: row.weaponMaster.name,
-              ...consumable.buff,
-            }
-          : undefined;
-      const nextWeight = await calculateInventoryWeight(tx, characterId);
       const nextTime = raid.time + consumable.useMinutes;
-
-      await tx
-        .update(characters)
-        .set({
-          hp: nextHp,
-          fatigue: nextFatigue,
-          weight: nextWeight,
-          time: nextTime,
-          ...(nextBuff !== undefined ? { activeFoodBuff: nextBuff } : {}),
-        })
-        .where(eq(characters.id, characterId));
-
-      const resolvedBuff =
-        nextBuff !== undefined ? nextBuff : (character.activeFoodBuff ?? null);
 
       if (consumable.useMinutes <= 0) {
         return {
