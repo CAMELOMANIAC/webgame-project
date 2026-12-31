@@ -226,6 +226,101 @@ function computeBoundingSphereFromPositions(
   };
 }
 
+const MORTON_AXIS_MAX = 0xffff;
+
+function spreadBits16(v: number): number {
+  let x = v & MORTON_AXIS_MAX;
+  x = (x | (x << 8)) & 0x00ff00ff;
+  x = (x | (x << 4)) & 0x0f0f0f0f;
+  x = (x | (x << 2)) & 0x33333333;
+  x = (x | (x << 1)) & 0x55555555;
+  return x >>> 0;
+}
+
+function encodeMorton2D(qx: number, qz: number): number {
+  return (spreadBits16(qx) | (spreadBits16(qz) << 1)) >>> 0;
+}
+
+/**
+ * 유효 건물(정점 3개 이상)을 중심 좌표 (cx, cz) 기반 2D Morton Z-order 순으로 정렬한다.
+ * 공간적으로 인접한 건물이 정점 버퍼에서도 인접하게 배치되어 스캔 색상 부분 업로드가 병합된다.
+ */
+function sortBuildingsSpatially(
+  buildings: readonly BuildingGeometryInput[],
+): BuildingGeometryInput[] {
+  const entries: Array<{
+    building: BuildingGeometryInput;
+    cx: number;
+    cz: number;
+    morton: number;
+    originalIndex: number;
+  }> = [];
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i]!;
+    const coords = b.coordinates;
+    if (coords.length < 3) continue;
+    let sumX = 0;
+    let sumZ = 0;
+    for (let j = 0; j < coords.length; j++) {
+      const p = coords[j]!;
+      sumX += p.x;
+      sumZ += p.y;
+    }
+    const cx = sumX / coords.length;
+    const cz = sumZ / coords.length;
+    if (cx < minX) minX = cx;
+    if (cx > maxX) maxX = cx;
+    if (cz < minZ) minZ = cz;
+    if (cz > maxZ) maxZ = cz;
+    entries.push({ building: b, cx, cz, morton: 0, originalIndex: i });
+  }
+
+  if (entries.length <= 1) {
+    return entries.map((e) => e.building);
+  }
+
+  const spanX = maxX - minX;
+  const spanZ = maxZ - minZ;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const qx =
+      spanX > 0
+        ? Math.min(
+            MORTON_AXIS_MAX,
+            Math.max(
+              0,
+              Math.floor(((entry.cx - minX) / spanX) * MORTON_AXIS_MAX),
+            ),
+          )
+        : 0;
+    const qz =
+      spanZ > 0
+        ? Math.min(
+            MORTON_AXIS_MAX,
+            Math.max(
+              0,
+              Math.floor(((entry.cz - minZ) / spanZ) * MORTON_AXIS_MAX),
+            ),
+          )
+        : 0;
+    entry.morton = encodeMorton2D(qx, qz);
+  }
+
+  entries.sort((a, b) =>
+    a.morton !== b.morton
+      ? a.morton - b.morton
+      : a.originalIndex - b.originalIndex,
+  );
+
+  return entries.map((e) => e.building);
+}
+
 /**
  * 건물 폴리곤을 순수 데이터(TypedArray 버퍼 및 인덱스 메타데이터)로 삼각분할·변환한다.
  * Three.js Mesh/Material 없이 Web Worker 또는 메인 스레드 폴백에서 동일하게 실행할 수 있다.
@@ -233,6 +328,7 @@ function computeBoundingSphereFromPositions(
 export function computeBuildingsGeometryBuffers(
   buildings: readonly BuildingGeometryInput[],
 ): BuildingsGeometryBuffers {
+  const orderedBuildings = sortBuildingsSpatially(buildings);
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
@@ -246,8 +342,7 @@ export function computeBuildingsGeometryBuffers(
   const isSpecialFlagsList: number[] = [];
   const extrudedHeightsList: number[] = [];
 
-  for (const b of buildings) {
-    if (b.coordinates.length < 3) continue;
+  for (const b of orderedBuildings) {
     const pts = ensureOutwardWinding(b.coordinates);
     const h = b.extrudedHeight;
     const roofColor = b.isSpecial ? COLOR_SPECIAL_ROOF : COLOR_NORMAL_ROOF;
