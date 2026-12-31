@@ -6,14 +6,6 @@ import { matchGhost } from "../services/ghosts";
 import { sendApiError } from "./errorResponse";
 
 export function registerGhostRoutes(app: FastifyInstance, db: Database) {
-  app.post("/ghost/snapshot", async (_request, reply) =>
-    sendApiError(
-      reply,
-      405,
-      "METHOD_NOT_ALLOWED",
-      "Snapshots are recorded by the server during raids",
-    ),
-  );
   app.get("/ghost/match", async (request, reply) => {
     const query = z
       .object({

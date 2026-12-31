@@ -87,12 +87,7 @@ export function registerDevelopmentIdentity(
     )
       return;
     if (
-      [
-        "/battle/simulate",
-        "/monster/match",
-        "/users",
-        "/ghost/snapshot",
-      ].includes(path) &&
+      ["/battle/simulate", "/monster/match", "/users"].includes(path) &&
       !enabled
     ) {
       return sendApiError(
@@ -115,9 +110,7 @@ export function registerDevelopmentIdentity(
       return sendApiError(reply, 401, "AUTH_REQUIRED", AUTH_REQUIRED_MESSAGE);
     }
     const params = request.params as { userId?: string; characterId?: string };
-    const body = request.body as
-      | { characterId?: string; userId?: string }
-      | undefined;
+    const body = request.body as { characterId?: string } | undefined;
     const characterId =
       params.characterId ??
       (path === "/battle/monster" ? body?.characterId : undefined);
@@ -212,12 +205,5 @@ export function registerDevelopmentIdentity(
           "User does not own this resource",
         );
     }
-    if (path === "/ghost/snapshot" && body?.userId !== actorUserId)
-      return sendApiError(
-        reply,
-        403,
-        "FORBIDDEN_RESOURCE",
-        "Snapshot owner mismatch",
-      );
   });
 }
