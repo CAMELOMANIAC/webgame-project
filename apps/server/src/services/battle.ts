@@ -155,21 +155,6 @@ export async function executeArchetypeBattleInTransaction(
   );
 }
 
-export async function executeHanlimBattleInTransaction(
-  tx: TransactionClient,
-  characterId: string,
-  defer?: DeferBattle,
-  options?: BattleSettlementOptions,
-): Promise<RaidBattleResult> {
-  return executeMissionBattleInTransaction(
-    tx,
-    characterId,
-    hanlimNpcs.control.id,
-    defer,
-    options,
-  );
-}
-
 export async function executeMissionBattleInTransaction(
   tx: TransactionClient,
   characterId: string,
