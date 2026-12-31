@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { createServer } from "vite";
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gameRoot = resolve(__dirname, "..");
@@ -151,25 +151,7 @@ let pathfindingMod;
 let StagingEntryStep;
 
 before(async () => {
-  viteServer = await createServer({
-    root: gameRoot,
-    logLevel: "error",
-    resolve: {
-      alias: {
-        "@webgame/types": resolve(
-          gameRoot,
-          "../../packages/types/src/index.ts",
-        ),
-      },
-    },
-    server: {
-      middlewareMode: true,
-      hmr: false,
-      fs: { allow: [resolve(gameRoot, "../..")] },
-    },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true },
-  });
+  viteServer = await createTestViteServer();
 
   typesMod = await viteServer.ssrLoadModule("@webgame/types");
   recipeMod = await viteServer.ssrLoadModule("/src/utils/resolveItemRecipe.ts");

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createServer } from "vite";
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 const gameRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -14,13 +14,7 @@ let viteServer;
 let ExtractionConfirmSheet;
 
 before(async () => {
-  viteServer = await createServer({
-    root: gameRoot,
-    configFile: resolve(gameRoot, "vite.config.ts"),
-    server: { middlewareMode: true, hmr: false },
-    appType: "custom",
-    logLevel: "error",
-  });
+  viteServer = await createTestViteServer();
   ExtractionConfirmSheet = (
     await viteServer.ssrLoadModule(
       "/src/components/field/ExtractionConfirmSheet.tsx",

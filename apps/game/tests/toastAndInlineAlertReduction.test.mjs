@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createServer } from "vite";
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gameRoot = resolve(__dirname, "..");
@@ -16,21 +16,7 @@ let useToastMod;
 let toastAtomMod;
 
 before(async () => {
-  viteServer = await createServer({
-    root: gameRoot,
-    logLevel: "error",
-    resolve: {
-      alias: {
-        "@webgame/types": resolve(
-          gameRoot,
-          "../../packages/types/src/index.ts",
-        ),
-      },
-    },
-    server: { middlewareMode: true },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true },
-  });
+  viteServer = await createTestViteServer();
 
   useToastMod = await viteServer.ssrLoadModule("/src/utils/hooks/useToast.ts");
   toastAtomMod = await viteServer.ssrLoadModule("/src/atoms/toastAtom.ts");

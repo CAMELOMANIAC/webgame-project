@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { dirname, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import {
   focusManager,
   QueryClient,
@@ -11,10 +9,7 @@ import { getDefaultStore } from "jotai";
 import React, { useEffect } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { createServer } from "vite";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const gameRoot = resolve(__dirname, "..");
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 function createMinimalDomRoot() {
   const doc = {
@@ -212,21 +207,7 @@ before(async () => {
   globalThis.localStorage = createMemoryStorage();
   globalThis.sessionStorage = createMemoryStorage();
 
-  viteServer = await createServer({
-    root: gameRoot,
-    logLevel: "error",
-    resolve: {
-      alias: {
-        "@webgame/types": resolve(
-          gameRoot,
-          "../../packages/types/src/index.ts",
-        ),
-      },
-    },
-    server: { middlewareMode: true },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true },
-  });
+  viteServer = await createTestViteServer();
 
   authAtom = await viteServer.ssrLoadModule("/src/atoms/authAtom.ts");
   raidAtom = await viteServer.ssrLoadModule("/src/atoms/raidAtom.ts");

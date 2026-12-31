@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getDefaultStore } from "jotai";
-import { createServer } from "vite";
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gameRoot = resolve(__dirname, "..");
@@ -17,18 +17,7 @@ const mapGraph = JSON.parse(readFileSync(mapGraphPath, "utf8"));
 let viteServer;
 
 before(async () => {
-  viteServer = await createServer({
-    root: gameRoot,
-    logLevel: "error",
-    resolve: {
-      alias: {
-        "@webgame/types": resolve(gameRoot, "../../packages/types/src/index.ts"),
-      },
-    },
-    server: { middlewareMode: true, hmr: false },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true },
-  });
+  viteServer = await createTestViteServer({ enableMapGraphAssets: true });
 });
 
 after(async () => {

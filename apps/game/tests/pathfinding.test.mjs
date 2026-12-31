@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { createServer } from "vite";
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gameRoot = resolve(__dirname, "..");
@@ -297,21 +297,7 @@ let serverRoadDistances;
 let serverRules;
 
 before(async () => {
-  viteServer = await createServer({
-    root: gameRoot,
-    logLevel: "error",
-    resolve: {
-      alias: {
-        "@webgame/types": resolve(gameRoot, "../../packages/types/src/index.ts"),
-      },
-    },
-    server: {
-      middlewareMode: true,
-      fs: { allow: [resolve(gameRoot, "../..")] },
-    },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true },
-  });
+  viteServer = await createTestViteServer({ enableMapGraphAssets: true });
 
   pathfinding = await viteServer.ssrLoadModule("/src/utils/pathfinding.ts");
   fieldNavRoutes = await viteServer.ssrLoadModule(

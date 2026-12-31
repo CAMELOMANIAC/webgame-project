@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { FrontSide, PerspectiveCamera, RingGeometry, Vector3 } from "three";
-import { createServer } from "vite";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const gameRoot = resolve(__dirname, "..");
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 function createMockDocument() {
   const canvases = [];
@@ -217,12 +213,7 @@ let tacticalOverlaysMod;
 let typesMod;
 
 before(async () => {
-  viteServer = await createServer({
-    root: gameRoot,
-    server: { middlewareMode: true, hmr: false },
-    appType: "custom",
-    logLevel: "error",
-  });
+  viteServer = await createTestViteServer();
   standeesMod = await viteServer.ssrLoadModule(
     "/src/utils/combat3d/unitStandees.ts",
   );

@@ -9,7 +9,7 @@ import { createStore, Provider } from "jotai";
 import React, { Profiler } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { createServer } from "vite";
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gameRoot = resolve(__dirname, "..");
@@ -238,21 +238,7 @@ before(async () => {
     globalThis.localStorage = createMemoryStorage();
   }
 
-  viteServer = await createServer({
-    root: gameRoot,
-    logLevel: "error",
-    resolve: {
-      alias: {
-        "@webgame/types": resolve(
-          gameRoot,
-          "../../packages/types/src/index.ts",
-        ),
-      },
-    },
-    server: { middlewareMode: true, hmr: false },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true },
-  });
+  viteServer = await createTestViteServer();
 
   raidAtomModule = await viteServer.ssrLoadModule("/src/atoms/raidAtom.ts");
   navigationFatigueAtomModule = await viteServer.ssrLoadModule(
