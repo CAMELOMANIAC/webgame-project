@@ -20,7 +20,7 @@ export default function DragItemOverlay({
           name={name}
           itemId={itemId}
           iconKey={iconKey}
-          showCraftTags={false}
+          showName={false}
         />
       </span>
       <span className={styles.name}>{name}</span>

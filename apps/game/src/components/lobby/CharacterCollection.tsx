@@ -232,21 +232,7 @@ export default function CharacterCollection({
                   )}
                 </div>
               </div>
-              <div
-                className={styles.cardContent({
-                  expanded: isExpanded,
-                  readOnly,
-                })}
-              >
-                {!readOnly && (
-                  <span
-                    className={styles.radioIndicator({
-                      state: cardState,
-                      expanded: isExpanded,
-                    })}
-                    aria-hidden="true"
-                  />
-                )}
+              <div className={styles.cardContent({ expanded: isExpanded })}>
                 <div className={styles.nameRow}>
                   <strong className={styles.cardName}>
                     {character.displayName ??
@@ -263,20 +249,8 @@ export default function CharacterCollection({
                   >
                     {STAT_LABELS.hp} {live.hp}/{character.maxHp}
                   </span>
-                  <span
-                    className={styles.statDivider({ expanded: isExpanded })}
-                    aria-hidden="true"
-                  >
-                    ·
-                  </span>
                   <span>
                     {STAT_LABELS.fatigue} {live.fatigue}/{character.maxFatigue}
-                  </span>
-                  <span
-                    className={styles.statDivider({ expanded: isExpanded })}
-                    aria-hidden="true"
-                  >
-                    ·
                   </span>
                   <span className={styles.statWeight}>
                     {STAT_LABELS.weight} {character.weight}/

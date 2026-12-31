@@ -1,8 +1,4 @@
-import {
-  CRAFT_TAG_LABELS,
-  getItemCraftTags,
-  resolveItemVisualTier,
-} from "@webgame/types";
+import { resolveItemVisualTier } from "@webgame/types";
 import {
   GiBattleAxe,
   GiBowieKnife,
@@ -70,9 +66,7 @@ interface ItemSlotContentProps {
   iconKey?: string;
   quantity?: number;
   isPinnedIngredient?: boolean;
-  showCraftTags?: boolean;
-  /** 위쪽에 이름을 겹쳐 놓는 칸에서는 수량·고정 표시를 아래로 내린다. */
-  badgePlacement?: "top" | "bottom";
+  showName?: boolean;
 }
 
 export default function ItemSlotContent({
@@ -81,29 +75,23 @@ export default function ItemSlotContent({
   iconKey,
   quantity = 1,
   isPinnedIngredient = false,
-  showCraftTags = true,
-  badgePlacement = "top",
+  showName = true,
 }: ItemSlotContentProps) {
   const tier = resolveItemVisualTier({ id: itemId, name });
-  const craftTags = showCraftTags ? getItemCraftTags({ id: itemId, name }) : [];
-  const craftTagText =
-    craftTags.length > 0
-      ? craftTags.map((tag) => CRAFT_TAG_LABELS[tag]).join("·")
-      : null;
 
   return (
     <>
       <TierMark tier={tier} />
-      {craftTagText && (
-        <span className={styles.itemLabelBadge} data-testid="craft-tag-badge">
-          {craftTagText}
+      {showName && (
+        <span className={styles.itemLabelBadge} aria-hidden="true">
+          {name}
         </span>
       )}
       {isPinnedIngredient && (
         <span
           className={styles.pinnedIngredientDot({
             besideQuantity: quantity > 1,
-            placement: badgePlacement,
+            placement: "bottom",
           })}
           data-testid="pinned-ingredient-badge"
           aria-label="고정 레시피 재료"
@@ -112,10 +100,7 @@ export default function ItemSlotContent({
       )}
       <ItemSlotIcon itemId={itemId} name={name} iconKey={iconKey} size={38} />
       {quantity > 1 && (
-        <span
-          className={styles.quantityBadge({ placement: badgePlacement })}
-          aria-hidden="true"
-        >
+        <span className={styles.quantityBadge} aria-hidden="true">
           ×{quantity}
         </span>
       )}

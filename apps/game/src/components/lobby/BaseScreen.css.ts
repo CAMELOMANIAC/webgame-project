@@ -270,13 +270,6 @@ export const mainGrid = style({
   },
 });
 
-export const inventoryStashArea = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "16px",
-  minWidth: 0,
-});
-
 export const sectionPanel = style({
   position: "relative",
   overflow: "hidden",

@@ -166,7 +166,6 @@ function StashScreen() {
         disabled={isSavingInventory || isSelecting}
       />
       <LoadoutEditor
-        layout="sticky-split"
         characterData={characterQuery.data}
         isLoading={characterQuery.isLoading}
         isStashLoading={stashQuery.isLoading}

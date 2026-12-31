@@ -1,10 +1,7 @@
 import { keyframes, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 
-import {
-  itemLabelBadge,
-  itemSlotSize,
-} from "@/components/itemSlot/ItemSlot.css";
+import { itemSlotSize } from "@/components/itemSlot/ItemSlot.css";
 import {
   appShellContainerName,
   cornerBrackets,
@@ -233,25 +230,6 @@ export const stashItemTile = recipe({
     pinned: false,
   },
 });
-
-// 가방·장착 칸의 재료 라벨과 같은 모양으로 이름을 붙인다.
-export const stashItemName = style([
-  itemLabelBadge,
-  {
-    // 이름은 재료 라벨보다 길어서 자르지 않고 두 줄까지 보여준다.
-    maxWidth: "calc(100% - 4px)",
-    display: "-webkit-box",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 2,
-    whiteSpace: "normal",
-    // 띄어쓰기에서만 줄을 바꾸면 긴 이름이 두 줄에 다 들어가지 않는다.
-    wordBreak: "normal",
-    overflowWrap: "anywhere",
-    fontFamily: "inherit",
-    letterSpacing: "-0.06em",
-    textAlign: "left",
-  },
-]);
 
 export const emptyDropArea = recipe({
   base: {
@@ -501,21 +479,6 @@ export const dockTabButton = recipe({
     dropOver: false,
     dropReady: false,
   },
-});
-
-export const dockTabTitleRow = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "4px",
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const dockTabMeta = style({
-  fontFamily: vars.font.mono,
-  fontSize: vars.fontSize.micro,
-  fontWeight: 500,
-  fontVariantNumeric: "tabular-nums",
-  color: vars.text.secondary,
 });
 
 export const dockTabWeight = style({

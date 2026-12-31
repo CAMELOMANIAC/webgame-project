@@ -86,7 +86,7 @@ export function CombatUnitWeaponSlots({ unit }: CombatUnitWeaponSlotsProps) {
               name={weapon.name}
               itemId={itemId}
               iconKey={catalogItem?.iconKey}
-              showCraftTags={false}
+              showName={false}
             />
             {cooldown > 0 && (
               <span className={styles.cooldown}>{Math.ceil(cooldown)}</span>
