@@ -29,6 +29,7 @@ import {
   syncLoadoutWithStash,
   type Tx,
   unequipOtherCharactersEquipment,
+  useBaseConsumable,
   withInventoryTransaction,
   writeStashQuantities,
 } from "./inventory";
@@ -1741,4 +1742,311 @@ test("moveStashItem·unequipAllEquipment·unequipOtherCharactersEquipment는 라
     "lock",
     "characters.findFirst",
   ]);
+});
+
+test("useBaseConsumable은 비소모품 아이템에 대해 DB 수량 차감/삭제 전에 InventoryError를 발생시킨다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const baseCharacter = {
+    id: "char-1",
+    userId: "user-1",
+    hp: 60,
+    maxHp: 100,
+    fatigue: 40,
+    maxFatigue: 100,
+    weight: 10,
+    isRaiding: false,
+    activeFoodBuff: null,
+    activeRaid: null,
+  };
+
+  let updateCalls = 0;
+  let deleteCalls = 0;
+
+  const mockTx = {
+    execute: async () => [],
+    query: {
+      characters: {
+        findFirst: async () => baseCharacter,
+      },
+      raidInventoryItems: {
+        findFirst: async () => ({
+          id: "inv-1",
+          characterId: "char-1",
+          weaponMasterId: "wpn-1",
+          slotIndex: 0,
+          quantity: 2,
+          weaponMaster: {
+            id: "wpn-1",
+            name: "철 파이프",
+            effect: { kind: "EQUIPMENT" },
+          },
+        }),
+        findMany: async () => [],
+      },
+      stashItems: {
+        findFirst: async () => ({
+          id: "stash-1",
+          userId: "user-1",
+          weaponMasterId: "mat-1",
+          quantity: 1,
+          weaponMaster: {
+            id: "mat-1",
+            name: "고철",
+            effect: null,
+          },
+        }),
+      },
+      characterWeapons: {
+        findMany: async () => [],
+      },
+    },
+    update: () => {
+      updateCalls += 1;
+      return {
+        set: () => ({
+          where: async () => {},
+        }),
+      };
+    },
+    delete: () => {
+      deleteCalls += 1;
+      return {
+        where: async () => {},
+      };
+    },
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+  );
+
+  await assert.rejects(
+    () =>
+      useBaseConsumable(database, "user-1", "char-1", {
+        source: "backpack",
+        slotIndex: 0,
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError &&
+      error.message === "Item is not consumable",
+  );
+  assert.equal(updateCalls, 0);
+  assert.equal(deleteCalls, 0);
+
+  await assert.rejects(
+    () =>
+      useBaseConsumable(database, "user-1", "char-1", {
+        source: "stash",
+        weaponMasterId: "mat-1",
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError &&
+      error.message === "Item is not consumable",
+  );
+  assert.equal(updateCalls, 0);
+  assert.equal(deleteCalls, 0);
+});
+
+test("useBaseConsumable은 backpack/stash 경로에서 수량 차감·회복 상한·FOOD 버프·무게 재계산과 누락 오류를 유지한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => database.$disconnect());
+
+  const existingBuff = {
+    id: "food-prev",
+    name: "이전 음식",
+    maxHpBonus: 5,
+  };
+
+  let characterState = {
+    id: "char-1",
+    userId: "user-1",
+    hp: 90,
+    maxHp: 100,
+    fatigue: 85,
+    maxFatigue: 100,
+    weight: 12,
+    isRaiding: false,
+    activeFoodBuff: existingBuff,
+    activeRaid: null,
+  };
+
+  let backpackRow: {
+    id: string;
+    characterId: string;
+    weaponMasterId: string;
+    slotIndex: number;
+    quantity: number;
+    weaponMaster: { id: string; name: string; effect: unknown };
+  } | null = {
+    id: "inv-food",
+    characterId: "char-1",
+    weaponMasterId: "ration-1",
+    slotIndex: 0,
+    quantity: 2,
+    weaponMaster: {
+      id: "ration-1",
+      name: "전투식량",
+      effect: {
+        consumable: {
+          category: "FOOD",
+          hpRestore: 30,
+          fatigueRestore: 25,
+          useMinutes: 5,
+          buff: { maxHpBonus: 15 },
+        },
+      },
+    },
+  };
+
+  let stashRow: {
+    id: string;
+    userId: string;
+    weaponMasterId: string;
+    quantity: number;
+    weaponMaster: { id: string; name: string; effect: unknown };
+  } | null = {
+    id: "stash-med",
+    userId: "user-1",
+    weaponMasterId: "medkit",
+    quantity: 1,
+    weaponMaster: {
+      id: "medkit",
+      name: "구급상자",
+      effect: {
+        consumable: {
+          category: "MEDICAL",
+          hpRestore: 25,
+          fatigueRestore: 10,
+          useMinutes: 0,
+        },
+      },
+    },
+  };
+
+  const updatedTables: unknown[] = [];
+  const deletedTables: unknown[] = [];
+  const characterUpdates: Record<string, unknown>[] = [];
+  let weightQueryCount = 0;
+
+  const mockTx = {
+    execute: async () => [],
+    query: {
+      characters: {
+        findFirst: async () => characterState,
+      },
+      raidInventoryItems: {
+        findFirst: async () => backpackRow,
+        findMany: async () => {
+          weightQueryCount += 1;
+          return [{ quantity: 1, weaponMaster: { weight: 4, value: 10 } }];
+        },
+      },
+      stashItems: {
+        findFirst: async () => stashRow,
+      },
+      characterWeapons: {
+        findMany: async () => [{ weaponMaster: { weight: 3, value: 20 } }],
+      },
+    },
+    update: (table: unknown) => {
+      updatedTables.push(table);
+      return {
+        set: (values: Record<string, unknown>) => ({
+          where: async () => {
+            if (table === characters) {
+              characterUpdates.push(values);
+            }
+          },
+        }),
+      };
+    },
+    delete: (table: unknown) => {
+      deletedTables.push(table);
+      return {
+        where: async () => {},
+      };
+    },
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+  );
+
+  // 1) backpack FOOD (quantity > 1 -> UPDATE, 무게 재계산, FOOD 버프 갱신)
+  const backpackResult = await useBaseConsumable(database, "user-1", "char-1", {
+    source: "backpack",
+    slotIndex: 0,
+  });
+  assert.deepEqual(backpackResult, {
+    status: "success",
+    hp: 100,
+    fatigue: 100,
+    weight: 7,
+    activeFoodBuff: {
+      id: "ration-1",
+      name: "전투식량",
+      maxHpBonus: 15,
+    },
+  });
+  assert.deepEqual(updatedTables, [raidInventoryItems, characters]);
+  assert.deepEqual(deletedTables, []);
+  assert.equal(weightQueryCount, 1);
+
+  // 2) stash MEDICAL (quantity === 1 -> DELETE, 무게 유지, 기존 FOOD 버프 유지)
+  updatedTables.length = 0;
+  deletedTables.length = 0;
+  characterUpdates.length = 0;
+  characterState = {
+    ...characterState,
+    hp: 50,
+    fatigue: 60,
+    weight: 12,
+    activeFoodBuff: existingBuff,
+  };
+  const stashResult = await useBaseConsumable(database, "user-1", "char-1", {
+    source: "stash",
+    weaponMasterId: "medkit",
+  });
+  assert.deepEqual(stashResult, {
+    status: "success",
+    hp: 75,
+    fatigue: 70,
+    weight: 12,
+    activeFoodBuff: existingBuff,
+  });
+  assert.deepEqual(updatedTables, [characters]);
+  assert.deepEqual(deletedTables, [stashItems]);
+  assert.equal(weightQueryCount, 1);
+  assert.equal("activeFoodBuff" in characterUpdates[0]!, false);
+
+  // 3) 누락 항목 에러 메시지 유지
+  backpackRow = null;
+  await assert.rejects(
+    () =>
+      useBaseConsumable(database, "user-1", "char-1", {
+        source: "backpack",
+        slotIndex: 0,
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError &&
+      error.message === "Item not found in backpack",
+  );
+
+  stashRow = null;
+  await assert.rejects(
+    () =>
+      useBaseConsumable(database, "user-1", "char-1", {
+        source: "stash",
+        weaponMasterId: "medkit",
+      }),
+    (error: unknown) =>
+      error instanceof InventoryError &&
+      error.message === "Item not found in stash",
+  );
 });
