@@ -3,6 +3,8 @@ import { test } from "node:test";
 import {
   ALL_CATALOG_ITEMS,
   getCatalogItemById,
+  hydrateMarketAuctionListing,
+  hydrateMarketAuctionsResponse,
   NPC_BASE_SUPPLY_ITEM_IDS,
   resolveNpcAutoBuyMaxUnitPrice,
   resolveNpcInstantSellPrice,
@@ -1174,9 +1176,18 @@ test("getMarketAuctions는 카탈로그 아이템에 대해 stashItems·weaponMa
   assert.equal("stash" in result, false);
   assert.equal(result.credits, 2500);
   assert.equal(result.listings.length, 1);
-  assert.equal(result.listings[0]!.name, catalogItem.name);
-  assert.equal(result.listings[0]!.value, catalogItem.value);
-  assert.equal(result.listings[0]!.iconKey, catalogItem.iconKey);
+  const wireListing = result.listings[0]!;
+  assert.equal(wireListing.weaponMasterId, catalogItemId);
+  assert.equal(wireListing.fallbackMeta, undefined);
+  assert.equal("name" in wireListing, false);
+  assert.equal("description" in wireListing, false);
+  assert.equal("npcAutoBuyEligible" in wireListing, false);
+  assert.equal("createdAt" in wireListing, false);
+
+  const hydrated = hydrateMarketAuctionListing(wireListing);
+  assert.equal(hydrated.name, catalogItem.name);
+  assert.equal(hydrated.value, catalogItem.value);
+  assert.equal(hydrated.iconKey, catalogItem.iconKey);
 });
 
 test("getMarketAuctions는 비카탈로그 weaponMasterId가 섞인 경우에만 단일 inArray 배치 폴백 조회로 메타데이터를 채운다", async (t) => {
@@ -1274,8 +1285,20 @@ test("getMarketAuctions는 비카탈로그 weaponMasterId가 섞인 경우에만
   assert.equal(weaponMasterBatchCalls, 1);
   assert.equal(result.listings.length, 2);
 
-  const legacyView = result.listings.find((l) => l.id === "listing-legacy");
-  assert.ok(legacyView);
+  const catalogWire = result.listings.find((l) => l.id === "listing-catalog");
+  assert.ok(catalogWire);
+  assert.equal(catalogWire.fallbackMeta, undefined);
+
+  const legacyWire = result.listings.find((l) => l.id === "listing-legacy");
+  assert.ok(legacyWire);
+  assert.ok(
+    legacyWire.fallbackMeta,
+    "비카탈로그 매물은 fallbackMeta를 포함해야 한다",
+  );
+  assert.equal(legacyWire.fallbackMeta.name, "구형 커스텀 유물");
+  assert.equal(legacyWire.fallbackMeta.description, "레거시 DB 전용 아이템");
+
+  const legacyView = hydrateMarketAuctionListing(legacyWire);
   assert.equal(legacyView.name, "구형 커스텀 유물");
   assert.equal(legacyView.description, "레거시 DB 전용 아이템");
   assert.equal(legacyView.weight, 5);
@@ -1726,6 +1749,7 @@ test("getMarketAuctions는 MarketBid 이력으로 상회 입찰된 매물을 myL
   };
 
   let findManyIdx = 0;
+  let bidQueryWithClause: unknown;
   Reflect.set(database.query.users, "findFirst", async () => ({
     id: "user-1",
     credits: 1000,
@@ -1736,24 +1760,236 @@ test("getMarketAuctions는 MarketBid 이력으로 상회 입찰된 매물을 myL
     if (idx === 0) return [outbidListing];
     return [];
   });
-  Reflect.set(database.query.marketBids, "findMany", async () => [
-    {
-      id: "bid-1",
-      listingId: outbidListing.id,
-      bidderUserId: "user-1",
-      amount: 150,
-      createdAt: now,
-      listing: outbidListing,
+  Reflect.set(
+    database.query.marketBids,
+    "findMany",
+    async (args?: { with?: unknown }) => {
+      bidQueryWithClause = args?.with;
+      return [
+        { listingId: outbidListing.id },
+        { listingId: outbidListing.id },
+        { listingId: outbidListing.id },
+      ];
     },
-  ]);
+  );
 
   const result = await getMarketAuctions(database, "user-1");
 
+  assert.equal(
+    bidQueryWithClause,
+    undefined,
+    "marketBids 조회는 중첩 listing/seller 조인을 수행하지 않아야 한다",
+  );
+  assert.equal(
+    findManyIdx,
+    3,
+    "activeRows에 이미 존재하는 입찰 매물은 추가 marketListings 조회 없이 재사용해야 한다",
+  );
   assert.equal(result.myListings.length, 1);
   assert.equal(result.myListings[0]!.id, outbidListing.id);
   assert.equal(result.myListings[0]!.wasOutbid, true);
   assert.equal(result.myListings[0]!.isHighestBidder, false);
   assert.equal(result.listings[0]!.wasOutbid, true);
+});
+
+test("getMarketAuctions는 동일 매물 반복 입찰 시 marketBids 중첩 조인을 수행하지 않고 누락된 고유 매물만 단일 inArray 배치로 1회 조회한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const itemId = NPC_BASE_SUPPLY_ITEM_IDS[0]!;
+  const now = new Date();
+  const activeOutbidListing = {
+    id: "listing-active-outbid",
+    sellerUserId: "other-seller-1",
+    isNpcSeller: false,
+    weaponMasterId: itemId,
+    quantity: 1,
+    startingBid: 100,
+    buyoutPrice: 300,
+    currentBid: 220,
+    highestBidderUserId: "other-bidder",
+    bidCount: 4,
+    status: "ACTIVE" as const,
+    settledByNpc: false,
+    endsAt: new Date(now.getTime() + 60_000),
+    createdAt: now,
+    updatedAt: new Date(now.getTime() - 10_000),
+    seller: { nickname: "활성판매자" },
+  };
+  const expiredOutbidListing = {
+    id: "listing-expired-outbid",
+    sellerUserId: "other-seller-2",
+    isNpcSeller: false,
+    weaponMasterId: itemId,
+    quantity: 2,
+    startingBid: 150,
+    buyoutPrice: null,
+    currentBid: 400,
+    highestBidderUserId: "winner-user",
+    bidCount: 5,
+    status: "SOLD" as const,
+    settledByNpc: false,
+    endsAt: new Date(now.getTime() - 30_000),
+    createdAt: new Date(now.getTime() - 120_000),
+    updatedAt: new Date(now.getTime() - 5_000),
+    seller: { nickname: "종료판매자" },
+  };
+
+  let marketListingCalls = 0;
+  let missingBatchWhere: unknown;
+  let bidQueryArgs: { with?: unknown; columns?: unknown } | undefined;
+
+  Reflect.set(database.query.users, "findFirst", async () => ({
+    id: "user-1",
+    credits: 2000,
+  }));
+  Reflect.set(
+    database.query.marketListings,
+    "findMany",
+    async (args?: { where?: unknown; with?: Record<string, unknown> }) => {
+      const idx = marketListingCalls;
+      marketListingCalls += 1;
+      if (idx === 0) return [activeOutbidListing];
+      if (idx === 1 || idx === 2) return [];
+      missingBatchWhere = args?.where;
+      assert.ok(
+        args?.with && "seller" in args.with,
+        "누락 매물 배치 조회는 seller 닉네임을 함께 조회해야 한다",
+      );
+      return [expiredOutbidListing];
+    },
+  );
+  Reflect.set(
+    database.query.marketBids,
+    "findMany",
+    async (args?: { with?: unknown; columns?: unknown }) => {
+      bidQueryArgs = args;
+      return [
+        { listingId: activeOutbidListing.id },
+        { listingId: activeOutbidListing.id },
+        { listingId: activeOutbidListing.id },
+        { listingId: expiredOutbidListing.id },
+        { listingId: expiredOutbidListing.id },
+      ];
+    },
+  );
+
+  const result = await getMarketAuctions(database, "user-1");
+
+  assert.equal(
+    bidQueryArgs?.with,
+    undefined,
+    "marketBids 쿼리는 중첩 조인을 포함하지 않아야 한다",
+  );
+  assert.deepEqual(bidQueryArgs?.columns, { listingId: true });
+  assert.equal(
+    marketListingCalls,
+    4,
+    "초기 3회 + 누락된 고유 입찰 매물 단일 inArray 배치 1회만 실행되어야 한다",
+  );
+  assert.ok(missingBatchWhere);
+  assert.deepEqual(
+    result.myListings.map((l) => l.id),
+    [expiredOutbidListing.id, activeOutbidListing.id],
+  );
+  assert.equal(result.myListings[0]!.sellerLabel, "종료판매자");
+  assert.equal(result.myListings[0]!.wasOutbid, true);
+  assert.equal(result.myListings[1]!.wasOutbid, true);
+});
+
+test("벤치마크 회귀: ALL_CATALOG_ITEMS 64종 최대 150건(listings 120 + myListings 30) 와이어 응답 크기가 53.2 KiB 이하이며 전체 직렬화 대비 45% 이상 절감된다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const now = new Date();
+  const catalogItems = ALL_CATALOG_ITEMS;
+  assert.ok(catalogItems.length >= 64);
+
+  const makeRow = (id: string, index: number, sellerUserId: string | null) => {
+    const item = catalogItems[index % catalogItems.length]!;
+    return {
+      id,
+      sellerUserId,
+      isNpcSeller: sellerUserId === null,
+      weaponMasterId: item.id,
+      quantity: 1 + (index % 5),
+      startingBid: item.value * (1 + (index % 5)),
+      buyoutPrice: item.value * (2 + (index % 5)),
+      currentBid: index % 2 === 0 ? item.value * (1 + (index % 5)) + 10 : null,
+      highestBidderUserId: index % 2 === 0 ? "other-bidder" : null,
+      bidCount: index % 2 === 0 ? 1 : 0,
+      status: "ACTIVE" as const,
+      settledByNpc: false,
+      endsAt: new Date(now.getTime() + (index + 1) * 10_000),
+      createdAt: now,
+      updatedAt: new Date(now.getTime() - index * 1_000),
+      seller: sellerUserId ? { nickname: "생존자테스터" } : null,
+    };
+  };
+
+  const activeRows = Array.from({ length: 120 }, (_, i) =>
+    makeRow(`bench-active-${i}`, i, i % 3 === 0 ? null : `seller-${i % 10}`),
+  );
+  const mySellerRows = Array.from({ length: 30 }, (_, i) =>
+    makeRow(`bench-mine-${i}`, i, "user-bench-150"),
+  );
+
+  let listingCall = 0;
+  Reflect.set(database.query.users, "findFirst", async () => ({
+    id: "user-bench-150",
+    credits: 50_000,
+  }));
+  Reflect.set(database.query.marketListings, "findMany", async () => {
+    const idx = listingCall;
+    listingCall += 1;
+    if (idx === 0) return activeRows;
+    if (idx === 1) return mySellerRows;
+    return [];
+  });
+  Reflect.set(database.query.marketBids, "findMany", async () => []);
+
+  const wireResponse = await getMarketAuctions(database, "user-bench-150");
+  const wireBytes = Buffer.byteLength(JSON.stringify(wireResponse), "utf8");
+
+  const hydratedResponse = hydrateMarketAuctionsResponse(wireResponse);
+  const legacyEquivalent = {
+    ...hydratedResponse,
+    listings: hydratedResponse.listings.map((item) => ({
+      ...item,
+      createdAt: now.toISOString(),
+    })),
+    myListings: hydratedResponse.myListings.map((item) => ({
+      ...item,
+      createdAt: now.toISOString(),
+    })),
+  };
+  const legacyBytes = Buffer.byteLength(
+    JSON.stringify(legacyEquivalent),
+    "utf8",
+  );
+  const reductionRatio = (legacyBytes - wireBytes) / legacyBytes;
+
+  assert.equal(wireResponse.listings.length, 120);
+  assert.equal(wireResponse.myListings.length, 30);
+  assert.ok(
+    wireResponse.listings.every(
+      (item) =>
+        item.fallbackMeta === undefined &&
+        !("name" in item) &&
+        !("description" in item) &&
+        !("npcAutoBuyEligible" in item) &&
+        !("createdAt" in item),
+    ),
+    "카탈로그 와이어 응답에는 정적 메타데이터와 미사용 필드가 포함되지 않아야 한다",
+  );
+  assert.ok(
+    wireBytes <= 54_500,
+    `최대 150건 와이어 응답 크기가 53.2 KiB(54,500 B) 이하여야 한다 (actual=${wireBytes}B)`,
+  );
+  assert.ok(
+    reductionRatio >= 0.45,
+    `와이어 응답 크기가 전체 직렬화 대비 45% 이상 절감되어야 한다 (legacy=${legacyBytes}B, wire=${wireBytes}B, reduction=${(reductionRatio * 100).toFixed(1)}%)`,
+  );
 });
 
 test("instantSellMarketItemsBulk는 단일 트랜잭션으로 다중 품목을 일괄 매각하고 중복 ID를 합산한다", async (t) => {

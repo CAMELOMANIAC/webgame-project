@@ -6,13 +6,16 @@ import {
   type BuyoutMarketListingResponse,
   getCatalogItemById,
   getItemKind,
+  hydrateMarketAuctionsResponse,
   type CancelMarketListingResponse,
   type CreateMarketListingInput,
   type CreateMarketListingResponse,
   type InstantSellInput,
   type InstantSellResponse,
+  type MarketAuctionFallbackMeta,
   type MarketAuctionListing,
-  type MarketAuctionsResponse,
+  type MarketAuctionsWireResponse,
+  type MarketAuctionWireListing,
   type MarketStashEntry,
   type MarketStashResponse,
   type MarketStateResponse,
@@ -235,6 +238,64 @@ function toAuctionListingView(
     endsAt: row.endsAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+function toAuctionWireListingView(
+  row: RawListingRow,
+  viewerUserId: string,
+  fallbackWeaponMasters?: ReadonlyMap<string, FallbackWeaponMaster>,
+  bidListingIds?: ReadonlySet<string>,
+): MarketAuctionWireListing {
+  const catalog = getCatalogItemById(row.weaponMasterId);
+  const fallback = catalog
+    ? undefined
+    : (row.weaponMaster ?? fallbackWeaponMasters?.get(row.weaponMasterId));
+  if (!catalog && !fallback) {
+    throw new InventoryError("아이템 정보를 찾을 수 없습니다.", 404);
+  }
+
+  const isMine = !row.isNpcSeller && row.sellerUserId === viewerUserId;
+  const isHighestBidder = row.highestBidderUserId === viewerUserId;
+  const wasOutbid =
+    !isMine && !isHighestBidder && (bidListingIds?.has(row.id) ?? false);
+
+  const wire: MarketAuctionWireListing = {
+    id: row.id,
+    weaponMasterId: row.weaponMasterId,
+    quantity: row.quantity,
+    startingBid: row.startingBid,
+    buyoutPrice: row.buyoutPrice ?? null,
+    currentBid: row.currentBid,
+    minNextBid: resolveMinNextBid(row.startingBid, row.currentBid),
+    bidCount: row.bidCount,
+    isNpcSeller: row.isNpcSeller,
+    sellerLabel: row.isNpcSeller
+      ? "최 사장"
+      : (row.seller?.nickname ?? "익명 생존자"),
+    isMine,
+    isHighestBidder,
+    wasOutbid,
+    status: row.status,
+    settledByNpc: row.settledByNpc,
+    endsAt: row.endsAt.toISOString(),
+  };
+
+  if (fallback) {
+    const effect = (fallback.effect ?? null) as WeaponEffect | null;
+    const fallbackMeta: MarketAuctionFallbackMeta = {
+      name: fallback.name,
+      description: fallback.description ?? "",
+      weight: fallback.weight,
+      value: fallback.value,
+      iconKey: fallback.iconKey,
+      itemKind: getItemKind({ effect: effect ?? undefined }),
+      damage: fallback.damage,
+      tags: [...(effect?.tags ?? [])],
+    };
+    wire.fallbackMeta = fallbackMeta;
+  }
+
+  return wire;
 }
 
 /**
@@ -462,7 +523,7 @@ export async function ensureNpcBaseSupplyListings(
 export async function getMarketAuctions(
   database: Database,
   userId: string,
-): Promise<MarketAuctionsResponse> {
+): Promise<MarketAuctionsWireResponse> {
   const now = new Date();
 
   const [user, activeRows, mySellerRows, myBidderRows, myBidHistoryRows] =
@@ -500,13 +561,7 @@ export async function getMarketAuctions(
       }),
       database.query.marketBids.findMany({
         where: eq(marketBids.bidderUserId, userId),
-        with: {
-          listing: {
-            with: {
-              seller: { columns: { nickname: true } },
-            },
-          },
-        },
+        columns: { listingId: true },
         orderBy: [desc(marketBids.createdAt)],
         limit: 60,
       }),
@@ -517,6 +572,7 @@ export async function getMarketAuctions(
   }
 
   const bidListingIds = new Set<string>();
+  const activeRowMap = new Map(activeRows.map((row) => [row.id, row]));
   const myListingMap = new Map<string, (typeof mySellerRows)[number]>();
   for (const row of mySellerRows) {
     myListingMap.set(row.id, row);
@@ -526,12 +582,33 @@ export async function getMarketAuctions(
       myListingMap.set(row.id, row);
     }
   }
+  const missingBidListingIds: string[] = [];
   for (const bid of myBidHistoryRows) {
+    if (bidListingIds.has(bid.listingId)) continue;
     bidListingIds.add(bid.listingId);
-    if (bid.listing && !myListingMap.has(bid.listing.id)) {
-      myListingMap.set(bid.listing.id, bid.listing);
+    if (myListingMap.has(bid.listingId)) continue;
+    const reusedActive = activeRowMap.get(bid.listingId);
+    if (reusedActive) {
+      myListingMap.set(reusedActive.id, reusedActive);
+    } else {
+      missingBidListingIds.push(bid.listingId);
     }
   }
+
+  if (missingBidListingIds.length > 0) {
+    const missingRows = await database.query.marketListings.findMany({
+      where: inArray(marketListings.id, missingBidListingIds),
+      with: {
+        seller: { columns: { nickname: true } },
+      },
+    });
+    for (const row of missingRows) {
+      if (!myListingMap.has(row.id)) {
+        myListingMap.set(row.id, row);
+      }
+    }
+  }
+
   const myRows = [...myListingMap.values()]
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
     .slice(0, 30);
@@ -545,10 +622,20 @@ export async function getMarketAuctions(
     credits: user.credits,
     serverTime: now.toISOString(),
     listings: activeRows.map((row) =>
-      toAuctionListingView(row, userId, fallbackWeaponMasters, bidListingIds),
+      toAuctionWireListingView(
+        row,
+        userId,
+        fallbackWeaponMasters,
+        bidListingIds,
+      ),
     ),
     myListings: myRows.map((row) =>
-      toAuctionListingView(row, userId, fallbackWeaponMasters, bidListingIds),
+      toAuctionWireListingView(
+        row,
+        userId,
+        fallbackWeaponMasters,
+        bidListingIds,
+      ),
     ),
   };
 }
@@ -620,7 +707,7 @@ export async function getMarketState(
   ]);
 
   return {
-    ...auctions,
+    ...hydrateMarketAuctionsResponse(auctions),
     stash,
   };
 }
