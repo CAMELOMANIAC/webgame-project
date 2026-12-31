@@ -57,22 +57,14 @@ import {
   COLOR_SPECIAL_WALL_TOP,
   computeBuildingsGeometryBuffers,
   computeBuildingXRayEdges,
-  computeWaterGeometryBuffers,
   ensureOutwardWinding,
   getBuildingExtrudedHeight,
   MAX_EXTRUDED_HEIGHT,
-  NORMAL_HEIGHT_SCALE,
-  SPECIAL_HEIGHT_SCALE,
   type WaterGeometryBuffers,
 } from "./geometryBufferBuilders.ts";
 import { applyStreetFacade } from "./streetFacade.ts";
 
-export {
-  getBuildingExtrudedHeight,
-  MAX_EXTRUDED_HEIGHT,
-  NORMAL_HEIGHT_SCALE,
-  SPECIAL_HEIGHT_SCALE,
-};
+export { getBuildingExtrudedHeight, MAX_EXTRUDED_HEIGHT };
 
 export interface RoadNode2D {
   x: number;
@@ -1039,11 +1031,6 @@ export function assembleWaterResources(
       for (const item of disposables) item.dispose();
     },
   };
-}
-
-export function buildWaterMesh(water: readonly MapPoint[]): WaterResources {
-  const buffers = computeWaterGeometryBuffers(water);
-  return assembleWaterResources(buffers);
 }
 
 function createDiagonalHatchTexture(): CanvasTexture {
