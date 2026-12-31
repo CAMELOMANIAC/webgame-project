@@ -368,13 +368,19 @@ test("실제 DB: API 계정 선택과 소유권 검증을 적용한다", async (
     headers: { "x-dev-user-id": user.id },
   });
   assert.equal(response.statusCode, 200);
-  const disabled = await app.inject({
+  const disabledStatus = await app.inject({
     method: "PATCH",
     url: `/character/${character.id}/raid/status`,
     headers: { "x-dev-user-id": user.id },
     payload: { isRaiding: false },
   });
-  assert.equal(disabled.statusCode, 405);
+  assert.equal(disabledStatus.statusCode, 404);
+  const disabledDie = await app.inject({
+    method: "POST",
+    url: `/character/${character.id}/raid/die`,
+    headers: { "x-dev-user-id": user.id },
+  });
+  assert.equal(disabledDie.statusCode, 404);
 });
 
 test("실제 DB: 선택한 진입 지점에서 배치하고 중복 배치는 원래 탐사를 반환한다", async (t) => {

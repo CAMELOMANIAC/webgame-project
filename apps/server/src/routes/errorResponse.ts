@@ -37,7 +37,6 @@ export function inferApiErrorCode(
   if (
     normalized.includes("does not own") ||
     normalized.includes("does not belong") ||
-    normalized === "Snapshot owner mismatch" ||
     normalized.includes("본인이 등록한 경매만")
   ) {
     return "FORBIDDEN_RESOURCE";
