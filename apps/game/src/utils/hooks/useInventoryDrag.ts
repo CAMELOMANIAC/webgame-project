@@ -6,7 +6,6 @@ import {
 import { arrayMove } from "@dnd-kit/sortable";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  calculateBackpackSlotCount,
   isConsumableWeaponEffect,
   swapEquipmentBackpack,
 } from "@webgame/types";
@@ -20,81 +19,10 @@ import {
   isInventoryDirtyAtom,
   isNavigatingAtom,
 } from "@/atoms/raidAtom";
+import { normalizeCharacterData } from "@/utils/characterData";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 
 import { characterKey } from "./useCharacterCollection";
-
-export function buildCharacterDataFromRaw(
-  old: CharacterData,
-  newRaw: CharacterData["raw"],
-): CharacterData {
-  const { equipment: rawEquipment, inventory: rawInventory } = newRaw;
-
-  rawEquipment.forEach((w, index) => {
-    w.slotIndex = index;
-    if (!w.weaponMaster) {
-      w.id = `empty-wpn-${index}`;
-    }
-  });
-  rawInventory.forEach((i, index) => {
-    i.slotIndex = index;
-    if (!i.weaponMaster) {
-      i.id = `empty-inv-${index}`;
-    }
-  });
-
-  const targetSlotCount = calculateBackpackSlotCount(
-    rawInventory
-      .filter((i) => Boolean(i.weaponMaster) && i.quantity > 0)
-      .map((i) => i.slotIndex),
-  );
-  while (rawInventory.length < targetSlotCount) {
-    const nextIdx = rawInventory.length;
-    rawInventory.push({
-      id: `empty-inv-${nextIdx}`,
-      slotIndex: nextIdx,
-      weaponMaster: null,
-      quantity: 0,
-    });
-  }
-  if (rawInventory.length > targetSlotCount) {
-    rawInventory.length = targetSlotCount;
-  }
-
-  newRaw.weight =
-    rawEquipment.reduce((sum, w) => sum + (w.weaponMaster?.weight ?? 0), 0) +
-    rawInventory.reduce(
-      (sum, i) =>
-        sum + (i.weaponMaster ? i.weaponMaster.weight * i.quantity : 0),
-      0,
-    );
-
-  const equipment = rawEquipment.map((w) => ({
-    id: w.id,
-    masterId: w.weaponMaster?.id,
-    name: w.weaponMaster?.name || "",
-    iconKey: w.weaponMaster?.iconKey,
-    weight: w.weaponMaster?.weight || 0,
-    value: w.weaponMaster?.value || 0,
-  }));
-
-  const inventory = rawInventory.map((i) => ({
-    id: i.id,
-    masterId: i.weaponMaster?.id,
-    name: i.weaponMaster?.name || "",
-    iconKey: i.weaponMaster?.iconKey,
-    weight: i.weaponMaster?.weight || 0,
-    value: i.weaponMaster?.value || 0,
-    quantity: i.quantity,
-  }));
-
-  return {
-    ...old,
-    equipment,
-    inventory,
-    raw: newRaw,
-  };
-}
 
 export function applyInventorySlotDrag(
   old: CharacterData,
@@ -156,7 +84,12 @@ export function applyInventorySlotDrag(
     );
   }
 
-  return didSwap ? buildCharacterDataFromRaw(old, newRaw) : null;
+  return didSwap
+    ? normalizeCharacterData(newRaw, {
+        reindexFromOrder: true,
+        recalculateWeight: true,
+      })
+    : null;
 }
 
 export function useInventoryDrag(

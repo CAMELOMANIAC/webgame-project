@@ -237,7 +237,18 @@ function hasSameItemPool(a: CharacterResponse, b: CharacterResponse): boolean {
   return true;
 }
 
-export function normalizeCharacterData(data: CharacterResponse): CharacterData {
+export interface NormalizeCharacterDataOptions {
+  reindexFromOrder?: boolean;
+  recalculateWeight?: boolean;
+}
+
+export function normalizeCharacterData(
+  data: CharacterResponse,
+  options?: NormalizeCharacterDataOptions,
+): CharacterData {
+  const reindexFromOrder = options?.reindexFromOrder ?? false;
+  const recalculateWeight = options?.recalculateWeight ?? false;
+
   // 정규화된 데이터 생성 함수
   const createEmptyWeapon = (index: number) => ({
     id: `empty-wpn-${index}`,
@@ -258,13 +269,30 @@ export function normalizeCharacterData(data: CharacterResponse): CharacterData {
   const normalizedEquipment: CharacterResponse["equipment"] = Array(6)
     .fill(null)
     .map((_, i) => createEmptyWeapon(i));
-  data.equipment.forEach((w) => {
-    if (w.slotIndex < 6) normalizedEquipment[w.slotIndex] = w;
+  data.equipment.forEach((w, index) => {
+    const targetIndex = reindexFromOrder ? index : w.slotIndex;
+    if (targetIndex >= 0 && targetIndex < 6) {
+      normalizedEquipment[targetIndex] = reindexFromOrder
+        ? {
+            ...w,
+            slotIndex: targetIndex,
+            id: w.weaponMaster ? w.id : `empty-wpn-${targetIndex}`,
+          }
+        : { ...w };
+    }
   });
 
   // 2. 백팩 정규화 (최소 18슬롯, 1줄 6칸 단위로 동적 확장)
+  const sourceInventory: CharacterResponse["inventory"] = reindexFromOrder
+    ? data.inventory.map((slot, index) => ({
+        ...slot,
+        slotIndex: index,
+        id: slot.weaponMaster ? slot.id : `empty-inv-${index}`,
+      }))
+    : data.inventory.map((slot) => ({ ...slot }));
+
   const backpackSlotCount = calculateBackpackSlotCount(
-    data.inventory
+    sourceInventory
       .filter((i) => i.weaponMaster !== null && i.quantity > 0)
       .map((i) => i.slotIndex),
   );
@@ -273,14 +301,27 @@ export function normalizeCharacterData(data: CharacterResponse): CharacterData {
   )
     .fill(null)
     .map((_, i) => createEmptyInventory(i));
-  data.inventory.forEach((i) => {
+  sourceInventory.forEach((i) => {
     if (i.slotIndex >= 0 && i.slotIndex < backpackSlotCount) {
       normalizedInventory[i.slotIndex] = i;
     }
   });
 
+  const weight = recalculateWeight
+    ? normalizedEquipment.reduce(
+        (sum, w) => sum + (w.weaponMaster?.weight ?? 0),
+        0,
+      ) +
+      normalizedInventory.reduce(
+        (sum, i) =>
+          sum + (i.weaponMaster ? i.weaponMaster.weight * i.quantity : 0),
+        0,
+      )
+    : data.weight;
+
   const rawNormalized: CharacterResponse = {
     ...data,
+    weight,
     equipment: normalizedEquipment,
     inventory: normalizedInventory,
   };
