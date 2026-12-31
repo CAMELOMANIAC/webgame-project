@@ -1,30 +1,41 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  BulkInstantSellInput,
-  BulkInstantSellResponse,
-  BuyoutMarketListingResponse,
-  CancelMarketListingResponse,
-  CreateMarketListingInput,
-  CreateMarketListingResponse,
-  InstantSellInput,
-  InstantSellResponse,
-  MarketAuctionsResponse,
-  MarketStashResponse,
-  PlaceMarketBidInput,
-  PlaceMarketBidResponse,
+import {
+  type BulkInstantSellInput,
+  type BulkInstantSellResponse,
+  type BuyoutMarketListingResponse,
+  type CancelMarketListingResponse,
+  type CreateMarketListingInput,
+  type CreateMarketListingResponse,
+  hydrateMarketAuctionsResponse,
+  type InstantSellInput,
+  type InstantSellResponse,
+  type MarketAuctionsResponse,
+  type MarketAuctionsWireResponse,
+  type MarketStashResponse,
+  type PlaceMarketBidInput,
+  type PlaceMarketBidResponse,
 } from "@webgame/types";
 import { useAtomValue } from "jotai";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
 
 import { API_BASE_URL, apiFetch } from "../api";
+import {
+  MARKET_POLL_INTERVAL_MS,
+  type MarketPollOption,
+  resolveMarketPollInterval,
+} from "../marketClock";
 import { readApiResponse } from "../request";
 import { creditsQueryKey } from "./useGetCredits";
 
-export const MARKET_POLL_INTERVAL_MS = 15_000;
+export {
+  MARKET_POLL_INTERVAL_MS,
+  type MarketPollOption,
+  resolveMarketPollInterval,
+};
 
 export interface UseMarketOptions {
-  poll?: boolean;
+  poll?: MarketPollOption<MarketAuctionsResponse>;
 }
 
 export const marketAuctionsQueryKey = (userId: string | null) =>
@@ -43,9 +54,13 @@ export function useMarketAuctions(options?: UseMarketOptions) {
       const response = await apiFetch(`${API_BASE_URL}/market/auctions`, {
         signal,
       });
-      return readApiResponse<MarketAuctionsResponse>(response);
+      const wire = await readApiResponse<MarketAuctionsWireResponse>(response);
+      return hydrateMarketAuctionsResponse(wire);
     },
-    refetchInterval: poll ? MARKET_POLL_INTERVAL_MS : false,
+    refetchInterval:
+      typeof poll === "function"
+        ? (query) => resolveMarketPollInterval(poll, query.state.data)
+        : resolveMarketPollInterval(poll, undefined),
   });
 }
 

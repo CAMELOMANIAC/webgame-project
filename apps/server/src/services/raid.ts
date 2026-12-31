@@ -53,7 +53,17 @@ import {
   type StartRaidResult,
   UNSEARCHABLE_BUILDING_EVENT,
 } from "@webgame/types";
-import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import {
@@ -116,7 +126,7 @@ import {
   syncSlotsInTransaction,
   withInventoryTransaction,
 } from "./inventory";
-import { lockUser } from "./locks";
+import { claimExpiredRaidSession, lockUser } from "./locks";
 import {
   finishMissionRaid,
   getActiveObjectives,
@@ -434,6 +444,48 @@ export async function resetRaidWithoutSession(
   });
 }
 
+async function buildActiveRaidResumeResult(
+  database: Database,
+  userId: string,
+  activeRaid: RaidSession,
+): Promise<StartRaidResult> {
+  const ghostRoster = await loadGhostRoster(database, activeRaid);
+  const tracker = createGhostTracker(
+    database,
+    ghostRoster,
+    userId,
+    activeRaid.time,
+    activeRaid,
+  );
+  if (!activeRaid.ghostRoster && activeRaid.time === 0) {
+    await tracker.initialize(activeRaid.entryNodeId);
+    await database
+      .update(raidSessions)
+      .set({ ghostRoster })
+      .where(
+        and(
+          eq(raidSessions.id, activeRaid.id),
+          isNull(raidSessions.ghostRoster),
+        ),
+      );
+  }
+  const noiseSignals = await tracker.noiseSignalsAt(
+    activeRaid.currentNodeId,
+    activeRaid.time,
+  );
+  const activeView = view(activeRaid);
+  const exploration = resolveRaidExplorationView(activeRaid);
+  if (exploration) {
+    activeView.exploration = exploration;
+  }
+  return {
+    status: "success",
+    isRaiding: true,
+    raid: activeView,
+    noiseSignals,
+  };
+}
+
 export async function startRaid(
   database: Database,
   userId: string,
@@ -441,42 +493,48 @@ export async function startRaid(
   loadout?: SlotsInput,
   entryNodeId = gameRules.startNodeId,
 ): Promise<StartRaidResult> {
-  return withInventoryTransaction(database, async (tx) => {
+  const preCharacter = await readOwnedCharacter(database, userId, characterId);
+  if (preCharacter.activeRaid?.status === "ACTIVE") {
+    return buildActiveRaidResumeResult(
+      database,
+      userId,
+      preCharacter.activeRaid,
+    );
+  }
+  if (!gameRules.entryNodeIds.includes(entryNodeId))
+    throw new InventoryError("선택할 수 없는 진입 지점입니다.");
+  const preRecovered = calculateBaseRecovery({
+    hp: preCharacter.hp,
+    maxHp: preCharacter.maxHp,
+    fatigue: preCharacter.fatigue,
+    maxFatigue: preCharacter.maxFatigue,
+    isRaiding: preCharacter.isRaiding,
+    returnedAt: preCharacter.returnedAt,
+    now: new Date(),
+  });
+  if (preRecovered.hp <= 0 || preCharacter.isRaiding)
+    throw new InventoryError("Character is not ready to start a raid", 409);
+
+  const raidId = randomUUID();
+  const initialGhostRoster: GhostRoster = {
+    tracks: [],
+    defeatedCharacterIds: [],
+  };
+  const tracker = createGhostTracker(database, initialGhostRoster, userId, 0, {
+    id: raidId,
+    entryNodeId,
+  });
+  await tracker.initialize(entryNodeId);
+
+  const txResult = await withInventoryTransaction(database, async (tx) => {
     await lockUser(tx, userId);
     const character = await ownedCharacter(tx, userId, characterId);
     if (character.activeRaid?.status === "ACTIVE") {
-      const ghostRoster = await loadGhostRoster(tx, character.activeRaid);
-      const tracker = createGhostTracker(
-        tx,
-        ghostRoster,
-        userId,
-        character.activeRaid.time,
-        character.activeRaid,
-      );
-      if (
-        !character.activeRaid.ghostRoster &&
-        character.activeRaid.time === 0
-      ) {
-        await tracker.initialize(character.activeRaid.entryNodeId);
-      }
-      const noiseSignals = await tracker.noiseSignalsAt(
-        character.activeRaid.currentNodeId,
-        character.activeRaid.time,
-      );
-      const activeView = view(character.activeRaid);
-      const exploration = resolveRaidExplorationView(character.activeRaid);
-      if (exploration) {
-        activeView.exploration = exploration;
-      }
       return {
-        status: "success",
-        isRaiding: true,
-        raid: activeView,
-        noiseSignals,
+        resumed: true as const,
+        raid: character.activeRaid,
       };
     }
-    if (!gameRules.entryNodeIds.includes(entryNodeId))
-      throw new InventoryError("선택할 수 없는 진입 지점입니다.");
     const otherActive = await tx.query.characters.findMany({
       where: and(
         eq(characters.userId, userId),
@@ -522,7 +580,6 @@ export async function startRaid(
       : await calculateInventoryLoadout(tx, characterId);
     const weight = loadoutSnapshot.weight;
     const initialTime = calculateEntryDelayMinutes(loadoutSnapshot.value);
-    const raidId = randomUUID();
     const entryNode = mapData.nodes[entryNodeId];
     const searchableBuildingIds = resolveRaidSearchableBuildingIds(
       ALL_MAP_BUILDINGS,
@@ -545,6 +602,7 @@ export async function startRaid(
         entryNodeId,
         currentNodeId: entryNodeId,
         time: initialTime,
+        ghostRoster: initialGhostRoster,
         encounterTravel: {
           visitedEdges: [],
           remainingDistance: 0,
@@ -571,27 +629,28 @@ export async function startRaid(
     await recordGhosts(tx, characterId, raid.id, [
       { nodeId: raid.currentNodeId, time: initialTime },
     ]);
-    const ghostRoster = await loadGhostRoster(tx, raid);
-    const tracker = createGhostTracker(
-      tx,
-      ghostRoster,
-      userId,
-      initialTime,
-      raid,
-    );
-    await tracker.initialize(raid.entryNodeId);
-    const noiseSignals = await tracker.noiseSignalsAt(
-      raid.currentNodeId,
-      initialTime,
-    );
     return {
-      status: "success",
-      isRaiding: true,
-      raid: view(raid),
-      noiseSignals,
+      resumed: false as const,
+      raid,
       scannedBuildingIds: initialScanned,
     };
   });
+
+  if (txResult.resumed) {
+    return buildActiveRaidResumeResult(database, userId, txResult.raid);
+  }
+
+  const noiseSignals = await tracker.noiseSignalsAt(
+    txResult.raid.currentNodeId,
+    txResult.raid.time,
+  );
+  return {
+    status: "success",
+    isRaiding: true,
+    raid: view(txResult.raid),
+    noiseSignals,
+    scannedBuildingIds: txResult.scannedBuildingIds,
+  };
 }
 
 export async function getRaidNoiseSignals(
@@ -713,6 +772,16 @@ function pendingRetreatWillKillPlayer(
     (participant) => participant.id === characterId,
   );
   return finalPlayer !== undefined && finalPlayer.hp <= 0;
+}
+
+function pendingRetreatRequiresUserLock(
+  pending: UnsettledPendingRetreat,
+  characterId: string,
+): boolean {
+  if (pendingRetreatWillKillPlayer(pending, characterId)) return true;
+  return (
+    pending.missionEncounter && pending.fullLog.result.winnerTeamId === "TeamA"
+  );
 }
 
 async function performRaidAction<T>(
@@ -1621,6 +1690,7 @@ function prepareRetreat(
       key,
       rewardIds,
       hp: player.hp,
+      stamina: player.stamina,
       returnNodeId,
       returnBuildingId,
       missionEncounter,
@@ -1663,6 +1733,219 @@ export async function getPendingRaidBattle(
   };
 }
 
+async function settleRaidBattleInTransaction(
+  tx: TransactionClient,
+  userId: string,
+  characterId: string,
+  raidId: string,
+  battleId: string,
+  action: "OPEN" | "RETREAT" | "CONTINUE" | "EXPIRE",
+  currentLockScope: RaidActionLockScope,
+): Promise<RetreatDecisionResult> {
+  if (currentLockScope === "USER_AND_CHARACTER") {
+    await lockUser(tx, userId);
+  }
+  const character = await ownedCharacter(tx, userId, characterId);
+  const raid =
+    character.activeRaid &&
+    character.activeRaid.id === raidId &&
+    character.activeRaid.characterId === characterId
+      ? character.activeRaid
+      : await tx.query.raidSessions.findFirst({
+          where: and(
+            eq(raidSessions.id, raidId),
+            eq(raidSessions.characterId, characterId),
+          ),
+        });
+  const pending = raid?.pendingRetreat;
+  if (!raid || !pending || pending.id !== battleId)
+    throw new InventoryError("전투 결과를 찾을 수 없습니다.", 404);
+  if (pending.resolution) return { resolution: pending.resolution };
+  const now = Date.now();
+  if (now < pending.deadline) {
+    if (action === "OPEN" && !pending.ready) {
+      pending.ready = true;
+      pending.deadline = now + retreatChoiceMs;
+      await tx
+        .update(raidSessions)
+        .set({ pendingRetreat: pending })
+        .where(eq(raidSessions.id, raid.id));
+    }
+    if ((action !== "RETREAT" && action !== "CONTINUE") || !pending.ready)
+      return {
+        remainingMs: Math.max(0, pending.deadline - now),
+        windowMs: retreatChoiceMs,
+      };
+  }
+  const retreated = action === "RETREAT" && now < pending.deadline;
+  let status: RaidStatus = "ACTIVE";
+  let currentNodeId = raid.currentNodeId;
+  let currentBuildingId = raid.currentBuildingId;
+  let time = raid.time;
+  let retreatedStamina = Math.min(
+    character.maxStamina,
+    Math.max(0, character.stamina),
+  );
+  let retreatedFatigue = character.fatigue;
+  let ghostRoster = raid.ghostRoster;
+  let settled: UnsettledPendingRetreat["fullLog"] | undefined;
+  const exp = readExplorationState(raid);
+  if (retreated) {
+    currentNodeId = pending.returnNodeId;
+    currentBuildingId = pending.returnBuildingId;
+    time = raid.time + gameRules.travel.retreatActionMinutes;
+    const checkpointStamina =
+      pending.stamina ??
+      pending.openingLog.finalState.players.find(
+        (unit) => unit.id === characterId,
+      )?.stamina;
+    retreatedStamina = Math.min(
+      character.maxStamina,
+      Math.max(0, checkpointStamina ?? character.stamina),
+    );
+    retreatedFatigue = Math.max(
+      0,
+      character.fatigue - FATIGUE_RULES.retreatFatigueCost,
+    );
+    recordBattleOutcome(exp, pending.fullLog, time, "RETREAT");
+    await tx
+      .update(characters)
+      .set({
+        hp: pending.hp,
+        stamina: retreatedStamina,
+        fatigue: retreatedFatigue,
+        currentNodeId,
+      })
+      .where(eq(characters.id, characterId));
+  } else {
+    if (
+      currentLockScope === "CHARACTER_ONLY" &&
+      pendingRetreatRequiresUserLock(pending, characterId)
+    ) {
+      throw new EscalateRaidLockScopeError();
+    }
+    settled = await applyBattleSettlement(
+      tx,
+      character,
+      pending.fullLog,
+      pending.rewardIds,
+      { deferLootToPending: true },
+    );
+    recordBattleOutcome(exp, settled, raid.time);
+    if (settled.playerDied) {
+      if (currentLockScope === "CHARACTER_ONLY") {
+        throw new EscalateRaidLockScopeError();
+      }
+      status = "DEAD";
+      currentBuildingId = null;
+      exp.settlementSummary = buildSettlementSummary({
+        raidId: raid.id,
+        status: "DEAD",
+        elapsedMinutes: raid.time,
+        lostItems: settled.lostItems ?? [],
+        exp,
+      });
+      await tx
+        .update(characters)
+        .set({ activeRaidId: null })
+        .where(eq(characters.id, characterId));
+      await finishMissionRaid(tx, userId, raid.id, status);
+    } else if (settled.result.winnerTeamId === "TeamA") {
+      const roster = await loadGhostRoster(tx, raid);
+      const tracker = createGhostTracker(tx, roster, userId, raid.time, raid);
+      const encounter = settled.encounter;
+      if (encounter?.sourceCharacterId)
+        tracker.defeat(encounter.sourceCharacterId);
+      if (encounter?.patrolId) tracker.defeatPatrol(encounter.patrolId);
+      ghostRoster = roster;
+      // 전투 시작 때 확정한 임무만 회수한다(이전 형식 기록은 진행 중 첫 목표로 대체).
+      const missionQuestId = pending.missionEncounter
+        ? (pending.missionQuestId ??
+          (await getActiveObjectives(tx, userId))[0]?.questId)
+        : undefined;
+      if (missionQuestId) {
+        if (currentLockScope === "CHARACTER_ONLY") {
+          throw new EscalateRaidLockScopeError();
+        }
+        await recoverMissionRecord(tx, userId, raid.id, missionQuestId);
+        exp.missionRecovered = true;
+      }
+    }
+  }
+  if (settled && !settled.playerDied && settled.rewardItem) {
+    exp.pendingLoot.push({
+      id: randomUUID(),
+      ...settled.rewardItem,
+      source: "COMBAT",
+    });
+  }
+  const encounterTravel = writeExplorationState(raid, exp);
+  const nextRaid = {
+    ...raid,
+    currentNodeId,
+    currentBuildingId,
+    time,
+    status,
+    encounterTravel,
+    version: raid.version + 1,
+  };
+  const resolution: RetreatResolution = settled
+    ? {
+        decision: "CONTINUE",
+        raid: view(nextRaid),
+        key: pending.key,
+        rewardItemName: settled.rewardItemName,
+      }
+    : {
+        decision: "RETREAT",
+        raid: view(nextRaid),
+        hp: pending.hp,
+        stamina: retreatedStamina,
+        fatigue: retreatedFatigue,
+      };
+  const resolvedPendingRetreat: ResolvedPendingRetreat = {
+    id: pending.id,
+    resolution,
+  };
+  await tx
+    .update(raidSessions)
+    .set({
+      currentNodeId,
+      currentBuildingId,
+      time,
+      status,
+      version: nextRaid.version,
+      ghostRoster,
+      ...(encounterTravel !== undefined ? { encounterTravel } : {}),
+      pendingRetreat: resolvedPendingRetreat,
+      ...(status === "DEAD" && { endedAt: new Date(now) }),
+    })
+    .where(eq(raidSessions.id, raid.id));
+  return { resolution };
+}
+
+function executeDecideRaidBattleWithLockScope(
+  database: Database,
+  userId: string,
+  characterId: string,
+  raidId: string,
+  battleId: string,
+  action: "OPEN" | "RETREAT" | "CONTINUE" | "EXPIRE",
+  currentLockScope: RaidActionLockScope,
+): Promise<RetreatDecisionResult> {
+  return withInventoryTransaction(database, (tx) =>
+    settleRaidBattleInTransaction(
+      tx,
+      userId,
+      characterId,
+      raidId,
+      battleId,
+      action,
+      currentLockScope,
+    ),
+  );
+}
+
 export async function decideRaidBattle(
   database: Database,
   userId: string,
@@ -1671,187 +1954,29 @@ export async function decideRaidBattle(
   battleId: string,
   action: "OPEN" | "RETREAT" | "CONTINUE" | "EXPIRE",
 ): Promise<RetreatDecisionResult> {
-  const initialLockScope: RaidActionLockScope =
-    action === "OPEN" || action === "RETREAT"
-      ? "CHARACTER_ONLY"
-      : "USER_AND_CHARACTER";
-
-  const runWithLockScope = (
-    currentLockScope: RaidActionLockScope,
-  ): Promise<RetreatDecisionResult> =>
-    withInventoryTransaction(
-      database,
-      async (tx): Promise<RetreatDecisionResult> => {
-        if (currentLockScope === "USER_AND_CHARACTER") {
-          await lockUser(tx, userId);
-        }
-        const character = await ownedCharacter(tx, userId, characterId);
-        const raid =
-          character.activeRaid &&
-          character.activeRaid.id === raidId &&
-          character.activeRaid.characterId === characterId
-            ? character.activeRaid
-            : await tx.query.raidSessions.findFirst({
-                where: and(
-                  eq(raidSessions.id, raidId),
-                  eq(raidSessions.characterId, characterId),
-                ),
-              });
-        const pending = raid?.pendingRetreat;
-        if (!raid || !pending || pending.id !== battleId)
-          throw new InventoryError("전투 결과를 찾을 수 없습니다.", 404);
-        if (pending.resolution) return { resolution: pending.resolution };
-        const now = Date.now();
-        if (now < pending.deadline) {
-          if (action === "OPEN" && !pending.ready) {
-            pending.ready = true;
-            pending.deadline = now + retreatChoiceMs;
-            await tx
-              .update(raidSessions)
-              .set({ pendingRetreat: pending })
-              .where(eq(raidSessions.id, raid.id));
-          }
-          if ((action !== "RETREAT" && action !== "CONTINUE") || !pending.ready)
-            return {
-              remainingMs: Math.max(0, pending.deadline - now),
-              windowMs: retreatChoiceMs,
-            };
-        }
-        const retreated = action === "RETREAT" && now < pending.deadline;
-        let status: RaidStatus = "ACTIVE";
-        let currentNodeId = raid.currentNodeId;
-        let currentBuildingId = raid.currentBuildingId;
-        let ghostRoster = raid.ghostRoster;
-        let settled: UnsettledPendingRetreat["fullLog"] | undefined;
-        const exp = readExplorationState(raid);
-        if (retreated) {
-          currentNodeId = pending.returnNodeId;
-          currentBuildingId = pending.returnBuildingId;
-          recordBattleOutcome(exp, pending.fullLog, raid.time, "RETREAT");
-          await tx
-            .update(characters)
-            .set({
-              hp: pending.hp,
-              stamina: character.maxStamina,
-              currentNodeId,
-            })
-            .where(eq(characters.id, characterId));
-        } else {
-          if (
-            currentLockScope === "CHARACTER_ONLY" &&
-            pendingRetreatWillKillPlayer(pending, characterId)
-          ) {
-            throw new EscalateRaidLockScopeError();
-          }
-          settled = await applyBattleSettlement(
-            tx,
-            character,
-            pending.fullLog,
-            pending.rewardIds,
-            { deferLootToPending: true },
-          );
-          recordBattleOutcome(exp, settled, raid.time);
-          if (settled.playerDied) {
-            if (currentLockScope === "CHARACTER_ONLY") {
-              throw new EscalateRaidLockScopeError();
-            }
-            status = "DEAD";
-            currentBuildingId = null;
-            exp.settlementSummary = buildSettlementSummary({
-              raidId: raid.id,
-              status: "DEAD",
-              elapsedMinutes: raid.time,
-              lostItems: settled.lostItems ?? [],
-              exp,
-            });
-            await tx
-              .update(characters)
-              .set({ activeRaidId: null })
-              .where(eq(characters.id, characterId));
-            await finishMissionRaid(tx, userId, raid.id, status);
-          } else if (settled.result.winnerTeamId === "TeamA") {
-            const roster = await loadGhostRoster(tx, raid);
-            const tracker = createGhostTracker(
-              tx,
-              roster,
-              userId,
-              raid.time,
-              raid,
-            );
-            const encounter = settled.encounter;
-            if (encounter?.sourceCharacterId)
-              tracker.defeat(encounter.sourceCharacterId);
-            if (encounter?.patrolId) tracker.defeatPatrol(encounter.patrolId);
-            ghostRoster = roster;
-            // 전투 시작 때 확정한 임무만 회수한다(이전 형식 기록은 진행 중 첫 목표로 대체).
-            const missionQuestId = pending.missionEncounter
-              ? (pending.missionQuestId ??
-                (await getActiveObjectives(tx, userId))[0]?.questId)
-              : undefined;
-            if (missionQuestId) {
-              await recoverMissionRecord(tx, userId, raid.id, missionQuestId);
-              exp.missionRecovered = true;
-            }
-          }
-        }
-        if (settled && !settled.playerDied && settled.rewardItem) {
-          exp.pendingLoot.push({
-            id: randomUUID(),
-            ...settled.rewardItem,
-            source: "COMBAT",
-          });
-        }
-        const encounterTravel = writeExplorationState(raid, exp);
-        const nextRaid = {
-          ...raid,
-          currentNodeId,
-          currentBuildingId,
-          status,
-          encounterTravel,
-          version: raid.version + 1,
-        };
-        const resolution: RetreatResolution = settled
-          ? {
-              decision: "CONTINUE",
-              raid: view(nextRaid),
-              key: pending.key,
-              rewardItemName: settled.rewardItemName,
-            }
-          : {
-              decision: "RETREAT",
-              raid: view(nextRaid),
-              hp: pending.hp,
-              stamina: character.maxStamina,
-            };
-        const resolvedPendingRetreat: ResolvedPendingRetreat = {
-          id: pending.id,
-          resolution,
-        };
-        await tx
-          .update(raidSessions)
-          .set({
-            currentNodeId,
-            currentBuildingId,
-            status,
-            version: nextRaid.version,
-            ghostRoster,
-            ...(encounterTravel !== undefined ? { encounterTravel } : {}),
-            pendingRetreat: resolvedPendingRetreat,
-            ...(status === "DEAD" && { endedAt: new Date(now) }),
-          })
-          .where(eq(raidSessions.id, raid.id));
-        return { resolution };
-      },
-    );
+  const initialLockScope: RaidActionLockScope = "CHARACTER_ONLY";
 
   try {
-    return await runWithLockScope(initialLockScope);
+    return await executeDecideRaidBattleWithLockScope(
+      database,
+      userId,
+      characterId,
+      raidId,
+      battleId,
+      action,
+      initialLockScope,
+    );
   } catch (error) {
-    if (
-      error instanceof EscalateRaidLockScopeError &&
-      initialLockScope === "CHARACTER_ONLY"
-    ) {
-      return runWithLockScope("USER_AND_CHARACTER");
+    if (error instanceof EscalateRaidLockScopeError) {
+      return executeDecideRaidBattleWithLockScope(
+        database,
+        userId,
+        characterId,
+        raidId,
+        battleId,
+        action,
+        "USER_AND_CHARACTER",
+      );
     }
     throw error;
   }
@@ -1860,45 +1985,127 @@ export async function decideRaidBattle(
 const EXPIRE_RAID_BATCH_LIMIT = 20;
 const EXPIRE_RAID_BATCH_CONCURRENCY = 5;
 
-export async function expireRaidBattles(database: Database) {
-  const expired = await database.query.raidSessions.findMany({
-    columns: { id: true, pendingRetreat: true },
-    with: { character: { columns: { id: true, userId: true } } },
+export async function expireRaidBattles(database: Database): Promise<void> {
+  const nowMs = Date.now();
+  const hasExpired = await database.query.raidSessions.findFirst({
     where: and(
       eq(raidSessions.status, "ACTIVE"),
       isNotNull(raidSessions.pendingRetreat),
       sql`${raidSessions.pendingRetreat}->'resolution' IS NULL`,
-      sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint) <= ${Date.now()}`,
+      sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint) <= ${nowMs}`,
     ),
-    orderBy: [
-      asc(sql`((${raidSessions.pendingRetreat}->>'deadline')::bigint)`),
-    ],
-    limit: EXPIRE_RAID_BATCH_LIMIT,
+    columns: { id: true },
   });
 
-  for (let i = 0; i < expired.length; i += EXPIRE_RAID_BATCH_CONCURRENCY) {
-    const chunk = expired.slice(i, i + EXPIRE_RAID_BATCH_CONCURRENCY);
-    const results = await Promise.allSettled(
-      chunk.map(async ({ id, character, pendingRetreat }) => {
-        if (!pendingRetreat) return;
-        await decideRaidBattle(
-          database,
-          character.userId,
-          character.id,
-          id,
-          pendingRetreat.id,
-          "EXPIRE",
-        );
-      }),
-    );
-    for (const [index, result] of results.entries()) {
-      if (result.status === "rejected") {
-        const entry = chunk[index];
+  if (!hasExpired) return;
+
+  let remainingBudget = EXPIRE_RAID_BATCH_LIMIT;
+  const failedRaidIds = new Set<string>();
+
+  type ClaimedRaidContext = {
+    raidId: string;
+    battleId: string;
+    userId: string;
+    characterId: string;
+  };
+
+  const runWorker = async (): Promise<void> => {
+    while (remainingBudget > 0) {
+      remainingBudget -= 1;
+      const claimed: { current: ClaimedRaidContext | null } = { current: null };
+      try {
+        const outcome = await withInventoryTransaction(database, async (tx) => {
+          const claimedId = await claimExpiredRaidSession(
+            tx,
+            nowMs,
+            failedRaidIds.size > 0 ? [...failedRaidIds] : undefined,
+          );
+          if (!claimedId) {
+            return null;
+          }
+          claimed.current = {
+            raidId: claimedId,
+            battleId: "unknown",
+            userId: "",
+            characterId: "",
+          };
+
+          const session = await tx.query.raidSessions.findFirst({
+            where: eq(raidSessions.id, claimedId),
+            columns: { id: true, status: true, pendingRetreat: true },
+            with: { character: { columns: { id: true, userId: true } } },
+          });
+          const pending = session?.pendingRetreat;
+          if (
+            !session ||
+            session.status !== "ACTIVE" ||
+            !pending ||
+            pending.resolution
+          ) {
+            return false;
+          }
+
+          claimed.current = {
+            raidId: session.id,
+            battleId: pending.id,
+            userId: session.character.userId,
+            characterId: session.character.id,
+          };
+
+          await settleRaidBattleInTransaction(
+            tx,
+            session.character.userId,
+            session.character.id,
+            session.id,
+            pending.id,
+            "EXPIRE",
+            "CHARACTER_ONLY",
+          );
+          return true;
+        });
+        if (outcome === null) {
+          return;
+        }
+      } catch (error) {
+        const ctx = claimed.current;
+        if (error instanceof EscalateRaidLockScopeError && ctx) {
+          try {
+            await executeDecideRaidBattleWithLockScope(
+              database,
+              ctx.userId,
+              ctx.characterId,
+              ctx.raidId,
+              ctx.battleId,
+              "EXPIRE",
+              "USER_AND_CHARACTER",
+            );
+            continue;
+          } catch (escalationError) {
+            failedRaidIds.add(ctx.raidId);
+            console.error(
+              `[expireRaidBattles] failed to settle raid=${ctx.raidId} battle=${ctx.battleId}`,
+              escalationError,
+            );
+            continue;
+          }
+        }
+        if (ctx) {
+          failedRaidIds.add(ctx.raidId);
+        }
         console.error(
-          `[expireRaidBattles] failed to settle raid=${entry?.id ?? "unknown"} battle=${entry?.pendingRetreat?.id ?? "unknown"}`,
-          result.reason,
+          `[expireRaidBattles] failed to settle raid=${ctx?.raidId ?? "unknown"} battle=${ctx?.battleId ?? "unknown"}`,
+          error,
         );
       }
+    }
+  };
+
+  const results = await Promise.allSettled(
+    Array.from({ length: EXPIRE_RAID_BATCH_CONCURRENCY }, () => runWorker()),
+  );
+  for (const result of results) {
+    if (result.status === "rejected") {
+      console.error("[expireRaidBattles] worker failed", result.reason);
     }
   }
 }

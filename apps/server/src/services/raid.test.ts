@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PgDialect } from "drizzle-orm/pg-core";
 import {
   ALL_CATALOG_ITEMS,
   CRAFTING_RECIPES,
   CRAFTING_MATERIALS,
+  FATIGUE_RULES,
   getBuildingDistrict,
   getCatalogItemById,
   type MapBuilding,
@@ -20,6 +22,7 @@ import {
   characterWeapons,
   closeDb,
   createDatabase,
+  ghostSnapshots,
   questDeliveries,
   questProgresses,
   raidCommands,
@@ -32,6 +35,8 @@ import type {
   ResolvedPendingRetreat,
   UnsettledPendingRetreat,
 } from "../logic/retreat";
+import { nodesCloserThan } from "../logic/roadDistances";
+import { gameRules } from "../logic/rules";
 import { InventoryError } from "./inventory";
 import {
   consumeAnyBackpackItemsInTransaction,
@@ -39,6 +44,7 @@ import {
   decideRaidBattle,
   executeRaidBuildingAction,
   executeRaidLootAction,
+  expireRaidBattles,
   extractionNodeIds,
   extractRaid,
   fightRaidMonster,
@@ -48,6 +54,7 @@ import {
   getRaidNoiseSignals,
   getRaidPathRisks,
   navigateRaid,
+  startRaid,
   useRaidConsumable,
 } from "./raid";
 
@@ -1530,6 +1537,456 @@ test("만료된 decideRaidBattle(RETREAT)이 사망 정산으로 폴백하면 US
   assert.equal(isCharacterLockSql(attemptLocks[1]![1] ?? ""), true);
 });
 
+test("생존 decideRaidBattle(CONTINUE·EXPIRE)은 CHARACTER_ONLY로 완료하고 임무 회수 승리·사망 시 USER_AND_CHARACTER로 승격한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const createSurvivingBattleResult = (winnerTeamId: "TeamA" | "TeamB") =>
+    createMinimalBattleResult({
+      playerDied: false,
+      initialState: {
+        players: [
+          {
+            id: "char-1",
+            name: "테스터",
+            teamId: "TeamA",
+            hp: 80,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      finalState: {
+        players: [
+          {
+            id: "char-1",
+            name: "테스터",
+            teamId: "TeamA",
+            hp: 70,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      result: {
+        winnerTeamId,
+        reason: "VICTORY",
+        durationTicks: 5,
+      },
+    });
+
+  const runCase = async (
+    pending: UnsettledPendingRetreat,
+    action: "CONTINUE" | "EXPIRE",
+  ) => {
+    const activeRaid = createBaseRaid({ pendingRetreat: pending });
+    const character = createBaseCharacter(activeRaid);
+    const attemptLocks: string[][] = [];
+    let questProgressUpdates = 0;
+
+    Reflect.set(
+      database,
+      "transaction",
+      async (cb: (tx: unknown) => Promise<unknown>) => {
+        const locks: string[] = [];
+        attemptLocks.push(locks);
+        const mockTx = {
+          execute: async (query: unknown) => {
+            locks.push(extractSqlText(query));
+            return [{ id: character.id }];
+          },
+          query: {
+            characters: { findFirst: async () => character },
+            raidSessions: { findFirst: async () => activeRaid },
+            raidInventoryItems: { findMany: async () => [] },
+            characterWeapons: { findMany: async () => [] },
+            ghostSnapshots: { findMany: async () => [] },
+            weaponMasters: { findFirst: async () => undefined },
+            questProgresses: { findMany: async () => [] },
+          },
+          select: () => ({
+            from: () => ({
+              where: () =>
+                Object.assign(Promise.resolve([]), {
+                  orderBy: () => ({
+                    limit: async () => [],
+                  }),
+                }),
+            }),
+          }),
+          delete: () => ({ where: async () => {} }),
+          update: (table: unknown) => ({
+            set: () => ({
+              where: () => {
+                if (table === questProgresses) {
+                  questProgressUpdates += 1;
+                }
+                return Object.assign(Promise.resolve(undefined), {
+                  returning: async () => [],
+                });
+              },
+            }),
+          }),
+        };
+        return cb(mockTx);
+      },
+    );
+
+    const decision = await decideRaidBattle(
+      database,
+      "user-1",
+      "char-1",
+      activeRaid.id,
+      pending.id,
+      action,
+    );
+    return { decision, attemptLocks, questProgressUpdates };
+  };
+
+  // 1) 생존 CONTINUE: User 락 없이 CHARACTER_ONLY 1회로 완료
+  const survivingContinue = await runCase(
+    createUnsettledRetreat({
+      ready: true,
+      deadline: Date.now() + 30_000,
+      missionEncounter: false,
+      fullLog: createSurvivingBattleResult("TeamA"),
+    }),
+    "CONTINUE",
+  );
+  assert.ok("resolution" in survivingContinue.decision);
+  assert.equal(survivingContinue.attemptLocks.length, 1);
+  assert.equal(survivingContinue.attemptLocks[0]!.some(isUserLockSql), false);
+  assert.equal(
+    survivingContinue.attemptLocks[0]!.some(isCharacterLockSql),
+    true,
+  );
+
+  // 2) 생존 EXPIRE: User 락 없이 CHARACTER_ONLY 1회로 완료
+  const survivingExpire = await runCase(
+    createUnsettledRetreat({
+      ready: true,
+      deadline: Date.now() - 1_000,
+      missionEncounter: false,
+      fullLog: createSurvivingBattleResult("TeamA"),
+    }),
+    "EXPIRE",
+  );
+  assert.ok("resolution" in survivingExpire.decision);
+  assert.equal(survivingExpire.attemptLocks.length, 1);
+  assert.equal(survivingExpire.attemptLocks[0]!.some(isUserLockSql), false);
+  assert.equal(survivingExpire.attemptLocks[0]!.some(isCharacterLockSql), true);
+
+  // 3) 임무 조우 승리 CONTINUE: CHARACTER_ONLY -> USER_AND_CHARACTER(User -> Character) 승격 및 questProgresses 갱신
+  const missionWinContinue = await runCase(
+    createUnsettledRetreat({
+      ready: true,
+      deadline: Date.now() + 30_000,
+      missionEncounter: true,
+      missionQuestId: "mission-1",
+      fullLog: createSurvivingBattleResult("TeamA"),
+    }),
+    "CONTINUE",
+  );
+  assert.ok("resolution" in missionWinContinue.decision);
+  assert.equal(missionWinContinue.attemptLocks.length, 2);
+  assert.equal(missionWinContinue.attemptLocks[0]!.some(isUserLockSql), false);
+  assert.equal(
+    isUserLockSql(missionWinContinue.attemptLocks[1]![0] ?? ""),
+    true,
+  );
+  assert.equal(
+    isCharacterLockSql(missionWinContinue.attemptLocks[1]![1] ?? ""),
+    true,
+  );
+  assert.ok(missionWinContinue.questProgressUpdates > 0);
+
+  // 4) 임무 조우 승리 EXPIRE: 동일하게 USER_AND_CHARACTER로 승격
+  const missionWinExpire = await runCase(
+    createUnsettledRetreat({
+      ready: true,
+      deadline: Date.now() - 1_000,
+      missionEncounter: true,
+      missionQuestId: "mission-1",
+      fullLog: createSurvivingBattleResult("TeamA"),
+    }),
+    "EXPIRE",
+  );
+  assert.ok("resolution" in missionWinExpire.decision);
+  assert.equal(missionWinExpire.attemptLocks.length, 2);
+  assert.equal(missionWinExpire.attemptLocks[0]!.some(isUserLockSql), false);
+  assert.equal(isUserLockSql(missionWinExpire.attemptLocks[1]![0] ?? ""), true);
+  assert.equal(
+    isCharacterLockSql(missionWinExpire.attemptLocks[1]![1] ?? ""),
+    true,
+  );
+  assert.ok(missionWinExpire.questProgressUpdates > 0);
+});
+
+test("expireRaidBattles는 FOR UPDATE SKIP LOCKED로 선점하고 생존은 CHARACTER_ONLY, 사망·임무 회수는 USER_AND_CHARACTER로 승격 정산한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const survivingPending = createUnsettledRetreat({
+    id: "battle-survive",
+    ready: true,
+    deadline: Date.now() - 3_000,
+    missionEncounter: false,
+    fullLog: createMinimalBattleResult({
+      playerDied: false,
+      initialState: {
+        players: [
+          {
+            id: "char-1",
+            name: "생존자",
+            teamId: "TeamA",
+            hp: 80,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      finalState: {
+        players: [
+          {
+            id: "char-1",
+            name: "생존자",
+            teamId: "TeamA",
+            hp: 65,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      result: { winnerTeamId: "TeamA", reason: "VICTORY", durationTicks: 4 },
+    }),
+  });
+  const deadPending = createUnsettledRetreat({
+    id: "battle-dead",
+    ready: true,
+    deadline: Date.now() - 2_000,
+    missionEncounter: false,
+    fullLog: createMinimalBattleResult({
+      playerDied: true,
+      initialState: {
+        players: [
+          {
+            id: "char-2",
+            name: "사망자",
+            teamId: "TeamA",
+            hp: 10,
+            maxHp: 100,
+            stamina: 50,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      finalState: {
+        players: [
+          {
+            id: "char-2",
+            name: "사망자",
+            teamId: "TeamA",
+            hp: 0,
+            maxHp: 100,
+            stamina: 0,
+            maxStamina: 100,
+            weight: 0,
+            maxWeight: 50,
+            time: 0,
+            weapons: [],
+          },
+        ],
+      },
+      result: { winnerTeamId: "TeamB", reason: "VICTORY", durationTicks: 4 },
+    }),
+  });
+
+  const survivingRaid = createBaseRaid({
+    id: "11111111-1111-4111-8111-111111111101",
+    characterId: "char-1",
+    pendingRetreat: survivingPending,
+  });
+  const deadRaid = createBaseRaid({
+    id: "11111111-1111-4111-8111-111111111102",
+    characterId: "char-2",
+    pendingRetreat: deadPending,
+  });
+
+  const sessionsById = new Map([
+    [
+      survivingRaid.id,
+      {
+        raid: survivingRaid,
+        character: {
+          ...createBaseCharacter(survivingRaid),
+          id: "char-1",
+          userId: "user-1",
+        },
+      },
+    ],
+    [
+      deadRaid.id,
+      {
+        raid: deadRaid,
+        character: {
+          ...createBaseCharacter(deadRaid),
+          id: "char-2",
+          userId: "user-2",
+        },
+      },
+    ],
+  ]);
+
+  const claimQueue = [survivingRaid.id, deadRaid.id];
+  const skipLockedCalls: Array<{ mode: string; options: unknown }> = [];
+  const txLogs: Array<{ claimedId: string | null; locks: string[] }> = [];
+
+  Reflect.set(database.query.raidSessions, "findFirst", async () => ({
+    id: survivingRaid.id,
+  }));
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      const locks: string[] = [];
+      let currentClaimedId: string | null = null;
+      let currentEntry:
+        | {
+            raid: typeof survivingRaid;
+            character: ReturnType<typeof createBaseCharacter>;
+          }
+        | undefined;
+      const entry = { claimedId: null as string | null, locks };
+      txLogs.push(entry);
+
+      const mockTx = {
+        execute: async (query: unknown) => {
+          const text = extractSqlText(query);
+          locks.push(text);
+          if (!currentEntry && text.includes('"Character"')) {
+            // 승격 재시도 트랜잭션에서는 deadRaid 캐릭터를 반환한다.
+            currentEntry = sessionsById.get(deadRaid.id);
+          }
+          return [{ id: currentEntry?.character.id ?? "char-1" }];
+        },
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              orderBy: () => ({
+                limit: () => ({
+                  for: async (mode: string, options?: unknown) => {
+                    skipLockedCalls.push({ mode, options });
+                    const nextId = claimQueue.shift() ?? null;
+                    currentClaimedId = nextId;
+                    entry.claimedId = nextId;
+                    if (nextId) {
+                      currentEntry = sessionsById.get(nextId);
+                      return [{ id: nextId }];
+                    }
+                    return [];
+                  },
+                }),
+              }),
+            }),
+          }),
+        }),
+        query: {
+          raidSessions: {
+            findFirst: async () => {
+              const target =
+                (currentClaimedId
+                  ? sessionsById.get(currentClaimedId)
+                  : currentEntry) ?? undefined;
+              if (!target) return undefined;
+              return {
+                ...target.raid,
+                character: {
+                  id: target.character.id,
+                  userId: target.character.userId,
+                },
+              };
+            },
+          },
+          characters: {
+            findFirst: async () => currentEntry?.character,
+          },
+          raidInventoryItems: { findMany: async () => [] },
+          characterWeapons: { findMany: async () => [] },
+          ghostSnapshots: { findMany: async () => [] },
+          weaponMasters: { findFirst: async () => undefined },
+          questProgresses: { findMany: async () => [] },
+        },
+        delete: () => ({ where: async () => {} }),
+        update: () => ({
+          set: () => ({
+            where: () =>
+              Object.assign(Promise.resolve(undefined), {
+                returning: async () => [],
+              }),
+          }),
+        }),
+      };
+      return cb(mockTx);
+    },
+  );
+
+  await expireRaidBattles(database);
+
+  assert.ok(
+    skipLockedCalls.length >= 2,
+    "최소 2건 선점 시 FOR UPDATE SKIP LOCKED가 호출되어야 한다",
+  );
+  for (const call of skipLockedCalls) {
+    assert.equal(call.mode, "update");
+    assert.deepEqual(call.options, { skipLocked: true });
+  }
+
+  const survivingTx = txLogs.find((t) => t.claimedId === survivingRaid.id);
+  assert.ok(survivingTx);
+  assert.equal(survivingTx.locks.some(isUserLockSql), false);
+  assert.equal(survivingTx.locks.some(isCharacterLockSql), true);
+
+  const deadClaimTx = txLogs.find((t) => t.claimedId === deadRaid.id);
+  assert.ok(deadClaimTx);
+  assert.equal(deadClaimTx.locks.some(isUserLockSql), false);
+
+  const escalatedTx = txLogs.find(
+    (t) =>
+      t.claimedId === null &&
+      isUserLockSql(t.locks[0] ?? "") &&
+      isCharacterLockSql(t.locks[1] ?? ""),
+  );
+  assert.ok(
+    escalatedTx,
+    "사망 세션 승격 재시도는 User -> Character 순서로 잠금을 획득해야 한다",
+  );
+});
+
 test("performRaidAction은 중복 requestId를 트랜잭션 없이 선조회로 반환하고 fingerprint 불일치 시 409, 소유권 불일치 시 403을 반환한다", async (t) => {
   const database = createTestDb();
   t.after(() => closeDb(database));
@@ -2661,4 +3118,633 @@ test("useRaidConsumable은 useMinutes > 0 경로에서 시간 진행·FOOD 버�
       maxHpBonus: 10,
     },
   });
+});
+
+test("decideRaidBattle의 RETREAT 분기는 피로도 차감·레이드 시간 증가·체크포인트 스태미나 유지·returnNodeId 복귀를 수행한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const unsettled: UnsettledPendingRetreat = {
+    ...createUnsettledRetreat({ ready: true }),
+    hp: 42,
+    stamina: 37,
+    returnNodeId: 12,
+    returnBuildingId: 5,
+  };
+  const activeRaid = createBaseRaid({
+    currentNodeId: 20,
+    currentBuildingId: null,
+    time: 40,
+    pendingRetreat: unsettled,
+  });
+  const baseCharacter = {
+    ...createBaseCharacter(activeRaid),
+    fatigue: 30,
+    stamina: 80,
+    maxStamina: 100,
+  };
+
+  const characterUpdates: Record<string, unknown>[] = [];
+  const raidUpdates: Record<string, unknown>[] = [];
+
+  const mockTx = {
+    execute: async () => [{ id: "char-1" }],
+    query: {
+      characters: {
+        findFirst: async () => baseCharacter,
+      },
+      raidSessions: {
+        findFirst: async () => activeRaid,
+      },
+    },
+    update: (table: unknown) => ({
+      set: (values: Record<string, unknown>) => ({
+        where: async () => {
+          if (table === characters) {
+            characterUpdates.push(values);
+          }
+          if (table === raidSessions) {
+            raidUpdates.push(values);
+          }
+        },
+      }),
+    }),
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
+  );
+
+  const result = await decideRaidBattle(
+    database,
+    "user-1",
+    "char-1",
+    activeRaid.id,
+    unsettled.id,
+    "RETREAT",
+  );
+
+  assert.ok("resolution" in result && result.resolution);
+  assert.equal(result.resolution.decision, "RETREAT");
+  assert.equal(result.resolution.hp, 42);
+  assert.equal(result.resolution.stamina, 37);
+  assert.equal(
+    result.resolution.fatigue,
+    30 - FATIGUE_RULES.retreatFatigueCost,
+  );
+  assert.equal(result.resolution.raid.currentNodeId, 12);
+  assert.equal(result.resolution.raid.currentBuildingId, 5);
+  assert.equal(
+    result.resolution.raid.time,
+    40 + gameRules.travel.retreatActionMinutes,
+  );
+
+  assert.equal(characterUpdates.length, 1);
+  assert.deepEqual(characterUpdates[0], {
+    hp: 42,
+    stamina: 37,
+    fatigue: 30 - FATIGUE_RULES.retreatFatigueCost,
+    currentNodeId: 12,
+  });
+
+  assert.equal(raidUpdates.length, 1);
+  assert.equal(raidUpdates[0]?.currentNodeId, 12);
+  assert.equal(raidUpdates[0]?.currentBuildingId, 5);
+  assert.equal(
+    raidUpdates[0]?.time,
+    40 + gameRules.travel.retreatActionMinutes,
+  );
+});
+
+test("startRaid는 활성 레이드 복귀 시 트랜잭션·User/Character 행 락 없이 응답하고 레거시 미저장 ghostRoster를 1회 영속화한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  let transactionCalls = 0;
+  let executeCalls = 0;
+  const raidSessionUpdates: Array<Record<string, unknown>> = [];
+
+  Reflect.set(database, "transaction", async () => {
+    transactionCalls += 1;
+    throw new Error("Active raid resume must not open a transaction");
+  });
+  Reflect.set(database, "execute", async () => {
+    executeCalls += 1;
+    throw new Error("Active raid resume must not execute row lock SQL");
+  });
+
+  // 1) 이미 ghostRoster가 저장된 활성 레이드 복귀 -> 0락, 0업데이트
+  const savedActiveRaid = createBaseRaid({
+    time: 0,
+    currentNodeId: 0,
+    entryNodeId: 0,
+    ghostRoster: { tracks: [], defeatedCharacterIds: [] },
+  });
+  Reflect.set(database.query.characters, "findFirst", async () =>
+    createBaseCharacter(savedActiveRaid),
+  );
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      where: () => ({
+        orderBy: () =>
+          Object.assign(Promise.resolve([]), {
+            limit: async () => [],
+          }),
+      }),
+    }),
+  }));
+  Reflect.set(database, "update", (table: unknown) => ({
+    set: (values: Record<string, unknown>) => ({
+      where: async () => {
+        if (table === raidSessions) {
+          raidSessionUpdates.push(values);
+        }
+      },
+    }),
+  }));
+
+  const resumedSaved = await startRaid(database, "user-1", "char-1");
+  assert.equal(resumedSaved.status, "success");
+  assert.equal(resumedSaved.isRaiding, true);
+  assert.equal(resumedSaved.raid.id, savedActiveRaid.id);
+  assert.ok(Array.isArray(resumedSaved.noiseSignals));
+  assert.equal(transactionCalls, 0);
+  assert.equal(executeCalls, 0);
+  assert.equal(raidSessionUpdates.length, 0);
+
+  // 2) 레거시 미저장 세션(!ghostRoster && time === 0) 복귀 -> 0락, 조건부 1회 영속화
+  const legacyActiveRaid = createBaseRaid({
+    version: 0,
+    time: 0,
+    currentNodeId: 0,
+    entryNodeId: 0,
+    ghostRoster: null,
+  });
+  Reflect.set(database.query.characters, "findFirst", async () =>
+    createBaseCharacter(legacyActiveRaid),
+  );
+
+  const resumedLegacy = await startRaid(database, "user-1", "char-1");
+  assert.equal(resumedLegacy.status, "success");
+  assert.equal(resumedLegacy.raid.id, legacyActiveRaid.id);
+  assert.equal(transactionCalls, 0);
+  assert.equal(executeCalls, 0);
+  assert.equal(raidSessionUpdates.length, 1);
+  assert.deepEqual(raidSessionUpdates[0]?.ghostRoster, {
+    tracks: [],
+    defeatedCharacterIds: [],
+  });
+});
+
+test("startRaid는 락 외부에서 ghostRoster를 사전 초기화해 단일 INSERT로 저장하고 트랜잭션 내부 GhostSnapshot 조회는 0회다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  let inTransaction = false;
+  let ghostSelectOutsideTx = 0;
+  let ghostSelectInsideTx = 0;
+  let ghostSelectAfterTx = 0;
+  let txCompleted = false;
+  const insertedRaidValues: Array<Record<string, unknown>> = [];
+  const lockStatements: string[] = [];
+
+  const nearbyEntry = new Set(
+    nodesCloserThan(0, gameRules.ghost.minimumEntryDistance),
+  );
+  const farNodeId = mapData.nodes.findIndex(
+    (_, index) => !nearbyEntry.has(String(index)),
+  );
+  assert.ok(farNodeId > 0);
+  const pgDialect = new PgDialect();
+  const candidateCreatedAt = new Date("2026-01-01T00:00:00.000Z");
+  const candidateRaidId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const candidateCharId = "ghost-char-1";
+  const candidateSteps = [
+    {
+      id: "snap-0",
+      raidId: candidateRaidId,
+      characterId: candidateCharId,
+      nodeId: String(farNodeId),
+      time: 0,
+      createdAt: candidateCreatedAt,
+    },
+    {
+      id: "snap-1",
+      raidId: candidateRaidId,
+      characterId: candidateCharId,
+      nodeId: String(farNodeId),
+      time: 100,
+      createdAt: candidateCreatedAt,
+    },
+  ];
+
+  let outsideSelectIndex = 0;
+  const makeSelect = (isTx: boolean) => (fields: Record<string, unknown>) => ({
+    from: (table: unknown) => ({
+      where: () => ({
+        orderBy: () => {
+          const isGhostTable = table === ghostSnapshots;
+          if (isGhostTable) {
+            if (isTx || inTransaction) {
+              ghostSelectInsideTx += 1;
+            } else if (txCompleted) {
+              ghostSelectAfterTx += 1;
+            } else {
+              ghostSelectOutsideTx += 1;
+            }
+          }
+          const isLeadQuery = !("time" in fields);
+          const rows = isGhostTable
+            ? isLeadQuery
+              ? outsideSelectIndex++ === 0
+                ? [
+                    {
+                      id: candidateSteps[0]!.id,
+                      raidId: candidateRaidId,
+                      characterId: candidateCharId,
+                      createdAt: candidateCreatedAt,
+                    },
+                  ]
+                : []
+              : candidateSteps
+            : [];
+          return Object.assign(Promise.resolve(rows), {
+            limit: async () => rows,
+          });
+        },
+      }),
+    }),
+  });
+
+  const idleChar = createBaseCharacter(null);
+  Reflect.set(database.query.characters, "findFirst", async () => idleChar);
+  Reflect.set(database, "select", makeSelect(false));
+
+  const mockTx = {
+    execute: async (query: Parameters<PgDialect["sqlToQuery"]>[0]) => {
+      const sqlText = pgDialect.sqlToQuery(query).sql;
+      if (sqlText.includes('"User"')) lockStatements.push("User");
+      if (sqlText.includes('"Character"')) lockStatements.push("Character");
+      return [];
+    },
+    query: {
+      characters: {
+        findFirst: async () => ({
+          ...idleChar,
+          variant: null,
+          weapons: [],
+        }),
+        findMany: async () => [],
+      },
+      users: {
+        findFirst: async () => ({
+          id: "user-1",
+          selectedCharacterId: "char-1",
+        }),
+      },
+      characterWeapons: {
+        findMany: async () => [{ weaponMaster: { weight: 3, value: 350 } }],
+      },
+      raidInventoryItems: {
+        findMany: async () => [],
+      },
+    },
+    select: makeSelect(true),
+    insert: (table: unknown) => ({
+      values: (values: Record<string, unknown>) => {
+        if (table === raidSessions) {
+          insertedRaidValues.push(values);
+          const created = createBaseRaid({
+            id: String(values.id),
+            version: 0,
+            entryNodeId: Number(values.entryNodeId),
+            currentNodeId: Number(values.currentNodeId),
+            time: Number(values.time),
+            ghostRoster: values.ghostRoster,
+            encounterTravel: values.encounterTravel,
+          });
+          return {
+            returning: async () => [created],
+          };
+        }
+        return Object.assign(Promise.resolve(undefined), {
+          onConflictDoNothing: async () => {},
+        });
+      },
+    }),
+    update: () => ({
+      set: () => ({
+        where: async () => {},
+      }),
+    }),
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      inTransaction = true;
+      try {
+        return await cb(mockTx);
+      } finally {
+        inTransaction = false;
+        txCompleted = true;
+      }
+    },
+  );
+
+  const started = await startRaid(database, "user-1", "char-1");
+  assert.equal(started.status, "success");
+  assert.equal(started.raid.time, 100);
+  assert.deepEqual(lockStatements, ["User", "Character"]);
+  assert.equal(ghostSelectInsideTx, 0);
+  assert.ok(ghostSelectOutsideTx >= 1);
+  assert.equal(ghostSelectAfterTx, 0);
+  assert.equal(insertedRaidValues.length, 1);
+  assert.ok(insertedRaidValues[0]?.ghostRoster !== null);
+  assert.ok(insertedRaidValues[0]?.ghostRoster !== undefined);
+
+  // initialTime > 0 직후 getRaidNoiseSignals가 동일한 noiseSignals를 반환한다.
+  const persistedRaid = createBaseRaid({
+    id: started.raid.id,
+    version: 0,
+    entryNodeId: 0,
+    currentNodeId: 0,
+    time: 100,
+    ghostRoster: insertedRaidValues[0]?.ghostRoster,
+  });
+  Reflect.set(database.query.characters, "findFirst", async () =>
+    createBaseCharacter(persistedRaid),
+  );
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      where: () => ({
+        orderBy: async () =>
+          candidateSteps.map(({ id, raidId, nodeId, time }) => ({
+            id,
+            raidId,
+            nodeId,
+            time,
+          })),
+      }),
+    }),
+  }));
+
+  const followUpNoise = await getRaidNoiseSignals(database, "user-1", "char-1");
+  assert.deepEqual(followUpNoise.noiseSignals, started.noiseSignals);
+});
+
+test("startRaid 동시 경쟁에서 후속 요청은 트랜잭션 내부에서 활성 레이드만 반환해 즉시 락을 해제하고 외부에서 복귀 소음을 계산한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const idleChar = createBaseCharacter(null);
+  const existingActiveRaid = createBaseRaid({
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    version: 0,
+    entryNodeId: 0,
+    currentNodeId: 0,
+    time: 0,
+    ghostRoster: { tracks: [], defeatedCharacterIds: [] },
+  });
+
+  let inTransaction = false;
+  let ghostSelectInsideTx = 0;
+  let txWriteCalls = 0;
+
+  Reflect.set(database.query.characters, "findFirst", async () => idleChar);
+  Reflect.set(database, "select", () => ({
+    from: (table: unknown) => ({
+      where: () => ({
+        orderBy: () => {
+          if (table === ghostSnapshots && inTransaction) {
+            ghostSelectInsideTx += 1;
+          }
+          return Object.assign(Promise.resolve([]), {
+            limit: async () => [],
+          });
+        },
+      }),
+    }),
+  }));
+
+  const mockTx = {
+    execute: async () => [],
+    query: {
+      characters: {
+        findFirst: async () => createBaseCharacter(existingActiveRaid),
+      },
+    },
+    select: () => ({
+      from: (table: unknown) => ({
+        where: () => ({
+          orderBy: () => {
+            if (table === ghostSnapshots) {
+              ghostSelectInsideTx += 1;
+            }
+            return Object.assign(Promise.resolve([]), {
+              limit: async () => [],
+            });
+          },
+        }),
+      }),
+    }),
+    insert: () => {
+      txWriteCalls += 1;
+      throw new Error("Losing concurrent startRaid must not insert");
+    },
+    update: () => {
+      txWriteCalls += 1;
+      throw new Error("Losing concurrent startRaid must not update");
+    },
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      inTransaction = true;
+      try {
+        return await cb(mockTx);
+      } finally {
+        inTransaction = false;
+      }
+    },
+  );
+
+  const result = await startRaid(database, "user-1", "char-1");
+  assert.equal(result.status, "success");
+  assert.equal(result.isRaiding, true);
+  assert.equal(result.raid.id, existingActiveRaid.id);
+  assert.equal(result.scannedBuildingIds, undefined);
+  assert.equal(ghostSelectInsideTx, 0);
+  assert.equal(txWriteCalls, 0);
+});
+
+test("신규 startRaid 후 getRaidNoiseSignals·path-risk M회·첫 navigateRaid에서 초기 후보 스캔은 1회만 실행되고 락 점유 시간에서 제외된다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const M = 5;
+  const simulatedScanDelayMs = 120;
+  const firstEdge = mapData.edges.find(
+    (edge) => edge.source === 0 || edge.target === 0,
+  );
+  assert.ok(firstEdge);
+  const nextNode = firstEdge.source === 0 ? firstEdge.target : firstEdge.source;
+
+  let candidateLeadQueries = 0;
+  let candidateLeadQueriesInsideTx = 0;
+  let inStartTx = false;
+  let startTxHoldMs = 0;
+  const state: { persistedRaid: ReturnType<typeof createBaseRaid> | null } = {
+    persistedRaid: null,
+  };
+
+  const idleChar = createBaseCharacter(null);
+
+  const makeGhostSelect =
+    (isStartTx: boolean) => (fields: Record<string, unknown>) => ({
+      from: (table: unknown) => ({
+        where: () => ({
+          orderBy: () => {
+            const isLead = table === ghostSnapshots && !("time" in fields);
+            const execute = async () => {
+              if (isLead) {
+                candidateLeadQueries += 1;
+                if (isStartTx || inStartTx) {
+                  candidateLeadQueriesInsideTx += 1;
+                }
+                await new Promise((resolve) =>
+                  setTimeout(resolve, simulatedScanDelayMs),
+                );
+              }
+              return [];
+            };
+            return {
+              limit: execute,
+              then: (
+                onFulfilled: (value: unknown[]) => unknown,
+                onRejected?: (reason: unknown) => unknown,
+              ) => execute().then(onFulfilled, onRejected),
+            };
+          },
+        }),
+      }),
+    });
+
+  Reflect.set(database.query.characters, "findFirst", async () =>
+    state.persistedRaid ? createBaseCharacter(state.persistedRaid) : idleChar,
+  );
+  Reflect.set(database, "select", makeGhostSelect(false));
+
+  const startMockTx = {
+    execute: async () => [],
+    query: {
+      characters: {
+        findFirst: async () => ({
+          ...idleChar,
+          variant: null,
+          weapons: [],
+        }),
+        findMany: async () => [],
+      },
+      users: {
+        findFirst: async () => ({
+          id: "user-1",
+          selectedCharacterId: "char-1",
+        }),
+      },
+      characterWeapons: { findMany: async () => [] },
+      raidInventoryItems: { findMany: async () => [] },
+    },
+    select: makeGhostSelect(true),
+    insert: (table: unknown) => ({
+      values: (values: Record<string, unknown>) => {
+        if (table === raidSessions) {
+          state.persistedRaid = createBaseRaid({
+            id: String(values.id),
+            version: 0,
+            entryNodeId: 0,
+            currentNodeId: 0,
+            time: 0,
+            ghostRoster: values.ghostRoster,
+            encounterTravel: values.encounterTravel,
+          });
+          return {
+            returning: async () => [state.persistedRaid],
+          };
+        }
+        return Object.assign(Promise.resolve(undefined), {
+          onConflictDoNothing: async () => {},
+        });
+      },
+    }),
+    update: () => ({
+      set: () => ({
+        where: async () => {},
+      }),
+    }),
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      const startTime = performance.now();
+      inStartTx = true;
+      try {
+        return await cb(startMockTx);
+      } finally {
+        inStartTx = false;
+        startTxHoldMs = performance.now() - startTime;
+      }
+    },
+  );
+
+  // 1) 신규 startRaid
+  const started = await startRaid(database, "user-1", "char-1");
+  assert.ok(state.persistedRaid);
+  assert.deepEqual(state.persistedRaid.ghostRoster, {
+    tracks: [],
+    defeatedCharacterIds: [],
+  });
+  assert.equal(candidateLeadQueries, 1);
+  assert.equal(candidateLeadQueriesInsideTx, 0);
+  assert.ok(
+    startTxHoldMs < simulatedScanDelayMs,
+    `Expected tx hold (${startTxHoldMs.toFixed(2)}ms) < scan delay (${simulatedScanDelayMs}ms)`,
+  );
+
+  // 2) 직후 getRaidNoiseSignals -> tracker.initialize 재실행 없음 (0회)
+  await getRaidNoiseSignals(database, "user-1", "char-1");
+  assert.equal(candidateLeadQueries, 1);
+
+  // 3) path-risk M회 호출 -> tracker.initialize 재실행 없음 (초기 스캔 0회 확인)
+  // trackedCount를 채운 로스터로 교체해 preload 후보 재조회 없이 initialize 재호출 여부만 순수 검증한다.
+  state.persistedRaid = createBaseRaid({
+    ...state.persistedRaid,
+    ghostRoster: {
+      tracks: Array.from(
+        { length: gameRules.ghost.trackedCount },
+        (_, index) => ({
+          sourceRaidId: `00000000-0000-4000-8000-0000000000${String(index + 1).padStart(2, "0")}`,
+          characterId: `tracked-char-${index + 1}`,
+          lastTime: 100_000,
+          recordedThrough: new Date(0).toISOString(),
+        }),
+      ),
+      defeatedCharacterIds: [],
+    },
+  });
+  for (let i = 0; i < M; i++) {
+    const risk = await getRaidPathRisks(database, "user-1", "char-1", [
+      0,
+      nextNode,
+    ]);
+    assert.equal(risk.raidId, started.raid.id);
+  }
+  assert.equal(candidateLeadQueries, 1);
 });

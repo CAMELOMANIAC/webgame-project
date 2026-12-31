@@ -524,7 +524,13 @@ export interface RaidBattleResult extends BattleLog {
 }
 
 export type RetreatResolution =
-  | { decision: "RETREAT"; raid: RaidView; hp: number; stamina: number }
+  | {
+      decision: "RETREAT";
+      raid: RaidView;
+      hp: number;
+      stamina: number;
+      fatigue?: number;
+    }
   | {
       decision: "CONTINUE";
       raid: RaidView;

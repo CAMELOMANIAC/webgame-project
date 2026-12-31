@@ -284,6 +284,15 @@ export function useFieldCombat(characterData: CharacterData | undefined) {
               ...old,
               raw: {
                 ...old.raw,
+                ...(resolution.decision === "RETREAT"
+                  ? {
+                      hp: resolution.hp,
+                      stamina: resolution.stamina,
+                      ...(resolution.fatigue !== undefined
+                        ? { fatigue: resolution.fatigue }
+                        : {}),
+                    }
+                  : {}),
                 // The field stays mounted until the final death animation finishes.
                 activeRaid:
                   raid.status === "ACTIVE" ? raid : old.raw.activeRaid,

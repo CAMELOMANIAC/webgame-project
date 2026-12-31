@@ -34,22 +34,25 @@ import {
 import { useQueryErrorToast } from "@/utils/hooks/useQueryErrorToast";
 import { useResultToast } from "@/utils/hooks/useResultToast";
 import {
-  computeMarketExpiryRefetchDelayMs,
   computeServerClockOffsetMs,
+  scheduleMarketExpiryRefetch,
+  shouldPollMarketAuctions,
 } from "@/utils/marketClock";
 import {
   type AuctionSortMode,
   canBuyoutListing,
   formatAuctionItemMeta,
-  type MarketCategoryFilter,
-  type MarketTab,
   resolveAuctionTagLabels,
   resolveBuyoutBalance,
   resolveListingTotalPrice,
   resolveListingUnitPrice,
   sortMarketListings,
-  validateMarketSearch,
 } from "@/utils/marketListing";
+import {
+  type MarketCategoryFilter,
+  type MarketTab,
+  validateMarketSearch,
+} from "@/utils/marketSearch";
 import {
   buildListingOutbidMap,
   buildListingStatusMap,
@@ -128,7 +131,10 @@ function MarketScreen() {
   const search = Route.useSearch();
   const userId = useAtomValue(selectedUserIdAtom);
   const queryClient = useQueryClient();
-  const auctionsQuery = useMarketAuctions({ poll: true });
+  const [tab, setTab] = useState<MarketTab>(search.tab ?? "AUCTIONS");
+  const auctionsQuery = useMarketAuctions({
+    poll: (data) => shouldPollMarketAuctions(tab, data),
+  });
   const stashQuery = useMarketStash();
   useQueryErrorToast(auctionsQuery.error, {
     key: "market-query-error",
@@ -147,7 +153,6 @@ function MarketScreen() {
   const instantSellMutation = useInstantSellMarketItem();
   const bulkInstantSellMutation = useBulkInstantSellMarketItems();
 
-  const [tab, setTab] = useState<MarketTab>(search.tab ?? "AUCTIONS");
   const [sortMode, setSortMode] = useState<AuctionSortMode>("UNIT_PRICE_ASC");
   const [tabFilters, setTabFilters] = useState<
     Record<FilterableMarketTab, TabFilterState>
@@ -285,36 +290,44 @@ function MarketScreen() {
     auctionsQuery.data && dataUpdatedAt > 0
       ? `${dataUpdatedAt}:${serverTime ?? ""}`
       : null;
+  const isAuctionPollingActive = shouldPollMarketAuctions(
+    tab,
+    auctionsQuery.data,
+  );
   const refetchedResponseKeyRef = useRef<string | null>(null);
   const refetchRef = useRef(auctionsQuery.refetch);
   refetchRef.current = auctionsQuery.refetch;
 
   // 가장 빠른 활성 경매 만료 시점(+500ms)에 맞춰 응답당 최대 1회 자동 갱신
   useEffect(() => {
-    if (!responseKey || refetchedResponseKeyRef.current === responseKey) {
+    if (
+      !isAuctionPollingActive ||
+      !responseKey ||
+      refetchedResponseKeyRef.current === responseKey
+    ) {
       return;
     }
 
-    const delayMs = computeMarketExpiryRefetchDelayMs({
+    const timer = scheduleMarketExpiryRefetch({
+      responseKey,
       listings,
       serverTime,
       dataUpdatedAt,
-      nowMs: Date.now(),
+      hasRefetchedResponseKey: (key) => refetchedResponseKeyRef.current === key,
+      onRefetch: (key) => {
+        refetchedResponseKeyRef.current = key;
+        void refetchRef.current();
+      },
     });
-    if (delayMs === null) {
-      return;
-    }
 
-    const timer = window.setTimeout(() => {
-      if (refetchedResponseKeyRef.current === responseKey) {
-        return;
-      }
-      refetchedResponseKeyRef.current = responseKey;
-      void refetchRef.current();
-    }, delayMs);
-
-    return () => window.clearTimeout(timer);
-  }, [responseKey, listings, serverTime, dataUpdatedAt]);
+    return () => timer.stop();
+  }, [
+    isAuctionPollingActive,
+    responseKey,
+    listings,
+    serverTime,
+    dataUpdatedAt,
+  ]);
 
   // 폴링으로 갱신되는 최신 매물/창고 데이터를 시트에 실시간 동기화
   const activeSheetPayload = useMemo<MarketActionSheetPayload | null>(() => {

@@ -3,23 +3,16 @@ import { atom } from "jotai";
 import { selectAtom } from "jotai/utils";
 
 import {
-  battleLogAtom,
-  battleTimelineIndexAtom,
-  currentTimeAtom,
-  displayEventsAtom,
-  flattenedTimelineAtom,
-  processedEventsAtom,
-} from "@/atoms/globalAtom";
-import { EMPTY_BATTLE_TIMELINE_INDEX } from "@/utils/battleTimelineIndex";
+  clearCombatPlaybackStateAtom,
+  combatProjectionAtom,
+} from "@/atoms/combatPlaybackResetAtom";
+import { processedEventsAtom } from "@/atoms/globalAtom";
 import {
   applyBattleEventToProjection,
-  type CombatProjectionState,
   createInitialCombatProjection,
 } from "@/utils/combatProjection";
 
-export const combatProjectionAtom = atom<CombatProjectionState>(
-  createInitialCombatProjection(null),
-);
+export { clearCombatPlaybackStateAtom, combatProjectionAtom };
 
 export const retreatGaugeAtom = selectAtom(
   combatProjectionAtom,
@@ -57,13 +50,3 @@ export const appendCombatEventAtom = atom(
     );
   },
 );
-
-export const clearCombatPlaybackStateAtom = atom(null, (_get, set) => {
-  set(battleLogAtom, null);
-  set(flattenedTimelineAtom, []);
-  set(battleTimelineIndexAtom, EMPTY_BATTLE_TIMELINE_INDEX);
-  set(currentTimeAtom, 0);
-  set(displayEventsAtom, []);
-  set(processedEventsAtom, []);
-  set(combatProjectionAtom, createInitialCombatProjection(null));
-});

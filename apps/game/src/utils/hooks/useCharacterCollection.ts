@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getDefaultStore, useAtomValue, useSetAtom } from "jotai";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import { clearCombatPlaybackStateAtom } from "@/atoms/combatProjectionAtom";
+import { clearCombatPlaybackStateAtom } from "@/atoms/combatPlaybackResetAtom";
 import {
   currentNodeIdAtom,
   isCombatAtom,

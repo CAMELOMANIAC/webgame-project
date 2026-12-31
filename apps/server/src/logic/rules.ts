@@ -11,6 +11,7 @@ export const gameRules = {
   travel: {
     ...TRAVEL_RULES,
     battleActionMinutes: 10,
+    retreatActionMinutes: 5,
   },
   ghost: {
     rulesVersion: 2,

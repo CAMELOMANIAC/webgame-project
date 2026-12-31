@@ -1,5 +1,11 @@
 import { useSyncExternalStore } from "react";
 
+import {
+  createVisibilityAwareInterval,
+  type PageVisibilitySource,
+  type VisibilityAwareTimerHandle,
+} from "./pageVisibility.ts";
+
 export const SHARED_SECOND_CLOCK_INTERVAL_MS = 1000;
 
 type TimerId = ReturnType<typeof globalThis.setInterval>;
@@ -9,6 +15,7 @@ export interface SharedSecondClockOptions {
   now?: () => number;
   setIntervalFn?: (callback: () => void, ms: number) => TimerId;
   clearIntervalFn?: (id: TimerId) => void;
+  visibility?: PageVisibilitySource;
 }
 
 export interface SharedSecondClock {
@@ -19,13 +26,6 @@ export interface SharedSecondClock {
   isRunning: () => boolean;
 }
 
-const defaultSetInterval = (callback: () => void, ms: number): TimerId =>
-  globalThis.setInterval(callback, ms);
-
-const defaultClearInterval = (id: TimerId): void => {
-  globalThis.clearInterval(id);
-};
-
 const noopSubscribe = () => () => {};
 
 export function createSharedSecondClock(
@@ -33,12 +33,10 @@ export function createSharedSecondClock(
 ): SharedSecondClock {
   const intervalMs = options.intervalMs ?? SHARED_SECOND_CLOCK_INTERVAL_MS;
   const now = options.now ?? (() => Date.now());
-  const setIntervalFn = options.setIntervalFn ?? defaultSetInterval;
-  const clearIntervalFn = options.clearIntervalFn ?? defaultClearInterval;
 
   const listeners = new Set<() => void>();
   let currentNowMs = now();
-  let intervalId: TimerId | null = null;
+  let activeInterval: VisibilityAwareTimerHandle | null = null;
 
   const tick = () => {
     currentNowMs = now();
@@ -49,16 +47,22 @@ export function createSharedSecondClock(
 
   const subscribe = (listener: () => void): (() => void) => {
     listeners.add(listener);
-    if (intervalId === null) {
+    if (activeInterval === null) {
       currentNowMs = now();
-      intervalId = setIntervalFn(tick, intervalMs);
+      activeInterval = createVisibilityAwareInterval({
+        intervalMs,
+        onTick: tick,
+        visibility: options.visibility,
+        setIntervalFn: options.setIntervalFn,
+        clearIntervalFn: options.clearIntervalFn,
+      });
     }
 
     return () => {
       listeners.delete(listener);
-      if (listeners.size === 0 && intervalId !== null) {
-        clearIntervalFn(intervalId);
-        intervalId = null;
+      if (listeners.size === 0 && activeInterval !== null) {
+        activeInterval.stop();
+        activeInterval = null;
       }
     };
   };
@@ -68,7 +72,7 @@ export function createSharedSecondClock(
     getSnapshot: () => currentNowMs,
     peekNow: () => now(),
     getSubscriberCount: () => listeners.size,
-    isRunning: () => intervalId !== null,
+    isRunning: () => activeInterval?.isRunning() ?? false,
   };
 }
 

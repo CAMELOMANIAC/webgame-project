@@ -165,6 +165,58 @@ interface ScanTransition {
 /** 눈높이 시점에서 건물이 사람보다 충분히 높아 보이게 하는 높이 배율 */
 const STREET_HEIGHT_SCALE = 1.6;
 
+/**
+ * 인접한 색상 업로드 범위 사이의 미갱신 간격이 이 임계값(float 개수) 이하이면
+ * 하나의 연속 gl.bufferSubData 범위로 병합한다.
+ * 2,304 floats = 768 정점 = 9 KiB (전체 colorArray ~1.47 MiB 대비 ~0.6%).
+ */
+export const COLOR_UPDATE_RANGE_MAX_GAP_FLOATS = 2304;
+
+export interface BufferUpdateRange {
+  start: number;
+  count: number;
+}
+
+/**
+ * 갱신 범위 목록을 시작 오프셋 오름차순으로 정렬하고, 인접 범위 간 간격이
+ * `maxGapFloats` 이하이면 하나의 연속 범위로 병합한다.
+ */
+export function mergeColorUpdateRanges(
+  ranges: readonly BufferUpdateRange[],
+  maxGapFloats = COLOR_UPDATE_RANGE_MAX_GAP_FLOATS,
+): BufferUpdateRange[] {
+  if (ranges.length === 0) return [];
+  if (ranges.length === 1) {
+    const only = ranges[0]!;
+    return only.count > 0 ? [{ start: only.start, count: only.count }] : [];
+  }
+
+  const sorted = ranges
+    .filter((r) => r.count > 0)
+    .sort((a, b) => a.start - b.start);
+  if (sorted.length === 0) return [];
+
+  const merged: BufferUpdateRange[] = [];
+  let curStart = sorted[0]!.start;
+  let curEnd = curStart + sorted[0]!.count;
+
+  for (let i = 1; i < sorted.length; i++) {
+    const next = sorted[i]!;
+    const nextEnd = next.start + next.count;
+    if (next.start <= curEnd + maxGapFloats) {
+      if (nextEnd > curEnd) {
+        curEnd = nextEnd;
+      }
+    } else {
+      merged.push({ start: curStart, count: curEnd - curStart });
+      curStart = next.start;
+      curEnd = nextEnd;
+    }
+  }
+  merged.push({ start: curStart, count: curEnd - curStart });
+  return merged;
+}
+
 function easeOutQuad(t: number): number {
   return 1 - (1 - t) * (1 - t);
 }
@@ -189,6 +241,7 @@ export function assembleBuildingsResources(
   solidGeo.setAttribute("normal", new BufferAttribute(buffers.normals, 3));
   const colorArray = new Float32Array(buffers.colors);
   const colorAttr = new BufferAttribute(colorArray, 3);
+  colorAttr.setUsage(DynamicDrawUsage);
   solidGeo.setAttribute("color", colorAttr);
   solidGeo.boundingSphere = new Sphere(
     new Vector3(
@@ -289,7 +342,7 @@ export function assembleBuildingsResources(
   let lastDimmedIds = new Set<number>();
   let lastDiscoveredIds = new Set<number>();
   const activeTransitions = new Map<number, ScanTransition>();
-  const mixedColor = new Color();
+  const pendingColorRanges: BufferUpdateRange[] = [];
 
   const getFaceColors = (
     buildingId: number,
@@ -301,8 +354,8 @@ export function assembleBuildingsResources(
   };
 
   /**
-   * 건물 정점을 `from`→`to` 사이 `t` 지점의 색으로 칠하고 GPU 갱신 범위를 추가한다.
-   * 한 프레임에 여러 번 호출될 수 있으므로 기존 범위를 비우지 않는다(업로드 후 Three.js가 비운다).
+   * 건물 정점을 `from`→`to` 사이 `t` 지점의 색으로 칠하고 더티 범위를 수집한다.
+   * 실제 GPU 업로드 범위 등록은 배치 단위 `flushColorUpdateRanges()`에서 정렬·병합 후 일괄 수행한다.
    */
   const paintBuilding = (
     buildingId: number,
@@ -314,17 +367,69 @@ export function assembleBuildingsResources(
     if (bIdx === undefined) return;
     const startVertex = vertexStarts[bIdx]!;
     const vertexCount = vertexCounts[bIdx]!;
+    if (vertexCount <= 0) return;
+
+    const roofR = from.roof.r + (to.roof.r - from.roof.r) * t;
+    const roofG = from.roof.g + (to.roof.g - from.roof.g) * t;
+    const roofB = from.roof.b + (to.roof.b - from.roof.b) * t;
+
+    const wallTopR = from.wallTop.r + (to.wallTop.r - from.wallTop.r) * t;
+    const wallTopG = from.wallTop.g + (to.wallTop.g - from.wallTop.g) * t;
+    const wallTopB = from.wallTop.b + (to.wallTop.b - from.wallTop.b) * t;
+
+    const wallBottomR =
+      from.wallBottom.r + (to.wallBottom.r - from.wallBottom.r) * t;
+    const wallBottomG =
+      from.wallBottom.g + (to.wallBottom.g - from.wallBottom.g) * t;
+    const wallBottomB =
+      from.wallBottom.b + (to.wallBottom.b - from.wallBottom.b) * t;
+
     const end = startVertex + vertexCount;
     for (let v = startVertex; v < end; v++) {
-      const face = roofFlags[v]
-        ? "roof"
-        : topWallFlags[v]
-          ? "wallTop"
-          : "wallBottom";
-      mixedColor.lerpColors(from[face], to[face], t);
-      mixedColor.toArray(colorArray, v * 3);
+      const offset = v * 3;
+      if (roofFlags[v]) {
+        colorArray[offset] = roofR;
+        colorArray[offset + 1] = roofG;
+        colorArray[offset + 2] = roofB;
+      } else if (topWallFlags[v]) {
+        colorArray[offset] = wallTopR;
+        colorArray[offset + 1] = wallTopG;
+        colorArray[offset + 2] = wallTopB;
+      } else {
+        colorArray[offset] = wallBottomR;
+        colorArray[offset + 1] = wallBottomG;
+        colorArray[offset + 2] = wallBottomB;
+      }
     }
-    colorAttr.addUpdateRange(startVertex * 3, vertexCount * 3);
+    pendingColorRanges.push({
+      start: startVertex * 3,
+      count: vertexCount * 3,
+    });
+  };
+
+  /**
+   * 프레임 내 누적된 기존 `colorAttr.updateRanges`와 새 더티 범위를 정렬·간격 병합하여
+   * 최소 횟수의 `gl.bufferSubData` 호출로 업로드되도록 등록한다.
+   */
+  const flushColorUpdateRanges = (): void => {
+    if (pendingColorRanges.length === 0) return;
+
+    const existing = colorAttr.updateRanges;
+    for (let i = 0; i < existing.length; i++) {
+      const r = existing[i]!;
+      if (r.count > 0) {
+        pendingColorRanges.push({ start: r.start, count: r.count });
+      }
+    }
+
+    const merged = mergeColorUpdateRanges(pendingColorRanges);
+    pendingColorRanges.length = 0;
+
+    colorAttr.clearUpdateRanges();
+    for (let i = 0; i < merged.length; i++) {
+      const r = merged[i]!;
+      colorAttr.addUpdateRange(r.start, r.count);
+    }
     colorAttr.needsUpdate = true;
   };
 
@@ -391,6 +496,7 @@ export function assembleBuildingsResources(
         paintBuilding(id, getFaceColors(id, nextState));
       }
     }
+    flushColorUpdateRanges();
 
     lastDimmedIds = nextDimmed;
     lastDiscoveredIds = nextDiscovered;
@@ -407,6 +513,7 @@ export function assembleBuildingsResources(
       lastDiscoveredIds.delete(id);
       changeState(id, prevState, "dimmed", transitionStartMs);
     }
+    flushColorUpdateRanges();
   };
 
   const markDiscoveredBatch = (
@@ -419,6 +526,7 @@ export function assembleBuildingsResources(
       lastDiscoveredIds.add(id);
       changeState(id, "normal", "discovered", transitionStartMs);
     }
+    flushColorUpdateRanges();
   };
 
   const updateScanTransitions = (nowMs: number): boolean => {
@@ -436,6 +544,7 @@ export function assembleBuildingsResources(
         paintBuilding(id, peak, settled, easeOutQuad(t));
       }
     }
+    flushColorUpdateRanges();
     return activeTransitions.size > 0;
   };
 
@@ -444,6 +553,7 @@ export function assembleBuildingsResources(
       paintBuilding(id, getFaceColors(id, to));
     }
     activeTransitions.clear();
+    flushColorUpdateRanges();
   };
 
   let lastXRayIds = new Set<number>();
