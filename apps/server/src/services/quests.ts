@@ -51,11 +51,7 @@ import {
   toDialogueEntry,
 } from "./questDialogue";
 
-export {
-  ensureMissionItems,
-  getActiveObjectives,
-  recoverMissionRecord,
-} from "./questDialogue";
+export { getActiveObjectives, recoverMissionRecord } from "./questDialogue";
 
 function dialogueStateOf(
   def: MissionDefinition,

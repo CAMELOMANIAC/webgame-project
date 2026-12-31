@@ -1,5 +1,4 @@
 import { style } from "@vanilla-extract/css";
-import { recipe } from "@vanilla-extract/recipes";
 
 import { vars } from "@/styles/theme.css";
 
@@ -121,28 +120,6 @@ export const diagnosticToggle = style({
       outline: `2px solid ${vars.text.primary}`,
       outlineOffset: "-2px",
     },
-  },
-});
-
-export const chevronIcon = recipe({
-  base: {
-    flexShrink: 0,
-    fontSize: "16px",
-    color: vars.text.muted,
-    transition: "transform 0.2s ease",
-  },
-  variants: {
-    open: {
-      true: {
-        transform: "rotate(180deg)",
-      },
-      false: {
-        transform: "rotate(0deg)",
-      },
-    },
-  },
-  defaultVariants: {
-    open: false,
   },
 });
 

@@ -4,6 +4,7 @@ import { buildApp } from "../app";
 import {
   characters,
   characterWeapons,
+  closeDb,
   createDatabase,
   raidInventoryItems,
   stashItems,
@@ -118,7 +119,7 @@ async function main() {
       }
       await db.delete(weaponMasters).where(eq(weaponMasters.id, weapon.id));
     } finally {
-      await db.$disconnect();
+      await closeDb(db);
       clearInterval(keepAlive);
     }
   };

@@ -4,10 +4,15 @@ import {
   type RecoveredStashDelta,
 } from "@webgame/types";
 
+import { normalizeCharacterData } from "@/utils/characterData";
 import type { UseBaseConsumableInput } from "@/utils/hooks/useConsumable";
 import type { CharacterData } from "@/utils/hooks/useGetCharacter";
 import type { StashItemResponse } from "@/utils/hooks/useGetStash";
-import { buildCharacterDataFromRaw } from "@/utils/hooks/useInventoryDrag";
+
+const DRAFT_NORMALIZE_OPTIONS = {
+  reindexFromOrder: true,
+  recalculateWeight: true,
+} as const;
 
 export const CONSUMABLE_EQUIP_ERROR_MESSAGE =
   "소모품은 장비 슬롯에 장착할 수 없습니다.";
@@ -155,7 +160,7 @@ export function moveStashToBackpackDraft(
 
   return {
     ok: true,
-    characterData: buildCharacterDataFromRaw(characterData, newRaw),
+    characterData: normalizeCharacterData(newRaw, DRAFT_NORMALIZE_OPTIONS),
     stash: nextStash,
   };
 }
@@ -206,7 +211,7 @@ export function moveStashToEquipmentDraft(
 
   return {
     ok: true,
-    characterData: buildCharacterDataFromRaw(characterData, newRaw),
+    characterData: normalizeCharacterData(newRaw, DRAFT_NORMALIZE_OPTIONS),
     stash: nextStash,
   };
 }
@@ -232,7 +237,7 @@ export function moveSlotToStashDraft(
     };
     return {
       ok: true,
-      characterData: buildCharacterDataFromRaw(characterData, newRaw),
+      characterData: normalizeCharacterData(newRaw, DRAFT_NORMALIZE_OPTIONS),
       stash: nextStash,
     };
   }
@@ -257,7 +262,7 @@ export function moveSlotToStashDraft(
     };
     return {
       ok: true,
-      characterData: buildCharacterDataFromRaw(characterData, newRaw),
+      characterData: normalizeCharacterData(newRaw, DRAFT_NORMALIZE_OPTIONS),
       stash: nextStash,
     };
   }
@@ -319,7 +324,7 @@ export function applyImmediateStashMove(
 
     return {
       ok: true,
-      characterData: buildCharacterDataFromRaw(characterData, newRaw),
+      characterData: normalizeCharacterData(newRaw, DRAFT_NORMALIZE_OPTIONS),
       stash: nextStash,
     };
   }
@@ -344,7 +349,7 @@ export function applyImmediateStashMove(
 
   return {
     ok: true,
-    characterData: buildCharacterDataFromRaw(characterData, newRaw),
+    characterData: normalizeCharacterData(newRaw, DRAFT_NORMALIZE_OPTIONS),
     stash: nextStash,
   };
 }
@@ -373,7 +378,7 @@ export function unequipAllDraft(
 
   return {
     ok: true,
-    characterData: buildCharacterDataFromRaw(characterData, newRaw),
+    characterData: normalizeCharacterData(newRaw, DRAFT_NORMALIZE_OPTIONS),
     stash: nextStash,
   };
 }
@@ -549,7 +554,7 @@ export function applyConsumableUseToDraft(
   newRaw.activeFoodBuff = result.activeFoodBuff;
 
   return {
-    characterData: buildCharacterDataFromRaw(characterData, newRaw),
+    characterData: normalizeCharacterData(newRaw, DRAFT_NORMALIZE_OPTIONS),
     stash: nextStash,
   };
 }

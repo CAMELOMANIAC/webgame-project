@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { RiArrowDownSLine } from "react-icons/ri";
 
 import * as baseStyles from "@/components/lobby/BaseScreen.css";
+import { chevronIcon } from "@/styles/controls.css";
 import { page } from "@/styles/theme.css";
 import {
   formatFaultPath,
@@ -99,7 +100,7 @@ export function SystemFaultScreen({
                 <span>진단 정보 보기</span>
                 <RiArrowDownSLine
                   aria-hidden="true"
-                  className={styles.chevronIcon({ open: isDiagnosticsOpen })}
+                  className={chevronIcon({ open: isDiagnosticsOpen })}
                 />
               </button>
               {isDiagnosticsOpen && (

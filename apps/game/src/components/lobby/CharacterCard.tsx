@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import { resolveSurvivorPortrait } from "@/assets/survivorPortraits";
 import { RollingNumber } from "@/components/common/RollingValue";
 import { SurvivorPortraitFallback } from "@/components/common/SurvivorPortraitFallback";
+import { portraitImage } from "@/styles/controls.css";
 import {
   calculateZeroHpRecoveryInfo,
   formatRecoveryCountdown,
@@ -64,7 +65,7 @@ export function CharacterCard({
               <img
                 src={effectivePortraitSrc}
                 alt=""
-                className={styles.portraitImage({ dead: true })}
+                className={portraitImage({ dead: true })}
               />
             ) : resolvedPortrait?.kind === "fallback" ? (
               <SurvivorPortraitFallback
@@ -143,7 +144,7 @@ export function CharacterCard({
                 <img
                   src={effectivePortraitSrc}
                   alt=""
-                  className={styles.portraitImage({ dead: liveHp <= 0 })}
+                  className={portraitImage({ dead: liveHp <= 0 })}
                 />
               ) : resolvedPortrait?.kind === "fallback" ? (
                 <SurvivorPortraitFallback

@@ -32,6 +32,12 @@ import * as baseStyles from "@/components/lobby/BaseScreen.css";
 import CharacterCollection from "@/components/lobby/CharacterCollection";
 import { StagingReadinessSheet } from "@/components/lobby/StagingReadinessSheet";
 import { StagingStepBoundary } from "@/components/lobby/StagingStepBoundary";
+import {
+  backArrow,
+  backButton,
+  subpageHeader,
+  subpageHeaderLeft,
+} from "@/styles/controls.css";
 import { page } from "@/styles/theme.css";
 import { serializeLoadoutSlots } from "@/utils/characterData";
 import { useStartRaid } from "@/utils/hooks/raidSessionUtils";
@@ -408,18 +414,18 @@ function ExpeditionStagingScreen() {
     <div className={`${page} ${baseStyles.scrollPage}`}>
       <div className={styles.container}>
         {/* 상단 고정 텔레메트리 헤더 */}
-        <header className={styles.headerTop}>
-          <div className={styles.headerTitleGroup}>
+        <header className={subpageHeader}>
+          <div className={subpageHeaderLeft}>
             <button
               type="button"
-              className={styles.backButton}
+              className={backButton}
               onClick={handleBack}
               disabled={
                 startRaid.isPending || isStep1Pending || isMutatingInventory
               }
               aria-label="이전 화면으로 이동"
             >
-              <span className={styles.backArrow}>←</span>
+              <span className={backArrow}>←</span>
             </button>
             <h1 className={styles.title}>원정 탐사 준비</h1>
           </div>
