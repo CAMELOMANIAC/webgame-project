@@ -1747,7 +1747,7 @@ test("moveStashItem·unequipAllEquipment·unequipOtherCharactersEquipment는 라
 
 test("useBaseConsumable은 비소모품 아이템에 대해 DB 수량 차감/삭제 전에 InventoryError를 발생시킨다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const baseCharacter = {
     id: "char-1",
@@ -1854,7 +1854,7 @@ test("useBaseConsumable은 비소모품 아이템에 대해 DB 수량 차감/삭
 
 test("useBaseConsumable은 backpack/stash 경로에서 수량 차감·회복 상한·FOOD 버프·무게 재계산과 누락 오류를 유지한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const existingBuff = {
     id: "food-prev",

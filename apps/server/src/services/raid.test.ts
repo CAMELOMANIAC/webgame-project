@@ -2435,7 +2435,7 @@ test("건물 CRAFT 경로는 스냅샷 재사용·재료 소모 배치 쓰기와
 
 test("useRaidConsumable은 비소모품 아이템에 대해 DB 수량 차감/삭제 전에 InventoryError를 발생시킨다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const activeRaid = createBaseRaid();
   const character = createBaseCharacter(activeRaid);
@@ -2520,7 +2520,7 @@ test("useRaidConsumable은 비소모품 아이템에 대해 DB 수량 차감/삭
 
 test("useRaidConsumable은 useMinutes > 0 경로에서 시간 진행·FOOD 버프·characters 갱신을 함께 반영한다", async (t) => {
   const database = createTestDb();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const activeRaid = createBaseRaid({ time: 25 });
   const character = { ...createBaseCharacter(activeRaid), weapons: [] };
