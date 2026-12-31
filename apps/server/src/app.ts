@@ -10,7 +10,10 @@ import { registerGeneRoutes } from "./routes/genes";
 import { registerInventoryRoutes } from "./routes/inventory";
 import { registerMarketRoutes } from "./routes/market";
 import { registerRaidRoutes } from "./routes/raid";
-import { runMarketMaintenance } from "./services/market";
+import {
+  runMarketMaintenance,
+  shutdownNpcBaseSupplyReplenish,
+} from "./services/market";
 import { expireRaidBattles } from "./services/raid";
 import { registerQuestRoutes } from "./routes/quests";
 import { registerSimulationRoutes } from "./routes/simulation";
@@ -265,7 +268,11 @@ export function buildApp({
   fastify.addHook("onClose", async () => {
     clearInterval(raidExpiryTimer);
     clearInterval(marketMaintenanceTimer);
-    await Promise.allSettled([raidExpiryCheck, marketMaintenanceCheck]);
+    await Promise.allSettled([
+      raidExpiryCheck,
+      marketMaintenanceCheck,
+      shutdownNpcBaseSupplyReplenish(database),
+    ]);
     await closeDb(database);
   });
 

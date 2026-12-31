@@ -588,7 +588,22 @@ export function simulateBattle(
   let eventCounter = 0;
   let summonCounter = 0;
   let currentTick = 0;
-  let retreatGauge = 0;
+  const retreatTargetInitial = retreat
+    ? simPlayerById.get(retreat.playerId)
+    : undefined;
+  const retreatStartingHp = retreatTargetInitial
+    ? Math.max(1, retreatTargetInitial.hp)
+    : 1;
+  const retreatMaxHp = retreatTargetInitial
+    ? Math.max(1, retreatTargetInitial.maxHp)
+    : 1;
+  const missingHpRatio = Math.max(
+    0,
+    Math.min(1, (retreatMaxHp - retreatStartingHp) / retreatMaxHp),
+  );
+  const initialRetreatGauge = Math.min(50, missingHpRatio * 50);
+  const SHIELD_RETREAT_DAMAGE_WEIGHT = 0.5;
+  let retreatGauge = initialRetreatGauge;
   let retreatDamage = 0;
   let retreatCheckpointEmitted = false;
   const teamDirectDamage = new Map<string, number>();
@@ -605,6 +620,7 @@ export function simulateBattle(
     const pendingSummons: SimCombatant[] = [];
     const queuedOffenseActions: Array<() => void> = [];
     let pendingRetreatEventId: string | null = null;
+    let pendingRetreatSnapshot: PlayerState[] | null = null;
     let inActionPhase = false;
     let reactiveDepth = 0;
     const MAX_REACTIVE_DEPTH = 3;
@@ -799,10 +815,19 @@ export function simulateBattle(
       const tracksRetreat = retreat?.playerId === target.id;
       const wasReady = retreatGauge >= 100;
       if (tracksRetreat) {
-        retreatDamage += previousHp - target.hp;
+        const effectiveRetreatDamage =
+          previousHp -
+          target.hp +
+          absorbedShield * SHIELD_RETREAT_DAMAGE_WEIGHT;
+        retreatDamage += effectiveRetreatDamage;
+        const retreatThreshold = Math.max(
+          1,
+          Math.min(target.maxHp * 0.4, retreatStartingHp * 0.5),
+        );
         retreatGauge = Math.min(
           100,
-          (retreatDamage * retreat.multiplier * 100) / (target.maxHp * 0.4),
+          initialRetreatGauge +
+            (retreatDamage * retreat.multiplier * 100) / retreatThreshold,
         );
       }
       const damageEventId = generateId();
@@ -833,6 +858,7 @@ export function simulateBattle(
         pendingRetreatEventId === null
       ) {
         pendingRetreatEventId = damageEventId;
+        pendingRetreatSnapshot = capturePlayers(simPlayers);
       }
       if (target.hp <= 0) {
         if (previousHp > 0) {
@@ -2214,13 +2240,11 @@ export function simulateBattle(
     if (
       retreat &&
       pendingRetreatEventId !== null &&
+      pendingRetreatSnapshot !== null &&
       !retreatCheckpointEmitted
     ) {
-      const retreatTarget = simPlayerById.get(retreat.playerId);
-      if (retreatTarget && retreatTarget.hp > 0) {
-        retreatCheckpointEmitted = true;
-        retreat.onReady(pendingRetreatEventId, capturePlayers(simPlayers));
-      }
+      retreatCheckpointEmitted = true;
+      retreat.onReady(pendingRetreatEventId, pendingRetreatSnapshot);
     }
     if (events.length > 0) timeline.push({ timestamp: currentTick, events });
   }

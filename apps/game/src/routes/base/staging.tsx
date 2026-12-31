@@ -17,7 +17,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useMemo, useState } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
-import { clearCombatPlaybackStateAtom } from "@/atoms/combatProjectionAtom";
+import { clearCombatPlaybackStateAtom } from "@/atoms/combatPlaybackResetAtom";
 import {
   currentNodeIdAtom,
   isCombatAtom,

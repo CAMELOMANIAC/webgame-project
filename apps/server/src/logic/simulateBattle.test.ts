@@ -460,7 +460,7 @@ test("장착한 MATERIAL 아이템도 전투 중 소모되지 않고 쿨다운�
   assert.equal(log.finalState.players[0]?.shield, shieldEvents.length * 8);
 });
 
-test("보호막은 HP보다 먼저 피해를 흡수하고 흡수된 피해는 후퇴 게이지를 채우지 않는다", () => {
+test("보호막은 HP보다 먼저 피해를 흡수하고 흡수된 피해도 가중치로 후퇴 게이지에 반영된다", () => {
   let retreatTriggered = false;
   const log = simulateBattle(
     [
@@ -520,8 +520,8 @@ test("보호막은 HP보다 먼저 피해를 흡수하고 흡수된 피해는 �
   assert.equal(damageToPlayer.absorbedShield, 20);
   assert.equal(damageToPlayer.remainingShield, 0);
   assert.equal(damageToPlayer.remainingHp, 70);
-  assert.equal(damageToPlayer.retreatGauge, 75);
-  assert.equal(retreatTriggered, false);
+  assert.equal(damageToPlayer.retreatGauge, 100);
+  assert.equal(retreatTriggered, true);
 });
 
 test("TAG 시너지는 같은 태그의 모든 슬롯을 강화하고 perTag는 장착 태그 수만큼 증폭한다", () => {
@@ -2527,8 +2527,8 @@ test("같은 틱 2단계에서 부여된 JAM은 당해 틱 1단계에 소급되�
   );
 });
 
-test("같은 틱 도중 퇴각 게이지가 100%에 도달해도 틱 종료 시 HP가 0이면 retreat.onReady를 호출하지 않는다", () => {
-  let called = false;
+test("같은 틱 도중 생존 상태로 퇴각 게이지가 100%에 도달하면 후속 타격으로 사망해도 생존 시점 체크포인트로 retreat.onReady를 호출한다", () => {
+  let checkpointHp: number | null = null;
   const log = simulateBattle(
     [
       player("p", "A", { hp: 100, maxHp: 100 }),
@@ -2559,15 +2559,15 @@ test("같은 틱 도중 퇴각 게이지가 100%에 도달해도 틱 종료 시 
       retreat: {
         playerId: "p",
         multiplier: 1,
-        onReady: () => {
-          called = true;
+        onReady: (_eventId, state) => {
+          checkpointHp = state.find((u) => u.id === "p")?.hp ?? null;
         },
       },
     },
   );
 
   assert.equal(log.finalState.players[0]?.hp, 0);
-  assert.equal(called, false);
+  assert.equal(checkpointHp, 50);
 });
 
 test("동일 스펙 미러전 5개 로드아웃(T0~T5)은 결정론적 전투에서 DRAW로 종료하고 100전 승률 격차가 5%p 이내다", () => {
@@ -5646,4 +5646,75 @@ test("COM·CUL·INF 2차 분기는 다중 슬롯 교대 시드 H2H에서 일방 
     infAdjChain.aWinRate >= infAdjChain.bWinRate,
     `인접 발동 연쇄 조합에서 eq-inf-t2a가 대등 이상이어야 합니다 (t2a=${(infAdjChain.aWinRate * 100).toFixed(1)}%, t2b=${(infAdjChain.bWinRate * 100).toFixed(1)}%)`,
   );
+});
+
+test("부상 상태(시작 HP 30, 35, 40)로 교전하면 사망 전 retreat.onReady 체크포인트가 발동한다", () => {
+  for (const startingHp of [30, 35, 40]) {
+    let checkpointHp: number | null = null;
+    const log = simulateBattle(
+      [
+        player("p", "A", { hp: startingHp, maxHp: 100 }),
+        player("e", "B", {
+          weapons: [
+            weapon({ damage: 12, staminaCost: 0, cooldownTicks: 2 }),
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+        }),
+      ],
+      {
+        random: () => 0.99,
+        maxTicks: 20,
+        retreat: {
+          playerId: "p",
+          multiplier: 1,
+          onReady: (_eventId, state) => {
+            checkpointHp = state.find((u) => u.id === "p")?.hp ?? null;
+          },
+        },
+      },
+    );
+
+    assert.equal(log.finalState.players[0]?.hp, 0);
+    assert.ok(
+      checkpointHp !== null && checkpointHp > 0,
+      `시작 HP ${startingHp}에서 사망 전 생존 체크포인트가 발동해야 합니다 (checkpointHp=${checkpointHp})`,
+    );
+  }
+});
+
+test("단일 치명타로 즉시 HP가 0이 되면 retreat.onReady를 호출하지 않는다", () => {
+  let called = false;
+  const log = simulateBattle(
+    [
+      player("p", "A", { hp: 30, maxHp: 100 }),
+      player("e", "B", {
+        weapons: [
+          weapon({ damage: 40, staminaCost: 0, cooldownTicks: 5 }),
+          null,
+          null,
+          null,
+          null,
+          null,
+        ],
+      }),
+    ],
+    {
+      random: () => 0.99,
+      maxTicks: 5,
+      retreat: {
+        playerId: "p",
+        multiplier: 1,
+        onReady: () => {
+          called = true;
+        },
+      },
+    },
+  );
+
+  assert.equal(log.finalState.players[0]?.hp, 0);
+  assert.equal(called, false);
 });

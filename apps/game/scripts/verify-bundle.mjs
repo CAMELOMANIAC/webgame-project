@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  ALL_CATALOG_ITEMS,
   ENEMY_ARCHETYPES,
   GENE_CATALOG,
   MAP_DISTRICTS,
@@ -89,6 +90,8 @@ const waterFingerprint = `${sampleWater.y}`;
 const edgeFingerprint = `{source:${mapGraph.edges[0].source},target:${mapGraph.edges[0].target},type:"${mapGraph.edges[0].type}"}`;
 
 // Unique literal fingerprints from @webgame/types runtime catalogs that must be tree-shaken out of the entry chunk
+const sampleItem = ALL_CATALOG_ITEMS[0];
+assert.ok(sampleItem, "Expected at least one entry in ALL_CATALOG_ITEMS");
 const sampleEnemy = ENEMY_ARCHETYPES[0];
 assert.ok(sampleEnemy, "Expected at least one entry in ENEMY_ARCHETYPES");
 const sampleBuildingEvent = STORY_BUILDING_EVENTS[0];
@@ -149,6 +152,29 @@ assert.ok(
   !entryCombined.includes(sampleGene.id) &&
     !entryCombined.includes(sampleGene.name),
   `Entry chunk (${entryChunkName}) must not include genes data (${sampleGene.id})`,
+);
+for (const motionSymbol of ["onDragStart", "dragConstraints", "layoutId"]) {
+  assert.ok(
+    !entryCombined.includes(motionSymbol),
+    `Entry chunk (${entryChunkName}) must not statically include motion runtime symbol "${motionSymbol}"`,
+  );
+}
+assert.ok(
+  !entryCombined.includes(sampleItem.id) &&
+    !entryCombined.includes(sampleItem.name),
+  `Entry chunk (${entryChunkName}) must not include itemCatalog data (${sampleItem.id})`,
+);
+assert.ok(
+  !entryCombined.includes("hasteReductionSinceLastCooldown") &&
+    !entryCombined.includes("lastTargetSynergy") &&
+    !entryCombined.includes("REACTIVE_PROC"),
+  `Entry chunk (${entryChunkName}) must not include combatProjection runtime logic`,
+);
+assert.ok(
+  !entryCombined.includes("fullTickTransitionDurationByTick.get") &&
+    !entryCombined.includes("firstCooldownTickDurationByEventKey.get") &&
+    countOccurrences(entryCombined, "firstCooldownTickDurationByEventKey") <= 1,
+  `Entry chunk (${entryChunkName}) must not include battleTimelineIndex runtime logic`,
 );
 
 // 2. /base/staging chunk check (Step 1 must not statically load Step 2/3 or map_graph)
@@ -226,8 +252,12 @@ assert.ok(
 );
 
 // 2b. /base/market and ItemDetailModal lazy source checks
-const marketChunkName = allJsFiles.find((f) => /^market-[^/]+\.js$/.test(f));
-assert.ok(marketChunkName, "Could not find market-*.js route chunk");
+const marketChunkName = allJsFiles.find((f) => {
+  if (!/^market-[^/]+\.js$/.test(f)) return false;
+  const code = fs.readFileSync(path.join(assetsDir, f), "utf8");
+  return /\bas component\b/.test(code);
+});
+assert.ok(marketChunkName, "Could not find /base/market route chunk");
 const marketGraph = collectStaticGraph(marketChunkName);
 const marketCombined = combinedCode(marketGraph);
 const marketDynamicImports = getDynamicImports(

@@ -27,12 +27,52 @@ import type { AttackEffectKind } from "@/utils/attackEffect";
 
 import type { CombatPopupTone, TacticalPulseKind } from "./types";
 
-interface ActiveEffect {
+interface SlashArcSlot {
+  sprite: Sprite;
+  material: SpriteMaterial;
+  active: boolean;
   life: number;
   maxLife: number;
   delay: number;
-  update: (t: number, dt: number) => void;
-  dispose: () => void;
+  spawnOrder: number;
+}
+
+interface AimLineSlot {
+  line: Line<BufferGeometry, LineBasicMaterial>;
+  geometry: BufferGeometry;
+  positionAttr: Float32BufferAttribute;
+  material: LineBasicMaterial;
+  active: boolean;
+  life: number;
+  maxLife: number;
+  delay: number;
+  spawnOrder: number;
+}
+
+interface BeamSlot {
+  outerLine: Line<BufferGeometry, LineBasicMaterial>;
+  outerGeo: BufferGeometry;
+  positionAttr: Float32BufferAttribute;
+  outerMat: LineBasicMaterial;
+  beamMesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  coreMat: MeshBasicMaterial;
+  active: boolean;
+  life: number;
+  maxLife: number;
+  delay: number;
+  thickness: number;
+  spawnOrder: number;
+}
+
+interface GroundRingSlot {
+  mesh: Mesh<RingGeometry, MeshBasicMaterial>;
+  material: MeshBasicMaterial;
+  active: boolean;
+  life: number;
+  maxLife: number;
+  delay: number;
+  maxRadius: number;
+  spawnOrder: number;
 }
 
 interface PopupTextureEntry {
@@ -75,10 +115,15 @@ interface SparkSlot {
 const COLOR_WHITE = 0xfafafa;
 const COLOR_BLUE = 0x85adff;
 const COLOR_RED = 0xff7162;
+const UP_AXIS = new Vector3(0, 1, 0);
 
 export const POPUP_TEXTURE_CACHE_MAX = 64;
 export const POPUP_POOL_SIZE = 32;
 export const MAX_SPARK_PARTICLES = 160;
+export const SLASH_ARC_POOL_SIZE = 24;
+export const AIM_LINE_POOL_SIZE = 16;
+export const BEAM_POOL_SIZE = 32;
+export const GROUND_RING_POOL_SIZE = 24;
 
 function getPopupTextureKey(label: string, tone: CombatPopupTone): string {
   return `${tone}\0${label}`;
@@ -162,7 +207,7 @@ function createSlashArcTexture(): CanvasTexture {
 
 export class CombatVfx3D {
   public readonly group = new Group();
-  private effects: ActiveEffect[] = [];
+  private readonly effectPoolGroup = new Group();
   private slashTex: CanvasTexture;
   private sharedRingGeo: RingGeometry;
   private sharedPlaneGeo: PlaneGeometry;
@@ -176,11 +221,26 @@ export class CombatVfx3D {
   private sparkSlots: SparkSlot[];
   private sparkSpawnSeq = 0;
   private activeSparkCount = 0;
+  private slashArcSlots: SlashArcSlot[];
+  private activeSlashArcIndices: number[] = [];
+  private slashArcSpawnSeq = 0;
+  private aimLineSlots: AimLineSlot[];
+  private activeAimLineIndices: number[] = [];
+  private aimLineSpawnSeq = 0;
+  private beamSlots: BeamSlot[];
+  private activeBeamIndices: number[] = [];
+  private beamSpawnSeq = 0;
+  private groundRingSlots: GroundRingSlot[];
+  private activeGroundRingIndices: number[] = [];
+  private groundRingSpawnSeq = 0;
   private readonly tmpMatrix = new Matrix4();
   private readonly tmpPos = new Vector3();
   private readonly tmpQuat = new Quaternion();
   private readonly tmpScale = new Vector3();
   private readonly tmpColor = new Color();
+  private readonly tmpBurstEnd = new Vector3();
+  private readonly tmpBeamDir = new Vector3();
+  private readonly tmpBeamMid = new Vector3();
 
   constructor() {
     this.slashTex = createSlashArcTexture();
@@ -188,6 +248,133 @@ export class CombatVfx3D {
     this.sharedRingGeo.rotateX(-Math.PI / 2);
     this.sharedPlaneGeo = new PlaneGeometry(1, 1);
     this.measureCtx = document.createElement("canvas").getContext("2d");
+
+    this.group.add(this.effectPoolGroup);
+
+    this.slashArcSlots = Array.from({ length: SLASH_ARC_POOL_SIZE }, () => {
+      const material = new SpriteMaterial({
+        map: this.slashTex,
+        color: COLOR_WHITE,
+        transparent: true,
+        blending: AdditiveBlending,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const sprite = new Sprite(material);
+      sprite.visible = false;
+      sprite.renderOrder = 36;
+      this.effectPoolGroup.add(sprite);
+      return {
+        sprite,
+        material,
+        active: false,
+        life: 0,
+        maxLife: 0.3,
+        delay: 0,
+        spawnOrder: 0,
+      };
+    });
+
+    this.aimLineSlots = Array.from({ length: AIM_LINE_POOL_SIZE }, () => {
+      const positionAttr = new Float32BufferAttribute(new Float32Array(6), 3);
+      positionAttr.setUsage(DynamicDrawUsage);
+      const geometry = new BufferGeometry();
+      geometry.setAttribute("position", positionAttr);
+      const material = new LineBasicMaterial({
+        color: COLOR_WHITE,
+        transparent: true,
+        opacity: 0.7,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const line = new Line(geometry, material);
+      line.visible = false;
+      line.renderOrder = 34;
+      line.frustumCulled = false;
+      this.effectPoolGroup.add(line);
+      return {
+        line,
+        geometry,
+        positionAttr,
+        material,
+        active: false,
+        life: 0,
+        maxLife: 0.2,
+        delay: 0,
+        spawnOrder: 0,
+      };
+    });
+
+    this.beamSlots = Array.from({ length: BEAM_POOL_SIZE }, () => {
+      const positionAttr = new Float32BufferAttribute(new Float32Array(6), 3);
+      positionAttr.setUsage(DynamicDrawUsage);
+      const outerGeo = new BufferGeometry();
+      outerGeo.setAttribute("position", positionAttr);
+      const outerMat = new LineBasicMaterial({
+        color: COLOR_WHITE,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        blending: AdditiveBlending,
+      });
+      const outerLine = new Line(outerGeo, outerMat);
+      outerLine.visible = false;
+      outerLine.renderOrder = 35;
+      outerLine.frustumCulled = false;
+
+      const coreMat = new MeshBasicMaterial({
+        color: COLOR_WHITE,
+        transparent: true,
+        opacity: 0.95,
+        side: DoubleSide,
+        depthWrite: false,
+        blending: AdditiveBlending,
+      });
+      const beamMesh = new Mesh(this.sharedPlaneGeo, coreMat);
+      beamMesh.visible = false;
+      beamMesh.renderOrder = 35;
+
+      this.effectPoolGroup.add(outerLine, beamMesh);
+      return {
+        outerLine,
+        outerGeo,
+        positionAttr,
+        outerMat,
+        beamMesh,
+        coreMat,
+        active: false,
+        life: 0,
+        maxLife: 0.2,
+        delay: 0,
+        thickness: 1,
+        spawnOrder: 0,
+      };
+    });
+
+    this.groundRingSlots = Array.from({ length: GROUND_RING_POOL_SIZE }, () => {
+      const material = new MeshBasicMaterial({
+        color: COLOR_WHITE,
+        transparent: true,
+        opacity: 0.92,
+        side: DoubleSide,
+        depthWrite: false,
+        blending: AdditiveBlending,
+      });
+      const mesh = new Mesh(this.sharedRingGeo, material);
+      mesh.visible = false;
+      mesh.renderOrder = 25;
+      this.effectPoolGroup.add(mesh);
+      return {
+        mesh,
+        material,
+        active: false,
+        life: 0,
+        maxLife: 0.4,
+        delay: 0,
+        maxRadius: 16,
+        spawnOrder: 0,
+      };
+    });
 
     this.sparkMat = new MeshBasicMaterial({
       color: 0xffffff,
@@ -231,8 +418,27 @@ export class CombatVfx3D {
     }));
   }
 
-  private addEffect(effect: ActiveEffect): void {
-    this.effects.push(effect);
+  private acquirePoolSlotIndex<
+    T extends { active: boolean; spawnOrder: number },
+  >(slots: readonly T[]): number {
+    if (slots.length === 0) return -1;
+
+    for (let i = 0; i < slots.length; i++) {
+      if (!slots[i]!.active) {
+        return i;
+      }
+    }
+
+    let oldestIndex = 0;
+    let oldestOrder = slots[0]!.spawnOrder;
+    for (let i = 1; i < slots.length; i++) {
+      const order = slots[i]!.spawnOrder;
+      if (order < oldestOrder) {
+        oldestOrder = order;
+        oldestIndex = i;
+      }
+    }
+    return oldestIndex;
   }
 
   private acquirePopupTexture(
@@ -366,15 +572,14 @@ export class CombatVfx3D {
     if (kind === "BURST") {
       const count = isEcho ? 2 : 3;
       for (let i = 0; i < count; i++) {
-        const jitter = new Vector3(
-          (Math.random() - 0.5) * 4,
-          (Math.random() - 0.5) * 3,
-          (Math.random() - 0.5) * 4,
+        this.tmpBurstEnd.set(
+          to.x + (Math.random() - 0.5) * 4,
+          to.y + (Math.random() - 0.5) * 3,
+          to.z + (Math.random() - 0.5) * 4,
         );
-        const endPt = to.clone().add(jitter);
         const d = baseDelay + i * 0.065;
-        this.spawnBeam(from, endPt, accent, 0.65, 0.18, d);
-        this.spawnSparks(endPt, 6, accent, d + 0.05);
+        this.spawnBeam(from, this.tmpBurstEnd, accent, 0.65, 0.18, d);
+        this.spawnSparks(this.tmpBurstEnd, 6, accent, d + 0.05);
       }
       return;
     }
@@ -446,36 +651,27 @@ export class CombatVfx3D {
   }
 
   private spawnSlashArc(pos: Vector3, tint: number, delay: number): void {
-    const mat = new SpriteMaterial({
-      map: this.slashTex,
-      color: tint,
-      transparent: true,
-      blending: AdditiveBlending,
-      depthTest: false,
-      depthWrite: false,
-    });
-    const sprite = new Sprite(mat);
-    sprite.position.copy(pos);
-    sprite.visible = false;
-    sprite.renderOrder = 36;
-    sprite.material.rotation = (Math.random() - 0.5) * 0.9;
-    this.group.add(sprite);
+    const slotIndex = this.acquirePoolSlotIndex(this.slashArcSlots);
+    if (slotIndex < 0) return;
 
-    this.addEffect({
-      life: 0,
-      maxLife: 0.3,
-      delay,
-      update: (t) => {
-        sprite.visible = true;
-        const s = 14 + t * 14;
-        sprite.scale.set(s, s, 1);
-        mat.opacity = Math.max(0, 1 - t);
-      },
-      dispose: () => {
-        this.group.remove(sprite);
-        mat.dispose();
-      },
-    });
+    const slot = this.slashArcSlots[slotIndex]!;
+    const wasActive = slot.active;
+
+    slot.material.color.setHex(tint);
+    slot.material.opacity = 1;
+    slot.material.rotation = (Math.random() - 0.5) * 0.9;
+    slot.sprite.position.copy(pos);
+    slot.sprite.visible = false;
+
+    slot.active = true;
+    slot.life = 0;
+    slot.maxLife = 0.3;
+    slot.delay = delay;
+    slot.spawnOrder = ++this.slashArcSpawnSeq;
+
+    if (!wasActive) {
+      this.activeSlashArcIndices.push(slotIndex);
+    }
   }
 
   private spawnAimLine(
@@ -484,37 +680,29 @@ export class CombatVfx3D {
     color: number,
     delay: number,
   ): void {
-    const geo = new BufferGeometry();
-    geo.setAttribute(
-      "position",
-      new Float32BufferAttribute([from.x, from.y, from.z, to.x, to.y, to.z], 3),
-    );
-    const mat = new LineBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.7,
-      depthTest: false,
-      depthWrite: false,
-    });
-    const line = new Line(geo, mat);
-    line.visible = false;
-    line.renderOrder = 34;
-    this.group.add(line);
+    const slotIndex = this.acquirePoolSlotIndex(this.aimLineSlots);
+    if (slotIndex < 0) return;
 
-    this.addEffect({
-      life: 0,
-      maxLife: 0.2,
-      delay,
-      update: (t) => {
-        line.visible = true;
-        mat.opacity = 0.75 * (1 - t);
-      },
-      dispose: () => {
-        this.group.remove(line);
-        geo.dispose();
-        mat.dispose();
-      },
-    });
+    const slot = this.aimLineSlots[slotIndex]!;
+    const wasActive = slot.active;
+
+    slot.positionAttr.setXYZ(0, from.x, from.y, from.z);
+    slot.positionAttr.setXYZ(1, to.x, to.y, to.z);
+    slot.positionAttr.needsUpdate = true;
+
+    slot.material.color.setHex(color);
+    slot.material.opacity = 0.7;
+    slot.line.visible = false;
+
+    slot.active = true;
+    slot.life = 0;
+    slot.maxLife = 0.2;
+    slot.delay = delay;
+    slot.spawnOrder = ++this.aimLineSpawnSeq;
+
+    if (!wasActive) {
+      this.activeAimLineIndices.push(slotIndex);
+    }
   }
 
   private spawnBeam(
@@ -525,63 +713,46 @@ export class CombatVfx3D {
     maxLife: number,
     delay: number,
   ): void {
-    const dir = new Vector3().subVectors(to, from);
-    const len = Math.max(1, dir.length());
-    const mid = new Vector3().addVectors(from, to).multiplyScalar(0.5);
+    const slotIndex = this.acquirePoolSlotIndex(this.beamSlots);
+    if (slotIndex < 0) return;
 
-    const outerGeo = new BufferGeometry();
-    outerGeo.setAttribute(
-      "position",
-      new Float32BufferAttribute([from.x, from.y, from.z, to.x, to.y, to.z], 3),
-    );
-    const outerMat = new LineBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      blending: AdditiveBlending,
-    });
-    const outerLine = new Line(outerGeo, outerMat);
-    outerLine.visible = false;
-    outerLine.renderOrder = 35;
+    const slot = this.beamSlots[slotIndex]!;
+    const wasActive = slot.active;
 
-    const coreMat = new MeshBasicMaterial({
-      color: COLOR_WHITE,
-      transparent: true,
-      opacity: 0.95,
-      side: DoubleSide,
-      depthWrite: false,
-      blending: AdditiveBlending,
-    });
-    const beamMesh = new Mesh(this.sharedPlaneGeo, coreMat);
-    beamMesh.position.copy(mid);
-    beamMesh.scale.set(thickness, len, 1);
-    const up = new Vector3(0, 1, 0);
-    beamMesh.quaternion.setFromUnitVectors(up, dir.normalize());
-    beamMesh.visible = false;
-    beamMesh.renderOrder = 35;
+    this.tmpBeamDir.subVectors(to, from);
+    const rawLen = this.tmpBeamDir.length();
+    const len = Math.max(1, rawLen);
+    this.tmpBeamMid.addVectors(from, to).multiplyScalar(0.5);
 
-    this.group.add(outerLine, beamMesh);
+    slot.positionAttr.setXYZ(0, from.x, from.y, from.z);
+    slot.positionAttr.setXYZ(1, to.x, to.y, to.z);
+    slot.positionAttr.needsUpdate = true;
 
-    this.addEffect({
-      life: 0,
-      maxLife,
-      delay,
-      update: (t) => {
-        outerLine.visible = true;
-        beamMesh.visible = true;
-        const fade = Math.max(0, 1 - t);
-        outerMat.opacity = fade;
-        coreMat.opacity = fade;
-        beamMesh.scale.x = thickness * (1 - t * 0.55);
-      },
-      dispose: () => {
-        this.group.remove(outerLine, beamMesh);
-        outerGeo.dispose();
-        outerMat.dispose();
-        coreMat.dispose();
-      },
-    });
+    slot.outerMat.color.setHex(color);
+    slot.outerMat.opacity = 0.9;
+    slot.outerLine.visible = false;
+
+    slot.coreMat.opacity = 0.95;
+    slot.beamMesh.position.copy(this.tmpBeamMid);
+    slot.beamMesh.scale.set(thickness, len, 1);
+    if (rawLen > 1e-6) {
+      this.tmpBeamDir.divideScalar(rawLen);
+      slot.beamMesh.quaternion.setFromUnitVectors(UP_AXIS, this.tmpBeamDir);
+    } else {
+      slot.beamMesh.quaternion.identity();
+    }
+    slot.beamMesh.visible = false;
+
+    slot.active = true;
+    slot.life = 0;
+    slot.maxLife = maxLife;
+    slot.delay = delay;
+    slot.thickness = thickness;
+    slot.spawnOrder = ++this.beamSpawnSeq;
+
+    if (!wasActive) {
+      this.activeBeamIndices.push(slotIndex);
+    }
   }
 
   private spawnGroundRing(
@@ -592,37 +763,28 @@ export class CombatVfx3D {
     maxLife: number,
     delay: number,
   ): void {
-    const mat = new MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.92,
-      side: DoubleSide,
-      depthWrite: false,
-      blending: AdditiveBlending,
-    });
-    const ring = new Mesh(this.sharedRingGeo, mat);
-    ring.position.set(x, 0.4, z);
-    ring.scale.set(2, 1, 2);
-    ring.visible = false;
-    ring.renderOrder = 25;
-    this.group.add(ring);
+    const slotIndex = this.acquirePoolSlotIndex(this.groundRingSlots);
+    if (slotIndex < 0) return;
 
-    this.addEffect({
-      life: 0,
-      maxLife,
-      delay,
-      update: (t) => {
-        ring.visible = true;
-        const eased = 1 - (1 - t) ** 3;
-        const r = 3 + maxRadius * eased;
-        ring.scale.set(r, 1, r);
-        mat.opacity = Math.max(0, 1 - t);
-      },
-      dispose: () => {
-        this.group.remove(ring);
-        mat.dispose();
-      },
-    });
+    const slot = this.groundRingSlots[slotIndex]!;
+    const wasActive = slot.active;
+
+    slot.material.color.setHex(color);
+    slot.material.opacity = 0.92;
+    slot.mesh.position.set(x, 0.4, z);
+    slot.mesh.scale.set(2, 1, 2);
+    slot.mesh.visible = false;
+
+    slot.active = true;
+    slot.life = 0;
+    slot.maxLife = maxLife;
+    slot.delay = delay;
+    slot.maxRadius = maxRadius;
+    slot.spawnOrder = ++this.groundRingSpawnSeq;
+
+    if (!wasActive) {
+      this.activeGroundRingIndices.push(slotIndex);
+    }
   }
 
   private acquireSparkSlot(): SparkSlot {
@@ -766,36 +928,165 @@ export class CombatVfx3D {
     }
   }
 
-  public update(dt: number): void {
-    for (let i = this.effects.length - 1; i >= 0; i--) {
-      const fx = this.effects[i]!;
-      if (fx.delay > 0) {
-        fx.delay -= dt;
+  private updateSlashArcs(dt: number): void {
+    const activeIndices = this.activeSlashArcIndices;
+    for (let i = activeIndices.length - 1; i >= 0; i--) {
+      const slot = this.slashArcSlots[activeIndices[i]!]!;
+      if (slot.delay > 0) {
+        slot.delay -= dt;
         continue;
       }
-      fx.life += dt;
-      const t = Math.min(1, fx.life / fx.maxLife);
-      fx.update(t, dt);
-      if (fx.life >= fx.maxLife) {
-        fx.dispose();
-        this.effects.splice(i, 1);
+      slot.life += dt;
+      if (slot.life >= slot.maxLife) {
+        slot.active = false;
+        slot.sprite.visible = false;
+        const lastIdx = activeIndices.length - 1;
+        if (i !== lastIdx) {
+          activeIndices[i] = activeIndices[lastIdx]!;
+        }
+        activeIndices.pop();
+        continue;
       }
+      const t = Math.min(1, slot.life / slot.maxLife);
+      slot.sprite.visible = true;
+      const s = 14 + t * 14;
+      slot.sprite.scale.set(s, s, 1);
+      slot.material.opacity = Math.max(0, 1 - t);
     }
+  }
+
+  private updateAimLines(dt: number): void {
+    const activeIndices = this.activeAimLineIndices;
+    for (let i = activeIndices.length - 1; i >= 0; i--) {
+      const slot = this.aimLineSlots[activeIndices[i]!]!;
+      if (slot.delay > 0) {
+        slot.delay -= dt;
+        continue;
+      }
+      slot.life += dt;
+      if (slot.life >= slot.maxLife) {
+        slot.active = false;
+        slot.line.visible = false;
+        const lastIdx = activeIndices.length - 1;
+        if (i !== lastIdx) {
+          activeIndices[i] = activeIndices[lastIdx]!;
+        }
+        activeIndices.pop();
+        continue;
+      }
+      const t = Math.min(1, slot.life / slot.maxLife);
+      slot.line.visible = true;
+      slot.material.opacity = 0.75 * (1 - t);
+    }
+  }
+
+  private updateBeams(dt: number): void {
+    const activeIndices = this.activeBeamIndices;
+    for (let i = activeIndices.length - 1; i >= 0; i--) {
+      const slot = this.beamSlots[activeIndices[i]!]!;
+      if (slot.delay > 0) {
+        slot.delay -= dt;
+        continue;
+      }
+      slot.life += dt;
+      if (slot.life >= slot.maxLife) {
+        slot.active = false;
+        slot.outerLine.visible = false;
+        slot.beamMesh.visible = false;
+        const lastIdx = activeIndices.length - 1;
+        if (i !== lastIdx) {
+          activeIndices[i] = activeIndices[lastIdx]!;
+        }
+        activeIndices.pop();
+        continue;
+      }
+      const t = Math.min(1, slot.life / slot.maxLife);
+      slot.outerLine.visible = true;
+      slot.beamMesh.visible = true;
+      const fade = Math.max(0, 1 - t);
+      slot.outerMat.opacity = fade;
+      slot.coreMat.opacity = fade;
+      slot.beamMesh.scale.x = slot.thickness * (1 - t * 0.55);
+    }
+  }
+
+  private updateGroundRings(dt: number): void {
+    const activeIndices = this.activeGroundRingIndices;
+    for (let i = activeIndices.length - 1; i >= 0; i--) {
+      const slot = this.groundRingSlots[activeIndices[i]!]!;
+      if (slot.delay > 0) {
+        slot.delay -= dt;
+        continue;
+      }
+      slot.life += dt;
+      if (slot.life >= slot.maxLife) {
+        slot.active = false;
+        slot.mesh.visible = false;
+        const lastIdx = activeIndices.length - 1;
+        if (i !== lastIdx) {
+          activeIndices[i] = activeIndices[lastIdx]!;
+        }
+        activeIndices.pop();
+        continue;
+      }
+      const t = Math.min(1, slot.life / slot.maxLife);
+      slot.mesh.visible = true;
+      const eased = 1 - (1 - t) ** 3;
+      const r = 3 + slot.maxRadius * eased;
+      slot.mesh.scale.set(r, 1, r);
+      slot.material.opacity = Math.max(0, 1 - t);
+    }
+  }
+
+  public update(dt: number): void {
+    this.updateSlashArcs(dt);
+    this.updateAimLines(dt);
+    this.updateBeams(dt);
+    this.updateGroundRings(dt);
     this.updatePopups(dt);
     this.updateSparks(dt);
   }
 
   public hasActiveEffects(): boolean {
     return (
-      this.effects.length > 0 ||
+      this.activeSlashArcIndices.length > 0 ||
+      this.activeAimLineIndices.length > 0 ||
+      this.activeBeamIndices.length > 0 ||
+      this.activeGroundRingIndices.length > 0 ||
       this.activePopupCount > 0 ||
       this.activeSparkCount > 0
     );
   }
 
   public clear(): void {
-    for (const fx of this.effects) fx.dispose();
-    this.effects = [];
+    for (const idx of this.activeSlashArcIndices) {
+      const slot = this.slashArcSlots[idx]!;
+      slot.active = false;
+      slot.sprite.visible = false;
+    }
+    this.activeSlashArcIndices.length = 0;
+
+    for (const idx of this.activeAimLineIndices) {
+      const slot = this.aimLineSlots[idx]!;
+      slot.active = false;
+      slot.line.visible = false;
+    }
+    this.activeAimLineIndices.length = 0;
+
+    for (const idx of this.activeBeamIndices) {
+      const slot = this.beamSlots[idx]!;
+      slot.active = false;
+      slot.outerLine.visible = false;
+      slot.beamMesh.visible = false;
+    }
+    this.activeBeamIndices.length = 0;
+
+    for (const idx of this.activeGroundRingIndices) {
+      const slot = this.groundRingSlots[idx]!;
+      slot.active = false;
+      slot.mesh.visible = false;
+    }
+    this.activeGroundRingIndices.length = 0;
 
     for (const slot of this.popupPool) {
       this.releasePopupSlot(slot);
@@ -812,6 +1103,34 @@ export class CombatVfx3D {
 
   public dispose(): void {
     this.clear();
+
+    for (const slot of this.slashArcSlots) {
+      this.effectPoolGroup.remove(slot.sprite);
+      slot.material.dispose();
+    }
+    this.slashArcSlots = [];
+
+    for (const slot of this.aimLineSlots) {
+      this.effectPoolGroup.remove(slot.line);
+      slot.geometry.dispose();
+      slot.material.dispose();
+    }
+    this.aimLineSlots = [];
+
+    for (const slot of this.beamSlots) {
+      this.effectPoolGroup.remove(slot.outerLine, slot.beamMesh);
+      slot.outerGeo.dispose();
+      slot.outerMat.dispose();
+      slot.coreMat.dispose();
+    }
+    this.beamSlots = [];
+
+    for (const slot of this.groundRingSlots) {
+      this.effectPoolGroup.remove(slot.mesh);
+      slot.material.dispose();
+    }
+    this.groundRingSlots = [];
+    this.group.remove(this.effectPoolGroup);
 
     for (const slot of this.popupPool) {
       this.group.remove(slot.sprite);

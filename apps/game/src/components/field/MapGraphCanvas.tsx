@@ -127,6 +127,13 @@ import {
   shortestAngleDelta,
   stepYawSmoothly,
 } from "@/utils/map3d/cameraController";
+import {
+  computeDevVisibleBounds,
+  flushPanBenchmarkLog,
+  queryDevVisibleBuildings,
+  queryDevVisibleNodes,
+  recordPanFrameDelta,
+} from "@/utils/map3d/devTelemetry";
 import type {
   BuildingsGeometryBuffers,
   WaterGeometryBuffers,
@@ -791,7 +798,8 @@ const MapGraphCanvas = ({
     };
   }, []);
 
-  const syncTelemetry = () => {
+  const syncTelemetry = useCallback(() => {
+    if (!showDevPanel) return;
     const state = cameraStateRef.current;
     const h = dimensionsRef.current.height || 1;
     setStageTelemetry({
@@ -799,7 +807,7 @@ const MapGraphCanvas = ({
       targetZ: state.targetZ,
       scale: scaleForDistance(state.distance, h),
     });
-  };
+  }, [showDevPanel]);
 
   const startCameraTween = useCallback(
     (end: CameraState3D, durationMs: number, onFinish?: () => void) => {
@@ -1925,7 +1933,9 @@ const MapGraphCanvas = ({
             camera,
           );
         }
-        benchmarkStatsRef.current.lastFrameTime = performance.now();
+        if (showDevPanel) {
+          benchmarkStatsRef.current.lastFrameTime = performance.now();
+        }
       }
     };
 
@@ -2031,13 +2041,13 @@ const MapGraphCanvas = ({
             requestRender();
           }
 
-          const now = performance.now();
-          if (benchmarkStatsRef.current.lastFrameTime > 0) {
-            benchmarkStatsRef.current.frameDeltas.push(
-              now - benchmarkStatsRef.current.lastFrameTime,
+          if (showDevPanel) {
+            recordPanFrameDelta(
+              showDevPanel,
+              benchmarkStatsRef.current,
+              performance.now(),
             );
           }
-          benchmarkStatsRef.current.lastFrameTime = now;
         }
         return;
       }
@@ -2089,30 +2099,12 @@ const MapGraphCanvas = ({
         markManualEnd();
         syncTelemetry();
 
-        const { rTreeSearchTimes, frameDeltas } = benchmarkStatsRef.current;
-        if (frameDeltas.length > 0) {
-          const validDeltas = frameDeltas.filter((d) => d > 0);
-          if (validDeltas.length > 0) {
-            const avgDelta =
-              validDeltas.reduce((a, b) => a + b, 0) / validDeltas.length;
-            const maxDelta = Math.max(...validDeltas);
-            const avgFps = 1000 / avgDelta;
-            const minFps = 1000 / maxDelta;
-            const avgSearchMs =
-              rTreeSearchTimes.length > 0
-                ? rTreeSearchTimes.reduce((a, b) => a + b, 0) /
-                  rTreeSearchTimes.length
-                : 0;
-            const totalBuildTimeMs =
-              nodeTreeBuildTimeMs + buildingTreeBuildTimeMsRef.current;
-
-            console.log(
-              `[Three.js 3D + R-Tree Benchmark] Build: ${totalBuildTimeMs.toFixed(3)}ms | Cull: ${avgSearchMs.toFixed(3)}ms | Avg: ${avgFps.toFixed(1)} FPS | Min: ${minFps.toFixed(1)} FPS`,
-            );
-          }
-          benchmarkStatsRef.current.rTreeSearchTimes = [];
-          benchmarkStatsRef.current.frameDeltas = [];
-          benchmarkStatsRef.current.lastFrameTime = 0;
+        if (showDevPanel) {
+          flushPanBenchmarkLog(
+            showDevPanel,
+            benchmarkStatsRef.current,
+            nodeTreeBuildTimeMs + buildingTreeBuildTimeMsRef.current,
+          );
         }
         return;
       }
@@ -2189,7 +2181,14 @@ const MapGraphCanvas = ({
       host.removeEventListener("pointerleave", handlePointerLeave);
       host.removeEventListener("wheel", handleWheel);
     };
-  }, [isSceneReady, requestRender, resetHoverHud, setSelectedCombatantId]);
+  }, [
+    isSceneReady,
+    requestRender,
+    resetHoverHud,
+    setSelectedCombatantId,
+    showDevPanel,
+    syncTelemetry,
+  ]);
 
   // 2. 최초 마운트 시 캐릭터 위치 기준 기본 3D 내비게이션 구도(52°, scale 3.0) 정렬
   const hasInitialCameraAlignRef = useRef(false);
@@ -2237,6 +2236,7 @@ const MapGraphCanvas = ({
     isCombat,
     outroActive,
     requestRender,
+    syncTelemetry,
   ]);
 
   // 2.1. 교전 진입 시 도로를 바라보는 눈높이 구도로 내려가고, 종료 시 52° 내비게이션 구도로 복귀
@@ -2404,6 +2404,7 @@ const MapGraphCanvas = ({
     dimensions.height,
     requestRender,
     startCameraTween,
+    syncTelemetry,
   ]);
 
   // 2.2. 캐릭터 HUD 클릭 시 플레이어 기본 3D 구도로 즉시 복귀
@@ -2524,45 +2525,31 @@ const MapGraphCanvas = ({
   // [BENCHMARK] 컬링 연산 시간(ms) 상태 (개발자 패널용)
   const [cullingTimeMs, setCullingTimeMs] = useState<number>(0);
 
-  const visibleBounds = useMemo(() => {
-    const { width, height } = dimensions;
-    const { targetX, targetZ, scale } = stageTelemetry;
-    const safeScale = Math.max(0.2, scale);
-    const halfW = width / (2 * safeScale) + 120;
-    const halfH = height / (2 * safeScale) + 120;
-    return {
-      minX: targetX - halfW,
-      minY: targetZ - halfH,
-      maxX: targetX + halfW,
-      maxY: targetZ + halfH,
-    };
-  }, [stageTelemetry, dimensions]);
+  const visibleBounds = useMemo(
+    () => computeDevVisibleBounds(showDevPanel, dimensions, stageTelemetry),
+    [showDevPanel, stageTelemetry, dimensions],
+  );
 
-  const visibleNodeData = useMemo(() => {
-    const res = searchRTreeIndex<IndexedNode>(nodesRTree, visibleBounds);
-    return {
-      indices: new Set<number>(res.results.map((item) => item.id)),
-      searchTimeMs: res.searchTimeMs,
-    };
-  }, [visibleBounds]);
+  const visibleNodeData = useMemo(
+    () => queryDevVisibleNodes(showDevPanel, nodesRTree, visibleBounds),
+    [showDevPanel, visibleBounds],
+  );
 
-  const visibleBuildingData = useMemo(() => {
-    const res = searchRTreeIndex<Building3D>(buildingsRTree, visibleBounds);
-    return {
-      buildings: res.results,
-      searchTimeMs: res.searchTimeMs,
-    };
-  }, [buildingsRTree, visibleBounds]);
+  const visibleBuildingData = useMemo(
+    () => queryDevVisibleBuildings(showDevPanel, buildingsRTree, visibleBounds),
+    [showDevPanel, buildingsRTree, visibleBounds],
+  );
 
   const visibleNodeIndices = visibleNodeData.indices;
   const visibleBuildings = visibleBuildingData.buildings;
 
   useEffect(() => {
+    if (!showDevPanel) return;
     const totalMs =
       visibleNodeData.searchTimeMs + visibleBuildingData.searchTimeMs;
     setCullingTimeMs(totalMs);
     benchmarkStatsRef.current.rTreeSearchTimes.push(totalMs);
-  }, [visibleNodeData, visibleBuildingData]);
+  }, [showDevPanel, visibleNodeData, visibleBuildingData]);
 
   // 스캔된 노드 반경 내 탐색 불가(탐색해도 나오지 않는) 일반 건물 증분 수집
   const collectInactiveNormalBuildings = (

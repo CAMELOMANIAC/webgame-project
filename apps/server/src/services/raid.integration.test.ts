@@ -32,6 +32,8 @@ import {
   extractRaid,
   fightRaidMonster,
   getRaidNavigationResult,
+  getRaidNoiseSignals,
+  getRaidPathRisks,
   navigateRaid,
   startRaid,
 } from "./raid";
@@ -504,7 +506,10 @@ for (const retreat of [true, false]) {
         (await snapshot()).character.hp,
         opening.finalState.players[0]?.hp,
       );
-      assert.equal(resolution.raid.time, opening.raid.time);
+      assert.equal(
+        resolution.raid.time,
+        opening.raid.time + gameRules.travel.retreatActionMinutes,
+      );
     } else {
       assert.equal(resolution.decision, "CONTINUE");
       const key = await webcrypto.subtle.importKey(
@@ -1031,4 +1036,110 @@ test("실제 DB: 만료 레이드 조회 쿼리는 RaidSession_active_pendingRet
     /Index Scan using "RaidSession_active_pendingRetreat_deadline_idx"/,
   );
   assert.doesNotMatch(skipLockedPlanText, /Seq Scan on "RaidSession"/);
+});
+
+test("실제 DB: 신규 startRaid는 ghostRoster를 즉시 저장하고 활성 복귀는 User/Character 배타 락에도 블로킹 없이 완료된다", async (t) => {
+  const { db, user, character } = await integrationFixture(t);
+
+  // 1) 신규 레이드 생성 직후 ghostRoster가 null이 아닌 객체로 저장된다 (후보 0건 포함).
+  const started = await startRaid(db, user.id, character.id);
+  const savedAfterStart = await db.query.raidSessions.findFirst({
+    where: eq(raidSessions.id, started.raid.id),
+  });
+  assert.ok(savedAfterStart?.ghostRoster);
+  assert.ok(Array.isArray(savedAfterStart.ghostRoster.tracks));
+  assert.ok(Array.isArray(savedAfterStart.ghostRoster.defeatedCharacterIds));
+
+  // 2) User/Character FOR UPDATE 락이 점유된 상태에서도 활성 레이드 복귀가 블로킹 없이 완료된다.
+  let releaseLock!: () => void;
+  let lockAcquired!: () => void;
+  const locked = new Promise<void>((resolve) => {
+    lockAcquired = resolve;
+  });
+  const holdGate = new Promise<void>((resolve) => {
+    releaseLock = resolve;
+  });
+
+  const lockHolder = db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`,
+    );
+    await tx.execute(
+      sql`SELECT "id" FROM "Character" WHERE "id" = ${character.id} FOR UPDATE`,
+    );
+    lockAcquired();
+    await holdGate;
+  });
+
+  try {
+    await locked;
+    const resumed = await Promise.race([
+      startRaid(db, user.id, character.id),
+      new Promise<never>((_, reject) =>
+        setTimeout(
+          () => reject(new Error("Active raid resume blocked on row lock")),
+          2500,
+        ),
+      ),
+    ]);
+    assert.equal(resumed.raid.id, started.raid.id);
+    assert.deepEqual(resumed.noiseSignals, started.noiseSignals);
+  } finally {
+    releaseLock();
+    await lockHolder;
+  }
+
+  // 3) 레거시 미저장 세션(ghostRoster = null, time = 0)은 복귀 시 1회 영속화된다.
+  await db
+    .update(raidSessions)
+    .set({ ghostRoster: null })
+    .where(eq(raidSessions.id, started.raid.id));
+  const resumedLegacy = await startRaid(db, user.id, character.id);
+  assert.equal(resumedLegacy.raid.id, started.raid.id);
+  const persistedLegacy = await db.query.raidSessions.findFirst({
+    where: eq(raidSessions.id, started.raid.id),
+  });
+  assert.ok(persistedLegacy?.ghostRoster);
+
+  // 4) 경로 위험도 다중 조회와 첫 이동이 정상 완료된다.
+  for (let i = 0; i < 3; i++) {
+    const risks = await getRaidPathRisks(db, user.id, character.id, [
+      0,
+      nextNode,
+    ]);
+    assert.equal(risks.raidId, started.raid.id);
+  }
+});
+
+test("실제 DB: initialTime > 0 고가치 출격에서 startRaid와 직후 getRaidNoiseSignals가 일치한다", async (t) => {
+  const { db, user, character } = await integrationFixture(t);
+  const [valuableWeapon] = await db
+    .insert(weaponMasters)
+    .values({
+      name: `HighValue-${randomUUID()}`,
+      damage: 10,
+      staminaCost: 5,
+      cooldownTicks: 5,
+      castTicks: 0,
+      weight: 3,
+      value: 350,
+    })
+    .returning();
+  assert.ok(valuableWeapon);
+  await db.insert(characterWeapons).values({
+    characterId: character.id,
+    weaponMasterId: valuableWeapon.id,
+    slotIndex: 0,
+  });
+
+  const started = await startRaid(db, user.id, character.id);
+  assert.ok(started.raid.time > 0);
+  const saved = await db.query.raidSessions.findFirst({
+    where: eq(raidSessions.id, started.raid.id),
+  });
+  assert.ok(saved?.ghostRoster);
+
+  const followUp = await getRaidNoiseSignals(db, user.id, character.id);
+  assert.equal(followUp.raidId, started.raid.id);
+  assert.deepEqual(followUp.noiseSignals, started.noiseSignals);
 });
