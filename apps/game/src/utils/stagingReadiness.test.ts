@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { dirname, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import type { JournalActiveObjective, WeaponData } from "@webgame/types";
-import { createServer, type ViteDevServer } from "vite";
+import type { ViteDevServer } from "vite";
 
+import { createTestViteServer } from "../../tests/helpers/createTestViteServer.mjs";
 import type {
   CharacterResponse,
   normalizeCharacterData as NormalizeCharacterDataFn,
@@ -22,9 +21,6 @@ import type {
 } from "./loadoutDraft.ts";
 import type { resolveStagingQuestAnnotations as ResolveStagingQuestAnnotationsFn } from "./stagingQuestAnnotations.ts";
 import type { evaluateStagingReadiness as EvaluateStagingReadinessFn } from "./stagingReadiness.ts";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const gameRoot = resolve(__dirname, "../..");
 
 function makeWeapon(
   id: string,
@@ -139,21 +135,7 @@ describe("stagingReadiness & deferred consumable sync", () => {
     globalThis.localStorage = createMemoryStorage();
     globalThis.sessionStorage = createMemoryStorage();
 
-    viteServer = await createServer({
-      root: gameRoot,
-      logLevel: "error",
-      resolve: {
-        alias: {
-          "@webgame/types": resolve(
-            gameRoot,
-            "../../packages/types/src/index.ts",
-          ),
-        },
-      },
-      server: { middlewareMode: true, hmr: false },
-      appType: "custom",
-      optimizeDeps: { noDiscovery: true },
-    });
+    viteServer = await createTestViteServer();
 
     const readinessMod = (await viteServer.ssrLoadModule(
       "/src/utils/stagingReadiness.ts",

@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { dirname, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import type { WeaponData } from "@webgame/types";
-import { createServer, type ViteDevServer } from "vite";
+import type { ViteDevServer } from "vite";
 
+import { createTestViteServer } from "../../tests/helpers/createTestViteServer.mjs";
 import type {
   CharacterResponse,
   normalizeCharacterData as NormalizeCharacterDataFn,
@@ -13,8 +12,6 @@ import type {
 import type { StashItemResponse } from "./hooks/useGetStash.ts";
 import type { reconcileStagingDraft as ReconcileStagingDraftFn } from "./stagingDraft.ts";
 import type { resolveStagingStep as ResolveStagingStepFn } from "./stagingSession.ts";
-
-const gameRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 function makeWeapon(id: string, weight: number): WeaponData {
   return {
@@ -97,13 +94,7 @@ describe("보관한 탐사 준비 이어서 하기", () => {
     previousStorages = [globalThis.localStorage, globalThis.sessionStorage];
     globalThis.localStorage = createMemoryStorage();
     globalThis.sessionStorage = createMemoryStorage();
-    viteServer = await createServer({
-      root: gameRoot,
-      logLevel: "error",
-      server: { middlewareMode: true, hmr: false },
-      appType: "custom",
-      optimizeDeps: { noDiscovery: true },
-    });
+    viteServer = await createTestViteServer();
     ({ normalizeCharacterData } = await viteServer.ssrLoadModule(
       "/src/utils/characterData.ts",
     ));

@@ -61,6 +61,8 @@
   - 유채색은 긍정·안정(`#85adff`)과 부정·위험(`#ff7162`) 2축 시맨틱 용도로만 제한하고, 최상위 실행 CTA는 솔리드 화이트(`#fafafa`)를 사용합니다.
   - **호버·포커스·선택(`hover`/`focus-visible`/`active`/`selected`) 강조에 파란색(`#85adff`, `vars.color.positive`, `vars.border.positive`)을 절대 사용하지 마세요.** UI 선택·호버 경계선은 반드시 진한 흰색(`#fafafa` / `vars.text.primary`)을 사용합니다.
 
+- **단위 테스트 Vite 모듈 로더**: `apps/game` 단위 테스트에서 `@/`·`src/`·`@webgame/types` 경로 별칭, `.tsx`, `.css.ts` 등을 로드하기 위해 Vite 서버가 필요할 때는 직접 `vite`의 `createServer()`를 호출하지 말고 공용 경량 헬퍼 `apps/game/tests/helpers/createTestViteServer.mjs`의 `createTestViteServer()`를 사용합니다(`virtual:map-graph-assets` 및 `/@map-graph-assets/*.json` 미들웨어가 필요한 경우에만 `{ enableMapGraphAssets: true }` 옵션 전달).
+
 ---
 
 ## 4. 서버 지침 (`apps/server`)

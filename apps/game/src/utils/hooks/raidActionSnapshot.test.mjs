@@ -1,15 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import { QueryClient } from "@tanstack/react-query";
-import { createServer } from "vite";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const gameRoot = path.resolve(__dirname, "../../..");
-const typesEntry = path.resolve(gameRoot, "../../packages/types/src/index.ts");
+import { createTestViteServer } from "../../../tests/helpers/createTestViteServer.mjs";
 
 function installStorageStubs() {
   const makeStorage = () => {
@@ -41,17 +36,7 @@ async function loadCharacterDataModule() {
   installStorageStubs();
   if (!cachedCharacterDataModulePromise) {
     cachedCharacterDataModulePromise = (async () => {
-      const server = await createServer({
-        root: gameRoot,
-        logLevel: "silent",
-        server: { middlewareMode: true, ws: false },
-        optimizeDeps: { noDiscovery: true },
-        resolve: {
-          alias: {
-            "@webgame/types": typesEntry,
-          },
-        },
-      });
+      const server = await createTestViteServer();
       try {
         return await server.ssrLoadModule("/src/utils/characterData.ts");
       } finally {

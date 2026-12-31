@@ -5,7 +5,7 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import RBush from "rbush";
 import { InstancedMesh, PerspectiveCamera, Sprite, Vector3 } from "three";
-import { createServer } from "vite";
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gameRoot = resolve(__dirname, "..");
@@ -125,12 +125,7 @@ let combatCameraMod;
 let geometryBuildersMod;
 
 before(async () => {
-  viteServer = await createServer({
-    root: gameRoot,
-    server: { middlewareMode: true, hmr: false },
-    appType: "custom",
-    logLevel: "error",
-  });
+  viteServer = await createTestViteServer();
   combatVfxMod = await viteServer.ssrLoadModule(
     "/src/utils/combat3d/combatVfx3d.ts",
   );

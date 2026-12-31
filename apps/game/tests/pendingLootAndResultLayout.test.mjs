@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createServer } from "vite";
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gameRoot = resolve(__dirname, "..");
@@ -116,21 +116,7 @@ before(async () => {
     globalThis.localStorage = createMemoryStorage();
   }
 
-  viteServer = await createServer({
-    root: gameRoot,
-    logLevel: "error",
-    resolve: {
-      alias: {
-        "@webgame/types": resolve(
-          gameRoot,
-          "../../packages/types/src/index.ts",
-        ),
-      },
-    },
-    server: { middlewareMode: true, hmr: false },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true },
-  });
+  viteServer = await createTestViteServer();
 
   pendingLootPanelMod = await viteServer.ssrLoadModule(
     "/src/components/field/PendingLootPanel.tsx",

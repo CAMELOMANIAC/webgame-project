@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { createServer } from "vite";
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gameRoot = resolve(__dirname, "..");
@@ -13,23 +13,11 @@ let viteServer;
 let controlsCssMod;
 
 before(async () => {
-  viteServer = await createServer({
-    root: gameRoot,
-    logLevel: "error",
-    resolve: {
-      alias: {
-        "@webgame/types": resolve(
-          gameRoot,
-          "../../packages/types/src/index.ts",
-        ),
-      },
-    },
-    server: { middlewareMode: true },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true },
-  });
+  viteServer = await createTestViteServer();
 
-  controlsCssMod = await viteServer.ssrLoadModule("/src/styles/controls.css.ts");
+  controlsCssMod = await viteServer.ssrLoadModule(
+    "/src/styles/controls.css.ts",
+  );
 });
 
 after(async () => {
@@ -47,7 +35,11 @@ describe("공용 UI 컨트롤 스타일 모듈(controls.css.ts) 회귀 검증", 
       "backButton",
       "backArrow",
     ]) {
-      assert.equal(typeof controlsCssMod[name], "string", `${name} must be a class string`);
+      assert.equal(
+        typeof controlsCssMod[name],
+        "string",
+        `${name} must be a class string`,
+      );
       assert.ok(controlsCssMod[name].length > 0, `${name} must be non-empty`);
     }
 

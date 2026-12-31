@@ -1,19 +1,15 @@
 import assert from "node:assert/strict";
-import { dirname, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import type { InventorySnapshot, WeaponData } from "@webgame/types";
-import { createServer, type ViteDevServer } from "vite";
+import type { ViteDevServer } from "vite";
 
+import { createTestViteServer } from "../../tests/helpers/createTestViteServer.mjs";
 import type {
   CharacterResponse,
   normalizeCharacterData as NormalizeCharacterDataFn,
   serializeLoadoutSlots as SerializeLoadoutSlotsFn,
 } from "./characterData.ts";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const gameRoot = resolve(__dirname, "../..");
 
 function makeWeapon(id: string): WeaponData {
   return {
@@ -67,21 +63,7 @@ describe("serializeLoadoutSlots", () => {
     globalThis.localStorage = createMemoryStorage();
     globalThis.sessionStorage = createMemoryStorage();
 
-    viteServer = await createServer({
-      root: gameRoot,
-      logLevel: "error",
-      resolve: {
-        alias: {
-          "@webgame/types": resolve(
-            gameRoot,
-            "../../packages/types/src/index.ts",
-          ),
-        },
-      },
-      server: { middlewareMode: true, hmr: false },
-      appType: "custom",
-      optimizeDeps: { noDiscovery: true },
-    });
+    viteServer = await createTestViteServer();
 
     const mod = (await viteServer.ssrLoadModule(
       "/src/utils/characterData.ts",
@@ -269,21 +251,7 @@ describe("normalizeCharacterData", () => {
     globalThis.localStorage = createMemoryStorage();
     globalThis.sessionStorage = createMemoryStorage();
 
-    viteServer = await createServer({
-      root: gameRoot,
-      logLevel: "error",
-      resolve: {
-        alias: {
-          "@webgame/types": resolve(
-            gameRoot,
-            "../../packages/types/src/index.ts",
-          ),
-        },
-      },
-      server: { middlewareMode: true, hmr: false },
-      appType: "custom",
-      optimizeDeps: { noDiscovery: true },
-    });
+    viteServer = await createTestViteServer();
 
     const mod = (await viteServer.ssrLoadModule(
       "/src/utils/characterData.ts",

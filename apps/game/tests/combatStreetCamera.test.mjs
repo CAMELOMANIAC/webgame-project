@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
-import { dirname, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { PerspectiveCamera, Vector3 } from "three";
-import { createServer } from "vite";
 
-const gameRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+import { createTestViteServer } from "./helpers/createTestViteServer.mjs";
 
 const ANCHOR = { originX: 120, originZ: -40, yawRad: 0.7 };
 const STILL = {
@@ -34,21 +31,7 @@ let mapCameraMod;
 let rtreeMod;
 
 before(async () => {
-  viteServer = await createServer({
-    root: gameRoot,
-    logLevel: "error",
-    resolve: {
-      alias: {
-        "@webgame/types": resolve(
-          gameRoot,
-          "../../packages/types/src/index.ts",
-        ),
-      },
-    },
-    server: { middlewareMode: true, hmr: false },
-    appType: "custom",
-    optimizeDeps: { noDiscovery: true },
-  });
+  viteServer = await createTestViteServer();
   const load = (path) => viteServer.ssrLoadModule(path);
   cameraMod = await load("/src/utils/combat3d/combatCamera.ts");
   formationMod = await load("/src/utils/combat3d/formation.ts");
