@@ -2293,3 +2293,87 @@ test("성능 회귀 테스트: 25홉·60스텝·480개 후보 레이드에서 �
     `스텝 비교 절감률이 85% 이상이어야 하지만 ${(reductionRatio * 100).toFixed(2)}%임 (legacy=${legacyStepComparisons}, optimized=${optimizedStepReads})`,
   );
 });
+
+test("tracker.initialize(entryNodeId, initialTime)는 투입 지연 시각대의 고스트를 적재하고 첫 이동에서 만료·재충전하지 않는다", async () => {
+  const now = new Date("2026-04-01T12:00:00.000Z");
+  const entryNodeId = 0;
+  const initialTime = 210;
+  const firstMoveTime = 215;
+
+  // entryNodeId에서 충분히 먼 노드(최소 진입 거리 이상)를 찾는다.
+  const entryPos = mapData.nodes[entryNodeId]!;
+  const farNode = mapData.nodes.findIndex(
+    (node) =>
+      Math.hypot(node.x - entryPos.x, node.y - entryPos.y) >=
+      gameRules.ghost.minimumEntryDistance + 40,
+  );
+  assert.ok(farNode >= 0);
+
+  const snapshots = [
+    // 0분대에만 활동하고 이미 종료된 고스트 (t=210 초기화에서 제외되어야 함)
+    makeSnapshot({
+      id: "snap-early-0",
+      raidId: "raid-early-only",
+      characterId: "char-early-only",
+      nodeId: String(farNode),
+      time: 0,
+      createdAt: new Date(now.getTime() - 10_000),
+    }),
+    makeSnapshot({
+      id: "snap-early-30",
+      raidId: "raid-early-only",
+      characterId: "char-early-only",
+      nodeId: String(farNode),
+      time: 30,
+      createdAt: new Date(now.getTime() - 9_000),
+    }),
+    // t=210 시간대에 활동 중이고 첫 이동(t=215) 이후까지 생존하는 고스트
+    makeSnapshot({
+      id: "snap-late-208",
+      raidId: "raid-late-active",
+      characterId: "char-late-active",
+      nodeId: String(farNode),
+      time: 208,
+      createdAt: new Date(now.getTime() - 5_000),
+    }),
+    makeSnapshot({
+      id: "snap-late-230",
+      raidId: "raid-late-active",
+      characterId: "char-late-active",
+      nodeId: String(farNode),
+      time: 230,
+      createdAt: new Date(now.getTime() - 4_000),
+    }),
+  ];
+
+  const roster: GhostRoster = { tracks: [], defeatedCharacterIds: [] };
+  const harness = createInMemoryGhostDb({
+    snapshots,
+    currentRaidId: "raid-current-delayed",
+    now,
+  });
+  const tracker = createGhostTracker(
+    harness.db,
+    roster,
+    "user-player",
+    firstMoveTime,
+    { id: "raid-current-delayed", entryNodeId },
+    now,
+  );
+
+  await tracker.initialize(entryNodeId, initialTime);
+
+  assert.equal(roster.tracks.length, 1);
+  assert.equal(roster.tracks[0]?.sourceRaidId, "raid-late-active");
+  assert.equal(roster.tracks[0]?.characterId, "char-late-active");
+  assert.ok(roster.tracks[0]!.lastTime >= initialTime);
+
+  const trackSnapshotBeforeMove = structuredClone(roster.tracks);
+  await tracker.advance(entryNodeId, firstMoveTime);
+
+  assert.deepEqual(
+    roster.tracks,
+    trackSnapshotBeforeMove,
+    "첫 이동 시 초기 적재된 고스트 트랙이 즉시 만료·재충전되지 않아야 한다",
+  );
+});

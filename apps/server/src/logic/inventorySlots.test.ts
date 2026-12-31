@@ -4,6 +4,7 @@ import {
   calculateBackpackSlotCount,
   calculateEntryDelayMinutes,
   calculateLoadoutTotalValue,
+  ENTRY_DELAY_RULES,
   findNextAvailableBackpackSlotIndex,
   formatRaidTime,
   swapEquipmentBackpack,
@@ -111,15 +112,21 @@ test("소지품 가치 및 진입 지연 시간을 계산하고 포맷한다", (
   assert.equal(calculateEntryDelayMinutes(267), 100);
   assert.equal(calculateEntryDelayMinutes(499), 110);
   assert.equal(calculateEntryDelayMinutes(500), 120);
-  // 3구간: 500 초과분 125당 10분 (2,000 가치 = 3티어 등장 시각)
+  // 3구간: 500 초과분 125당 10분, 최대 210분(03:30) 상한 적용
+  assert.equal(ENTRY_DELAY_RULES.maxDelayMinutes, 210);
   assert.equal(calculateEntryDelayMinutes(1000), 160);
-  assert.equal(calculateEntryDelayMinutes(2000), 240);
-  // 가치가 오르면 지연이 줄어들지 않는다.
-  for (let value = 0; value < 3000; value += 5) {
-    assert.ok(
-      calculateEntryDelayMinutes(value + 5) >=
-        calculateEntryDelayMinutes(value),
-    );
+  assert.equal(calculateEntryDelayMinutes(1500), 200);
+  assert.equal(calculateEntryDelayMinutes(1625), 210);
+  assert.equal(calculateEntryDelayMinutes(2000), 210);
+  assert.equal(calculateEntryDelayMinutes(2930), 210);
+  assert.equal(calculateEntryDelayMinutes(3690), 210);
+  assert.equal(formatRaidTime(calculateEntryDelayMinutes(3690)), "03:30");
+  // 가치가 오르면 지연이 줄어들지 않고 상한을 넘지 않는다.
+  for (let value = 0; value < 4000; value += 5) {
+    const current = calculateEntryDelayMinutes(value);
+    const next = calculateEntryDelayMinutes(value + 5);
+    assert.ok(next >= current);
+    assert.ok(next <= ENTRY_DELAY_RULES.maxDelayMinutes);
   }
   assert.equal(calculateEntryDelayMinutes(0), 0);
   assert.equal(calculateEntryDelayMinutes(-10), 0);

@@ -457,8 +457,8 @@ async function buildActiveRaidResumeResult(
     activeRaid.time,
     activeRaid,
   );
-  if (!activeRaid.ghostRoster && activeRaid.time === 0) {
-    await tracker.initialize(activeRaid.entryNodeId);
+  if (!activeRaid.ghostRoster) {
+    await tracker.initialize(activeRaid.entryNodeId, activeRaid.time);
     await database
       .update(raidSessions)
       .set({ ghostRoster })
@@ -484,6 +484,30 @@ async function buildActiveRaidResumeResult(
     raid: activeView,
     noiseSignals,
   };
+}
+
+async function precomputeInitialTime(
+  database: Database,
+  characterId: string,
+  loadout?: SlotsInput,
+): Promise<number> {
+  if (loadout) {
+    let totalValue = 0;
+    for (const item of loadout.equipment) {
+      totalValue += getCatalogItemById(item.weaponMasterId)?.value ?? 0;
+    }
+    for (const item of loadout.inventory) {
+      totalValue +=
+        (getCatalogItemById(item.weaponMasterId)?.value ?? 0) *
+        Math.max(0, item.quantity);
+    }
+    return calculateEntryDelayMinutes(totalValue);
+  }
+  const loadoutSnapshot = await calculateInventoryLoadout(
+    database,
+    characterId,
+  );
+  return calculateEntryDelayMinutes(loadoutSnapshot.value);
 }
 
 export async function startRaid(
@@ -516,15 +540,26 @@ export async function startRaid(
     throw new InventoryError("Character is not ready to start a raid", 409);
 
   const raidId = randomUUID();
+  const preInitialTime = await precomputeInitialTime(
+    database,
+    characterId,
+    loadout,
+  );
   const initialGhostRoster: GhostRoster = {
     tracks: [],
     defeatedCharacterIds: [],
   };
-  const tracker = createGhostTracker(database, initialGhostRoster, userId, 0, {
-    id: raidId,
-    entryNodeId,
-  });
-  await tracker.initialize(entryNodeId);
+  let tracker = createGhostTracker(
+    database,
+    initialGhostRoster,
+    userId,
+    preInitialTime,
+    {
+      id: raidId,
+      entryNodeId,
+    },
+  );
+  await tracker.initialize(entryNodeId, preInitialTime);
 
   const txResult = await withInventoryTransaction(database, async (tx) => {
     await lockUser(tx, userId);
@@ -580,11 +615,13 @@ export async function startRaid(
       : await calculateInventoryLoadout(tx, characterId);
     const weight = loadoutSnapshot.weight;
     const initialTime = calculateEntryDelayMinutes(loadoutSnapshot.value);
+    const hasAlignedGhostRoster = initialTime === preInitialTime;
     const entryNode = mapData.nodes[entryNodeId];
     const searchableBuildingIds = resolveRaidSearchableBuildingIds(
       ALL_MAP_BUILDINGS,
       raidId,
       entryNode,
+      initialTime,
     );
     const initialScanned = entryNode
       ? findSearchableBuildingsInRadius(
@@ -592,7 +629,14 @@ export async function startRaid(
           searchableBuildingIds,
           entryNode,
           BUILDING_SCAN_RADIUS,
-        )
+        ).filter((buildingId) => {
+          if (initialTime <= 0) return true;
+          const building = MAP_BUILDINGS_BY_ID.get(buildingId);
+          return (
+            building !== undefined &&
+            !isBuildingLockedDown(building, initialTime, raidId)
+          );
+        })
       : [];
     const [raid] = await tx
       .insert(raidSessions)
@@ -602,7 +646,7 @@ export async function startRaid(
         entryNodeId,
         currentNodeId: entryNodeId,
         time: initialTime,
-        ghostRoster: initialGhostRoster,
+        ghostRoster: hasAlignedGhostRoster ? initialGhostRoster : null,
         encounterTravel: {
           visitedEdges: [],
           remainingDistance: 0,
@@ -640,6 +684,33 @@ export async function startRaid(
     return buildActiveRaidResumeResult(database, userId, txResult.raid);
   }
 
+  if (txResult.raid.time !== preInitialTime) {
+    const alignedGhostRoster: GhostRoster = {
+      tracks: [],
+      defeatedCharacterIds: [],
+    };
+    tracker = createGhostTracker(
+      database,
+      alignedGhostRoster,
+      userId,
+      txResult.raid.time,
+      {
+        id: txResult.raid.id,
+        entryNodeId,
+      },
+    );
+    await tracker.initialize(entryNodeId, txResult.raid.time);
+    await database
+      .update(raidSessions)
+      .set({ ghostRoster: alignedGhostRoster })
+      .where(
+        and(
+          eq(raidSessions.id, txResult.raid.id),
+          isNull(raidSessions.ghostRoster),
+        ),
+      );
+  }
+
   const noiseSignals = await tracker.noiseSignalsAt(
     txResult.raid.currentNodeId,
     txResult.raid.time,
@@ -675,8 +746,11 @@ export async function getRaidNoiseSignals(
     character.activeRaid.time,
     character.activeRaid,
   );
-  if (!character.activeRaid.ghostRoster && character.activeRaid.time === 0) {
-    await tracker.initialize(character.activeRaid.entryNodeId);
+  if (!character.activeRaid.ghostRoster) {
+    await tracker.initialize(
+      character.activeRaid.entryNodeId,
+      character.activeRaid.time,
+    );
   }
   const noiseSignals = await tracker.noiseSignalsAt(
     character.activeRaid.currentNodeId,
@@ -714,8 +788,8 @@ export async function getRaidPathRisks(
     lastTravelTime,
     raid,
   );
-  if (!raid.ghostRoster && raid.time === 0) {
-    await tracker.initialize(raid.entryNodeId);
+  if (!raid.ghostRoster) {
+    await tracker.initialize(raid.entryNodeId, raid.time);
   }
   await tracker.preload(plannedVisits[0]?.time ?? raid.time);
   const segmentRisks: PathSegmentRisk[] = [];
@@ -1105,8 +1179,8 @@ export async function navigateRaid(
         lastTravelTime,
         raid,
       );
-      if (!raid.ghostRoster && raid.time === 0)
-        await tracker.initialize(raid.entryNodeId);
+      if (!raid.ghostRoster)
+        await tracker.initialize(raid.entryNodeId, raid.time);
       await tracker.preload(plannedVisits[0]?.time ?? raid.time);
       const hopNoiseSignals: EnemyNoiseSignal[][] = [];
       for (let stopIndex = 1; stopIndex < path.length; stopIndex++) {

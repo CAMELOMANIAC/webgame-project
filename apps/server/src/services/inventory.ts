@@ -212,7 +212,7 @@ export function computeInventoryWeight(
   );
 }
 
-export async function readInventorySnapshot(tx: Tx, characterId: string) {
+export async function readInventorySnapshot(tx: DbOrTx, characterId: string) {
   const [equipment, inventory] = await Promise.all([
     tx.query.characterWeapons.findMany({
       where: eq(characterWeapons.characterId, characterId),
@@ -235,11 +235,17 @@ export async function readInventorySnapshot(tx: Tx, characterId: string) {
   return { equipment, inventory, weight, value };
 }
 
-export async function calculateInventoryWeight(tx: Tx, characterId: string) {
+export async function calculateInventoryWeight(
+  tx: DbOrTx,
+  characterId: string,
+) {
   return (await readInventorySnapshot(tx, characterId)).weight;
 }
 
-export async function calculateInventoryLoadout(tx: Tx, characterId: string) {
+export async function calculateInventoryLoadout(
+  tx: DbOrTx,
+  characterId: string,
+) {
   const { weight, value } = await readInventorySnapshot(tx, characterId);
   return { weight, value };
 }

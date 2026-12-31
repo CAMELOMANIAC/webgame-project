@@ -171,9 +171,10 @@ export function collectBestCandidatesForWindow(
 ) {
   const { time, minWindowTime, maxWindowTime, initial, excluded, nearbySet } =
     options;
+  const isInitialZero = initial && time <= 0;
 
   for (const candidateRaid of raids) {
-    if (initial) {
+    if (isInitialZero) {
       if (candidateRaid.lastTime <= 0 || candidateRaid.minTime > 0) continue;
     } else {
       if (
@@ -194,7 +195,7 @@ export function collectBestCandidatesForWindow(
 
     const steps = candidateRaid.steps;
     let startIndex: number;
-    if (initial) {
+    if (isInitialZero) {
       startIndex = lowerBoundByTime(steps, 0);
       candidateRaid.windowStartIndex = startIndex;
       candidateRaid.cursorMinWindowTime = 0;
@@ -220,7 +221,7 @@ export function collectBestCandidatesForWindow(
     const checkStepExclusion = candidateRaid.singleCharacterId === null;
     for (let i = startIndex; i < steps.length; i++) {
       const step = steps[i]!;
-      if (initial) {
+      if (isInitialZero) {
         if (step.time > 0) break;
       } else {
         if (step.time > maxWindowTime) break;
@@ -623,8 +624,11 @@ export function createGhostTracker(
     const vacancies = trackedCount - roster.tracks.length;
     if (vacancies <= 0) return;
 
-    const minWindowTime = initial ? 0 : Math.max(1, time - matchWindowMinutes);
-    const maxWindowTime = initial ? 0 : time + matchWindowMinutes;
+    const isInitialZero = initial && time <= 0;
+    const minWindowTime = isInitialZero
+      ? 0
+      : Math.max(1, time - matchWindowMinutes);
+    const maxWindowTime = isInitialZero ? 0 : time + matchWindowMinutes;
     const preloadMaxEndTime =
       Math.max(lastTravelTime, time) + matchWindowMinutes;
 
@@ -704,7 +708,7 @@ export function createGhostTracker(
         lastTime: candidate.raid.lastTime,
         recordedThrough: now.toISOString(),
       };
-      if (!initial) {
+      if (!isInitialZero) {
         const active = findClosestStep(steps, time);
         if (!active || nearbySet.has(active.step.nodeId)) continue;
       }
@@ -771,8 +775,8 @@ export function createGhostTracker(
 
   return {
     preload,
-    initialize(entryNodeId: number) {
-      return fill(0, entryNodeId, true);
+    initialize(entryNodeId: number, initialTime = 0) {
+      return fill(initialTime, entryNodeId, true);
     },
     advance,
     async match(

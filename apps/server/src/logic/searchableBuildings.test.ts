@@ -3,10 +3,12 @@ import { describe, it } from "node:test";
 
 import {
   BUILDING_SCAN_RADIUS,
+  calculateEntryDelayMinutes,
   findSearchableBuildingsInRadius,
   getBuildingCenter,
   getBuildingDistrict,
   isBuildingEnterable,
+  isBuildingLockedDown,
   MAP_DISTRICTS,
   type MapBuilding,
   MIN_ENTRY_SCAN_BUILDINGS,
@@ -150,5 +152,89 @@ describe("레이드별 탐색 가능 건물 사전 배치 및 반경 스캔", ()
       assert.ok(d >= prevDist);
       prevDist = d;
     }
+  });
+
+  it("initialTimeMinutes가 주어지면 시작 시점 봉쇄 건물을 제외하고 고등급 로드아웃 출격에서도 열린 초기 스캔 건물을 보장한다", () => {
+    const craftBuildings = mapBuildings.filter((b) => Boolean(b.category));
+    const loadoutValues = [2930, 3690];
+
+    for (const loadoutValue of loadoutValues) {
+      const initialTime = calculateEntryDelayMinutes(loadoutValue);
+      assert.equal(initialTime, 210);
+
+      let totalSearchable = 0;
+      let lockedSearchable = 0;
+      let totalCraftChecks = 0;
+      let lockedCraftChecks = 0;
+      let zeroOpenScanRuns = 0;
+      let underMinOpenScanRuns = 0;
+
+      for (const entryNodeId of gameRules.entryNodeIds) {
+        const entryNode = mapData.nodes[entryNodeId];
+        assert.ok(entryNode);
+
+        for (let seedIndex = 0; seedIndex < 20; seedIndex++) {
+          const raidId = `t2-${loadoutValue}-entry-${entryNodeId}-seed-${seedIndex}`;
+          const searchableIds = resolveRaidSearchableBuildingIds(
+            mapBuildings,
+            raidId,
+            entryNode,
+            initialTime,
+          );
+          totalSearchable += searchableIds.length;
+          for (const id of searchableIds) {
+            const building = buildingsById.get(id);
+            assert.ok(building);
+            if (isBuildingLockedDown(building, initialTime, raidId)) {
+              lockedSearchable += 1;
+            }
+          }
+
+          for (const craft of craftBuildings) {
+            totalCraftChecks += 1;
+            if (isBuildingLockedDown(craft, initialTime, raidId)) {
+              lockedCraftChecks += 1;
+            }
+          }
+
+          const scanned = findSearchableBuildingsInRadius(
+            buildingsById,
+            searchableIds,
+            entryNode,
+            BUILDING_SCAN_RADIUS,
+          );
+          const openScanned = scanned.filter((id) => {
+            const building = buildingsById.get(id);
+            return (
+              building !== undefined &&
+              !isBuildingLockedDown(building, initialTime, raidId)
+            );
+          });
+          if (openScanned.length === 0) zeroOpenScanRuns += 1;
+          if (openScanned.length < MIN_ENTRY_SCAN_BUILDINGS) {
+            underMinOpenScanRuns += 1;
+          }
+        }
+      }
+
+      assert.ok(totalSearchable > 0);
+      assert.ok(totalCraftChecks > 0);
+      assert.equal(lockedSearchable, 0);
+      assert.equal(lockedCraftChecks, 0);
+      assert.equal(zeroOpenScanRuns, 0);
+      assert.equal(underMinOpenScanRuns, 0);
+    }
+
+    // 기본값 initialTimeMinutes = 0은 기존 레거시 호출과 동일한 결과를 반환한다.
+    const entryNode = mapData.nodes[gameRules.entryNodeIds[0]!]!;
+    assert.deepEqual(
+      resolveRaidSearchableBuildingIds(mapBuildings, "legacy-raid", entryNode),
+      resolveRaidSearchableBuildingIds(
+        mapBuildings,
+        "legacy-raid",
+        entryNode,
+        0,
+      ),
+    );
   });
 });
