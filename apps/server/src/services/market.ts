@@ -6,13 +6,16 @@ import {
   type BuyoutMarketListingResponse,
   getCatalogItemById,
   getItemKind,
+  hydrateMarketAuctionsResponse,
   type CancelMarketListingResponse,
   type CreateMarketListingInput,
   type CreateMarketListingResponse,
   type InstantSellInput,
   type InstantSellResponse,
+  type MarketAuctionFallbackMeta,
   type MarketAuctionListing,
-  type MarketAuctionsResponse,
+  type MarketAuctionsWireResponse,
+  type MarketAuctionWireListing,
   type MarketStashEntry,
   type MarketStashResponse,
   type MarketStateResponse,
@@ -32,6 +35,7 @@ import { z } from "zod";
 import {
   characters,
   type Database,
+  type DbOrTx,
   marketBids,
   marketListings,
   stashItems,
@@ -56,6 +60,131 @@ import {
 
 export const AUCTION_SETTLEMENT_BATCH_LIMIT = 50;
 export const AUCTION_SETTLEMENT_CONCURRENCY = 5;
+export const DEFAULT_NPC_SUPPLY_REPLENISH_DEBOUNCE_MS = 25;
+
+interface NpcSupplyReplenishState {
+  timer: ReturnType<typeof setTimeout> | null;
+  inFlight: Promise<void> | null;
+  rerunRequested: boolean;
+  closed: boolean;
+}
+
+const npcSupplyReplenishStates = new WeakMap<
+  Database,
+  NpcSupplyReplenishState
+>();
+
+function getNpcSupplyReplenishState(
+  database: Database,
+): NpcSupplyReplenishState {
+  let state = npcSupplyReplenishStates.get(database);
+  if (!state) {
+    state = {
+      timer: null,
+      inFlight: null,
+      rerunRequested: false,
+      closed: false,
+    };
+    npcSupplyReplenishStates.set(database, state);
+  }
+  return state;
+}
+
+function startNpcSupplyReplenishRun(
+  database: Database,
+  state: NpcSupplyReplenishState,
+): void {
+  if (state.closed || state.inFlight) {
+    return;
+  }
+  state.rerunRequested = false;
+  const runPromise = (async () => {
+    try {
+      await ensureNpcBaseSupplyListings(database);
+    } catch (error) {
+      console.error(
+        "[npcBaseSupplyReplenish] failed to replenish NPC base supply listings",
+        error,
+      );
+    } finally {
+      state.inFlight = null;
+      if (state.rerunRequested && !state.closed) {
+        state.rerunRequested = false;
+        scheduleNpcBaseSupplyReplenish(database);
+      }
+    }
+  })();
+  state.inFlight = runPromise;
+}
+
+/**
+ * NPC 기초 보급품 보충을 비동기 단일 실행(single-flight) 디바운스로 예약합니다.
+ * 동시 구매 요청이 몰려도 메인 구매 트랜잭션을 지연시키지 않고 보충 작업을 1건으로 병합합니다.
+ */
+export function scheduleNpcBaseSupplyReplenish(
+  database: Database,
+  debounceMs = DEFAULT_NPC_SUPPLY_REPLENISH_DEBOUNCE_MS,
+): void {
+  const state = getNpcSupplyReplenishState(database);
+  if (state.closed) {
+    return;
+  }
+  if (state.inFlight) {
+    state.rerunRequested = true;
+    return;
+  }
+  if (state.timer) {
+    return;
+  }
+  state.timer = setTimeout(() => {
+    state.timer = null;
+    startNpcSupplyReplenishRun(database, state);
+  }, debounceMs);
+  state.timer.unref?.();
+}
+
+/**
+ * 예약되었거나 실행 중인 비동기 NPC 보충 작업을 즉시 실행·완료까지 대기합니다(테스트용).
+ */
+export async function flushNpcBaseSupplyReplenish(
+  database: Database,
+): Promise<void> {
+  const state = npcSupplyReplenishStates.get(database);
+  if (!state) {
+    return;
+  }
+  while (state.timer !== null || state.inFlight !== null) {
+    if (state.timer !== null) {
+      clearTimeout(state.timer);
+      state.timer = null;
+      startNpcSupplyReplenishRun(database, state);
+    }
+    if (state.inFlight !== null) {
+      await state.inFlight;
+    }
+  }
+}
+
+/**
+ * 프로세스 종료 시 디바운스 타이머를 해제하고 진행 중인 비동기 NPC 보충 작업이 끝날 때까지 대기합니다.
+ */
+export async function shutdownNpcBaseSupplyReplenish(
+  database: Database,
+): Promise<void> {
+  const state = npcSupplyReplenishStates.get(database);
+  if (!state) {
+    return;
+  }
+  state.closed = true;
+  state.rerunRequested = false;
+  if (state.timer !== null) {
+    clearTimeout(state.timer);
+    state.timer = null;
+  }
+  if (state.inFlight !== null) {
+    await Promise.allSettled([state.inFlight]);
+  }
+}
 
 export const CreateMarketListingSchema = z.object({
   weaponMasterId: z.string().min(1),
@@ -150,8 +279,52 @@ interface RawListingRow {
   weaponMaster?: FallbackWeaponMaster | null;
 }
 
+async function updateUserCreditsBatch(
+  tx: TransactionClient,
+  creditUpdates: ReadonlyMap<string, number>,
+): Promise<void> {
+  const entries = [...creditUpdates.entries()];
+  if (entries.length === 0) {
+    return;
+  }
+  if (entries.length === 1) {
+    const [id, credits] = entries[0]!;
+    await tx.update(users).set({ credits }).where(eq(users.id, id));
+    return;
+  }
+  const cases = sql.join(
+    entries.map(([id, credits]) => sql`WHEN ${id} THEN ${credits}::integer`),
+    sql` `,
+  );
+  await tx
+    .update(users)
+    .set({
+      credits: sql`CASE ${users.id} ${cases} ELSE ${users.credits} END`,
+    })
+    .where(
+      inArray(
+        users.id,
+        entries.map(([id]) => id),
+      ),
+    );
+}
+
+async function loadSellerNickname(
+  tx: TransactionClient,
+  listing: { isNpcSeller: boolean; sellerUserId: string | null },
+): Promise<{ nickname: string } | null> {
+  if (listing.isNpcSeller || !listing.sellerUserId) {
+    return null;
+  }
+  const seller = await tx.query.users.findFirst({
+    where: eq(users.id, listing.sellerUserId),
+    columns: { nickname: true },
+  });
+  return seller ?? null;
+}
+
 async function loadFallbackWeaponMasters(
-  database: Database,
+  database: DbOrTx,
   weaponMasterIds: Iterable<string>,
 ): Promise<Map<string, FallbackWeaponMaster>> {
   const missingIds: string[] = [];
@@ -237,6 +410,64 @@ function toAuctionListingView(
   };
 }
 
+function toAuctionWireListingView(
+  row: RawListingRow,
+  viewerUserId: string,
+  fallbackWeaponMasters?: ReadonlyMap<string, FallbackWeaponMaster>,
+  bidListingIds?: ReadonlySet<string>,
+): MarketAuctionWireListing {
+  const catalog = getCatalogItemById(row.weaponMasterId);
+  const fallback = catalog
+    ? undefined
+    : (row.weaponMaster ?? fallbackWeaponMasters?.get(row.weaponMasterId));
+  if (!catalog && !fallback) {
+    throw new InventoryError("아이템 정보를 찾을 수 없습니다.", 404);
+  }
+
+  const isMine = !row.isNpcSeller && row.sellerUserId === viewerUserId;
+  const isHighestBidder = row.highestBidderUserId === viewerUserId;
+  const wasOutbid =
+    !isMine && !isHighestBidder && (bidListingIds?.has(row.id) ?? false);
+
+  const wire: MarketAuctionWireListing = {
+    id: row.id,
+    weaponMasterId: row.weaponMasterId,
+    quantity: row.quantity,
+    startingBid: row.startingBid,
+    buyoutPrice: row.buyoutPrice ?? null,
+    currentBid: row.currentBid,
+    minNextBid: resolveMinNextBid(row.startingBid, row.currentBid),
+    bidCount: row.bidCount,
+    isNpcSeller: row.isNpcSeller,
+    sellerLabel: row.isNpcSeller
+      ? "최 사장"
+      : (row.seller?.nickname ?? "익명 생존자"),
+    isMine,
+    isHighestBidder,
+    wasOutbid,
+    status: row.status,
+    settledByNpc: row.settledByNpc,
+    endsAt: row.endsAt.toISOString(),
+  };
+
+  if (fallback) {
+    const effect = (fallback.effect ?? null) as WeaponEffect | null;
+    const fallbackMeta: MarketAuctionFallbackMeta = {
+      name: fallback.name,
+      description: fallback.description ?? "",
+      weight: fallback.weight,
+      value: fallback.value,
+      iconKey: fallback.iconKey,
+      itemKind: getItemKind({ effect: effect ?? undefined }),
+      damage: fallback.damage,
+      tags: [...(effect?.tags ?? [])],
+    };
+    wire.fallbackMeta = fallbackMeta;
+  }
+
+  return wire;
+}
+
 /**
  * 마감 시각이 지난 활성 경매를 일괄 정산합니다.
  * - 최고 입찰자 존재: 낙찰자 창고 지급 + 판매자(유저) 크레딧 정산
@@ -267,17 +498,12 @@ export async function settleExpiredAuctions(
       let claimedListingId: string | null = null;
       try {
         const outcome = await withInventoryTransaction(database, async (tx) => {
-          const claimedId = await claimExpiredMarketListing(tx, now);
-          claimedListingId = claimedId;
-          if (!claimedId) {
+          const listing = await claimExpiredMarketListing(tx, now);
+          claimedListingId = listing?.id ?? null;
+          if (!listing) {
             return null;
           }
-
-          const listing = await tx.query.marketListings.findFirst({
-            where: eq(marketListings.id, claimedId),
-            with: { weaponMaster: true },
-          });
-          if (!listing || listing.status !== "ACTIVE" || listing.endsAt > now) {
+          if (listing.status !== "ACTIVE" || listing.endsAt > now) {
             return false;
           }
 
@@ -289,9 +515,6 @@ export async function settleExpiredAuctions(
             requiredUserIds.push(listing.sellerUserId);
           }
           const lockedCredits = await lockUsersWithCredits(tx, requiredUserIds);
-
-          const catalog = getCatalogItemById(listing.weaponMasterId);
-          const itemValue = catalog?.value ?? listing.weaponMaster.value;
 
           if (listing.highestBidderUserId && listing.currentBid !== null) {
             await mergeIntoStash(
@@ -316,6 +539,20 @@ export async function settleExpiredAuctions(
           }
 
           if (!listing.isNpcSeller && listing.sellerUserId) {
+            let itemValue = getCatalogItemById(listing.weaponMasterId)?.value;
+            if (itemValue === undefined) {
+              const fallbackMap = await loadFallbackWeaponMasters(tx, [
+                listing.weaponMasterId,
+              ]);
+              const fallback = fallbackMap.get(listing.weaponMasterId);
+              if (!fallback) {
+                throw new InventoryError(
+                  "아이템 정보를 찾을 수 없습니다.",
+                  404,
+                );
+              }
+              itemValue = fallback.value;
+            }
             const autoBuyThreshold =
               resolveNpcAutoBuyMaxUnitPrice(itemValue) * listing.quantity;
             if (listing.startingBid <= autoBuyThreshold) {
@@ -462,7 +699,7 @@ export async function ensureNpcBaseSupplyListings(
 export async function getMarketAuctions(
   database: Database,
   userId: string,
-): Promise<MarketAuctionsResponse> {
+): Promise<MarketAuctionsWireResponse> {
   const now = new Date();
 
   const [user, activeRows, mySellerRows, myBidderRows, myBidHistoryRows] =
@@ -500,13 +737,7 @@ export async function getMarketAuctions(
       }),
       database.query.marketBids.findMany({
         where: eq(marketBids.bidderUserId, userId),
-        with: {
-          listing: {
-            with: {
-              seller: { columns: { nickname: true } },
-            },
-          },
-        },
+        columns: { listingId: true },
         orderBy: [desc(marketBids.createdAt)],
         limit: 60,
       }),
@@ -517,6 +748,7 @@ export async function getMarketAuctions(
   }
 
   const bidListingIds = new Set<string>();
+  const activeRowMap = new Map(activeRows.map((row) => [row.id, row]));
   const myListingMap = new Map<string, (typeof mySellerRows)[number]>();
   for (const row of mySellerRows) {
     myListingMap.set(row.id, row);
@@ -526,12 +758,33 @@ export async function getMarketAuctions(
       myListingMap.set(row.id, row);
     }
   }
+  const missingBidListingIds: string[] = [];
   for (const bid of myBidHistoryRows) {
+    if (bidListingIds.has(bid.listingId)) continue;
     bidListingIds.add(bid.listingId);
-    if (bid.listing && !myListingMap.has(bid.listing.id)) {
-      myListingMap.set(bid.listing.id, bid.listing);
+    if (myListingMap.has(bid.listingId)) continue;
+    const reusedActive = activeRowMap.get(bid.listingId);
+    if (reusedActive) {
+      myListingMap.set(reusedActive.id, reusedActive);
+    } else {
+      missingBidListingIds.push(bid.listingId);
     }
   }
+
+  if (missingBidListingIds.length > 0) {
+    const missingRows = await database.query.marketListings.findMany({
+      where: inArray(marketListings.id, missingBidListingIds),
+      with: {
+        seller: { columns: { nickname: true } },
+      },
+    });
+    for (const row of missingRows) {
+      if (!myListingMap.has(row.id)) {
+        myListingMap.set(row.id, row);
+      }
+    }
+  }
+
   const myRows = [...myListingMap.values()]
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
     .slice(0, 30);
@@ -545,10 +798,20 @@ export async function getMarketAuctions(
     credits: user.credits,
     serverTime: now.toISOString(),
     listings: activeRows.map((row) =>
-      toAuctionListingView(row, userId, fallbackWeaponMasters, bidListingIds),
+      toAuctionWireListingView(
+        row,
+        userId,
+        fallbackWeaponMasters,
+        bidListingIds,
+      ),
     ),
     myListings: myRows.map((row) =>
-      toAuctionListingView(row, userId, fallbackWeaponMasters, bidListingIds),
+      toAuctionWireListingView(
+        row,
+        userId,
+        fallbackWeaponMasters,
+        bidListingIds,
+      ),
     ),
   };
 }
@@ -620,7 +883,7 @@ export async function getMarketState(
   ]);
 
   return {
-    ...auctions,
+    ...hydrateMarketAuctionsResponse(auctions),
     stash,
   };
 }
@@ -751,17 +1014,7 @@ export async function placeMarketBid(
 
   return withInventoryTransaction(database, async (tx) => {
     // 데드락 및 이중 환불 방지를 위해 MarketListing 행 우선 잠금 후 userId 정렬 순으로 User 행을 잠근다.
-    if (!(await lockMarketListing(tx, listingId))) {
-      throw new InventoryError("경매 매물을 찾을 수 없습니다.", 404);
-    }
-
-    const listing = await tx.query.marketListings.findFirst({
-      where: eq(marketListings.id, listingId),
-      with: {
-        weaponMaster: true,
-        seller: { columns: { nickname: true } },
-      },
-    });
+    const listing = await lockMarketListing(tx, listingId);
     if (!listing) {
       throw new InventoryError("경매 매물을 찾을 수 없습니다.", 404);
     }
@@ -806,18 +1059,19 @@ export async function placeMarketBid(
     }
 
     const nextBidderCredits = bidderCredits - parsed.amount;
-    await tx
-      .update(users)
-      .set({ credits: nextBidderCredits })
-      .where(eq(users.id, userId));
+    const creditUpdates = new Map<string, number>([
+      [userId, nextBidderCredits],
+    ]);
 
     if (listing.highestBidderUserId && listing.currentBid !== null) {
       const prevCredits = lockedCredits.get(listing.highestBidderUserId) ?? 0;
-      await tx
-        .update(users)
-        .set({ credits: prevCredits + listing.currentBid })
-        .where(eq(users.id, listing.highestBidderUserId));
+      creditUpdates.set(
+        listing.highestBidderUserId,
+        prevCredits + listing.currentBid,
+      );
     }
+
+    await updateUserCreditsBatch(tx, creditUpdates);
 
     const nextBidCount = listing.bidCount + 1;
     await tx
@@ -835,6 +1089,11 @@ export async function placeMarketBid(
       amount: parsed.amount,
     });
 
+    const [fallbackWeaponMasters, seller] = await Promise.all([
+      loadFallbackWeaponMasters(tx, [listing.weaponMasterId]),
+      loadSellerNickname(tx, listing),
+    ]);
+
     return {
       status: "success",
       credits: nextBidderCredits,
@@ -844,8 +1103,10 @@ export async function placeMarketBid(
           currentBid: parsed.amount,
           highestBidderUserId: userId,
           bidCount: nextBidCount,
+          seller,
         },
         userId,
+        fallbackWeaponMasters,
       ),
     };
   });
@@ -862,17 +1123,7 @@ export async function buyoutMarketListing(
     database,
     async (tx) => {
       // 데드락 및 이중 환불 방지를 위해 MarketListing 행 우선 잠금 후 userId 정렬 순으로 User 행을 잠근다.
-      if (!(await lockMarketListing(tx, listingId))) {
-        throw new InventoryError("경매 매물을 찾을 수 없습니다.", 404);
-      }
-
-      const listing = await tx.query.marketListings.findFirst({
-        where: eq(marketListings.id, listingId),
-        with: {
-          weaponMaster: true,
-          seller: { columns: { nickname: true } },
-        },
-      });
+      const listing = await lockMarketListing(tx, listingId);
       if (!listing) {
         throw new InventoryError("경매 매물을 찾을 수 없습니다.", 404);
       }
@@ -921,30 +1172,34 @@ export async function buyoutMarketListing(
       }
 
       const nextBuyerCredits = buyerEffectiveCredits - buyoutPrice;
-      await tx
-        .update(users)
-        .set({ credits: nextBuyerCredits })
-        .where(eq(users.id, userId));
+      const creditUpdates = new Map<string, number>([
+        [userId, nextBuyerCredits],
+      ]);
 
       if (
         listing.highestBidderUserId &&
         listing.currentBid !== null &&
         listing.highestBidderUserId !== userId
       ) {
-        const prevCredits = lockedCredits.get(listing.highestBidderUserId) ?? 0;
-        await tx
-          .update(users)
-          .set({ credits: prevCredits + listing.currentBid })
-          .where(eq(users.id, listing.highestBidderUserId));
+        const prevCredits =
+          creditUpdates.get(listing.highestBidderUserId) ??
+          lockedCredits.get(listing.highestBidderUserId) ??
+          0;
+        creditUpdates.set(
+          listing.highestBidderUserId,
+          prevCredits + listing.currentBid,
+        );
       }
 
       if (!listing.isNpcSeller && listing.sellerUserId) {
-        const sellerCredits = lockedCredits.get(listing.sellerUserId) ?? 0;
-        await tx
-          .update(users)
-          .set({ credits: sellerCredits + buyoutPrice })
-          .where(eq(users.id, listing.sellerUserId));
+        const sellerCredits =
+          creditUpdates.get(listing.sellerUserId) ??
+          lockedCredits.get(listing.sellerUserId) ??
+          0;
+        creditUpdates.set(listing.sellerUserId, sellerCredits + buyoutPrice);
       }
+
+      await updateUserCreditsBatch(tx, creditUpdates);
 
       await mergeIntoStash(
         tx,
@@ -969,6 +1224,11 @@ export async function buyoutMarketListing(
           listing.weaponMasterId,
         );
 
+      const [fallbackWeaponMasters, seller] = await Promise.all([
+        loadFallbackWeaponMasters(tx, [listing.weaponMasterId]),
+        loadSellerNickname(tx, listing),
+      ]);
+
       return {
         shouldReplenishNpcSupply: isNpcBaseSupply,
         response: {
@@ -981,8 +1241,10 @@ export async function buyoutMarketListing(
               currentBid: buyoutPrice,
               highestBidderUserId: userId,
               settledByNpc: false,
+              seller,
             },
             userId,
+            fallbackWeaponMasters,
           ),
         },
       };
@@ -990,7 +1252,7 @@ export async function buyoutMarketListing(
   );
 
   if (shouldReplenishNpcSupply) {
-    await ensureNpcBaseSupplyListings(database);
+    scheduleNpcBaseSupplyReplenish(database);
   }
 
   return response;
@@ -1004,17 +1266,12 @@ export async function cancelMarketListing(
   const now = new Date();
 
   return withInventoryTransaction(database, async (tx) => {
-    if (!(await lockMarketListing(tx, listingId))) {
+    const listing = await lockMarketListing(tx, listingId);
+    if (!listing) {
       throw new InventoryError("경매 매물을 찾을 수 없습니다.", 404);
     }
     await lockUser(tx, userId);
 
-    const listing = await tx.query.marketListings.findFirst({
-      where: eq(marketListings.id, listingId),
-    });
-    if (!listing) {
-      throw new InventoryError("경매 매물을 찾을 수 없습니다.", 404);
-    }
     if (listing.isNpcSeller || listing.sellerUserId !== userId) {
       throw new InventoryError("본인이 등록한 경매만 취소할 수 있습니다.", 403);
     }

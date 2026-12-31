@@ -1,17 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  BulkInstantSellInput,
-  BulkInstantSellResponse,
-  BuyoutMarketListingResponse,
-  CancelMarketListingResponse,
-  CreateMarketListingInput,
-  CreateMarketListingResponse,
-  InstantSellInput,
-  InstantSellResponse,
-  MarketAuctionsResponse,
-  MarketStashResponse,
-  PlaceMarketBidInput,
-  PlaceMarketBidResponse,
+import {
+  type BulkInstantSellInput,
+  type BulkInstantSellResponse,
+  type BuyoutMarketListingResponse,
+  type CancelMarketListingResponse,
+  type CreateMarketListingInput,
+  type CreateMarketListingResponse,
+  hydrateMarketAuctionsResponse,
+  type InstantSellInput,
+  type InstantSellResponse,
+  type MarketAuctionsResponse,
+  type MarketAuctionsWireResponse,
+  type MarketStashResponse,
+  type PlaceMarketBidInput,
+  type PlaceMarketBidResponse,
 } from "@webgame/types";
 import { useAtomValue } from "jotai";
 
@@ -43,7 +45,8 @@ export function useMarketAuctions(options?: UseMarketOptions) {
       const response = await apiFetch(`${API_BASE_URL}/market/auctions`, {
         signal,
       });
-      return readApiResponse<MarketAuctionsResponse>(response);
+      const wire = await readApiResponse<MarketAuctionsWireResponse>(response);
+      return hydrateMarketAuctionsResponse(wire);
     },
     refetchInterval: poll ? MARKET_POLL_INTERVAL_MS : false,
   });

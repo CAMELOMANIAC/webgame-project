@@ -1,4 +1,5 @@
 import type { ItemKind, WeaponTag } from "./index";
+import { getCatalogItemById, getItemKind } from "./itemCatalog";
 
 export const AUCTION_DURATION_MS = 5 * 60 * 1000;
 export const NPC_INSTANT_SELL_RATE = 0.85;
@@ -85,6 +86,98 @@ export interface MarketAuctionListing {
   settledByNpc: boolean;
   endsAt: string;
   createdAt: string;
+}
+
+export interface MarketAuctionFallbackMeta {
+  name: string;
+  description: string;
+  weight: number;
+  value: number;
+  iconKey: string;
+  itemKind: ItemKind;
+  damage: number;
+  tags: WeaponTag[];
+}
+
+export interface MarketAuctionWireListing {
+  id: string;
+  weaponMasterId: string;
+  quantity: number;
+  startingBid: number;
+  buyoutPrice: number | null;
+  currentBid: number | null;
+  minNextBid: number;
+  bidCount: number;
+  isNpcSeller: boolean;
+  sellerLabel: string;
+  isMine: boolean;
+  isHighestBidder: boolean;
+  wasOutbid: boolean;
+  status: MarketListingStatus;
+  settledByNpc: boolean;
+  endsAt: string;
+  fallbackMeta?: MarketAuctionFallbackMeta;
+}
+
+export interface MarketAuctionsWireResponse {
+  credits: number;
+  serverTime: string;
+  listings: MarketAuctionWireListing[];
+  myListings: MarketAuctionWireListing[];
+}
+
+export function hydrateMarketAuctionListing(
+  wire: MarketAuctionWireListing,
+): MarketAuctionListing {
+  const fallback = wire.fallbackMeta;
+  const catalog = fallback
+    ? undefined
+    : getCatalogItemById(wire.weaponMasterId);
+  const value = fallback?.value ?? catalog?.value ?? 0;
+  const autoBuyMaxTotal = resolveNpcAutoBuyMaxUnitPrice(value) * wire.quantity;
+
+  return {
+    id: wire.id,
+    weaponMasterId: wire.weaponMasterId,
+    name: fallback?.name ?? catalog?.name ?? wire.weaponMasterId,
+    description: fallback?.description ?? catalog?.description ?? "",
+    weight: fallback?.weight ?? catalog?.weight ?? 0,
+    value,
+    iconKey: fallback?.iconKey ?? catalog?.iconKey ?? "",
+    itemKind:
+      fallback?.itemKind ??
+      (catalog ? getItemKind({ effect: catalog.effect }) : "EQUIPMENT"),
+    damage: fallback?.damage ?? catalog?.damage ?? 0,
+    tags: fallback ? [...fallback.tags] : catalog ? [...catalog.tags] : [],
+    quantity: wire.quantity,
+    startingBid: wire.startingBid,
+    buyoutPrice: wire.buyoutPrice,
+    currentBid: wire.currentBid,
+    minNextBid: wire.minNextBid,
+    bidCount: wire.bidCount,
+    isNpcSeller: wire.isNpcSeller,
+    sellerLabel: wire.sellerLabel,
+    isMine: wire.isMine,
+    isHighestBidder: wire.isHighestBidder,
+    wasOutbid: wire.wasOutbid,
+    npcAutoBuyEligible:
+      !wire.isNpcSeller && wire.startingBid <= autoBuyMaxTotal,
+    status: wire.status,
+    settledByNpc: wire.settledByNpc,
+    endsAt: wire.endsAt,
+    createdAt: "",
+  };
+}
+
+export function hydrateMarketAuctionsResponse(
+  wire: MarketAuctionsWireResponse,
+): MarketAuctionsResponse {
+  return {
+    credits: wire.credits,
+    serverTime: wire.serverTime,
+    listings: wire.listings.map(hydrateMarketAuctionListing),
+    myListings: wire.myListings.map(hydrateMarketAuctionListing),
+  };
 }
 
 export interface MarketStashEntry {

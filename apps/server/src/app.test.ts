@@ -23,6 +23,7 @@ import {
   resolveLegacyDiscoveredBuildingIds,
   resolveRaidExplorationView,
 } from "./services/raid";
+import { scheduleNpcBaseSupplyReplenish } from "./services/market";
 
 // 실제 접속은 하지 않는다. DB 의존 API는 주입한 클라이언트의 메서드로 대체한다.
 function createTestDb() {
@@ -1465,5 +1466,82 @@ test("백그라운드 스케줄러는 runMarketMaintenance 지연 중에도 expi
   assert.ok(
     closeCalledAt! >= marketFinishedAt! && closeCalledAt! >= raidFinishedAt!,
     "onClose는 raidExpiryCheck와 marketMaintenanceCheck 완료 후 closeDb(database)를 호출해야 한다",
+  );
+});
+
+test("onClose는 예약된 비동기 NPC 보충 타이머를 취소하고 진행 중인 보충 작업 완료 후 closeDb를 호출한다", async () => {
+  // 1) 디바운스 대기 중인 타이머는 onClose 시 실행되지 않고 정리된다.
+  const dbWithPendingTimer = createTestDb();
+  let pendingTimerFired = false;
+  Reflect.set(dbWithPendingTimer.query.marketListings, "findMany", async () => {
+    pendingTimerFired = true;
+    return [];
+  });
+  const appPending = buildApp({ database: dbWithPendingTimer, logger: false });
+  scheduleNpcBaseSupplyReplenish(dbWithPendingTimer, 50);
+  await appPending.close();
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(
+    pendingTimerFired,
+    false,
+    "onClose 이후 예약된 디바운스 타이머가 실행되면 안 된다",
+  );
+
+  // 2) 이미 실행 중인 비동기 보충 작업이 완료된 뒤에 closeDb가 호출된다.
+  const dbWithInFlight = createTestDb();
+  let closeCalledAt: number | null = null;
+  let replenishFinishedAt: number | null = null;
+  const originalEnd = dbWithInFlight.$client.end.bind(dbWithInFlight.$client);
+  Reflect.set(
+    dbWithInFlight.$client,
+    "end",
+    async (options?: { timeout?: number }) => {
+      closeCalledAt = Date.now();
+      await originalEnd(options);
+    },
+  );
+
+  let releaseReplenish!: () => void;
+  let replenishStarted!: () => void;
+  const replenishStartedPromise = new Promise<void>((resolve) => {
+    replenishStarted = resolve;
+  });
+  const replenishHold = new Promise<void>((resolve) => {
+    releaseReplenish = resolve;
+  });
+
+  Reflect.set(dbWithInFlight.query.marketListings, "findMany", async () => {
+    replenishStarted();
+    await replenishHold;
+    replenishFinishedAt = Date.now();
+    return [];
+  });
+  Reflect.set(dbWithInFlight, "transaction", async () => 0);
+
+  const appInFlight = buildApp({ database: dbWithInFlight, logger: false });
+  scheduleNpcBaseSupplyReplenish(dbWithInFlight, 5);
+  const keepAlive = setTimeout(() => {}, 5_000);
+  try {
+    await replenishStartedPromise;
+  } finally {
+    clearTimeout(keepAlive);
+  }
+
+  const closePromise = appInFlight.close();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(
+    closeCalledAt,
+    null,
+    "진행 중인 비동기 NPC 보충 작업이 끝나기 전에 closeDb가 호출되면 안 된다",
+  );
+
+  releaseReplenish();
+  await closePromise;
+
+  assert.notEqual(closeCalledAt, null);
+  assert.notEqual(replenishFinishedAt, null);
+  assert.ok(
+    closeCalledAt! >= replenishFinishedAt!,
+    "onClose는 비동기 NPC 보충 작업 완료 후 closeDb를 호출해야 한다",
   );
 });

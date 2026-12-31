@@ -46,6 +46,7 @@ import {
   buyoutMarketListing,
   createMarketListing,
   ensureNpcBaseSupplyListings,
+  flushNpcBaseSupplyReplenish,
   getMarketState,
   instantSellMarketItemsBulk,
   placeMarketBid,
@@ -1142,6 +1143,8 @@ test("실제 DB: NPC 기본 공급 매물 즉시 구매 시 즉시 창고 지급
     .reduce((sum, row) => sum + row.quantity, 0);
   assert.ok(deliveredQty >= npcListing.quantity);
 
+  await flushNpcBaseSupplyReplenish(db);
+
   const replenished = await db.query.marketListings.findMany({
     where: eq(marketListings.weaponMasterId, npcListing.weaponMasterId),
   });
@@ -1153,6 +1156,81 @@ test("실제 DB: NPC 기본 공급 매물 즉시 구매 시 즉시 창고 지급
       row.buyoutPrice !== null,
   );
   assert.equal(hasActiveNpcReplacement, true);
+});
+
+test("실제 DB: 다수의 동시 NPC 보급 매물 즉시구매는 전역 Advisory Lock을 대기하지 않고 완료되며 병합된 비동기 보충이 누락 품목을 복구한다", async (t) => {
+  const buyerA = await integrationFixture(t, 100);
+  const buyerB = await integrationFixture(t, 100);
+  const buyerC = await integrationFixture(t, 100);
+  const { db } = buyerA;
+
+  await db
+    .update(users)
+    .set({ credits: 50_000 })
+    .where(inArray(users.id, [buyerA.user.id, buyerB.user.id, buyerC.user.id]));
+
+  await ensureNpcBaseSupplyListings(db);
+  const stateBefore = await getMarketState(db, buyerA.user.id);
+  const npcListings = stateBefore.listings
+    .filter((l) => l.isNpcSeller && l.buyoutPrice !== null)
+    .slice(0, 3);
+  assert.equal(npcListings.length, 3);
+
+  // 별도 트랜잭션이 전역 NPC 보충 Advisory Lock을 점유한 상태에서도 즉시구매는 블로킹 없이 완료되어야 한다.
+  let releaseAdvisoryLock!: () => void;
+  let advisoryLockAcquired!: () => void;
+  const advisoryLockAcquiredPromise = new Promise<void>((resolve) => {
+    advisoryLockAcquired = resolve;
+  });
+  const advisoryLockHold = new Promise<void>((resolve) => {
+    releaseAdvisoryLock = resolve;
+  });
+
+  const lockHolder = db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext('market:npc-base-supply'))`,
+    );
+    advisoryLockAcquired();
+    await advisoryLockHold;
+  });
+
+  await advisoryLockAcquiredPromise;
+
+  const buyers = [buyerA.user.id, buyerB.user.id, buyerC.user.id];
+  try {
+    const results = await Promise.all(
+      npcListings.map((listing, index) =>
+        buyoutMarketListing(db, buyers[index]!, listing.id),
+      ),
+    );
+    for (const res of results) {
+      assert.equal(res.status, "success");
+      assert.equal(res.listing.status, "SOLD");
+    }
+  } finally {
+    releaseAdvisoryLock();
+    await lockHolder;
+  }
+
+  await flushNpcBaseSupplyReplenish(db);
+
+  for (const bought of npcListings) {
+    const rows = await db.query.marketListings.findMany({
+      where: eq(marketListings.weaponMasterId, bought.weaponMasterId),
+    });
+    const hasReplacement = rows.some(
+      (row) =>
+        row.id !== bought.id &&
+        row.isNpcSeller &&
+        row.status === "ACTIVE" &&
+        row.buyoutPrice !== null,
+    );
+    assert.equal(
+      hasReplacement,
+      true,
+      `품목(${bought.weaponMasterId})의 비동기 NPC 보충 매물이 생성되어야 한다`,
+    );
+  }
 });
 
 test("실제 DB: 일괄 즉시 판매는 수량 부족 품목이 섞여 있으면 전체 롤백하고 정상 요청은 원자적으로 정산한다", async (t) => {

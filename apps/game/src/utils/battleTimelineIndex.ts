@@ -1,22 +1,13 @@
 import type { BattleEvent, BattleLog } from "@webgame/types";
 
-export interface BattleTimelineIndex {
-  eventsByTick: ReadonlyMap<number, readonly BattleEvent[]>;
-  maxTimestamp: number;
-  fullTickTransitionDurationByTick: ReadonlyMap<number, number>;
-  firstTickEventDelayByTick: ReadonlyMap<number, number>;
-  firstCooldownTickDurationByEventKey: ReadonlyMap<string, number>;
-}
+import {
+  type BattleTimelineIndex,
+  EMPTY_BATTLE_TIMELINE_INDEX,
+} from "./emptyBattleTimelineIndex.ts";
+
+export { type BattleTimelineIndex, EMPTY_BATTLE_TIMELINE_INDEX };
 
 export const EMPTY_BATTLE_EVENTS: readonly BattleEvent[] = [];
-
-export const EMPTY_BATTLE_TIMELINE_INDEX: BattleTimelineIndex = {
-  eventsByTick: new Map(),
-  maxTimestamp: 0,
-  fullTickTransitionDurationByTick: new Map(),
-  firstTickEventDelayByTick: new Map(),
-  firstCooldownTickDurationByEventKey: new Map(),
-};
 
 function makeTickEventKey(tick: number, eventId: string): string {
   return `${tick}:${eventId}`;

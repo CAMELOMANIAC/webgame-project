@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PgDialect } from "drizzle-orm/pg-core";
 import {
   ALL_CATALOG_ITEMS,
   CRAFTING_RECIPES,
@@ -21,6 +22,7 @@ import {
   characterWeapons,
   closeDb,
   createDatabase,
+  ghostSnapshots,
   questDeliveries,
   questProgresses,
   raidCommands,
@@ -33,6 +35,7 @@ import type {
   ResolvedPendingRetreat,
   UnsettledPendingRetreat,
 } from "../logic/retreat";
+import { nodesCloserThan } from "../logic/roadDistances";
 import { gameRules } from "../logic/rules";
 import { InventoryError } from "./inventory";
 import {
@@ -50,6 +53,7 @@ import {
   getRaidNoiseSignals,
   getRaidPathRisks,
   navigateRaid,
+  startRaid,
   useRaidConsumable,
 } from "./raid";
 
@@ -2761,4 +2765,535 @@ test("decideRaidBattle의 RETREAT 분기는 피로도 차감·레이드 시간 �
     raidUpdates[0]?.time,
     40 + gameRules.travel.retreatActionMinutes,
   );
+});
+
+test("startRaid는 활성 레이드 복귀 시 트랜잭션·User/Character 행 락 없이 응답하고 레거시 미저장 ghostRoster를 1회 영속화한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  let transactionCalls = 0;
+  let executeCalls = 0;
+  const raidSessionUpdates: Array<Record<string, unknown>> = [];
+
+  Reflect.set(database, "transaction", async () => {
+    transactionCalls += 1;
+    throw new Error("Active raid resume must not open a transaction");
+  });
+  Reflect.set(database, "execute", async () => {
+    executeCalls += 1;
+    throw new Error("Active raid resume must not execute row lock SQL");
+  });
+
+  // 1) 이미 ghostRoster가 저장된 활성 레이드 복귀 -> 0락, 0업데이트
+  const savedActiveRaid = createBaseRaid({
+    time: 0,
+    currentNodeId: 0,
+    entryNodeId: 0,
+    ghostRoster: { tracks: [], defeatedCharacterIds: [] },
+  });
+  Reflect.set(database.query.characters, "findFirst", async () =>
+    createBaseCharacter(savedActiveRaid),
+  );
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      where: () => ({
+        orderBy: () =>
+          Object.assign(Promise.resolve([]), {
+            limit: async () => [],
+          }),
+      }),
+    }),
+  }));
+  Reflect.set(database, "update", (table: unknown) => ({
+    set: (values: Record<string, unknown>) => ({
+      where: async () => {
+        if (table === raidSessions) {
+          raidSessionUpdates.push(values);
+        }
+      },
+    }),
+  }));
+
+  const resumedSaved = await startRaid(database, "user-1", "char-1");
+  assert.equal(resumedSaved.status, "success");
+  assert.equal(resumedSaved.isRaiding, true);
+  assert.equal(resumedSaved.raid.id, savedActiveRaid.id);
+  assert.ok(Array.isArray(resumedSaved.noiseSignals));
+  assert.equal(transactionCalls, 0);
+  assert.equal(executeCalls, 0);
+  assert.equal(raidSessionUpdates.length, 0);
+
+  // 2) 레거시 미저장 세션(!ghostRoster && time === 0) 복귀 -> 0락, 조건부 1회 영속화
+  const legacyActiveRaid = createBaseRaid({
+    version: 0,
+    time: 0,
+    currentNodeId: 0,
+    entryNodeId: 0,
+    ghostRoster: null,
+  });
+  Reflect.set(database.query.characters, "findFirst", async () =>
+    createBaseCharacter(legacyActiveRaid),
+  );
+
+  const resumedLegacy = await startRaid(database, "user-1", "char-1");
+  assert.equal(resumedLegacy.status, "success");
+  assert.equal(resumedLegacy.raid.id, legacyActiveRaid.id);
+  assert.equal(transactionCalls, 0);
+  assert.equal(executeCalls, 0);
+  assert.equal(raidSessionUpdates.length, 1);
+  assert.deepEqual(raidSessionUpdates[0]?.ghostRoster, {
+    tracks: [],
+    defeatedCharacterIds: [],
+  });
+});
+
+test("startRaid는 락 외부에서 ghostRoster를 사전 초기화해 단일 INSERT로 저장하고 트랜잭션 내부 GhostSnapshot 조회는 0회다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  let inTransaction = false;
+  let ghostSelectOutsideTx = 0;
+  let ghostSelectInsideTx = 0;
+  let ghostSelectAfterTx = 0;
+  let txCompleted = false;
+  const insertedRaidValues: Array<Record<string, unknown>> = [];
+  const lockStatements: string[] = [];
+
+  const nearbyEntry = new Set(
+    nodesCloserThan(0, gameRules.ghost.minimumEntryDistance),
+  );
+  const farNodeId = mapData.nodes.findIndex(
+    (_, index) => !nearbyEntry.has(String(index)),
+  );
+  assert.ok(farNodeId > 0);
+  const pgDialect = new PgDialect();
+  const candidateCreatedAt = new Date("2026-01-01T00:00:00.000Z");
+  const candidateRaidId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const candidateCharId = "ghost-char-1";
+  const candidateSteps = [
+    {
+      id: "snap-0",
+      raidId: candidateRaidId,
+      characterId: candidateCharId,
+      nodeId: String(farNodeId),
+      time: 0,
+      createdAt: candidateCreatedAt,
+    },
+    {
+      id: "snap-1",
+      raidId: candidateRaidId,
+      characterId: candidateCharId,
+      nodeId: String(farNodeId),
+      time: 100,
+      createdAt: candidateCreatedAt,
+    },
+  ];
+
+  let outsideSelectIndex = 0;
+  const makeSelect = (isTx: boolean) => (fields: Record<string, unknown>) => ({
+    from: (table: unknown) => ({
+      where: () => ({
+        orderBy: () => {
+          const isGhostTable = table === ghostSnapshots;
+          if (isGhostTable) {
+            if (isTx || inTransaction) {
+              ghostSelectInsideTx += 1;
+            } else if (txCompleted) {
+              ghostSelectAfterTx += 1;
+            } else {
+              ghostSelectOutsideTx += 1;
+            }
+          }
+          const isLeadQuery = !("time" in fields);
+          const rows = isGhostTable
+            ? isLeadQuery
+              ? outsideSelectIndex++ === 0
+                ? [
+                    {
+                      id: candidateSteps[0]!.id,
+                      raidId: candidateRaidId,
+                      characterId: candidateCharId,
+                      createdAt: candidateCreatedAt,
+                    },
+                  ]
+                : []
+              : candidateSteps
+            : [];
+          return Object.assign(Promise.resolve(rows), {
+            limit: async () => rows,
+          });
+        },
+      }),
+    }),
+  });
+
+  const idleChar = createBaseCharacter(null);
+  Reflect.set(database.query.characters, "findFirst", async () => idleChar);
+  Reflect.set(database, "select", makeSelect(false));
+
+  const mockTx = {
+    execute: async (query: Parameters<PgDialect["sqlToQuery"]>[0]) => {
+      const sqlText = pgDialect.sqlToQuery(query).sql;
+      if (sqlText.includes('"User"')) lockStatements.push("User");
+      if (sqlText.includes('"Character"')) lockStatements.push("Character");
+      return [];
+    },
+    query: {
+      characters: {
+        findFirst: async () => ({
+          ...idleChar,
+          variant: null,
+          weapons: [],
+        }),
+        findMany: async () => [],
+      },
+      users: {
+        findFirst: async () => ({
+          id: "user-1",
+          selectedCharacterId: "char-1",
+        }),
+      },
+      characterWeapons: {
+        findMany: async () => [{ weaponMaster: { weight: 3, value: 350 } }],
+      },
+      raidInventoryItems: {
+        findMany: async () => [],
+      },
+    },
+    select: makeSelect(true),
+    insert: (table: unknown) => ({
+      values: (values: Record<string, unknown>) => {
+        if (table === raidSessions) {
+          insertedRaidValues.push(values);
+          const created = createBaseRaid({
+            id: String(values.id),
+            version: 0,
+            entryNodeId: Number(values.entryNodeId),
+            currentNodeId: Number(values.currentNodeId),
+            time: Number(values.time),
+            ghostRoster: values.ghostRoster,
+            encounterTravel: values.encounterTravel,
+          });
+          return {
+            returning: async () => [created],
+          };
+        }
+        return Object.assign(Promise.resolve(undefined), {
+          onConflictDoNothing: async () => {},
+        });
+      },
+    }),
+    update: () => ({
+      set: () => ({
+        where: async () => {},
+      }),
+    }),
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      inTransaction = true;
+      try {
+        return await cb(mockTx);
+      } finally {
+        inTransaction = false;
+        txCompleted = true;
+      }
+    },
+  );
+
+  const started = await startRaid(database, "user-1", "char-1");
+  assert.equal(started.status, "success");
+  assert.equal(started.raid.time, 100);
+  assert.deepEqual(lockStatements, ["User", "Character"]);
+  assert.equal(ghostSelectInsideTx, 0);
+  assert.ok(ghostSelectOutsideTx >= 1);
+  assert.equal(ghostSelectAfterTx, 0);
+  assert.equal(insertedRaidValues.length, 1);
+  assert.ok(insertedRaidValues[0]?.ghostRoster !== null);
+  assert.ok(insertedRaidValues[0]?.ghostRoster !== undefined);
+
+  // initialTime > 0 직후 getRaidNoiseSignals가 동일한 noiseSignals를 반환한다.
+  const persistedRaid = createBaseRaid({
+    id: started.raid.id,
+    version: 0,
+    entryNodeId: 0,
+    currentNodeId: 0,
+    time: 100,
+    ghostRoster: insertedRaidValues[0]?.ghostRoster,
+  });
+  Reflect.set(database.query.characters, "findFirst", async () =>
+    createBaseCharacter(persistedRaid),
+  );
+  Reflect.set(database, "select", () => ({
+    from: () => ({
+      where: () => ({
+        orderBy: async () =>
+          candidateSteps.map(({ id, raidId, nodeId, time }) => ({
+            id,
+            raidId,
+            nodeId,
+            time,
+          })),
+      }),
+    }),
+  }));
+
+  const followUpNoise = await getRaidNoiseSignals(database, "user-1", "char-1");
+  assert.deepEqual(followUpNoise.noiseSignals, started.noiseSignals);
+});
+
+test("startRaid 동시 경쟁에서 후속 요청은 트랜잭션 내부에서 활성 레이드만 반환해 즉시 락을 해제하고 외부에서 복귀 소음을 계산한다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const idleChar = createBaseCharacter(null);
+  const existingActiveRaid = createBaseRaid({
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    version: 0,
+    entryNodeId: 0,
+    currentNodeId: 0,
+    time: 0,
+    ghostRoster: { tracks: [], defeatedCharacterIds: [] },
+  });
+
+  let inTransaction = false;
+  let ghostSelectInsideTx = 0;
+  let txWriteCalls = 0;
+
+  Reflect.set(database.query.characters, "findFirst", async () => idleChar);
+  Reflect.set(database, "select", () => ({
+    from: (table: unknown) => ({
+      where: () => ({
+        orderBy: () => {
+          if (table === ghostSnapshots && inTransaction) {
+            ghostSelectInsideTx += 1;
+          }
+          return Object.assign(Promise.resolve([]), {
+            limit: async () => [],
+          });
+        },
+      }),
+    }),
+  }));
+
+  const mockTx = {
+    execute: async () => [],
+    query: {
+      characters: {
+        findFirst: async () => createBaseCharacter(existingActiveRaid),
+      },
+    },
+    select: () => ({
+      from: (table: unknown) => ({
+        where: () => ({
+          orderBy: () => {
+            if (table === ghostSnapshots) {
+              ghostSelectInsideTx += 1;
+            }
+            return Object.assign(Promise.resolve([]), {
+              limit: async () => [],
+            });
+          },
+        }),
+      }),
+    }),
+    insert: () => {
+      txWriteCalls += 1;
+      throw new Error("Losing concurrent startRaid must not insert");
+    },
+    update: () => {
+      txWriteCalls += 1;
+      throw new Error("Losing concurrent startRaid must not update");
+    },
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      inTransaction = true;
+      try {
+        return await cb(mockTx);
+      } finally {
+        inTransaction = false;
+      }
+    },
+  );
+
+  const result = await startRaid(database, "user-1", "char-1");
+  assert.equal(result.status, "success");
+  assert.equal(result.isRaiding, true);
+  assert.equal(result.raid.id, existingActiveRaid.id);
+  assert.equal(result.scannedBuildingIds, undefined);
+  assert.equal(ghostSelectInsideTx, 0);
+  assert.equal(txWriteCalls, 0);
+});
+
+test("신규 startRaid 후 getRaidNoiseSignals·path-risk M회·첫 navigateRaid에서 초기 후보 스캔은 1회만 실행되고 락 점유 시간에서 제외된다", async (t) => {
+  const database = createTestDb();
+  t.after(() => closeDb(database));
+
+  const M = 5;
+  const simulatedScanDelayMs = 15;
+  const firstEdge = mapData.edges.find(
+    (edge) => edge.source === 0 || edge.target === 0,
+  );
+  assert.ok(firstEdge);
+  const nextNode = firstEdge.source === 0 ? firstEdge.target : firstEdge.source;
+
+  let candidateLeadQueries = 0;
+  let candidateLeadQueriesInsideTx = 0;
+  let inStartTx = false;
+  let startTxHoldMs = 0;
+  const state: { persistedRaid: ReturnType<typeof createBaseRaid> | null } = {
+    persistedRaid: null,
+  };
+
+  const idleChar = createBaseCharacter(null);
+
+  const makeGhostSelect =
+    (isStartTx: boolean) => (fields: Record<string, unknown>) => ({
+      from: (table: unknown) => ({
+        where: () => ({
+          orderBy: () => {
+            const isLead = table === ghostSnapshots && !("time" in fields);
+            const execute = async () => {
+              if (isLead) {
+                candidateLeadQueries += 1;
+                if (isStartTx || inStartTx) {
+                  candidateLeadQueriesInsideTx += 1;
+                }
+                await new Promise((resolve) =>
+                  setTimeout(resolve, simulatedScanDelayMs),
+                );
+              }
+              return [];
+            };
+            return {
+              limit: execute,
+              then: (
+                onFulfilled: (value: unknown[]) => unknown,
+                onRejected?: (reason: unknown) => unknown,
+              ) => execute().then(onFulfilled, onRejected),
+            };
+          },
+        }),
+      }),
+    });
+
+  Reflect.set(database.query.characters, "findFirst", async () =>
+    state.persistedRaid ? createBaseCharacter(state.persistedRaid) : idleChar,
+  );
+  Reflect.set(database, "select", makeGhostSelect(false));
+
+  const startMockTx = {
+    execute: async () => [],
+    query: {
+      characters: {
+        findFirst: async () => ({
+          ...idleChar,
+          variant: null,
+          weapons: [],
+        }),
+        findMany: async () => [],
+      },
+      users: {
+        findFirst: async () => ({
+          id: "user-1",
+          selectedCharacterId: "char-1",
+        }),
+      },
+      characterWeapons: { findMany: async () => [] },
+      raidInventoryItems: { findMany: async () => [] },
+    },
+    select: makeGhostSelect(true),
+    insert: (table: unknown) => ({
+      values: (values: Record<string, unknown>) => {
+        if (table === raidSessions) {
+          state.persistedRaid = createBaseRaid({
+            id: String(values.id),
+            version: 0,
+            entryNodeId: 0,
+            currentNodeId: 0,
+            time: 0,
+            ghostRoster: values.ghostRoster,
+            encounterTravel: values.encounterTravel,
+          });
+          return {
+            returning: async () => [state.persistedRaid],
+          };
+        }
+        return Object.assign(Promise.resolve(undefined), {
+          onConflictDoNothing: async () => {},
+        });
+      },
+    }),
+    update: () => ({
+      set: () => ({
+        where: async () => {},
+      }),
+    }),
+  };
+
+  Reflect.set(
+    database,
+    "transaction",
+    async (cb: (tx: unknown) => Promise<unknown>) => {
+      const startTime = performance.now();
+      inStartTx = true;
+      try {
+        return await cb(startMockTx);
+      } finally {
+        inStartTx = false;
+        startTxHoldMs = performance.now() - startTime;
+      }
+    },
+  );
+
+  // 1) 신규 startRaid
+  const started = await startRaid(database, "user-1", "char-1");
+  assert.ok(state.persistedRaid);
+  assert.deepEqual(state.persistedRaid.ghostRoster, {
+    tracks: [],
+    defeatedCharacterIds: [],
+  });
+  assert.equal(candidateLeadQueries, 1);
+  assert.equal(candidateLeadQueriesInsideTx, 0);
+  assert.ok(
+    startTxHoldMs < simulatedScanDelayMs,
+    `Expected tx hold (${startTxHoldMs.toFixed(2)}ms) < scan delay (${simulatedScanDelayMs}ms)`,
+  );
+
+  // 2) 직후 getRaidNoiseSignals -> tracker.initialize 재실행 없음 (0회)
+  await getRaidNoiseSignals(database, "user-1", "char-1");
+  assert.equal(candidateLeadQueries, 1);
+
+  // 3) path-risk M회 호출 -> tracker.initialize 재실행 없음 (초기 스캔 0회 확인)
+  // trackedCount를 채운 로스터로 교체해 preload 후보 재조회 없이 initialize 재호출 여부만 순수 검증한다.
+  state.persistedRaid = createBaseRaid({
+    ...state.persistedRaid,
+    ghostRoster: {
+      tracks: Array.from(
+        { length: gameRules.ghost.trackedCount },
+        (_, index) => ({
+          sourceRaidId: `00000000-0000-4000-8000-0000000000${String(index + 1).padStart(2, "0")}`,
+          characterId: `tracked-char-${index + 1}`,
+          lastTime: 100_000,
+          recordedThrough: new Date(0).toISOString(),
+        }),
+      ),
+      defeatedCharacterIds: [],
+    },
+  });
+  for (let i = 0; i < M; i++) {
+    const risk = await getRaidPathRisks(database, "user-1", "char-1", [
+      0,
+      nextNode,
+    ]);
+    assert.equal(risk.raidId, started.raid.id);
+  }
+  assert.equal(candidateLeadQueries, 1);
 });

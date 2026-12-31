@@ -53,7 +53,17 @@ import {
   type StartRaidResult,
   UNSEARCHABLE_BUILDING_EVENT,
 } from "@webgame/types";
-import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import mapData from "../../../../packages/types/src/assets/map_graph.json";
 import {
@@ -434,6 +444,48 @@ export async function resetRaidWithoutSession(
   });
 }
 
+async function buildActiveRaidResumeResult(
+  database: Database,
+  userId: string,
+  activeRaid: RaidSession,
+): Promise<StartRaidResult> {
+  const ghostRoster = await loadGhostRoster(database, activeRaid);
+  const tracker = createGhostTracker(
+    database,
+    ghostRoster,
+    userId,
+    activeRaid.time,
+    activeRaid,
+  );
+  if (!activeRaid.ghostRoster && activeRaid.time === 0) {
+    await tracker.initialize(activeRaid.entryNodeId);
+    await database
+      .update(raidSessions)
+      .set({ ghostRoster })
+      .where(
+        and(
+          eq(raidSessions.id, activeRaid.id),
+          isNull(raidSessions.ghostRoster),
+        ),
+      );
+  }
+  const noiseSignals = await tracker.noiseSignalsAt(
+    activeRaid.currentNodeId,
+    activeRaid.time,
+  );
+  const activeView = view(activeRaid);
+  const exploration = resolveRaidExplorationView(activeRaid);
+  if (exploration) {
+    activeView.exploration = exploration;
+  }
+  return {
+    status: "success",
+    isRaiding: true,
+    raid: activeView,
+    noiseSignals,
+  };
+}
+
 export async function startRaid(
   database: Database,
   userId: string,
@@ -441,42 +493,48 @@ export async function startRaid(
   loadout?: SlotsInput,
   entryNodeId = gameRules.startNodeId,
 ): Promise<StartRaidResult> {
-  return withInventoryTransaction(database, async (tx) => {
+  const preCharacter = await readOwnedCharacter(database, userId, characterId);
+  if (preCharacter.activeRaid?.status === "ACTIVE") {
+    return buildActiveRaidResumeResult(
+      database,
+      userId,
+      preCharacter.activeRaid,
+    );
+  }
+  if (!gameRules.entryNodeIds.includes(entryNodeId))
+    throw new InventoryError("선택할 수 없는 진입 지점입니다.");
+  const preRecovered = calculateBaseRecovery({
+    hp: preCharacter.hp,
+    maxHp: preCharacter.maxHp,
+    fatigue: preCharacter.fatigue,
+    maxFatigue: preCharacter.maxFatigue,
+    isRaiding: preCharacter.isRaiding,
+    returnedAt: preCharacter.returnedAt,
+    now: new Date(),
+  });
+  if (preRecovered.hp <= 0 || preCharacter.isRaiding)
+    throw new InventoryError("Character is not ready to start a raid", 409);
+
+  const raidId = randomUUID();
+  const initialGhostRoster: GhostRoster = {
+    tracks: [],
+    defeatedCharacterIds: [],
+  };
+  const tracker = createGhostTracker(database, initialGhostRoster, userId, 0, {
+    id: raidId,
+    entryNodeId,
+  });
+  await tracker.initialize(entryNodeId);
+
+  const txResult = await withInventoryTransaction(database, async (tx) => {
     await lockUser(tx, userId);
     const character = await ownedCharacter(tx, userId, characterId);
     if (character.activeRaid?.status === "ACTIVE") {
-      const ghostRoster = await loadGhostRoster(tx, character.activeRaid);
-      const tracker = createGhostTracker(
-        tx,
-        ghostRoster,
-        userId,
-        character.activeRaid.time,
-        character.activeRaid,
-      );
-      if (
-        !character.activeRaid.ghostRoster &&
-        character.activeRaid.time === 0
-      ) {
-        await tracker.initialize(character.activeRaid.entryNodeId);
-      }
-      const noiseSignals = await tracker.noiseSignalsAt(
-        character.activeRaid.currentNodeId,
-        character.activeRaid.time,
-      );
-      const activeView = view(character.activeRaid);
-      const exploration = resolveRaidExplorationView(character.activeRaid);
-      if (exploration) {
-        activeView.exploration = exploration;
-      }
       return {
-        status: "success",
-        isRaiding: true,
-        raid: activeView,
-        noiseSignals,
+        resumed: true as const,
+        raid: character.activeRaid,
       };
     }
-    if (!gameRules.entryNodeIds.includes(entryNodeId))
-      throw new InventoryError("선택할 수 없는 진입 지점입니다.");
     const otherActive = await tx.query.characters.findMany({
       where: and(
         eq(characters.userId, userId),
@@ -522,7 +580,6 @@ export async function startRaid(
       : await calculateInventoryLoadout(tx, characterId);
     const weight = loadoutSnapshot.weight;
     const initialTime = calculateEntryDelayMinutes(loadoutSnapshot.value);
-    const raidId = randomUUID();
     const entryNode = mapData.nodes[entryNodeId];
     const searchableBuildingIds = resolveRaidSearchableBuildingIds(
       ALL_MAP_BUILDINGS,
@@ -545,6 +602,7 @@ export async function startRaid(
         entryNodeId,
         currentNodeId: entryNodeId,
         time: initialTime,
+        ghostRoster: initialGhostRoster,
         encounterTravel: {
           visitedEdges: [],
           remainingDistance: 0,
@@ -571,27 +629,28 @@ export async function startRaid(
     await recordGhosts(tx, characterId, raid.id, [
       { nodeId: raid.currentNodeId, time: initialTime },
     ]);
-    const ghostRoster = await loadGhostRoster(tx, raid);
-    const tracker = createGhostTracker(
-      tx,
-      ghostRoster,
-      userId,
-      initialTime,
-      raid,
-    );
-    await tracker.initialize(raid.entryNodeId);
-    const noiseSignals = await tracker.noiseSignalsAt(
-      raid.currentNodeId,
-      initialTime,
-    );
     return {
-      status: "success",
-      isRaiding: true,
-      raid: view(raid),
-      noiseSignals,
+      resumed: false as const,
+      raid,
       scannedBuildingIds: initialScanned,
     };
   });
+
+  if (txResult.resumed) {
+    return buildActiveRaidResumeResult(database, userId, txResult.raid);
+  }
+
+  const noiseSignals = await tracker.noiseSignalsAt(
+    txResult.raid.currentNodeId,
+    txResult.raid.time,
+  );
+  return {
+    status: "success",
+    isRaiding: true,
+    raid: view(txResult.raid),
+    noiseSignals,
+    scannedBuildingIds: txResult.scannedBuildingIds,
+  };
 }
 
 export async function getRaidNoiseSignals(
