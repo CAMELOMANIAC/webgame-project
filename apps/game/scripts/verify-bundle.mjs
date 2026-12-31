@@ -226,8 +226,12 @@ assert.ok(
 );
 
 // 2b. /base/market and ItemDetailModal lazy source checks
-const marketChunkName = allJsFiles.find((f) => /^market-[^/]+\.js$/.test(f));
-assert.ok(marketChunkName, "Could not find market-*.js route chunk");
+const marketChunkName = allJsFiles.find((f) => {
+  if (!/^market-[^/]+\.js$/.test(f)) return false;
+  const code = fs.readFileSync(path.join(assetsDir, f), "utf8");
+  return /\bas component\b/.test(code);
+});
+assert.ok(marketChunkName, "Could not find /base/market route chunk");
 const marketGraph = collectStaticGraph(marketChunkName);
 const marketCombined = combinedCode(marketGraph);
 const marketDynamicImports = getDynamicImports(
