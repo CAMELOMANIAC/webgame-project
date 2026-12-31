@@ -3137,7 +3137,7 @@ test("신규 startRaid 후 getRaidNoiseSignals·path-risk M회·첫 navigateRaid
   t.after(() => closeDb(database));
 
   const M = 5;
-  const simulatedScanDelayMs = 15;
+  const simulatedScanDelayMs = 120;
   const firstEdge = mapData.edges.find(
     (edge) => edge.source === 0 || edge.target === 0,
   );
