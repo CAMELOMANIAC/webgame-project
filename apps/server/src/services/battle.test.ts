@@ -4,6 +4,7 @@ import { ALL_CATALOG_ITEMS } from "@webgame/types";
 import {
   characters,
   characterWeapons,
+  closeDb,
   createDatabase,
   raidInventoryItems,
   type TransactionClient,
@@ -158,7 +159,7 @@ function fixture({ armed = true, enemyArmed = false, hp = 35 } = {}) {
 
 test("전투 정산은 회복을 포함한 최종 체력을 유지하고 스태미너는 최대치로 복구한다", async (t) => {
   const { database, update, createItem, transaction } = fixture();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
   const result = await executeMonsterBattle(database, "character");
   const finalPlayer = result.finalState.players[0];
   assert.equal(finalPlayer?.id, "character");
@@ -179,7 +180,7 @@ test("전투 정산은 회복을 포함한 최종 체력을 유지하고 스태�
 test("사망 정산은 장비와 가방을 비우고 HP 1·피로도 0 및 복귀 시각을 기록한다", async (t) => {
   const { database, update, createItem, deleteItems, deleteEquipment } =
     fixture({ armed: false, enemyArmed: true, hp: 1 });
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
   const result = await executeMonsterBattle(database, "character");
   assert.equal(result.playerDied, true);
   assert.equal(result.finalState.players[0]?.hp, 0);
@@ -210,7 +211,7 @@ test("사망 정산은 장비와 가방을 비우고 HP 1·피로도 0 및 복�
 
 test("최대 틱 종료는 승리 보상을 지급하지 않는다", async (t) => {
   const { database, createItem } = fixture({ armed: false });
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
   const result = await executeMonsterBattle(database, "character");
   assert.equal(result.result.reason, "MAX_TICKS");
   assert.equal(result.playerDied, false);
@@ -245,7 +246,7 @@ test("SF 명칭으로 바꿔도 태그·아이콘·회복 효과는 명시적 �
 
 test("deferLootToPending 옵션 시 전투 승리 보상을 가방에 바로 넣지 않고 rewardItem으로 반환한다", async (t) => {
   const { database, createItem } = fixture();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   // 가방 32칸이 모두 찼고 캐릭터 maxWeight를 낮게 설정해도 rewardItem은 정상 반환되어야 한다.
   Reflect.set(database.query.raidInventoryItems, "findMany", async () =>
@@ -312,7 +313,7 @@ test("PvE 동시 사망(DRAW) 정산은 finalPlayer.hp <= 0 기준으로 사망 
     enemyArmed: true,
     hp: 80,
   });
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   // 플레이어(hp 80, 무기 100dmg)와 적(hp 40, 무기 100dmg)이 1틱에 동시 치명타/화력으로 전멸
   const result = await executeMonsterBattle(database, "character");
@@ -329,7 +330,7 @@ test("PvE 동시 사망(DRAW) 정산은 finalPlayer.hp <= 0 기준으로 사망 
 
 test("applyBattleSettlement는 rewardIds가 있는 카탈로그 승리 시 fallback·weaponMasters.findFirst·배낭 중복 조회를 제거한다", async (t) => {
   const { database, createItem, update } = fixture();
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const catalogItem = ALL_CATALOG_ITEMS.find((item) => item.weight <= 5)!;
   assert.ok(catalogItem, "테스트용 카탈로그 아이템이 존재해야 합니다");

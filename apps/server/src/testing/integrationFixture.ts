@@ -5,6 +5,7 @@ import {
   type Database,
   characters,
   characterWeapons,
+  closeDb,
   createDatabase,
   monsterMasters,
   monsterWeapons,
@@ -87,7 +88,7 @@ export async function integrationFixture(t: TestContext, maxWeight = 50) {
           .where(eq(weaponMasters.id, created.weaponId));
       }
     } finally {
-      await db.$disconnect();
+      await closeDb(db);
     }
   });
 

@@ -5,7 +5,7 @@ import {
   type PostgresJsDatabase,
   type PostgresJsQueryResultHKT,
 } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+import postgres, { type Sql } from "postgres";
 
 import * as schema from "./db/schema";
 
@@ -19,7 +19,7 @@ export type TransactionClient = PgTransaction<
   ExtractTablesWithRelations<typeof schema>
 >;
 export type Database = DrizzleInstance & {
-  $disconnect: () => Promise<void>;
+  $client: Sql;
 };
 export type DbOrTx = Database | DrizzleInstance | TransactionClient;
 
@@ -31,12 +31,11 @@ export function createDatabase(
     prepare: false,
     onnotice: () => {},
   });
-  const instance = drizzle(client, { schema });
-  return Object.assign(instance, {
-    $disconnect: async () => {
-      await client.end({ timeout: 5 });
-    },
-  });
+  return drizzle(client, { schema });
+}
+
+export async function closeDb(database: Database): Promise<void> {
+  await database.$client.end({ timeout: 5 });
 }
 
 const globalForDb = globalThis as unknown as { db?: Database };

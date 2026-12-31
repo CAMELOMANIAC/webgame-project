@@ -4,6 +4,7 @@ import { ALL_BUILDING_EVENTS, type PendingLootItem } from "@webgame/types";
 import {
   characters,
   characterWeapons,
+  closeDb,
   createDatabase,
   raidInventoryItems,
   raidSessions,
@@ -343,7 +344,7 @@ function createInitialState(
 test("navigateRaid 비조우 이동은 fatigue와 journalChanged: false를 반환하고 인벤토리 재조회 없이 완료한다", async (t) => {
   const state = createInitialState();
   const { database, counts } = createMockDb(state);
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const result = await navigateRaid(database, "user-1", "char-1", {
     raidId: state.raid.id,
@@ -374,7 +375,7 @@ test("executeRaidLootAction CLAIM_ITEM과 ABANDON_ALL은 최신 characterSnapsho
   const state = createInitialState();
   state.raid.encounterTravel.pendingLoot = [pendingItem];
   const { database, counts } = createMockDb(state);
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const claimResult = await executeRaidLootAction(
     database,
@@ -432,7 +433,7 @@ test("executeRaidBuildingAction SEARCH 비조우 분기는 변경된 fatigue와 
     text: "내부는 조용합니다.",
   };
   const { database, counts } = createMockDb(state);
-  t.after(() => database.$disconnect());
+  t.after(() => closeDb(database));
 
   const searchResult = await executeRaidBuildingAction(
     database,
