@@ -4,6 +4,7 @@ export const FATIGUE_RULES = {
   exhaustedCooldownBonusTicks: 2,
   fatiguePerStepUnit: 1,
   buildingMoveFatigueCost: 2,
+  retreatFatigueCost: 6,
   buildingActionCosts: {
     INVESTIGATE: 4,
     SEARCH: 6,

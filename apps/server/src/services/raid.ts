@@ -1621,6 +1621,7 @@ function prepareRetreat(
       key,
       rewardIds,
       hp: player.hp,
+      stamina: player.stamina,
       returnNodeId,
       returnBuildingId,
       missionEncounter,
@@ -1721,18 +1722,39 @@ export async function decideRaidBattle(
         let status: RaidStatus = "ACTIVE";
         let currentNodeId = raid.currentNodeId;
         let currentBuildingId = raid.currentBuildingId;
+        let time = raid.time;
+        let retreatedStamina = Math.min(
+          character.maxStamina,
+          Math.max(0, character.stamina),
+        );
+        let retreatedFatigue = character.fatigue;
         let ghostRoster = raid.ghostRoster;
         let settled: UnsettledPendingRetreat["fullLog"] | undefined;
         const exp = readExplorationState(raid);
         if (retreated) {
           currentNodeId = pending.returnNodeId;
           currentBuildingId = pending.returnBuildingId;
-          recordBattleOutcome(exp, pending.fullLog, raid.time, "RETREAT");
+          time = raid.time + gameRules.travel.retreatActionMinutes;
+          const checkpointStamina =
+            pending.stamina ??
+            pending.openingLog.finalState.players.find(
+              (unit) => unit.id === characterId,
+            )?.stamina;
+          retreatedStamina = Math.min(
+            character.maxStamina,
+            Math.max(0, checkpointStamina ?? character.stamina),
+          );
+          retreatedFatigue = Math.max(
+            0,
+            character.fatigue - FATIGUE_RULES.retreatFatigueCost,
+          );
+          recordBattleOutcome(exp, pending.fullLog, time, "RETREAT");
           await tx
             .update(characters)
             .set({
               hp: pending.hp,
-              stamina: character.maxStamina,
+              stamina: retreatedStamina,
+              fatigue: retreatedFatigue,
               currentNodeId,
             })
             .where(eq(characters.id, characterId));
@@ -1806,6 +1828,7 @@ export async function decideRaidBattle(
           ...raid,
           currentNodeId,
           currentBuildingId,
+          time,
           status,
           encounterTravel,
           version: raid.version + 1,
@@ -1821,7 +1844,8 @@ export async function decideRaidBattle(
               decision: "RETREAT",
               raid: view(nextRaid),
               hp: pending.hp,
-              stamina: character.maxStamina,
+              stamina: retreatedStamina,
+              fatigue: retreatedFatigue,
             };
         const resolvedPendingRetreat: ResolvedPendingRetreat = {
           id: pending.id,
@@ -1832,6 +1856,7 @@ export async function decideRaidBattle(
           .set({
             currentNodeId,
             currentBuildingId,
+            time,
             status,
             version: nextRaid.version,
             ghostRoster,
