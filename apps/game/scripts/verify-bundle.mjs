@@ -153,6 +153,12 @@ assert.ok(
     !entryCombined.includes(sampleGene.name),
   `Entry chunk (${entryChunkName}) must not include genes data (${sampleGene.id})`,
 );
+for (const motionSymbol of ["onDragStart", "dragConstraints", "layoutId"]) {
+  assert.ok(
+    !entryCombined.includes(motionSymbol),
+    `Entry chunk (${entryChunkName}) must not statically include motion runtime symbol "${motionSymbol}"`,
+  );
+}
 assert.ok(
   !entryCombined.includes(sampleItem.id) &&
     !entryCombined.includes(sampleItem.name),

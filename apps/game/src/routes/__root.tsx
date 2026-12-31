@@ -7,7 +7,6 @@ import {
   useLocation,
 } from "@tanstack/react-router";
 import { getDefaultStore, useAtom, useAtomValue } from "jotai";
-import { motion, useReducedMotion } from "motion/react";
 import { type CSSProperties, type MouseEvent, useEffect } from "react";
 
 import { selectedUserIdAtom } from "@/atoms/authAtom";
@@ -140,7 +139,6 @@ function RouteComponent() {
 function GameLayout() {
   const queryClient = useQueryClient();
   const { pathname } = useLocation();
-  const reduceMotion = useReducedMotion();
   const path = pathname.replace(/\/$/, "");
   const userId = useAtomValue(selectedUserIdAtom);
 
@@ -236,8 +234,6 @@ function GameLayout() {
     return <Navigate to={redirectTarget} replace />;
   }
 
-  const animateRouteTransition = !reduceMotion && !fieldRoute;
-
   return (
     <>
       <QuestMessageNotifier inRaid={inRaid} />
@@ -246,44 +242,32 @@ function GameLayout() {
         tabIndex={-1}
         className={`${styles.outletWrapper} content-container`}
       >
-        <motion.div
+        <div
           key={fieldRoute ? "field" : path}
-          initial={animateRouteTransition ? { opacity: 0, y: 8 } : false}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{
-            duration: animateRouteTransition ? 0.2 : 0,
-            ease: [0.22, 1, 0.36, 1],
-          }}
-          style={{ width: "100%", height: "100%" }}
+          className={styles.routeContent({ animate: !fieldRoute })}
         >
           <Outlet />
-        </motion.div>
+        </div>
       </main>
       {(!result || isFadingOutroHud) &&
         (() => {
           const hideGlobalNav = isFadingOutroHud || (fieldRoute && isCombat);
+          const globalNavTransitionStyle = {
+            "--global-nav-transition-duration": `${
+              isFadingOutroHud ? OUTRO_HUD_FADE_SECONDS : 0.25
+            }s`,
+          } as CSSProperties;
           return (
-            <motion.div
-              animate={{
-                opacity: hideGlobalNav ? 0 : 1,
-                y: hideGlobalNav && !reduceMotion ? 20 : 0,
-              }}
-              transition={{
-                duration: reduceMotion
-                  ? 0
-                  : isFadingOutroHud
-                    ? OUTRO_HUD_FADE_SECONDS
-                    : 0.25,
-                ease: "easeOut",
-              }}
-              style={hideGlobalNav ? { pointerEvents: "none" } : undefined}
+            <div
+              className={styles.globalNavWrapper({ hidden: hideGlobalNav })}
+              style={globalNavTransitionStyle}
               aria-hidden={hideGlobalNav}
             >
               <GlobalNav
                 mode={inRaid ? "raid" : "base"}
                 fieldBusy={isCombat || isNavigating}
               />
-            </motion.div>
+            </div>
           );
         })()}
     </>
